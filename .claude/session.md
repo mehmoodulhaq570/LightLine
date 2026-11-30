@@ -735,6 +735,8 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 - Recommended (my pick, maintainer left it to me): javascript-snippets, typescript-snippets, toml. Now 28 tested / 14 recommended.
 - New **Languages** chip (`ExtensionsFilter::Languages`); chips wrap onto a second row when they don't fit (`extensions_panel.rs` layout). CHANGELOG list bullet, USER_GUIDE and README updated.
 - fmt, clippy, full `cargo test` pass. Live: chips wrap 3+2 at default width; Languages filter works. It showed 0 entries because the panel reads the newer list from GitHub `main`, which doesn't have them until merged. An empty filter now says "None on LightLine's list yet" instead of "All of them are installed" when nothing of that kind is installed.
-- Committed and PR opened (maintainer's OK, 2026-11-26).
+- Merged as #123 (CI green on x64 and ARM64). Live check from `main`: Languages chip lists all five; installing TOML recolors an open `Cargo.toml` at once.
 
 **Next:** step 2, the design page for extensions that need more (adapters first, WASM later only if needed). Start it after `/clear`.
+
+**Open fix, not committed (2026-11-26):** branch `fix/language-extension-icon`. An installed language's row drew the icon of its first `path_suffixes` entry; TOML's is `Cargo.lock`, so it showed a padlock. `icon_suffix` in `extensions_panel.rs` now prefers the first plain file extension. Unit test `a_language_icon_uses_a_file_extension_over_a_file_name`; CHANGELOG Fixed bullet. fmt, clippy, full tests pass; live check shows the TOML file icon. Waiting on the maintainer: commit and PR.

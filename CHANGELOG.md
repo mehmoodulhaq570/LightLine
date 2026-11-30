@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
+- **Installed TOML Showed a Padlock**: In Extensions, an installed language shows the icon of its files. TOML showed a padlock, because the first file name it lists is `Cargo.lock`. A language now shows the icon of its file extension, such as `.toml`.
 - **Rust Breakpoints Are Hit**: Debugging a Rust workspace with lldb-dap ran the program straight to the end, ignoring every breakpoint. LightLine gave lldb the file paths in a Windows long-path form it doesn't match against. It now pauses on the breakpoint, with variables and the call stack, as Python debugging already did.
 - **Debugger Errors Say What Went Wrong**: When a debug adapter refused to start, Run and Debug often showed only *request failed*. It now shows the adapter's reason, such as *could not find 'lldb-server.exe'*.
 - **A Clear Message When GitHub's Limit Is Reached**: Installing or updating an extension from the Zed registry asks GitHub's API where it lives, and GitHub allows 60 such requests an hour from one network without an account. Once they were used up, LightLine said only *Could not install Dracula: could not reach https://api.github.com/…: http status: 403*. It now says *GitHub's limit of 60 extension lookups an hour from this network is used up; try again in 18 minutes*, with the real wait. LightLine's own extensions and the lists don't use the API, so they're never affected.

@@ -1118,6 +1118,22 @@ pub(super) fn scan_installed(dir: &Path) -> Vec<ScannedExtension> {
         .collect()
 }
 
+/// The suffix whose file icon stands for a language: its first plain file
+/// extension, since a whole file name such as TOML's `Cargo.lock` would draw
+/// another kind's icon (a padlock). Else the first suffix.
+fn icon_suffix(suffixes: Vec<String>) -> Option<String> {
+    suffixes
+        .iter()
+        .find(|suffix| {
+            !suffix.contains('.')
+                && suffix
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+        .cloned()
+        .or_else(|| suffixes.into_iter().next())
+}
+
 /// What an installed extension is, and its icon: a color theme's colors, an
 /// icon theme's folder icon, or a language's file suffix.
 fn extension_kind_and_icon(folder: &Path) -> (ExtensionCategory, Option<ExtensionIcon>) {
@@ -1125,7 +1141,7 @@ fn extension_kind_and_icon(folder: &Path) -> (ExtensionCategory, Option<Extensio
     if language::is_language_extension(folder) {
         let suffix = language::language_configs(folder)
             .into_iter()
-            .find_map(|(_, config)| config.path_suffixes.into_iter().next());
+            .find_map(|(_, config)| icon_suffix(config.path_suffixes));
         return (
             ExtensionCategory::Language,
             suffix.map(ExtensionIcon::Language),
@@ -1257,10 +1273,26 @@ pub(super) fn monogram(id: &str) -> (String, usize) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Extension, ExtensionCategory, ExtensionUpdateBatch, held_by_windows, merge_extension_list,
-        monogram, update_batch_status, updates_label,
+        Extension, ExtensionCategory, ExtensionUpdateBatch, held_by_windows, icon_suffix,
+        merge_extension_list, monogram, update_batch_status, updates_label,
     };
     use lightline::extensions::lightline_list;
+
+    #[test]
+    fn a_language_icon_uses_a_file_extension_over_a_file_name() {
+        let list = |items: &[&str]| items.iter().map(|item| item.to_string()).collect();
+        // TOML's config starts with Cargo.lock, whose icon is a padlock.
+        assert_eq!(
+            icon_suffix(list(&["Cargo.lock", "toml", "Pipfile"])).as_deref(),
+            Some("toml")
+        );
+        assert_eq!(icon_suffix(list(&["ps1", "psm1"])).as_deref(), Some("ps1"));
+        assert_eq!(
+            icon_suffix(list(&["Dockerfile"])).as_deref(),
+            Some("Dockerfile")
+        );
+        assert_eq!(icon_suffix(Vec::new()), None);
+    }
 
     #[test]
     fn the_list_joins_the_extensions_already_known_by_id() {
