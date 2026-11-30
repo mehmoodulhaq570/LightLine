@@ -381,6 +381,7 @@ impl App {
     // Downloads `release` on a worker; `tool_downloaded` follows.
     pub(super) fn download_tool(&mut self, hwnd: HWND, release: tool_download::Release) {
         self.tools_downloading.insert(release.server.to_string());
+        self.set_server_failure(&release.server, None);
         self.status = format!(
             "Downloading {} {} (about {} MB) from {}…",
             release.command, release.version, release.megabytes, release.site
@@ -422,6 +423,7 @@ impl App {
                     .map(|hint| format!(". You can also {hint}"))
                     .unwrap_or_default();
                 self.status = format!("Couldn't get {server}'s program: {error}{hint}");
+                self.set_server_failure(&server, Some(format!("couldn't get {server}: {error}")));
             }
         }
         // Its row in Extensions stops offering Set up.

@@ -209,13 +209,13 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build()
         .call()
-        .map_err(|error| format!("could not download it: {error}"))?;
+        .map_err(|error| super::network_reason(&error, url))?;
     response
         .body_mut()
         .with_config()
         .limit(MAX_BYTES)
         .read_to_vec()
-        .map_err(|error| format!("could not download it: {error}"))
+        .map_err(|error| super::network_reason(&error, url))
 }
 
 // A staging folder beside `folder`, empty.

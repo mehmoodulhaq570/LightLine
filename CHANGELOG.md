@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Fixed
+
+- **Clearer Messages When an Extension Can't Install**: When an install, update, removal or server download fails, the extension's row now says why in red, for example *No internet connection, or GitHub can't be reached*, and keeps saying it until you try again with **Retry**. Before, the reason flashed in the status bar for five seconds, often cut off, and named a URL and a commit instead of the cause. LightLine now tells apart no connection, a repository that's gone or private, and a pinned version that's no longer there. Without Git, it says *Needs Git. Get it from git-scm.com, then restart LightLine*.
+- **No GitHub Sign-in Window During an Install**: An extension whose repository was deleted or made private could make Git open the Windows credential manager's GitHub sign-in window. LightLine's extension downloads never ask for a sign-in now; the row says the repository is gone or private.
+- **Searching Extensions Offline**: When the Zed registry can't be reached, a search now says *Couldn't reach the Zed registry. Search again once you're online.* instead of *No extensions match*, and typing in the search box tries again.
+- **Extensions LightLine Can't Run Are Refused**: An extension whose only part is a language server that LightLine doesn't know how to start, such as Discord Presence, used to install as a checker and then report an error on every file it claimed, in about 250 languages. It's now refused like other unsupported extensions, with *isn't supported yet*. A server named under `languageServers` in settings.json still counts as known.
+
 ## [v0.13.0] - 2026-11-30
 
 Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.13.0-windows-x86_64.zip`, `lightline-v0.13.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.

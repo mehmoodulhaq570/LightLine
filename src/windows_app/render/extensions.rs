@@ -483,23 +483,51 @@ impl App {
                 badge,
             );
         }
-        // Line 2: the description.
-        let description = if kind == ExtensionCategory::Unknown {
-            "Install to see whether LightLine supports it yet"
-        } else {
-            ext.description.as_str()
+        let setup = self.setup_line(hdc, rect, index);
+        let line3_limit = RECT {
+            right: action.left - s(8),
+            ..rect
         };
-        self.label_ellipsis(
-            hdc,
-            description,
-            text_left,
-            small_top(1),
-            blend(self.theme.muted, self.theme.text, 0.45),
-            limit,
-        );
+        // After a failure, why, in red: on line 2, going on over line 3 up
+        // to the button unless line 3 offers Set up (the way to try again).
+        let failure = ext.failed.as_deref().filter(|_| !ext.installing);
+        let mut line3_taken = false;
+        if let Some(failure) = failure {
+            let failure = capitalized(failure);
+            let (first, rest) = if setup.is_some() {
+                (failure.as_str(), "")
+            } else {
+                split_to_fit(&failure, limit.right - text_left, |text| {
+                    self.text_width(hdc, text)
+                })
+            };
+            let red = self.theme.error;
+            self.label_ellipsis(hdc, first, text_left, small_top(1), red, limit);
+            if !rest.is_empty() {
+                self.label_ellipsis(hdc, rest, text_left, small_top(2), red, line3_limit);
+                line3_taken = true;
+            }
+        } else {
+            // Line 2: the description.
+            let description = if kind == ExtensionCategory::Unknown {
+                "Install to see whether LightLine supports it yet"
+            } else {
+                ext.description.as_str()
+            };
+            self.label_ellipsis(
+                hdc,
+                description,
+                text_left,
+                small_top(1),
+                blend(self.theme.muted, self.theme.text, 0.45),
+                limit,
+            );
+        }
         // Line 3: publisher · kind, up to the button. A row whose server is
         // missing says so instead: kind · no taplo · Set up.
-        if let Some((pieces, _)) = self.setup_line(hdc, rect, index) {
+        if line3_taken {
+            // The failure's second line is there.
+        } else if let Some((pieces, _)) = setup {
             for (text, x, right, piece) in pieces {
                 let color = match piece {
                     SetupPiece::Kind => kind_color,
@@ -514,10 +542,6 @@ impl App {
                 "Zed registry"
             } else {
                 ext.publisher.split(" (").next().unwrap_or(&ext.publisher)
-            };
-            let line3_limit = RECT {
-                right: action.left - s(8),
-                ..rect
             };
             let publisher_width = self
                 .text_width(hdc, publisher)
@@ -757,5 +781,58 @@ impl App {
             icon,
         );
         unsafe { SelectObject(hdc, self.small_font) };
+    }
+}
+
+/// `text` with its first letter in upper case: reasons are written to
+/// follow "Could not install X:" in the status bar, and stand alone on a row.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// `text` split at a space into what fits in `room` (by `width`) and the
+/// rest. A first word too long for the room stays whole on the first part.
+fn split_to_fit(text: &str, room: i32, width: impl Fn(&str) -> i32) -> (&str, &str) {
+    if width(text) <= room {
+        return (text, "");
+    }
+    let mut cut = None;
+    for (at, _) in text.match_indices(' ') {
+        if width(&text[..at]) > room {
+            break;
+        }
+        cut = Some(at);
+    }
+    match cut {
+        Some(at) => (&text[..at], &text[at + 1..]),
+        None => (text, ""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_wraps_at_a_space_onto_the_next_line() {
+        let width = |text: &str| text.len() as i32;
+        assert_eq!(
+            split_to_fit("no internet connection, or GitHub", 25, width),
+            ("no internet connection,", "or GitHub")
+        );
+        assert_eq!(split_to_fit("short", 25, width), ("short", ""));
+        assert_eq!(
+            split_to_fit("unbreakable-word here", 5, width),
+            ("unbreakable-word here", "")
+        );
+        assert_eq!(
+            capitalized("its repository is gone"),
+            "Its repository is gone"
+        );
+        assert_eq!(capitalized(""), "");
     }
 }

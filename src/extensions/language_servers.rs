@@ -74,6 +74,16 @@ fn override_for(overrides: &[(String, ServerCommand)], name: &str) -> Option<Ser
         .map(|(_, command)| command.clone())
 }
 
+/// Whether LightLine knows how to start `server`: its recipe or the
+/// `languageServers` setting names a command. Zed starts other servers
+/// with an extension's own code, which LightLine doesn't run.
+pub fn knows_server(server: &str) -> bool {
+    known_command(server).is_some()
+        || OVERRIDES
+            .lock()
+            .is_ok_and(|overrides| override_for(&overrides, server).is_some())
+}
+
 /// True when a file of `language` has a server to try: the extension
 /// declares one, or the setting names one for the language.
 pub fn has_server(language: &str, servers: &[String]) -> bool {

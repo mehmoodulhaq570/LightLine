@@ -1222,6 +1222,10 @@ impl App {
                     self.search_results.clear();
                 } else {
                     self.extensions_query.push(ch);
+                    // After a failed download, searching asks again.
+                    if self.zed_registry_failed {
+                        self.ensure_zed_registry_loaded();
+                    }
                 }
                 unsafe { InvalidateRect(hwnd, null(), 0) };
             }

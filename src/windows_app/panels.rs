@@ -1038,6 +1038,7 @@ impl App {
                             }
                         }
                         Err(error) => {
+                            self.zed_registry_failed = true;
                             // Said instead of what updates there are.
                             self.extension_updates_report = None;
                             self.status =
@@ -1063,6 +1064,7 @@ impl App {
                             Ok(_) => format!("{} installed", ext.name),
                             Err(error) => format!("Could not install {}: {error}", ext.name),
                         };
+                        ext.failed = result.as_ref().err().cloned();
                         ext.installed = result.is_ok();
                     }
                     // Any extension may bring snippets.
