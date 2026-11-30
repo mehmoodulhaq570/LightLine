@@ -740,3 +740,10 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 **Next:** step 2, the design page for extensions that need more (adapters first, WASM later only if needed). Start it after `/clear`.
 
 **Open fix, not committed (2026-11-26):** branch `fix/language-extension-icon`. An installed language's row drew the icon of its first `path_suffixes` entry; TOML's is `Cargo.lock`, so it showed a padlock. `icon_suffix` in `extensions_panel.rs` now prefers the first plain file extension. Unit test `a_language_icon_uses_a_file_extension_over_a_file_name`; CHANGELOG Fixed bullet. fmt, clippy, full tests pass; live check shows the TOML file icon. Waiting on the maintainer: commit and PR.
+
+## Where things stand (2026-11-30)
+
+- #124 (language row icon fix) squash-merged as `50faade`; `main` pulled.
+- Step 2 design page written: `design/extension-adapters-design.html` (uncommitted, on `main`). Data from `api.zed.dev/extensions` (top 1,000): 635 data-only (work today); 176 language + server found by WASM (30 M downloads, the big gap); 86 server-only; 58 MCP; 15 with debug adapters. The WASM in HTML/TOML/Lua/Dockerfile/Postgres-MCP only does PATH → download (GitHub release or npm + Node) → command/args/init options.
+- Proposal: **A** server recipes (`registry/servers.toml`, pinned + SHA-256, npm via lockfile + `npm ci --ignore-scripts`, ask after the language installs, row shows "no taplo · Set up"); **B** MCP for the AI Assistant later, own page; **C** debug adapter recipes on demand; WASM only on a trigger (>40 recipes, a must-have code-only feature).
+- Waiting on the maintainer: review the page's "Decisions for you", then apply (design-apply workflow).
