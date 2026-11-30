@@ -46,6 +46,8 @@ pub(super) enum ExtensionInstallKind {
     Languages {
         names: Vec<String>,
         servers: Vec<String>,
+        // Its server isn't on this PC, and LightLine can download it.
+        setup: Option<lightline::extensions::tool_download::Release>,
     },
     // A snippet pack: how many snippets, and the languages its files are
     // for (None: every language).
@@ -126,6 +128,13 @@ pub(super) enum WorkerMessage {
     ToolsListed,
     // A checker's program was downloaded, by server name (language_tools.rs).
     ToolDownloaded(String, Result<PathBuf, String>),
+    // A language's server was downloaded (server_setup.rs).
+    ServerDownloaded {
+        server: String,
+        command: String,
+        language: String,
+        result: Result<PathBuf, String>,
+    },
 }
 
 // A document's text as of its (id, change_serial); see Tab::recovery_text.
@@ -347,6 +356,10 @@ pub(super) struct Extension {
     // folder the list pins, for an extension that isn't in the Zed
     // registry; None installs the Zed registry's pin.
     pub(super) repository: Option<(String, String, Option<String>)>,
+    // An installed language or checker whose server isn't on this PC and
+    // that LightLine can download: (server, command). Its row offers Set
+    // up (server_setup.rs).
+    pub(super) missing_server: Option<(String, String)>,
 }
 
 /// Update All while it runs: the updates start together and the installer
@@ -387,6 +400,8 @@ pub(super) struct ScannedExtension {
     pub(super) description: Option<String>,
     pub(super) kind: ExtensionCategory,
     pub(super) icon: Option<ExtensionIcon>,
+    /// The server it's missing that LightLine can download.
+    pub(super) missing_server: Option<(String, String)>,
 }
 
 impl Extension {
@@ -1987,6 +2002,9 @@ impl App {
             tx.send(WorkerMessage::ExtensionList(
                 lightline::extensions::lightline_list::fetch(fresh),
             ));
+            // The server recipes come from the same repository; a failure
+            // keeps the copy in use, so it isn't reported.
+            let _ = lightline::extensions::server_recipes::fetch(fresh);
         });
     }
 
@@ -2007,13 +2025,23 @@ impl App {
                 // preference flip -- IconSet already handles "no theme
                 // loaded" gracefully, so this is a safe, meaningful action.
                 let name = self.extensions[idx].name.clone();
-                // A checker's program LightLine downloaded goes with it.
-                let servers: Vec<String> = lightline::workflow::extensions_dir()
-                    .map(|dir| lightline::extensions::tools::tools_of(&dir.join(&registry_id)))
+                // Its languages, and the servers it declares: a program
+                // LightLine downloaded for one goes too, if the user agrees.
+                let folder =
+                    lightline::workflow::extensions_dir().map(|dir| dir.join(&registry_id));
+                let languages: Vec<String> = folder
+                    .as_deref()
+                    .map(lightline::extensions::language::language_configs)
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|tool| tool.server)
+                    .map(|(_, config)| config.name)
                     .collect();
+                let servers = folder
+                    .as_deref()
+                    .and_then(super::server_setup::extension_servers)
+                    .map(|(_, servers, _)| servers)
+                    .unwrap_or_default();
+                let remove_servers = self.ask_to_remove_servers(hwnd, &name, &servers);
                 let removed = lightline::extensions::installer::uninstall(&registry_id);
                 // A failed removal (a file in use) can leave the extension
                 // whole, or with its manifest already gone, which is no
@@ -2028,16 +2056,30 @@ impl App {
                 self.extensions[idx].installed = false;
                 self.extensions[idx].installed_version.clear();
                 self.extensions[idx].icon = None;
+                self.extensions[idx].missing_server = None;
                 if registry_id == "material-icon-theme" {
                     self.icons = IconSet::new(self.dpi, self.zoom);
                 }
                 if self.active_color_theme.as_deref() == Some(registry_id.as_str()) {
                     self.set_color_theme(hwnd, None);
                 }
+                // Its languages' servers stop.
+                let running: Vec<LspLanguage> = self
+                    .lsp
+                    .iter()
+                    .map(|client| client.language())
+                    .filter(|language| {
+                        matches!(language, LspLanguage::Extension(_))
+                            && languages.iter().any(|name| name == language.name())
+                    })
+                    .collect();
+                for language in running {
+                    self.reset_language_client(language, None);
+                }
                 self.reload_extension_languages();
                 self.forget_snippets();
                 self.restart_tools();
-                if !servers.is_empty() {
+                if remove_servers {
                     // Its server is stopping; the program is deleted once
                     // it has.
                     std::thread::spawn(move || {
@@ -2098,13 +2140,20 @@ impl App {
                         )?;
                         if lightline::extensions::language::is_language_extension(&dir) {
                             // Already validated before it was moved into place.
-                            let names = lightline::extensions::language::language_configs(&dir)
+                            let names: Vec<String> = lightline::extensions::language::language_configs(&dir)
                                 .into_iter()
                                 .map(|(_, config)| config.name)
                                 .collect();
+                            let servers = lightline::extensions::language::language_servers(&dir);
+                            let setup = names.first().and_then(|name| {
+                                lightline::extensions::language_servers::needs_download(
+                                    name, &servers,
+                                )
+                            });
                             return Ok(ExtensionInstallKind::Languages {
                                 names,
-                                servers: lightline::extensions::language::language_servers(&dir),
+                                servers,
+                                setup,
                             });
                         }
                         if lightline::extensions::zed_manifest::is_icon_theme(&dir) {

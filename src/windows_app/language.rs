@@ -184,7 +184,7 @@ impl App {
 
     // Drops the `language` server for `root`, or every `language` server
     // when `root` is None; its tabs reopen with a new one when next shown.
-    fn reset_language_client(&mut self, language: LspLanguage, root: Option<&Path>) {
+    pub(super) fn reset_language_client(&mut self, language: LspLanguage, root: Option<&Path>) {
         let matches = |other: Option<LspLanguage>, other_root: Option<&Path>| {
             other == Some(language) && root.is_none_or(|root| other_root == Some(root))
         };

@@ -1086,15 +1086,24 @@ impl App {
                             self.set_color_theme(hwnd, Some(name));
                         }
                         // Open files of these languages are colored now.
-                        Ok(ExtensionInstallKind::Languages { names, servers }) => {
+                        Ok(ExtensionInstallKind::Languages {
+                            names,
+                            servers,
+                            setup,
+                        }) => {
                             self.status = format!(
                                 "{} installed: colors, comments, brackets and indentation{}",
                                 names.join(", "),
-                                language_server_note(&servers)
+                                language_server_note(&servers, setup.as_ref())
                             );
                             self.reload_extension_languages();
                             self.refresh(hwnd);
                             unsafe { InvalidateRect(hwnd, null(), 0) };
+                            // Its server isn't on this PC: asked once, now,
+                            // while the user is setting the language up.
+                            if let (Some(release), Some(name)) = (setup, names.first()) {
+                                self.offer_language_server(hwnd, name, release);
+                            }
                         }
                         Ok(ExtensionInstallKind::Snippets { count, languages }) => {
                             let name = self
@@ -1237,6 +1246,12 @@ impl App {
                 WorkerMessage::ToolDownloaded(server, result) => {
                     self.tool_downloaded(hwnd, server, result)
                 }
+                WorkerMessage::ServerDownloaded {
+                    server,
+                    command,
+                    language,
+                    result,
+                } => self.language_server_downloaded(hwnd, server, command, language, result),
                 _ => {}
             }
         }
@@ -1254,9 +1269,18 @@ impl App {
 
 // What the status bar adds after a language extension is installed about
 // the language servers it declares.
-fn language_server_note(servers: &[String]) -> String {
+fn language_server_note(
+    servers: &[String],
+    setup: Option<&lightline::extensions::tool_download::Release>,
+) -> String {
     if servers.is_empty() {
         return String::new();
+    }
+    if let Some(release) = setup {
+        return format!(
+            ". Its language server, {}, isn't installed: Set up on its row in Extensions",
+            release.command
+        );
     }
     let commands: Vec<String> = servers
         .iter()

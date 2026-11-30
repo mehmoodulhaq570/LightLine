@@ -90,7 +90,7 @@
 <body>
 <div class="page">
 
-<h1>Extensions That Need More: Adapters First <span class="status">Proposed 2026-11-30</span></h1>
+<h1>Extensions That Need More: Adapters First <span class="status">Approved with all recommendations 2026-11-30; step A built</span></h1>
 <p class="lead">Step 2 of the extension plan, after the list pass (#123). LightLine already uses themes, icon themes, snippet packs, checkers and language grammars from Zed's registry. This page covers the extensions that also ship compiled code (WebAssembly), what that code really does, and how LightLine can give users the same result without running it. Short version: <b>almost all of that code only finds or downloads a program and says how to start it.</b> A small table of LightLine "recipes" can do the same job, so a WASM runtime isn't needed for now.</p>
 
 <h2>What Zed's catalogue holds</h2>
@@ -201,11 +201,14 @@ bin = "bin/vscode-html-language-server"</pre>
   <tr><td>TOML</td><td>taplo</td><td>GitHub release</td></tr>
   <tr><td>Dockerfile</td><td>docker-langserver</td><td>npm</td></tr>
   <tr><td>PHP</td><td>intelephense</td><td>npm</td></tr>
-  <tr><td>Vue, Astro, Svelte</td><td>their language servers</td><td>npm, with <code>${tsdk}</code> for the project's TypeScript</td></tr>
+  <tr><td>Svelte</td><td>svelte-language-server</td><td>npm</td></tr>
+  <tr><td>Prisma</td><td>prisma-language-server</td><td>npm</td></tr>
+  <tr><td><s>Vue, Astro</s></td><td>their language servers</td><td>Left out when built: both need TypeScript plugins set up beside the server, not just <code>${tsdk}</code></td></tr>
   <tr><td>XML</td><td>lemminx</td><td>GitHub release</td></tr>
   <tr><td>Lua</td><td>lua-language-server</td><td>GitHub release</td></tr>
   <tr><td>SCSS</td><td>some-sass-language-server</td><td>npm</td></tr>
-  <tr><td>Zig, LaTeX, Typst</td><td>zls, texlab, tinymist</td><td>GitHub release</td></tr>
+  <tr><td>Zig, LaTeX</td><td>zls, texlab</td><td>GitHub release</td></tr>
+  <tr><td><s>Typst</s></td><td>tinymist</td><td>Left out when built: it didn't answer LSP <code>initialize</code> in a quick check</td></tr>
   <tr><td>Emmet (server only)</td><td>emmet-language-server</td><td>npm</td></tr>
   <tr><td>Ruby, Elixir, Dart, Swift, Kotlin, Java, C#, Nix</td><td>toolchain servers</td><td>PATH only, as today</td></tr>
 </table></div>

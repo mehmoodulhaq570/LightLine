@@ -10,10 +10,11 @@
 //! ```
 //!
 //! Zed then runs the extension's WebAssembly code to find or download the
-//! server. LightLine doesn't run that code, so it starts a server only when
-//! its command is already on PATH: a declared name is looked up in a small
-//! table of well-known servers (`KNOWN`), and the `languageServers` setting
-//! can name the command for any server or language. Nothing is downloaded.
+//! server. LightLine doesn't run that code: a declared name is looked up in
+//! LightLine's recipes (`server_recipes.rs`), which give its command, looked
+//! for on PATH, and for some servers a pinned download the user can agree
+//! to (`tool_download.rs`). The `languageServers` setting can name the
+//! command for any server or language.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -26,6 +27,7 @@ pub struct ServerCommand {
 }
 
 impl ServerCommand {
+    #[cfg(test)]
     fn new(command: &str, args: &[&str]) -> Self {
         Self {
             command: command.into(),
@@ -45,81 +47,13 @@ impl ServerCommand {
     }
 }
 
-/// Servers Zed's language extensions declare, by their declared name, and
-/// the command each one's own install puts on PATH. Checked against the
-/// extensions' `extension.toml` files in zed-industries/extensions.
-const KNOWN: &[(&str, &str, &[&str])] = &[
-    ("astro-language-server", "astro-ls", &["--stdio"]),
-    ("bash-language-server", "bash-language-server", &["start"]),
-    ("clojure-lsp", "clojure-lsp", &[]),
-    // Tools that check many languages (extensions/tools.rs).
-    ("codebook", "codebook-lsp", &["serve"]),
-    ("cspell", "cspell-lsp", &["--stdio"]),
-    ("harper-ls", "harper-ls", &["--stdio"]),
-    ("typos", "typos-lsp", &[]),
-    ("csharp-ls", "csharp-ls", &[]),
-    ("dart", "dart", &["language-server", "--protocol=lsp"]),
-    (
-        "docker-language-server",
-        "docker-language-server",
-        &["start", "--stdio"],
-    ),
-    (
-        "dockerfile-language-server",
-        "docker-langserver",
-        &["--stdio"],
-    ),
-    ("elixir-ls", "elixir-ls", &[]),
-    ("elm-language-server", "elm-language-server", &["--stdio"]),
-    ("elp", "elp", &["server"]),
-    ("erlang-ls", "erlang_ls", &[]),
-    ("gleam", "gleam", &["lsp"]),
-    ("hls", "haskell-language-server-wrapper", &["--lsp"]),
-    ("intelephense", "intelephense", &["--stdio"]),
-    ("jdtls", "jdtls", &[]),
-    ("kotlin-language-server", "kotlin-language-server", &[]),
-    ("lua-language-server", "lua-language-server", &[]),
-    ("marksman", "marksman", &["server"]),
-    ("next-ls", "nextls", &["--stdio"]),
-    ("nil", "nil", &[]),
-    ("nixd", "nixd", &[]),
-    ("nu", "nu", &["--lsp"]),
-    ("ocamllsp", "ocamllsp", &[]),
-    ("ols", "ols", &[]),
-    ("omnisharp", "OmniSharp", &["-lsp"]),
-    ("phpactor", "phpactor", &["language-server"]),
-    (
-        "prisma-language-server",
-        "prisma-language-server",
-        &["--stdio"],
-    ),
-    (
-        "purescript-language-server",
-        "purescript-language-server",
-        &["--stdio"],
-    ),
-    ("racket-lsp", "racket", &["-l", "racket-langserver"]),
-    ("rubocop", "rubocop", &["--lsp"]),
-    ("ruby-lsp", "ruby-lsp", &[]),
-    ("solargraph", "solargraph", &["stdio"]),
-    ("sourcekit-lsp", "sourcekit-lsp", &[]),
-    ("steep", "steep", &["langserver"]),
-    ("svelte-language-server", "svelteserver", &["--stdio"]),
-    ("taplo", "taplo", &["lsp", "stdio"]),
-    ("terraform-ls", "terraform-ls", &["serve"]),
-    ("texlab", "texlab", &[]),
-    ("tinymist", "tinymist", &["lsp"]),
-    ("vue-language-server", "vue-language-server", &["--stdio"]),
-    ("yaml-language-server", "yaml-language-server", &["--stdio"]),
-    ("zls", "zls", &[]),
-];
-
-/// The command a well-known server starts with.
+/// The command a server starts with, from its recipe
+/// (`registry/servers.toml`): what the server's own install puts on PATH.
 pub fn known_command(server: &str) -> Option<ServerCommand> {
-    KNOWN
-        .iter()
-        .find(|(name, _, _)| *name == server)
-        .map(|(_, command, args)| ServerCommand::new(command, args))
+    super::server_recipes::recipe(server).map(|recipe| ServerCommand {
+        command: recipe.command,
+        args: recipe.args,
+    })
 }
 
 // The `languageServers` setting: commands by server or language name.
@@ -150,10 +84,27 @@ pub fn has_server(language: &str, servers: &[String]) -> bool {
 }
 
 /// A server to try, in order, and the name the status bar gives it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub server: String,
     pub command: ServerCommand,
+    /// Its recipe's `initializationOptions`.
+    pub initialization_options: Option<serde_json::Value>,
+}
+
+/// A server LightLine can download (`tool_download.rs`): already done,
+/// with how to start it, or not yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Download {
+    /// The program and the arguments that go before the recipe's own.
+    Installed(PathBuf, Vec<String>),
+    Available,
+}
+
+/// What a status-bar message from `resolve` says when the program is
+/// missing, rather than failing in another way.
+pub fn missing_program(message: &str) -> bool {
+    message.contains("not found on PATH") || message.contains("isn't installed")
 }
 
 // What to try for `language`, whose extension declares `servers` (in the
@@ -170,6 +121,7 @@ fn candidates_with(
         found.push(Candidate {
             server: command.command.clone(),
             command,
+            initialization_options: None,
         });
     }
     for server in servers {
@@ -177,6 +129,8 @@ fn candidates_with(
             Some(command) => found.push(Candidate {
                 server: server.clone(),
                 command,
+                initialization_options: super::server_recipes::recipe(server)
+                    .and_then(|recipe| recipe.initialization_options),
             }),
             None => unknown.push(server.clone()),
         }
@@ -185,8 +139,9 @@ fn candidates_with(
 }
 
 /// How to start `language`'s server: the first candidate whose command
-/// `find` locates. When none is found, the message for the status bar says
-/// which commands were looked for.
+/// `find` locates, else one LightLine downloaded. When none is found, the
+/// message for the status bar says which commands were looked for, and
+/// whether LightLine can download one.
 pub fn resolve(
     language: &str,
     servers: &[String],
@@ -196,7 +151,16 @@ pub fn resolve(
         .lock()
         .map(|overrides| overrides.clone())
         .unwrap_or_default();
-    resolve_with(&overrides, language, servers, find)
+    resolve_with(&overrides, language, servers, find, download)
+}
+
+// The download state of `server`'s program.
+fn download(server: &str) -> Option<Download> {
+    let release = super::tool_download::release_for(server)?;
+    Some(match release.launch() {
+        Some((program, leading)) => Download::Installed(program, leading),
+        None => Download::Available,
+    })
 }
 
 fn resolve_with(
@@ -204,11 +168,27 @@ fn resolve_with(
     language: &str,
     servers: &[String],
     find: impl Fn(&str) -> Option<PathBuf>,
+    download: impl Fn(&str) -> Option<Download>,
 ) -> Result<(Candidate, PathBuf), String> {
     let (candidates, unknown) = candidates_with(overrides, language, servers);
     for candidate in &candidates {
         if let Some(program) = find(&candidate.command.command) {
             return Ok((candidate.clone(), program));
+        }
+    }
+    let mut downloadable = None;
+    for candidate in &candidates {
+        match download(&candidate.server) {
+            Some(Download::Installed(program, leading)) => {
+                let mut candidate = candidate.clone();
+                candidate.command.args.splice(0..0, leading);
+                candidate.command.command = program.to_string_lossy().into_owned();
+                return Ok((candidate, program));
+            }
+            Some(Download::Available) if downloadable.is_none() => {
+                downloadable = Some(candidate.command.command.clone());
+            }
+            _ => {}
         }
     }
     let quoted = |names: Vec<&str>| {
@@ -219,6 +199,12 @@ fn resolve_with(
             .join(", ")
     };
     // What matters comes first: the status bar shows the start of it.
+    if let Some(command) = downloadable {
+        return Err(format!(
+            "{language}: `{command}` isn't installed, so its language server isn't running. \
+             LightLine can download it: Set up in Extensions. Editing works without it."
+        ));
+    }
     if candidates.is_empty() {
         return Err(format!(
             "{language}: no command known for its language server ({}): set it under \
@@ -236,6 +222,18 @@ fn resolve_with(
                 .collect()
         )
     ))
+}
+
+/// What LightLine can download for `language` (or a checker), whose
+/// extension declares `servers`, when none of them can start now: the
+/// first server with a download for this PC. None when one starts already.
+pub fn needs_download(language: &str, servers: &[String]) -> Option<super::tool_download::Release> {
+    if resolve(language, servers, find_command).is_ok() {
+        return None;
+    }
+    servers
+        .iter()
+        .find_map(|server| super::tool_download::release_for(server))
 }
 
 /// Finds `command` the way the language servers are started: a path as
@@ -267,6 +265,10 @@ mod tests {
         }
     }
 
+    fn none(_: &str) -> Option<Download> {
+        None
+    }
+
     #[test]
     fn declared_servers_map_to_their_well_known_commands() {
         assert_eq!(
@@ -279,39 +281,38 @@ mod tests {
         );
         assert_eq!(known_command("zls").unwrap().args, Vec::<String>::new());
         assert_eq!(known_command("some-new-server"), None);
-        // Each name once.
-        for (index, (name, _, _)) in KNOWN.iter().enumerate() {
-            assert!(
-                KNOWN[index + 1..].iter().all(|(other, _, _)| other != name),
-                "{name}"
-            );
-        }
     }
 
     #[test]
     fn the_first_server_found_on_path_is_used() {
         let servers = ["elixir-ls".to_string(), "next-ls".to_string()];
         let (candidate, program) =
-            resolve_with(&[], "Elixir", &servers, on_path(&["nextls"])).unwrap();
+            resolve_with(&[], "Elixir", &servers, on_path(&["nextls"]), none).unwrap();
         assert_eq!(candidate.server, "next-ls");
         assert_eq!(candidate.command.args, ["--stdio"]);
         assert_eq!(program, PathBuf::from(r"C:\bin\nextls.exe"));
-        let (candidate, _) =
-            resolve_with(&[], "Elixir", &servers, on_path(&["nextls", "elixir-ls"])).unwrap();
+        let (candidate, _) = resolve_with(
+            &[],
+            "Elixir",
+            &servers,
+            on_path(&["nextls", "elixir-ls"]),
+            none,
+        )
+        .unwrap();
         assert_eq!(candidate.server, "elixir-ls");
     }
 
     #[test]
     fn a_missing_server_says_which_commands_were_looked_for() {
         let servers = ["lua-language-server".to_string()];
-        let error = resolve_with(&[], "Lua", &servers, on_path(&[])).unwrap_err();
+        let error = resolve_with(&[], "Lua", &servers, on_path(&[]), none).unwrap_err();
         assert!(
             error.starts_with("Lua: `lua-language-server` not found on PATH"),
             "{error}"
         );
         assert!(error.contains("languageServers"), "{error}");
         let unknown = ["brand-new-ls".to_string()];
-        let error = resolve_with(&[], "Brand", &unknown, on_path(&[])).unwrap_err();
+        let error = resolve_with(&[], "Brand", &unknown, on_path(&[]), none).unwrap_err();
         assert!(error.starts_with("Brand: no command known"), "{error}");
         assert!(error.contains("`brand-new-ls`"), "{error}");
     }
@@ -333,13 +334,18 @@ mod tests {
             "TOML",
             &["taplo".to_string()],
             on_path(&["taplo-full", "taplo"]),
+            none,
         )
         .unwrap();
         assert_eq!(candidate.command.command, "taplo-full");
         // A language whose extension declares no server, by its name.
-        let (candidate, program) = resolve_with(&overrides, "Gleam", &[], |command: &str| {
-            Some(PathBuf::from(command))
-        })
+        let (candidate, program) = resolve_with(
+            &overrides,
+            "Gleam",
+            &[],
+            |command: &str| Some(PathBuf::from(command)),
+            none,
+        )
         .unwrap();
         assert_eq!(candidate.command.args, ["lsp"]);
         assert_eq!(program, PathBuf::from(r"D:\tools\gleam.exe"));
@@ -350,8 +356,52 @@ mod tests {
             ServerCommand::new("brand", &["--stdio"]),
         )];
         let (candidate, _) =
-            resolve_with(&overrides, "Brand", &unknown, on_path(&["brand"])).unwrap();
+            resolve_with(&overrides, "Brand", &unknown, on_path(&["brand"]), none).unwrap();
         assert_eq!(candidate.server, "brand-new-ls");
+    }
+
+    #[test]
+    fn a_downloaded_server_is_used_after_path_and_a_missing_one_offered() {
+        let servers = ["vscode-html-language-server".to_string()];
+        let node = PathBuf::from(r"C:\node\node.exe");
+        let script = r"C:\tools\html\bin\vscode-html-language-server";
+        let installed = |_: &str| {
+            Some(Download::Installed(
+                PathBuf::from(r"C:\node\node.exe"),
+                vec![script.to_string()],
+            ))
+        };
+        let (candidate, program) =
+            resolve_with(&[], "HTML", &servers, on_path(&[]), installed).unwrap();
+        assert_eq!(program, node);
+        assert_eq!(candidate.command.args, [script, "--stdio"]);
+        assert_eq!(
+            candidate.initialization_options,
+            Some(serde_json::json!({"provideFormatter": true}))
+        );
+        // PATH still wins.
+        let (_, program) = resolve_with(
+            &[],
+            "HTML",
+            &servers,
+            on_path(&["vscode-html-language-server"]),
+            installed,
+        )
+        .unwrap();
+        assert_eq!(
+            program,
+            PathBuf::from(r"C:\bin\vscode-html-language-server.exe")
+        );
+        let error = resolve_with(&[], "TOML", &["taplo".to_string()], on_path(&[]), |_| {
+            Some(Download::Available)
+        })
+        .unwrap_err();
+        assert!(
+            error.starts_with("TOML: `taplo` isn't installed"),
+            "{error}"
+        );
+        assert!(error.contains("Set up in Extensions"), "{error}");
+        assert!(missing_program(&error));
     }
 
     #[test]

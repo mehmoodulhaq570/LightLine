@@ -109,6 +109,20 @@ pub(super) struct ExtensionsLayout {
     pub list_top: i32,
 }
 
+/// A part of line 3 on a row whose server is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SetupPiece {
+    Kind,
+    Dot,
+    Missing,
+    Busy,
+    Link,
+}
+
+/// Line 3 of such a row: each piece's text, left edge and right limit,
+/// and where "Set up" is.
+pub(super) type SetupLine = (Vec<(String, i32, i32, SetupPiece)>, Option<RECT>);
+
 pub(super) enum ExtensionsHit {
     Button(ExtensionsButton),
     Search,
@@ -117,6 +131,8 @@ pub(super) enum ExtensionsHit {
     Action(usize),
     /// The INSTALLED header's "Update all".
     UpdateAll,
+    /// "Set up" on a row whose server is missing (server_setup.rs).
+    SetUp(usize),
     ColorTheme,
     Nothing,
 }
@@ -421,6 +437,76 @@ impl App {
 
     /// The extension row's button: Install, Uninstall, Turn Off, or the
     /// installing note, right-aligned on its third line.
+    /// Line 3 of an installed language or checker whose server is missing:
+    /// "Language · no taplo · Set up", or "Language · setting up taplo…"
+    /// while it downloads. It ends before the button the row shows under the
+    /// pointer (the widest), so it doesn't move when the pointer comes to
+    /// click "Set up". When it doesn't fit, the kind gives way, then the
+    /// program's name is cut, so "Set up" always shows. Paint and clicks
+    /// both use it.
+    pub(super) fn setup_line(&self, hdc: HDC, rect: RECT, index: usize) -> Option<SetupLine> {
+        let ext = self.extensions.get(index)?;
+        if !ext.installed || ext.installing {
+            return None;
+        }
+        let (server, command) = ext.missing_server.as_ref()?;
+        let s = |value: i32| self.scale(value);
+        let (button, _) = self.extension_action(hdc, rect, index, true);
+        let right = button.left - s(8);
+        let left = rect.left + s(EXTENSION_INDENT + 36) + s(10);
+        unsafe { SelectObject(hdc, self.small_font) };
+        let width = |text: &str| self.text_width(hdc, text);
+        let gap = s(5);
+        let kind = ext.category().label().to_string();
+        let dot = "\u{00b7}".to_string();
+        let tail = if self.tools_downloading.contains(server) {
+            vec![(format!("setting up {command}\u{2026}"), SetupPiece::Busy)]
+        } else {
+            vec![
+                (format!("no {command}"), SetupPiece::Missing),
+                (dot.clone(), SetupPiece::Dot),
+                ("Set up".to_string(), SetupPiece::Link),
+            ]
+        };
+        let mut pieces: Vec<(String, SetupPiece)> = Vec::new();
+        let tail_width: i32 = tail.iter().map(|(text, _)| width(text) + gap).sum();
+        if width(&kind) + gap + width(&dot) + gap + tail_width - gap <= right - left {
+            pieces.push((kind, SetupPiece::Kind));
+            pieces.push((dot, SetupPiece::Dot));
+        }
+        pieces.extend(tail);
+        // When it's still too wide, the program's name is cut so the link
+        // keeps its place.
+        let natural: i32 = pieces
+            .iter()
+            .map(|(text, _)| width(text) + gap)
+            .sum::<i32>()
+            - gap;
+        let squeeze = (natural - (right - left)).max(0);
+        let mut x = left;
+        let mut placed = Vec::new();
+        let mut link = None;
+        for (text, piece) in pieces {
+            let mut piece_width = width(&text);
+            if matches!(piece, SetupPiece::Missing | SetupPiece::Busy) {
+                piece_width = (piece_width - squeeze).max(s(20));
+            }
+            let piece_right = (x + piece_width).min(right);
+            if piece == SetupPiece::Link {
+                let top = rect.top + s(40);
+                link = Some(RECT {
+                    left: x - s(2),
+                    top,
+                    right: piece_right + s(2),
+                    bottom: top + s(18),
+                });
+            }
+            placed.push((text, x, piece_right, piece));
+            x += piece_width + gap;
+        }
+        Some((placed, link))
+    }
+
     pub(super) fn extension_action(
         &self,
         hdc: HDC,
@@ -499,10 +585,15 @@ impl App {
                 }
             }
             ExtensionRow::Extension(ext) => {
-                let (button, _) =
-                    self.with_ui_dc(None, |hdc| self.extension_action(hdc, rect, *ext, true));
+                let (button, link) = self.with_ui_dc(None, |hdc| {
+                    let (button, _) = self.extension_action(hdc, rect, *ext, true);
+                    let link = self.setup_line(hdc, rect, *ext).and_then(|(_, link)| link);
+                    (button, link)
+                });
                 if contains(&button, x, y) {
                     ExtensionsHit::Action(*ext)
+                } else if link.is_some_and(|link| contains(&link, x, y)) {
+                    ExtensionsHit::SetUp(*ext)
                 } else {
                     ExtensionsHit::Nothing
                 }
@@ -640,6 +731,10 @@ impl App {
             ExtensionsHit::UpdateAll => {
                 let updates = self.extension_updates(true);
                 self.update_extensions(hwnd, updates);
+            }
+            ExtensionsHit::SetUp(index) => {
+                self.set_up_extension_server(hwnd, index);
+                self.forget_extensions_hot_row(hwnd);
             }
             ExtensionsHit::ColorTheme => {
                 let layout = self.extensions_layout(self.scale(RAIL), self.sidebar_right(), None);
@@ -935,6 +1030,7 @@ impl App {
                 ext.installed = false;
                 ext.installed_version.clear();
                 ext.icon = None;
+                ext.missing_server = None;
             }
         }
         for item in scanned {
@@ -942,6 +1038,7 @@ impl App {
                 ext.installed = true;
                 ext.kind = Some(item.kind);
                 ext.icon = item.icon;
+                ext.missing_server = item.missing_server;
                 // Kept apart from the version an install would get, which
                 // the lists give.
                 ext.installed_version = item.version;
@@ -964,6 +1061,7 @@ impl App {
                 installed: true,
                 kind: Some(item.kind),
                 icon: item.icon,
+                missing_server: item.missing_server,
                 ..Extension::default()
             });
         }
@@ -1106,6 +1204,11 @@ pub(super) fn scan_installed(dir: &Path) -> Vec<ScannedExtension> {
             let manifest = lightline::extensions::zed_manifest::Manifest::load(&folder)?;
             let id = folder.file_name()?.to_string_lossy().into_owned();
             let (kind, icon) = extension_kind_and_icon(&folder);
+            // Only a language or checker has a server to set up.
+            let missing_server =
+                matches!(kind, ExtensionCategory::Language | ExtensionCategory::Tool)
+                    .then(|| super::server_setup::missing_server(&folder))
+                    .flatten();
             Some(ScannedExtension {
                 id,
                 name: manifest.name,
@@ -1113,6 +1216,7 @@ pub(super) fn scan_installed(dir: &Path) -> Vec<ScannedExtension> {
                 description: manifest.description,
                 kind,
                 icon,
+                missing_server,
             })
         })
         .collect()

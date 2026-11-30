@@ -35,12 +35,16 @@ pub(super) fn installed_tools(list: &[Tool]) -> Vec<InstalledTool> {
     list.iter()
         .map(|tool| {
             let command = language_servers::known_command(&tool.server).map(|c| c.command);
+            let release = tool_download::release_for(&tool.server);
             InstalledTool {
                 found: command
                     .as_deref()
-                    .is_some_and(|command| language_servers::find_command(command).is_some()),
+                    .is_some_and(|command| language_servers::find_command(command).is_some())
+                    || release
+                        .as_ref()
+                        .is_some_and(|release| release.launch().is_some()),
                 command,
-                downloadable: tool_download::release_for(&tool.server).is_some(),
+                downloadable: release.is_some(),
                 hint: tools::install_hint(&tool.server),
                 languages: tool.languages.len(),
             }
@@ -79,7 +83,7 @@ pub(super) fn installed_note(name: &str, list: &[InstalledTool]) -> String {
 pub(super) fn stopped_note(server: &str, message: &str) -> String {
     let command = language_servers::known_command(server).map(|command| command.command);
     match (command, tools::install_hint(server)) {
-        (Some(command), Some(hint)) if message.contains("not found on PATH") => {
+        (Some(command), Some(hint)) if language_servers::missing_program(message) => {
             format!("{server} needs `{command}` to check files: {hint}")
         }
         _ => message.to_string(),
@@ -88,36 +92,16 @@ pub(super) fn stopped_note(server: &str, message: &str) -> String {
 
 // Asks before downloading a checker's program, as for Pyright.
 fn ask_to_download(hwnd: HWND, release: &tool_download::Release) -> bool {
-    let message = format!(
-        "{server} checks your files with {command}, which isn't installed.\n\nDownload \
-         {command} {version} now? It's about {mb} MB from {site}. LightLine checks it's the \
-         exact file it expects and puts it in its own folder; nothing else on your PC changes.",
-        server = release.server,
-        command = release.command,
-        version = release.version,
-        mb = release.megabytes,
-        site = release.site,
+    let intro = format!(
+        "{} checks your files with {}, which isn't installed.",
+        release.server, release.command
     );
-    dialog::show_dialog(
+    super::server_setup::ask_to_download(
         hwnd,
         &format!("Set up {}", release.server),
-        &message,
-        dialog::DialogIcon::Question,
-        &[
-            dialog::DialogButton {
-                label: "Download",
-                id: dialog::DLG_YES,
-                is_default: true,
-                is_cancel: false,
-            },
-            dialog::DialogButton {
-                label: "Not Now",
-                id: dialog::DLG_NO,
-                is_default: false,
-                is_cancel: true,
-            },
-        ],
-    ) == dialog::DLG_YES
+        &intro,
+        release,
+    )
 }
 
 // The LSP language a tool's server runs as: registered by the server's
@@ -380,7 +364,7 @@ impl App {
         let server = language.name();
         // Its program isn't installed: offer to download it (asked once a
         // session), as Pyright is.
-        if message.contains("not found on PATH")
+        if language_servers::missing_program(&message)
             && let Some(release) = tool_download::release_for(server)
         {
             if self.tools_downloading.contains(server) {
@@ -395,7 +379,7 @@ impl App {
     }
 
     // Downloads `release` on a worker; `tool_downloaded` follows.
-    fn download_tool(&mut self, hwnd: HWND, release: tool_download::Release) {
+    pub(super) fn download_tool(&mut self, hwnd: HWND, release: tool_download::Release) {
         self.tools_downloading.insert(release.server.to_string());
         self.status = format!(
             "Downloading {} {} (about {} MB) from {}…",
@@ -406,7 +390,7 @@ impl App {
         std::thread::spawn(move || {
             let result = tool_download::download(&release);
             tx.send(WorkerMessage::ToolDownloaded(
-                release.server.to_string(),
+                release.server.clone(),
                 result,
             ));
         });
@@ -440,6 +424,8 @@ impl App {
                 self.status = format!("Couldn't get {server}'s program: {error}{hint}");
             }
         }
+        // Its row in Extensions stops offering Set up.
+        self.scan_installed_extensions();
     }
 
     /// An extension was installed or removed: every tool's server stops,

@@ -250,7 +250,7 @@ from = "zed"
 recommended = true
 kind = "language"
 name = "TOML"
-description = "Colors for .toml files; Taplo from PATH"
+description = "Colors and the Taplo language server for .toml files"
 publisher = "Max Brunsfeld"
 
 [[extension]]
@@ -266,7 +266,7 @@ id = "dockerfile"
 from = "zed"
 kind = "language"
 name = "Dockerfile"
-description = "Colors for Dockerfiles; a Docker language server from PATH"
+description = "Colors for Dockerfiles; its language server needs Node.js"
 publisher = "d1y, joshmeads"
 
 [[extension]]
@@ -274,5 +274,5 @@ id = "lua"
 from = "zed"
 kind = "language"
 name = "Lua"
-description = "Colors for .lua files; lua-language-server from PATH"
+description = "Colors and lua-language-server for .lua files"
 publisher = "Max Brunsfeld"

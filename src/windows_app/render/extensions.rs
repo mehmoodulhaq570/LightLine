@@ -1,6 +1,6 @@
 use super::super::app::{Extension, ExtensionCategory, ExtensionIcon};
 use super::super::extensions_panel::{
-    EXTENSION_INDENT, ExtensionRow, ExtensionsButton, ExtensionsHot, ExtensionsLayout,
+    EXTENSION_INDENT, ExtensionRow, ExtensionsButton, ExtensionsHot, ExtensionsLayout, SetupPiece,
 };
 use super::super::extensions_panel::{monogram, updates_label};
 use super::super::own_icons::OwnIcon;
@@ -497,39 +497,52 @@ impl App {
             blend(self.theme.muted, self.theme.text, 0.45),
             limit,
         );
-        // Line 3: publisher · kind, up to the button.
-        let publisher = if kind == ExtensionCategory::Unknown {
-            "Zed registry"
+        // Line 3: publisher · kind, up to the button. A row whose server is
+        // missing says so instead: kind · no taplo · Set up.
+        if let Some((pieces, _)) = self.setup_line(hdc, rect, index) {
+            for (text, x, right, piece) in pieces {
+                let color = match piece {
+                    SetupPiece::Kind => kind_color,
+                    SetupPiece::Dot | SetupPiece::Busy => self.theme.muted,
+                    SetupPiece::Missing => self.theme.warning,
+                    SetupPiece::Link => self.theme.blue,
+                };
+                self.label_ellipsis(hdc, &text, x, small_top(2), color, RECT { right, ..rect });
+            }
         } else {
-            ext.publisher.split(" (").next().unwrap_or(&ext.publisher)
-        };
-        let line3_limit = RECT {
-            right: action.left - s(8),
-            ..rect
-        };
-        let publisher_width = self
-            .text_width(hdc, publisher)
-            .min(line3_limit.right - text_left);
-        self.label_ellipsis(
-            hdc,
-            publisher,
-            text_left,
-            small_top(2),
-            self.theme.muted,
-            line3_limit,
-        );
-        let mut x = text_left + publisher_width + s(5);
-        if x < line3_limit.right - s(20) {
+            let publisher = if kind == ExtensionCategory::Unknown {
+                "Zed registry"
+            } else {
+                ext.publisher.split(" (").next().unwrap_or(&ext.publisher)
+            };
+            let line3_limit = RECT {
+                right: action.left - s(8),
+                ..rect
+            };
+            let publisher_width = self
+                .text_width(hdc, publisher)
+                .min(line3_limit.right - text_left);
             self.label_ellipsis(
                 hdc,
-                "\u{00b7}",
-                x,
+                publisher,
+                text_left,
                 small_top(2),
                 self.theme.muted,
                 line3_limit,
             );
-            x += self.text_width(hdc, "\u{00b7}") + s(5);
-            self.label_ellipsis(hdc, kind.label(), x, small_top(2), kind_color, line3_limit);
+            let mut x = text_left + publisher_width + s(5);
+            if x < line3_limit.right - s(20) {
+                self.label_ellipsis(
+                    hdc,
+                    "\u{00b7}",
+                    x,
+                    small_top(2),
+                    self.theme.muted,
+                    line3_limit,
+                );
+                x += self.text_width(hdc, "\u{00b7}") + s(5);
+                self.label_ellipsis(hdc, kind.label(), x, small_top(2), kind_color, line3_limit);
+            }
         }
 
         // The button.

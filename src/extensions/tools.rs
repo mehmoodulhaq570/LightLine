@@ -14,10 +14,11 @@
 //! ```
 //!
 //! Zed runs the extension's WebAssembly to download the server. LightLine
-//! doesn't run that code: it starts the server only when its command is on
-//! PATH (`language_servers::KNOWN`, or the `languageServers` setting), and
-//! downloads nothing. The installed tools are listed on a worker, never at
-//! startup.
+//! doesn't run that code: it starts the server when its command is on PATH
+//! (its recipe in `registry/servers.toml`, or the `languageServers`
+//! setting), or downloads it when the recipe allows and the user agrees
+//! (`tool_download.rs`). The installed tools are listed on a worker, never
+//! at startup.
 
 use serde::Deserialize;
 use std::collections::HashMap;
