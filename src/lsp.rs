@@ -530,6 +530,8 @@ pub struct ServerConfig {
     pub command: String,
     pub args: Vec<String>,
     pub settings: Value,
+    /// Sent as `initializationOptions` (an extension server's recipe).
+    pub initialization_options: Value,
 }
 
 struct PendingHover {
@@ -690,6 +692,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             settings: json!({"rust-analyzer": {"workspace": {"symbol": {"search": {
                 "kind": "all_symbols"
             }}}}}),
+            initialization_options: Value::Null,
         },
         Language::Python => ServerConfig {
             language,
@@ -697,6 +700,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             command: "pyright-langserver".into(),
             args: vec!["--stdio".into()],
             settings: python_settings(python_interpreter),
+            initialization_options: Value::Null,
         },
         Language::C => ServerConfig {
             language,
@@ -704,6 +708,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             command: "clangd".into(),
             args: Vec::new(),
             settings: Value::Null,
+            initialization_options: Value::Null,
         },
         Language::TypeScript => ServerConfig {
             language,
@@ -711,6 +716,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             command: "typescript-language-server".into(),
             args: vec!["--stdio".into()],
             settings: Value::Null,
+            initialization_options: Value::Null,
         },
         Language::Go => ServerConfig {
             language,
@@ -718,6 +724,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             command: "gopls".into(),
             args: Vec::new(),
             settings: Value::Null,
+            initialization_options: Value::Null,
         },
         // The command is chosen when the server starts (`extension_server`).
         Language::Extension(_) => ServerConfig {
@@ -726,6 +733,7 @@ pub fn server_config(language: Language, python_interpreter: Option<&Path>) -> S
             command: String::new(),
             args: Vec::new(),
             settings: Value::Null,
+            initialization_options: Value::Null,
         },
     }
 }
@@ -746,6 +754,7 @@ fn extension_server(config: &mut ServerConfig) -> Result<PathBuf, String> {
     config.display_name = candidate.server;
     config.command = candidate.command.command;
     config.args = candidate.command.args;
+    config.initialization_options = candidate.initialization_options.unwrap_or(Value::Null);
     Ok(program)
 }
 
@@ -1257,6 +1266,9 @@ fn run_server(
     #[cfg(windows)]
     if config.language == Language::C {
         params["initializationOptions"] = json!({"fallbackFlags": clangd_fallback_flags()});
+    }
+    if !config.initialization_options.is_null() {
+        params["initializationOptions"] = config.initialization_options.clone();
     }
     let initialize = json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":params});
     if write_packet(&mut stdin, &initialize).is_err() {

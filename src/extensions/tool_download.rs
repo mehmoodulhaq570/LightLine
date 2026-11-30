@@ -1,47 +1,91 @@
-//! Downloads a checker's program (extensions/tools.rs) when the user agrees
-//! to it, as Pyright is: typos-lsp, codebook-lsp and harper-ls are each one
-//! `.exe` in a zip on their official GitHub release page.
+//! Downloads a language server's program when the user agrees to it, as
+//! Pyright is. What to get comes from its recipe (`server_recipes.rs`):
 //!
-//! Each is pinned to one release and the SHA-256 of its zip, as GitHub
-//! lists it: a file that doesn't match is refused before it's unpacked.
-//! The program goes into `%APPDATA%\LightLine\tools\<command>-<version>\`
-//! and nothing else on the PC changes. Commands are looked up there after
-//! PATH (`language_servers::find_command`). Nothing is fetched unless the
-//! user says Download.
+//! - a zip from a GitHub release (taplo, lua-language-server, the checkers
+//!   typos-lsp, codebook-lsp and harper-ls...), checked against its pinned
+//!   SHA-256 before anything is unpacked;
+//! - an npm package (the HTML, PHP and Svelte servers...), installed with
+//!   `npm ci --ignore-scripts` from a lockfile that pins every package and
+//!   its hash, and run with Node.js.
 //!
-//! To update one, change its version, addresses and hashes below: the
-//! release's assets list each file's `sha256:` digest.
+//! Each goes into `%APPDATA%\LightLine\tools\<command>-<version>\`, npm's
+//! download cache included, so nothing else on the PC changes. Commands are
+//! looked up there after PATH (`language_servers`). Nothing is fetched
+//! unless the user says Download.
 
+use super::server_recipes::{self, Recipe};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// One pinned release of a checker's program.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A pinned download of one server's program.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
-    /// The extension's server name (`language_servers::KNOWN`).
-    pub server: &'static str,
+    /// The extension's server name (`registry/servers.toml`).
+    pub server: String,
     /// The program, without `.exe`.
-    pub command: &'static str,
-    pub version: &'static str,
+    pub command: String,
+    pub version: String,
     /// Where it comes from, for the question asked first.
-    pub site: &'static str,
-    /// The zip for this PC and its SHA-256, by CPU.
-    x64: Option<(&'static str, &'static str)>,
-    arm64: Option<(&'static str, &'static str)>,
+    pub site: String,
     /// About how big the download is, in MB, for the question.
     pub megabytes: u32,
+    source: Source,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    GitHub {
+        url: String,
+        sha256: String,
+        // The file to run, inside the zip.
+        program: String,
+        // Keep everything in the zip, not just the program.
+        whole: bool,
+    },
+    Npm {
+        package: String,
+        bin: String,
+    },
 }
 
 impl Release {
-    // The zip for this PC's CPU and its SHA-256.
-    fn asset(&self) -> Option<(&'static str, &'static str)> {
-        if cfg!(target_arch = "aarch64") {
-            self.arm64
-        } else if cfg!(target_arch = "x86_64") {
-            self.x64
-        } else {
-            None
+    fn from_recipe(recipe: &Recipe) -> Option<Self> {
+        if let Some(github) = &recipe.github {
+            let asset = github.asset()?;
+            return Some(Self {
+                server: recipe.name.clone(),
+                command: recipe.command.clone(),
+                version: github.version.clone(),
+                site: github.site.clone(),
+                megabytes: github.megabytes,
+                source: Source::GitHub {
+                    url: asset.url.clone(),
+                    sha256: asset.sha256.clone(),
+                    program: github
+                        .program
+                        .clone()
+                        .unwrap_or_else(|| format!("{}.exe", recipe.command)),
+                    whole: github.whole,
+                },
+            });
         }
+        let npm = recipe.npm.as_ref()?;
+        Some(Self {
+            server: recipe.name.clone(),
+            command: recipe.command.clone(),
+            version: npm.version.clone(),
+            site: format!("npmjs.com ({})", npm.package),
+            megabytes: npm.megabytes,
+            source: Source::Npm {
+                package: npm.package.clone(),
+                bin: npm.bin.clone(),
+            },
+        })
+    }
+
+    /// True when it runs on Node.js, which LightLine doesn't download.
+    pub fn needs_node(&self) -> bool {
+        matches!(self.source, Source::Npm { .. })
     }
 
     // `%APPDATA%\LightLine\tools\<command>-<version>`.
@@ -54,134 +98,245 @@ impl Release {
         )
     }
 
-    /// The downloaded program, if it's there.
+    // The file that runs it, inside `folder`.
+    fn program_in(&self, folder: &Path) -> PathBuf {
+        match &self.source {
+            Source::GitHub { program, whole, .. } => {
+                if *whole {
+                    folder.join(program)
+                } else {
+                    folder.join(file_name(program))
+                }
+            }
+            Source::Npm { package, bin } => folder.join("node_modules").join(package).join(bin),
+        }
+    }
+
+    /// The downloaded program (an npm server's script), if it's there.
     pub fn installed(&self) -> Option<PathBuf> {
-        let exe = self.folder()?.join(format!("{}.exe", self.command));
-        exe.is_file().then_some(exe)
+        let program = self.program_in(&self.folder()?);
+        program.is_file().then_some(program)
+    }
+
+    /// How to start the downloaded server: the program and the arguments
+    /// that go before the recipe's own. An npm server is `node <script>`,
+    /// so it needs Node.js on PATH.
+    pub fn launch(&self) -> Option<(PathBuf, Vec<String>)> {
+        let program = self.installed()?;
+        if self.needs_node() {
+            let node = crate::workflow::resolve_command("node")?;
+            Some((node, vec![program.to_string_lossy().into_owned()]))
+        } else {
+            Some((program, Vec::new()))
+        }
     }
 }
 
-const RELEASES: &[Release] = &[
-    Release {
-        server: "typos",
-        command: "typos-lsp",
-        version: "0.1.58",
-        site: "github.com/tekumara/typos-lsp",
-        x64: Some((
-            "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-x86_64-pc-windows-msvc.zip",
-            "626fc52b7f056c9b84714fecb8cc6af926a11cca5b7e17126d809d8615ccab95",
-        )),
-        arm64: Some((
-            "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-aarch64-pc-windows-msvc.zip",
-            "b9b58f2ba525afcb46520f815a806435d96d16b231ede568b95bbbd68ae95e46",
-        )),
-        megabytes: 4,
-    },
-    Release {
-        server: "codebook",
-        command: "codebook-lsp",
-        version: "0.4.0",
-        site: "github.com/blopker/codebook",
-        x64: Some((
-            "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-x86_64-pc-windows-msvc.zip",
-            "51f2c55bb266b502e57eccbb5f016989c7687f3b2d947b85ac5f9cd98fb0866c",
-        )),
-        arm64: Some((
-            "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-aarch64-pc-windows-msvc.zip",
-            "4461ec81dd18a9785fada9573b58f6d4220874cf65e49e6a85dac8f0b92bc667",
-        )),
-        megabytes: 9,
-    },
-    Release {
-        server: "harper-ls",
-        command: "harper-ls",
-        version: "3.2.0",
-        site: "github.com/Automattic/harper",
-        x64: Some((
-            "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-x86_64-pc-windows-msvc.zip",
-            "a9e370166ace4e92a592f954baa2fedf4528e6daf59e64a9973fc9f3d7d30d5e",
-        )),
-        // No Windows ARM64 build is published.
-        arm64: None,
-        megabytes: 14,
-    },
-];
+// The last part of a path in a recipe (`bin/x.exe` → `x.exe`).
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
 
-/// The pinned release of `server`'s program, when one can be downloaded for
-/// this PC.
+/// The pinned download of `server`'s program, when there is one for this
+/// PC.
 pub fn release_for(server: &str) -> Option<Release> {
-    RELEASES
-        .iter()
-        .find(|release| release.server == server && release.asset().is_some())
-        .copied()
+    Release::from_recipe(&server_recipes::recipe(server)?)
 }
 
 /// The downloaded program for `command` (`typos-lsp`), for command lookup.
+/// An npm server isn't a program of its own (see `Release::launch`).
 pub fn installed_command(command: &str) -> Option<PathBuf> {
-    let name = command
-        .strip_suffix(".exe")
-        .unwrap_or(command)
-        .to_ascii_lowercase();
-    RELEASES
-        .iter()
-        .find(|release| release.command == name)
-        .and_then(Release::installed)
+    let release = Release::from_recipe(&server_recipes::by_command(command)?)?;
+    if release.needs_node() {
+        return None;
+    }
+    release.installed()
 }
 
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// True when Node.js is on PATH, for npm servers.
+pub fn node_available() -> bool {
+    crate::workflow::resolve_command("node").is_some()
+        && crate::workflow::resolve_command("npm").is_some()
+}
 
-/// Downloads and unpacks `release`, returning the program. The zip is
-/// checked against its pinned hash before anything is unpacked. Runs on a
-/// worker.
+const MAX_BYTES: u64 = 128 * 1024 * 1024;
+// Some programs are tens of MB, and a slow connection takes minutes.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+
+/// Downloads and installs `release`, returning the program. A zip is
+/// checked against its pinned hash before anything is unpacked; an npm
+/// package is installed from its pinned lockfile. Runs on a worker.
 pub fn download(release: &Release) -> Result<PathBuf, String> {
-    let (url, sha256) = release
-        .asset()
-        .ok_or("no download for this PC's processor")?;
     let folder = release
         .folder()
         .ok_or("could not find LightLine's folder")?;
+    match &release.source {
+        Source::GitHub {
+            url,
+            sha256,
+            program,
+            whole,
+        } => {
+            let bytes = fetch(url)?;
+            let actual = crate::sha256::hex(&bytes);
+            if actual != *sha256 {
+                return Err(format!(
+                    "the download didn't match the file LightLine expects (SHA-256 {actual}), \
+                     so it wasn't used"
+                ));
+            }
+            install_zip(&bytes, &folder, program, *whole)
+        }
+        Source::Npm { package, .. } => {
+            let recipe = server_recipes::recipe(&release.server).ok_or("no recipe")?;
+            let npm = recipe.npm.as_ref().ok_or("no npm recipe")?;
+            let lockfile = server_recipes::lockfile(&release.server, npm)?;
+            let installed = install_npm(package, &npm.version, &lockfile, &folder)?;
+            let program = release.program_in(&folder);
+            if program.is_file() {
+                Ok(program)
+            } else {
+                let _ = std::fs::remove_dir_all(&installed);
+                Err(format!("{} wasn't in the package", npm.bin))
+            }
+        }
+    }
+}
+
+fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let mut response = ureq::get(url)
         .config()
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build()
         .call()
         .map_err(|error| format!("could not download it: {error}"))?;
-    let bytes = response
+    response
         .body_mut()
         .with_config()
         .limit(MAX_BYTES)
         .read_to_vec()
-        .map_err(|error| format!("could not download it: {error}"))?;
-    let actual = crate::sha256::hex(&bytes);
-    if actual != sha256 {
-        return Err(format!(
-            "the download didn't match the file LightLine expects (SHA-256 {actual}), so it \
-             wasn't used"
-        ));
-    }
-    install_zip(&bytes, &folder, release.command)
+        .map_err(|error| format!("could not download it: {error}"))
 }
 
-// Unpacks `zip` (already checked) into a staging folder beside `folder`,
-// finds `<command>.exe` in it, and moves just that into `folder`.
-fn install_zip(zip: &[u8], folder: &Path, command: &str) -> Result<PathBuf, String> {
+// A staging folder beside `folder`, empty.
+fn staging_for(folder: &Path) -> Result<PathBuf, String> {
     let parent = folder.parent().ok_or("bad tools folder")?;
+    let name = folder
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let staging = parent.join(format!(".staging-{command}-{}", std::process::id()));
+    let staging = parent.join(format!(".staging-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
+    Ok(staging)
+}
+
+// Moves a finished `staging` folder into place as `folder`.
+fn promote(staging: &Path, folder: &Path) -> Result<(), String> {
+    if folder.exists() {
+        std::fs::remove_dir_all(folder).map_err(|error| error.to_string())?;
+    }
+    std::fs::rename(staging, folder).map_err(|error| error.to_string())
+}
+
+// Unpacks `zip` (already checked) into a staging folder beside `folder`.
+// Usually only `program` is kept (found by its file name); `whole` keeps the
+// zip's files as they are, for a program that needs those beside it.
+fn install_zip(zip: &[u8], folder: &Path, program: &str, whole: bool) -> Result<PathBuf, String> {
+    let staging = staging_for(folder)?;
+    let unpacked = staging.join("unpacked");
     let result = (|| {
+        std::fs::create_dir_all(&unpacked).map_err(|error| error.to_string())?;
         let archive = staging.join("download.zip");
         std::fs::write(&archive, zip).map_err(|error| error.to_string())?;
-        unzip(&archive, &staging)?;
-        let exe = find_file(&staging, &format!("{command}.exe"), 4)
-            .ok_or_else(|| format!("{command}.exe wasn't in the download"))?;
-        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-        let target = folder.join(format!("{command}.exe"));
-        std::fs::rename(&exe, &target).map_err(|error| error.to_string())?;
-        Ok(target)
+        unzip(&archive, &unpacked)?;
+        let _ = std::fs::remove_file(&archive);
+        if whole {
+            let target = unpacked.join(program);
+            if !target.is_file() {
+                return Err(format!("{program} wasn't in the download"));
+            }
+            promote(&unpacked, folder)?;
+            return Ok(folder.join(program));
+        }
+        let name = file_name(program);
+        let exe = find_file(&unpacked, name, 4)
+            .ok_or_else(|| format!("{name} wasn't in the download"))?;
+        let keep = staging.join("keep");
+        std::fs::create_dir_all(&keep).map_err(|error| error.to_string())?;
+        std::fs::rename(&exe, keep.join(name)).map_err(|error| error.to_string())?;
+        promote(&keep, folder)?;
+        Ok(folder.join(name))
     })();
     let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+// The package.json LightLine installs a server's lockfile with; the
+// lockfiles in registry/npm were made from exactly this.
+fn package_json(package: &str, version: &str) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "name": "lightline-server",
+        "version": "1.0.0",
+        "private": true,
+        "dependencies": { package: version },
+    }))
+    .unwrap_or_default()
+}
+
+// `npm ci` of the pinned lockfile in a staging folder, then moved into
+// place as `folder`. Install scripts don't run, and npm's cache stays in
+// the staging folder and goes with it.
+fn install_npm(
+    package: &str,
+    version: &str,
+    lockfile: &str,
+    folder: &Path,
+) -> Result<PathBuf, String> {
+    let npm = crate::workflow::resolve_command("npm")
+        .ok_or("npm isn't installed (it comes with Node.js from nodejs.org)")?;
+    let staging = staging_for(folder)?;
+    let result = (|| {
+        std::fs::write(staging.join("package.json"), package_json(package, version))
+            .map_err(|error| error.to_string())?;
+        std::fs::write(staging.join("package-lock.json"), lockfile)
+            .map_err(|error| error.to_string())?;
+        let cache = staging.join(".npm-cache");
+        let mut command = std::process::Command::new(npm);
+        command
+            .args([
+                "ci",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                "--loglevel=error",
+                "--cache",
+            ])
+            .arg(&cache)
+            .current_dir(&staging);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let output = crate::jobs::output(&mut command)
+            .map_err(|error| format!("could not run npm: {error}"))?;
+        let _ = std::fs::remove_dir_all(&cache);
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr);
+            let line = error
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or("it failed");
+            return Err(format!("npm couldn't install it: {}", line.trim()));
+        }
+        promote(&staging, folder)?;
+        Ok(folder.to_path_buf())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
     result
 }
 
@@ -233,11 +388,41 @@ fn find_file(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
 /// Removes the downloaded programs of `servers` (an uninstalled
 /// extension's). A program still running is retried for a few seconds, as
 /// its server stops; runs on a worker.
-pub fn remove(servers: &[String]) {
-    for release in RELEASES
+/// The programs LightLine downloaded for `servers` (an uninstalled
+/// extension's) that are on this PC, and their total size in MB.
+pub fn downloaded(servers: &[String]) -> (Vec<Release>, u64) {
+    let releases: Vec<Release> = servers
         .iter()
-        .filter(|release| servers.iter().any(|server| server == release.server))
-    {
+        .filter_map(|server| release_for(server))
+        .filter(|release| release.installed().is_some())
+        .collect();
+    let bytes = releases
+        .iter()
+        .filter_map(Release::folder)
+        .map(|folder| folder_size(&folder))
+        .sum::<u64>();
+    (releases, bytes.div_ceil(1024 * 1024))
+}
+
+fn folder_size(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => folder_size(&entry.path()),
+            Ok(_) => entry.metadata().map(|meta| meta.len()).unwrap_or(0),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// Removes the downloaded programs of `servers` (an uninstalled
+/// extension's). A program still running is retried for a few seconds, as
+/// its server stops; runs on a worker.
+pub fn remove(servers: &[String]) {
+    for release in servers.iter().filter_map(|server| release_for(server)) {
         let Some(folder) = release.folder() else {
             continue;
         };
@@ -254,49 +439,58 @@ pub fn remove(servers: &[String]) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_release_is_pinned_to_a_hash_and_its_known_command() {
-        for release in RELEASES {
-            let command = crate::extensions::language_servers::known_command(release.server)
-                .unwrap_or_else(|| panic!("{} has no known command", release.server));
-            assert_eq!(command.command, release.command, "{}", release.server);
-            for (url, sha256) in release.x64.iter().chain(release.arm64.iter()) {
-                assert!(url.starts_with("https://github.com/"), "{url}");
-                assert!(url.contains(release.version), "{url}");
-                assert_eq!(sha256.len(), 64, "{url}");
-                assert!(
-                    sha256
-                        .bytes()
-                        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-                );
-            }
-        }
-        assert!(release_for("cspell").is_none(), "cspell needs Node.js");
-        if cfg!(target_arch = "x86_64") {
-            assert_eq!(
-                release_for("harper-ls").map(|r| r.command),
-                Some("harper-ls")
-            );
-        }
-    }
-
-    #[test]
-    fn a_zip_is_unpacked_and_only_the_program_kept() {
-        if !crate::workflow::command_available("tar") {
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!(
-            "lightline-tool-download-{}-{}",
+    fn temp_dir(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "lightline-{name}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
-        ));
-        // A zip made with tar itself: a nested program and a readme.
+        ))
+    }
+
+    #[test]
+    fn releases_come_from_the_recipes() {
+        let typos = release_for("typos").unwrap();
+        assert_eq!(typos.command, "typos-lsp");
+        assert_eq!(typos.version, "0.1.58");
+        assert!(!typos.needs_node());
+        let html = release_for("vscode-html-language-server").unwrap();
+        assert!(html.needs_node());
+        assert_eq!(
+            html.site,
+            "npmjs.com (@zed-industries/vscode-langservers-extracted)"
+        );
+        let folder = PathBuf::from(r"C:\tools\x");
+        assert_eq!(
+            html.program_in(&folder),
+            folder
+                .join("node_modules")
+                .join("@zed-industries/vscode-langservers-extracted")
+                .join("bin/vscode-html-language-server")
+        );
+        // A server LightLine can only find on PATH.
+        assert!(release_for("ruby-lsp").is_none());
+        assert!(release_for("cspell").is_none(), "cspell needs Node.js");
+        if cfg!(target_arch = "x86_64") {
+            let lua = release_for("lua-language-server").unwrap();
+            assert_eq!(
+                lua.program_in(&folder),
+                folder.join("bin/lua-language-server.exe")
+            );
+            let xml = release_for("lemminx").unwrap();
+            assert_eq!(xml.program_in(&folder), folder.join("lemminx-win32.exe"));
+        }
+    }
+
+    // A zip made with Windows' tar: a nested program, a readme and a
+    // support file.
+    fn demo_zip(dir: &Path) -> Vec<u8> {
         let source = dir.join("source");
         std::fs::create_dir_all(source.join("target/release")).unwrap();
         std::fs::write(source.join("target/release/demo-lsp.exe"), b"MZ demo").unwrap();
+        std::fs::write(source.join("target/release/support.dat"), b"data").unwrap();
         std::fs::write(source.join("README.md"), b"readme").unwrap();
         let zip = dir.join("demo.zip");
         let made = crate::jobs::output(
@@ -310,33 +504,100 @@ mod tests {
         )
         .unwrap();
         assert!(made.status.success(), "{made:?}");
+        std::fs::read(&zip).unwrap()
+    }
+
+    #[test]
+    fn a_zip_is_unpacked_and_only_the_program_kept() {
+        if !crate::workflow::command_available("tar") {
+            return;
+        }
+        let dir = temp_dir("tool-download");
+        let zip = demo_zip(&dir);
         let folder = dir.join("tools").join("demo-lsp-1.0");
-        let exe = install_zip(&std::fs::read(&zip).unwrap(), &folder, "demo-lsp").unwrap();
+        let exe = install_zip(&zip, &folder, "demo-lsp.exe", false).unwrap();
         assert_eq!(exe, folder.join("demo-lsp.exe"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"MZ demo");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
         // The staging folder is gone.
         assert_eq!(std::fs::read_dir(dir.join("tools")).unwrap().count(), 1);
-        assert!(install_zip(b"not a zip", &dir.join("tools/x-1"), "x").is_err());
+        assert!(install_zip(b"not a zip", &dir.join("tools/x-1"), "x.exe", false).is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_whole_zip_keeps_the_files_beside_its_program() {
+        if !crate::workflow::command_available("tar") {
+            return;
+        }
+        let dir = temp_dir("tool-download-whole");
+        let zip = demo_zip(&dir);
+        let folder = dir.join("tools").join("demo-lsp-2.0");
+        let exe = install_zip(&zip, &folder, "target/release/demo-lsp.exe", true).unwrap();
+        assert_eq!(exe, folder.join("target/release/demo-lsp.exe"));
+        assert!(folder.join("target/release/support.dat").is_file());
+        assert!(folder.join("README.md").is_file());
+        assert!(!folder.join("download.zip").exists());
+        // A program missing from the zip leaves nothing behind.
+        let missing = dir.join("tools").join("demo-lsp-3.0");
+        assert!(install_zip(&zip, &missing, "bin/nope.exe", true).is_err());
+        assert!(!missing.exists());
+        assert_eq!(std::fs::read_dir(dir.join("tools")).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn npm_installs_use_the_package_json_the_lockfiles_were_made_with() {
+        let json: serde_json::Value =
+            serde_json::from_str(&package_json("@scope/server", "1.2.3")).unwrap();
+        assert_eq!(json["name"], "lightline-server");
+        assert_eq!(json["dependencies"]["@scope/server"], "1.2.3");
+        // The lockfiles' root says the same.
+        let recipe = server_recipes::recipe("dockerfile-language-server").unwrap();
+        let npm = recipe.npm.unwrap();
+        let lock: serde_json::Value =
+            serde_json::from_str(&server_recipes::lockfile(&recipe.name, &npm).unwrap()).unwrap();
+        assert_eq!(lock["name"], "lightline-server");
+        assert_eq!(
+            lock["packages"][""]["dependencies"][&npm.package],
+            npm.version
+        );
     }
 
     #[test]
     #[ignore = "hits the real network; run explicitly with --ignored"]
     fn the_pinned_downloads_match_their_hashes() {
-        for release in RELEASES {
-            let Some((url, sha256)) = release.asset() else {
+        for recipe in server_recipes::all().iter() {
+            let Some(release) = Release::from_recipe(recipe) else {
                 continue;
             };
-            let bytes = ureq::get(url)
-                .call()
-                .unwrap()
-                .body_mut()
-                .with_config()
-                .limit(MAX_BYTES)
-                .read_to_vec()
-                .unwrap();
-            assert_eq!(crate::sha256::hex(&bytes), sha256, "{url}");
+            let Source::GitHub { url, sha256, .. } = &release.source else {
+                continue;
+            };
+            let bytes = fetch(url).unwrap_or_else(|error| panic!("{url}: {error}"));
+            assert_eq!(&crate::sha256::hex(&bytes), sha256, "{url}");
         }
+    }
+
+    #[test]
+    #[ignore = "hits npm's registry and needs Node.js; run explicitly with --ignored"]
+    fn every_npm_server_installs_from_its_lockfile() {
+        if !node_available() {
+            return;
+        }
+        let dir = temp_dir("npm-install");
+        for recipe in server_recipes::all().iter() {
+            let Some(npm) = &recipe.npm else {
+                continue;
+            };
+            let release = Release::from_recipe(recipe).unwrap();
+            let lockfile = server_recipes::lockfile(&recipe.name, npm).unwrap();
+            let folder = dir.join(&recipe.name);
+            install_npm(&npm.package, &npm.version, &lockfile, &folder)
+                .unwrap_or_else(|error| panic!("{}: {error}", recipe.name));
+            assert!(release.program_in(&folder).is_file(), "{}", recipe.name);
+            assert!(!folder.join(".npm-cache").exists());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

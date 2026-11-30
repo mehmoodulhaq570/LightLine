@@ -401,7 +401,25 @@ Updates download and validate a staged copy before replacing an installed extens
   - **Brackets and quotes**: the pairs it lists are closed as you type (before a space, the end of the line or one of the characters it lists, and not inside a string or comment when it says so), and are the ones matched and colored.
   - **Indentation**: Enter indents after its block openers (`{`, or `function` and `if ... then` in Lua), and typing `end` or `else` moves that line back out. Its own indent width, such as two spaces for Elixir, is used for what you type and for the indent guides.
   - **A place in the language picker**: click the language name in the status bar (or **Run: Choose the File's Language**) to color and edit a file with another name, such as `notes.txt` or a script without an extension, as one of these languages. The choice is remembered for that file; **Auto Detect** goes back to what its name says.
-  - **Its language server, when you have it.** Zed extensions download their servers with code LightLine doesn't run, so LightLine starts a server only when its command is already on your PATH. It knows the commands of about 40 servers by the name the extension gives them, including `lua-language-server`, `zls`, `taplo`, `elixir-ls`, `bash-language-server` and `yaml-language-server`. If the command isn't found, the status bar says which one it looked for; nothing is downloaded. The `languageServers` setting names the command for any other server, or for a language whose extension names none. The server then works like the built-in ones: errors as you type, completions, hover, go to definition, rename and the rest, as far as it supports them.
+  - **Its language server.** Zed extensions download their servers with code LightLine doesn't run. LightLine keeps its own recipes instead (`registry/servers.toml`): the command of about 50 servers by the name the extension gives them, and for some, a tested download. It uses a server's command from your PATH first. The `languageServers` setting names the command for any other server, or for a language whose extension names none. The server then works like the built-in ones: errors as you type, completions, hover, go to definition, rename and the rest, as far as it supports them.
+
+    **Downloading it for you.** When you install one of these languages and its server isn't on your PC, LightLine asks once, for example *Download taplo 0.10.0 now?*:
+
+    | Language | Server | From |
+    | --- | --- | --- |
+    | TOML | taplo | GitHub release |
+    | Lua | lua-language-server | GitHub release (x64 only) |
+    | XML | lemminx | GitHub release (x64 only) |
+    | Zig | zls | GitHub release |
+    | LaTeX | texlab | GitHub release |
+    | HTML | vscode-html-language-server | npm, needs Node.js |
+    | Dockerfile | docker-langserver | npm, needs Node.js |
+    | PHP | intelephense | npm, needs Node.js |
+    | SCSS | some-sass-language-server | npm, needs Node.js |
+    | Svelte | svelte-language-server | npm, needs Node.js |
+    | Prisma | prisma-language-server | npm, needs Node.js |
+
+    A GitHub download is that exact release, checked against the SHA-256 LightLine expects before it's unpacked. An npm server is installed with `npm ci --ignore-scripts` from a lockfile that pins every package and its hash, so you get exactly the versions LightLine was tested with, and no install scripts run. Either way it goes into `%APPDATA%\LightLine\tools\` (npm's download cache too), and nothing else on your PC changes. LightLine doesn't download Node.js: if an npm server needs it and it isn't installed, LightLine says so instead. **Not Now** leaves the language without its server; its row in Extensions then says *no taplo* with a **Set up** link that asks again, and the status bar says the same when a file of that language opens. Nothing is downloaded unless you choose Download.
 
 - **Checkers** are extensions whose only part is a language server that checks files of many languages: the spell checkers **typos**, **codebook**, **harper** and **cspell**. A checker runs beside a file's own language server, or on its own in a file that has none, such as `notes.txt` or a Markdown file. Its problems are underlined and listed in Problems with the language server's; errors and warnings are also written after their line, while information (how typos reports misspellings) is only underlined. `Ctrl+.` on one of its problems offers its fixes, such as correcting `recieve` to `receive`. Like a language's server, LightLine starts a checker only when its command is on your PATH and downloads nothing:
 
@@ -412,7 +430,7 @@ Updates download and validate a staged copy before replacing an installed extens
   | harper | `harper-ls --stdio` | Yes, 3.2.0 (about 14 MB; x64 only, no ARM64 build is published) | `harper-ls.exe` from github.com/Automattic/harper/releases, or `cargo install harper-ls --locked` |
   | cspell | `cspell-lsp --stdio` | No: it needs Node.js | `npm install -g @vlabo/cspell-lsp` |
 
-  **Downloading it for you.** The first time you open a file a checker checks and its program isn't installed, LightLine asks: *Download typos-lsp 0.1.58 now?* Choose **Download** and it fetches that exact release from the program's official GitHub page, checks the file against the SHA-256 LightLine expects (a different file is refused before it's unpacked), and keeps just the `.exe` in `%APPDATA%\LightLine\tools\`. Nothing else on your PC changes, and nothing is downloaded unless you choose Download. The checker then starts in your open files. Uninstalling the extension deletes the program too. **Not Now** shows where to get it instead, and isn't asked again until LightLine restarts.
+  **Downloading it for you.** The first time you open a file a checker checks and its program isn't installed, LightLine asks: *Download typos-lsp 0.1.58 now?* Choose **Download** and it fetches that exact release from the program's official GitHub page, checks the file against the SHA-256 LightLine expects (a different file is refused before it's unpacked), and keeps just the `.exe` in `%APPDATA%\LightLine\tools\`. Nothing else on your PC changes, and nothing is downloaded unless you choose Download. The checker then starts in your open files. The same works for the emmet extension's server, from npm with Node.js. Uninstalling the extension asks whether to delete the program too. **Not Now** shows where to get it instead, and isn't asked again until LightLine restarts.
 
   **Getting it yourself**, without Cargo: download the zip for your PC (x86_64 or aarch64, `windows-msvc`) from the release page, unzip it, and either put the `.exe` in a folder on your PATH, or tell LightLine where it is in `settings.json`, for example `"languageServers": {"typos": "C:\\tools\\typos-lsp.exe"}`. Then reopen the file. A program on PATH or named there is used before one LightLine downloaded.
 

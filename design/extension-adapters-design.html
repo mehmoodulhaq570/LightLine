@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extensions That Need More: Adapters First</title>
+<style>
+  :root {
+    --page: #02060f; --edge-page: #182f52; --label: #9fb0cc;
+    /* LightLine's default dark theme (theme.rs::default_dark) */
+    --title: #081122; --rail: #070d1b; --editor: #070e1d; --side: #081020;
+    --active: #111f3b; --select: #1a3065; --edge: #182f52; --field: #0c1930;
+    --text: #e2e8f0; --muted: #7e92b2; --blue: #5297ff; --sky: #38bdf8; --teal: #2dd4bf;
+    --violet: #8b5cf6; --green: #34d399; --amber: #f5b85f; --red: #f66e78; --orange: #f59150;
+    --install: #1272c4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  .page { max-width: 1100px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 44px 0 8px; }
+  h3 { font-size: 14px; color: var(--label); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; }
+  p { max-width: 900px; }
+  p.lead { color: var(--label); margin: 0 0 18px; }
+  p.note { color: var(--muted); font-size: 13px; }
+  ul { padding-left: 20px; margin: 0; max-width: 900px; }
+  li { margin: 0 0 8px; }
+  li b { color: #fff; }
+  code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; background: #0c1730; padding: 1px 5px; border-radius: 4px; }
+  pre { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; background: #0a142a; border: 1px solid var(--edge-page); border-radius: 8px; padding: 10px 14px; max-width: 900px; overflow-x: auto; color: #c9d5e8; }
+  pre .c { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge-page); vertical-align: top; }
+  th { color: var(--label); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tablewrap { overflow-x: auto; max-width: 960px; }
+  .rec { color: var(--green); font-weight: 600; }
+  .ok { color: var(--green); }
+  .gap { color: var(--amber); }
+  .status { display: inline-block; font-size: 12px; color: var(--amber); border: 1px solid #5a4520; background: #1d160a; border-radius: 4px; padding: 0 7px; margin-left: 6px; vertical-align: 3px; }
+  .bar { display: inline-block; height: 9px; border-radius: 2px; background: var(--blue); vertical-align: 1px; margin-right: 6px; }
+  .bar.amber { background: var(--amber); }
+  .bar.muted { background: #33476b; }
+
+  /* ---------- Extensions panel crops at real size (sidebar 286 px) ---------- */
+  .frames { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 12px; }
+  figure { margin: 0; }
+  figcaption { font-weight: 600; margin-bottom: 6px; }
+  figcaption span { display: block; font-weight: 400; color: var(--muted); font-size: 13px; max-width: 300px; }
+  .panel { width: 286px; height: 300px; overflow: hidden; background: var(--side); border: 1px solid var(--edge-page); border-radius: 8px; font-size: 13px; position: relative; }
+  .ph { height: 35px; display: flex; align-items: center; padding: 0 12px; font-size: 11.5px; letter-spacing: .05em; color: var(--label); }
+  .ph .ic { margin-left: auto; display: flex; gap: 12px; color: var(--muted); font-size: 13px; }
+  .search { margin: 4px 12px 0; height: 28px; border: 1px solid var(--edge); background: var(--field); border-radius: 5px; display: flex; align-items: center; padding: 0 8px; gap: 8px; color: var(--muted); }
+  .search .q { flex: 1; }
+  .div { height: 1px; background: var(--edge); margin: 8px 0 3px; }
+  .hd { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; font-size: 11.5px; font-weight: 600; color: #a9b7cd; }
+  .hd .chev { width: 12px; color: var(--muted); font-size: 10px; text-align: center; }
+  .hd .n { background: var(--edge); color: var(--text); border-radius: 8px; padding: 0 6px; font-size: 11px; font-weight: 400; min-width: 18px; text-align: center; }
+  .ext { height: 62px; position: relative; }
+  .ext .icon { position: absolute; left: 20px; top: 10px; width: 36px; height: 36px; border-radius: 7px; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: #0b1222; }
+  .ext .l1 { position: absolute; left: 66px; top: 5px; right: 10px; white-space: nowrap; overflow: hidden; display: flex; align-items: baseline; gap: 6px; }
+  .ext .l1 b { font-weight: 600; font-size: 14px; }
+  .ext .l1 .v { color: var(--muted); font-size: 11.5px; flex: none; }
+  .ext .l2 { position: absolute; left: 66px; top: 24px; right: 10px; color: #b9c5d8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ext .l3 { position: absolute; left: 66px; top: 40px; right: 30px; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ext .l3 .warn { color: var(--amber); }
+  .ext .l3 .link { color: var(--blue); }
+  .ext .tick { position: absolute; right: 14px; top: 39px; color: var(--green); font-size: 14px; }
+  .badge { flex: none; font-size: 10.5px; font-weight: 600; color: var(--blue); border: 1px solid #2b4c84; background: #0d1d3b; border-radius: 3px; padding: 0 4px; line-height: 15px; }
+  .new { outline: 1px dashed rgba(52, 211, 153, .55); outline-offset: -1px; }
+  .statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; border-top: 1px solid var(--edge); display: flex; align-items: center; padding: 0 10px; font-size: 11.5px; color: var(--label); background: var(--rail); white-space: nowrap; overflow: hidden; }
+
+  /* ---------- LightLineDialog ---------- */
+  .dlg { width: 420px; background: #0b1730; border: 1px solid #27467a; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 13px; }
+  .dlg .t { height: 34px; display: flex; align-items: center; padding: 0 14px; font-weight: 600; border-bottom: 1px solid var(--edge); }
+  .dlg .b { display: flex; gap: 12px; padding: 14px; }
+  .dlg .q { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .dlg .b p { margin: 0 0 8px; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; padding: 0 14px 14px; }
+  .dlg .btn { height: 26px; padding: 0 14px; border-radius: 4px; display: flex; align-items: center; border: 1px solid var(--edge); background: #0e1a33; }
+  .dlg .btn.def { background: var(--install); border-color: var(--install); color: #fff; }
+
+  .flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; margin: 10px 0 6px; max-width: 960px; }
+  .step { flex: 1 1 200px; border: 1px solid var(--edge-page); border-radius: 8px; padding: 10px 12px; background: #0a142a; font-size: 13px; }
+  .step b { display: block; color: #fff; margin-bottom: 4px; }
+  .step .when { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .step.later { opacity: .8; border-style: dashed; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>Extensions That Need More: Adapters First <span class="status">Approved with all recommendations 2026-11-30; step A built</span></h1>
+<p class="lead">Step 2 of the extension plan, after the list pass (#123). LightLine already uses themes, icon themes, snippet packs, checkers and language grammars from Zed's registry. This page covers the extensions that also ship compiled code (WebAssembly), what that code really does, and how LightLine can give users the same result without running it. Short version: <b>almost all of that code only finds or downloads a program and says how to start it.</b> A small table of LightLine "recipes" can do the same job, so a WASM runtime isn't needed for now.</p>
+
+<h2>What Zed's catalogue holds</h2>
+<p>From <code>api.zed.dev/extensions</code> on 2026-11-30: the 1,000 most-downloaded extensions (86.9 M downloads), grouped by what LightLine needs to use them. "Code" means the extension ships a <code>wasm_api_version</code>.</p>
+<div class="tablewrap"><table>
+  <tr><th>Group</th><th class="num">Extensions</th><th class="num">Downloads</th><th>LightLine today</th><th>Examples</th></tr>
+  <tr><td>Data only: themes, icon themes, snippets, grammars</td><td class="num">635</td><td class="num"><span class="bar" style="width:52px"></span>45.4 M</td><td class="ok">Works</td><td>Catppuccin, Material Icon Theme, SQL, Make, Git Firefly</td></tr>
+  <tr><td><b>Language + a server its code finds or downloads</b></td><td class="num">176</td><td class="num"><span class="bar amber" style="width:34px"></span>30.0 M</td><td class="gap">Colors work. The server runs only if it's already on PATH.</td><td>HTML (8.0 M), TOML, Java, Dockerfile, PHP, Vue, Ruby, XML, C#, Lua</td></tr>
+  <tr><td>Server only (checkers, linters, tools)</td><td class="num">86</td><td class="num"><span class="bar amber" style="width:6px"></span>5.4 M</td><td class="gap">Works when the server is in LightLine's table and on PATH, or one of the three LightLine downloads</td><td>Emmet, codebook, markdown-oxide, oxc, ruff, golangci-lint</td></tr>
+  <tr><td>MCP servers for an AI assistant</td><td class="num">58</td><td class="num"><span class="bar muted" style="width:4px"></span>3.1 M</td><td>Refused</td><td>Context7, GitHub, Postgres, Brave Search, Figma</td></tr>
+  <tr><td>Debug adapters (as part of a language)</td><td class="num">15</td><td class="num">in the above</td><td>Refused part</td><td>Java, PHP, Ruby, C#, Elixir, Dart, Swift</td></tr>
+  <tr><td>Other or old manifests</td><td class="num">44</td><td class="num"><span class="bar muted" style="width:3px"></span>2.9 M</td><td>Mixed</td><td>docker-compose, pylsp, csv, http</td></tr>
+</table></div>
+<p class="note">Zed's registry has about 1,580 entries; the API returns the top 1,000, which hold nearly all downloads. One extension can be in several groups (Java is a language, a server and a debug adapter); the table counts it once, under its first match.</p>
+
+<h2>What the extension code actually does</h2>
+<p>Read from the source of the most-downloaded ones (HTML, TOML, Lua, Dockerfile, and the Postgres MCP server). Each one follows the same three steps:</p>
+<div class="flow">
+  <div class="step"><b>1 · Look on PATH</b><code>worktree.which("taplo")</code>. If the program is installed, use it. LightLine already does this.</div>
+  <div class="step"><b>2 · Otherwise download it</b>Either the latest GitHub release (<code>latest_github_release</code> + <code>download_file</code>: TOML, Lua), or an npm package run with Node (<code>npm_install_package</code> + <code>node_binary_path</code>: HTML, the Postgres MCP server).</div>
+  <div class="step"><b>3 · Say how to start it</b>A command, arguments and environment, plus initialization options. These are fixed JSON (HTML: <code>{"provideFormatter": true}</code>) or the user's own settings.</div>
+</div>
+<p>None of these steps needs code from the extension. They need data: <i>which program, where to get it, how to start it.</i> That is an adapter, the same idea as LightLine's checker downloads (<code>tool_download.rs</code>), applied to more servers.</p>
+<p>What a recipe can't copy: completion and symbol labels the code formats (Lua's <code>label_for_completion</code>), options it works out at run time (Vue and Astro look for the project's TypeScript), and big setups such as Java (JDK + jdtls + Lombok). The first are cosmetic. The second fit a placeholder in the recipe (<code>${tsdk}</code>). Java stays PATH-only.</p>
+
+<h2>The plan</h2>
+<div class="flow">
+  <div class="step"><b>A · Server recipes</b> <span class="rec">now</span><br>A recipe for each popular server a language extension declares: where to download it, a pinned version and SHA-256, how to start it, its options. LightLine asks before downloading, as it does for Pyright and the checkers. <div class="when">Fills the biggest gap: 176 extensions, 30 M downloads. The 20 most used cover 65% of those downloads.</div></div>
+  <div class="step later"><b>B · MCP servers for the AI Assistant</b> later<br>The AI Assistant learns MCP (tools from an outside server). Context-server extensions get recipes the same way: an npm package, a start command, and the settings it needs (API keys go to Credential Manager). <div class="when">A separate design page after A. Optional and off unless the user adds one.</div></div>
+  <div class="step later"><b>C · Debug adapter recipes</b> later<br>The same idea for debug adapters (PHP, Ruby, Dart…), next to lldb-dap and debugpy. <div class="when">Only when someone asks. Each one needs live testing with its toolchain.</div></div>
+  <div class="step later"><b>WASM runtime</b> not planned<br>Revisit only if one of the triggers below happens.</div>
+</div>
+
+<h2>What the user sees (step A)</h2>
+<div class="frames">
+  <figure>
+    <figcaption>Today: TOML installed<span>The file is colored, but nothing else works. The status bar says the server isn't on PATH, and the user has to find taplo themselves.</span></figcaption>
+    <div class="panel">
+      <div class="ph">EXTENSIONS <span class="ic">⟳ ···</span></div>
+      <div class="search"><span>⌕</span><span class="q">toml</span></div>
+      <div class="div"></div>
+      <div class="hd"><span class="chev">▾</span>INSTALLED <span class="n">1</span></div>
+      <div class="ext"><div class="icon" style="background:#9c4221;color:#fff">T</div><div class="l1"><b>TOML</b><span class="v">1.1.0</span><span class="badge">LightLine</span></div><div class="l2">TOML support.</div><div class="l3">Zed Industries · Language</div><div class="tick">✓</div></div>
+      <div class="statusbar">TOML: `taplo` not found on PATH, so its lan…</div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption>Proposed: asked once, after install<span>When the install finishes and the server isn't on this PC, the same question as for the checkers. <b>Not Now</b> keeps today's behaviour.</span></figcaption>
+    <div class="dlg new">
+      <div class="t">Set up TOML</div>
+      <div class="b"><div class="q">?</div><div>
+        <p>TOML's language server is taplo, which isn't installed. It gives completions, errors and formatting in <code>.toml</code> files.</p>
+        <p>Download taplo 0.10.0 now? It's about 4 MB from github.com. LightLine checks it's the exact file it expects and puts it in its own folder; nothing else on your PC changes.</p>
+      </div></div>
+      <div class="btns"><div class="btn def">Download</div><div class="btn">Not Now</div></div>
+    </div>
+  </figure>
+
+  <figure>
+    <figcaption>Proposed: the row says what's missing<span>If the user said Not Now, the row's third line says the server is missing and gives a <b>Set up</b> link that asks again. Once the server runs, the line shows nothing extra, as today.</span></figcaption>
+    <div class="panel">
+      <div class="ph">EXTENSIONS <span class="ic">⟳ ···</span></div>
+      <div class="search"><span>⌕</span><span class="q">toml</span></div>
+      <div class="div"></div>
+      <div class="hd"><span class="chev">▾</span>INSTALLED <span class="n">1</span></div>
+      <div class="ext"><div class="icon" style="background:#9c4221;color:#fff">T</div><div class="l1"><b>TOML</b><span class="v">1.1.0</span><span class="badge">LightLine</span></div><div class="l2">TOML support.</div><div class="l3 new">Language · <span class="warn">no taplo</span> · <span class="link">Set up</span></div><div class="tick">✓</div></div>
+      <div class="statusbar">TOML: taplo isn't installed. Set up in Extensions</div>
+    </div>
+  </figure>
+</div>
+<p class="note">Versions and sizes are examples; the real ones come from each recipe. The question is LightLine's own dialog, the same one used for checker downloads today. For an npm server when Node isn't on PATH, the question becomes a message: <i>"HTML's language server runs on Node.js, which isn't installed. Install Node.js from nodejs.org, then press Set up."</i> LightLine doesn't download Node.</p>
+
+<h2>How a recipe looks</h2>
+<p>One entry per server, keyed by the name the extension declares in <code>[language_servers.*]</code>. It replaces the plain <code>KNOWN</code> table in <code>language_servers.rs</code> and generalizes <code>tool_download::Release</code>.</p>
+<pre><span class="c"># registry/servers.toml (built in, and refreshed with LightLine's list)</span>
+[[server]]
+name = "taplo"                       <span class="c"># as declared by the TOML extension</span>
+command = "taplo"                    <span class="c"># looked up on PATH first, as today</span>
+args = ["lsp", "stdio"]
+[server.github]                      <span class="c"># else: a pinned GitHub release</span>
+repo = "tamasfe/taplo"
+version = "0.10.0"
+x64 = { file = "taplo-windows-x86_64.zip", sha256 = "…" }
+arm64 = { file = "taplo-windows-aarch64.zip", sha256 = "…" }
+
+[[server]]
+name = "vscode-html-language-server"
+command = "vscode-html-language-server"
+args = ["--stdio"]
+initialization_options = { provideFormatter = true }
+[server.npm]                         <span class="c"># else: an npm package, run with Node</span>
+package = "vscode-langservers-extracted"
+version = "4.10.0"
+lockfile = "npm/vscode-langservers-extracted.json"   <span class="c"># every dependency pinned</span>
+bin = "bin/vscode-html-language-server"</pre>
+<ul>
+  <li><b>GitHub programs</b> install exactly like the checkers today: one zip, its SHA-256 checked before it's unpacked, into <code>%APPDATA%\LightLine\tools\&lt;command&gt;-&lt;version&gt;\</code>.</li>
+  <li><b>npm servers</b> use <code>npm ci --ignore-scripts</code> with the recipe's lockfile, in their own tools folder. The lockfile pins every package and its hash, so what's installed is exactly what was tested. No install scripts run.</li>
+  <li><b>Toolchain servers</b> (ruby-lsp, elixir-ls, dart, sourcekit-lsp, kotlin, jdtls…) keep only <code>command</code> and <code>args</code>: they come with the language, and PATH is the right answer.</li>
+  <li>The <code>languageServers</code> setting still overrides everything, as today.</li>
+</ul>
+
+<h3>First batch: the most-downloaded languages</h3>
+<div class="tablewrap"><table>
+  <tr><th>Extension</th><th>Server</th><th>Recipe</th></tr>
+  <tr><td>HTML</td><td>vscode-html-language-server</td><td>npm (vscode-langservers-extracted, which also brings CSS and JSON)</td></tr>
+  <tr><td>TOML</td><td>taplo</td><td>GitHub release</td></tr>
+  <tr><td>Dockerfile</td><td>docker-langserver</td><td>npm</td></tr>
+  <tr><td>PHP</td><td>intelephense</td><td>npm</td></tr>
+  <tr><td>Svelte</td><td>svelte-language-server</td><td>npm</td></tr>
+  <tr><td>Prisma</td><td>prisma-language-server</td><td>npm</td></tr>
+  <tr><td><s>Vue, Astro</s></td><td>their language servers</td><td>Left out when built: both need TypeScript plugins set up beside the server, not just <code>${tsdk}</code></td></tr>
+  <tr><td>XML</td><td>lemminx</td><td>GitHub release</td></tr>
+  <tr><td>Lua</td><td>lua-language-server</td><td>GitHub release</td></tr>
+  <tr><td>SCSS</td><td>some-sass-language-server</td><td>npm</td></tr>
+  <tr><td>Zig, LaTeX</td><td>zls, texlab</td><td>GitHub release</td></tr>
+  <tr><td><s>Typst</s></td><td>tinymist</td><td>Left out when built: it didn't answer LSP <code>initialize</code> in a quick check</td></tr>
+  <tr><td>Emmet (server only)</td><td>emmet-language-server</td><td>npm</td></tr>
+  <tr><td>Ruby, Elixir, Dart, Swift, Kotlin, Java, C#, Nix</td><td>toolchain servers</td><td>PATH only, as today</td></tr>
+</table></div>
+<p class="note">Each recipe is checked when it's written: the asset names and hashes on the release page, a live start against a sample file, and its entry in <code>cargo test --lib lightline_list -- --ignored</code>. A recipe that can't be checked isn't added.</p>
+
+<h2>Why not a WASM runtime now</h2>
+<ul>
+  <li><b>It wouldn't remove the downloads or Node.</b> The code exists to download servers, most of them npm packages that need Node anyway. With WASM, LightLine would still download the same programs, just with the extension deciding which, and taking the latest instead of a tested, hashed version.</li>
+  <li><b>It's a lot of surface to maintain.</b> The catalogue uses ten versions of Zed's extension API (0.0.1 to 0.7.0; 200 extensions on 0.7.0, 50 on 0.1.0). Each needs its host functions: worktree, settings, HTTP, downloads, GitHub releases, npm, processes.</li>
+  <li><b>It costs speed and size.</b> wasmtime is a large dependency (to be measured before it's ever chosen: decision rule 8). Even loaded only when needed, it adds to the exe and to build time.</li>
+  <li><b>It changes the safety story.</b> Today LightLine runs only programs it pinned and checked. Extension code calling <code>download_file</code> and <code>process:exec</code> needs a sandbox and permission design first.</li>
+</ul>
+<h3>When to revisit</h3>
+<ul>
+  <li>The recipe table grows past about 40 servers and keeping their versions and hashes current becomes real work.</li>
+  <li>A popular extension does something users need that only its code can do (more than labels or a TypeScript path).</li>
+  <li>Zed's registry starts shipping extensions whose main feature is code, not a server download.</li>
+</ul>
+
+<h2>Speed and privacy</h2>
+<table>
+  <tr><th>Measure</th><th>Effect</th></tr>
+  <tr><td>Startup, idle</td><td>None. Recipes are read the first time a language extension's server is needed, like the list is read when the panel opens. Nothing starts at launch.</td></tr>
+  <tr><td>Opening a file</td><td>Unchanged: the server starts on its own thread, as today. Looking up a recipe is one table search by name.</td></tr>
+  <tr><td>Network</td><td>Only after the user presses <b>Download</b>, or <b>Set up</b> on the row. The recipes file is refreshed together with LightLine's list, when Extensions opens.</td></tr>
+  <tr><td>Disk</td><td>Each server in its own tools folder. Uninstalling the extension asks whether to delete its server too.</td></tr>
+  <tr><td>Typing and scrolling</td><td>Not touched.</td></tr>
+</table>
+
+<h2>Work involved (step A)</h2>
+<ul>
+  <li><b>Library:</b>
+    <ul>
+      <li><code>registry/servers.toml</code> and a loader (<code>extensions/server_recipes.rs</code>), built in with <code>include_str!</code> and refreshed from <code>main</code> like the list.</li>
+      <li><code>tool_download.rs</code> reads its releases from recipes, so the three checkers move into the file too.</li>
+      <li>An npm installer: <code>npm ci --ignore-scripts</code> in a staging folder, then moved into place, inside the kill-on-close job.</li>
+      <li><code>language_servers.rs</code>: <code>KNOWN</code> becomes the recipes' <code>command</code>/<code>args</code>; initialization options and <code>${tsdk}</code> passed to <code>lsp.rs</code>.</li>
+    </ul></li>
+  <li><b>UI:</b> the question after a language install; the row's <i>no taplo · Set up</i> line and its click; the Node.js message; the uninstall question.</li>
+  <li><b>Tests:</b> recipe parsing and checks (every hash present, every name unique); a fixture zip with a wrong hash is refused; live: install TOML from the panel, download taplo, open <code>Cargo.toml</code> and get completions and errors; the same for HTML through npm.</li>
+  <li><b>Docs:</b> <code>USER_GUIDE.md</code> (language servers), <code>docs/extension_implementation_plan.md</code> (Phase 4 done this way; WASM triggers), <code>CHANGELOG.md</code>.</li>
+</ul>
+
+<h2>Decisions for you</h2>
+<div class="tablewrap"><table>
+  <tr><th>Question</th><th>Options</th><th>Recommendation</th></tr>
+  <tr><td>Adapters or WASM</td><td><b>Recipes now, WASM only on a trigger</b> · start the WASM runtime</td><td class="rec">Recipes. Same result for users on the extensions that matter, tested and hashed, with no new runtime.</td></tr>
+  <tr><td>Where recipes live</td><td><b><code>registry/servers.toml</code>, built in and refreshed with the list</b> · in Rust code, changed only by a release</td><td class="rec">The file. A server's new version or a new recipe reaches users without a release, the same way the list does. Hashes are in the same repository as the list, so trust doesn't change.</td></tr>
+  <tr><td>Pinning npm servers</td><td><b>A lockfile per recipe (<code>npm ci</code>)</b> · exact top version only, dependencies as npm picks</td><td class="rec">Lockfile. It matches the checker promise ("the exact file it expects"); the other way, a dependency could change under a tested version.</td></tr>
+  <tr><td>When to ask</td><td><b>Right after the language installs</b> · on the first file of that language</td><td class="rec">After install. The user just asked for the language, so the question makes sense then, and it doesn't interrupt editing later.</td></tr>
+  <tr><td>Node.js missing</td><td><b>Say so and link nodejs.org</b> · LightLine downloads Node</td><td class="rec">Say so. Node is a large runtime users manage themselves; LightLine bundles no toolchains.</td></tr>
+  <tr><td>First batch</td><td><b>The table above</b> (about 12 recipes) · fewer · more</td><td class="rec">The table: it covers the most-downloaded languages LightLine already installs. More come one by one, each tested.</td></tr>
+  <tr><td>Step B (MCP)</td><td><b>Own design page after A ships</b> · together with A · never</td><td class="rec">After A. It's an AI Assistant feature, opt-in, and needs its own settings and permission design.</td></tr>
+</table></div>
+</div>
+</body>
+</html>

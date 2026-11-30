@@ -8,6 +8,7 @@ pub mod installer;
 pub mod language;
 pub mod language_servers;
 pub mod lightline_list;
+pub mod server_recipes;
 pub mod snippets;
 pub mod tool_download;
 pub mod tools;

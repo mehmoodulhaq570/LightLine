@@ -1,0 +1,254 @@
+// Language servers LightLine can download for extensions
+// (registry/servers.toml, lightline::extensions::tool_download): asked once
+// after a language installs, offered again by the "Set up" link on an
+// installed extension's row in Extensions, and removed with the extension
+// when the user agrees. Nothing here runs until one of those happens.
+
+use super::*;
+use lightline::extensions::language_servers;
+use lightline::extensions::tool_download::{self, Release};
+
+/// Asks before downloading `release`. `intro` says what it is and does.
+/// When it runs on Node.js and that isn't installed, says so instead and
+/// returns false.
+pub(super) fn ask_to_download(hwnd: HWND, title: &str, intro: &str, release: &Release) -> bool {
+    if release.needs_node() && !tool_download::node_available() {
+        dialog::show_dialog(
+            hwnd,
+            title,
+            &format!(
+                "{intro}\n\nIt runs on Node.js, which isn't installed. Install Node.js from \
+                 nodejs.org, then press Set up on its row in Extensions."
+            ),
+            dialog::DialogIcon::Info,
+            &[dialog::DialogButton {
+                label: "OK",
+                id: dialog::DLG_OK,
+                is_default: true,
+                is_cancel: true,
+            }],
+        );
+        return false;
+    }
+    let how = if release.needs_node() {
+        format!(
+            "Download {command} {version} now? It's about {mb} MB of packages from {site}, and it \
+             runs with Node.js. LightLine installs exactly the versions it was tested with, \
+             without running their install scripts, in its own folder; nothing else on your PC \
+             changes.",
+            command = release.command,
+            version = release.version,
+            mb = release.megabytes,
+            site = release.site,
+        )
+    } else {
+        format!(
+            "Download {command} {version} now? It's about {mb} MB from {site}. LightLine checks \
+             it's the exact file it expects and puts it in its own folder; nothing else on your \
+             PC changes.",
+            command = release.command,
+            version = release.version,
+            mb = release.megabytes,
+            site = release.site,
+        )
+    };
+    dialog::show_dialog(
+        hwnd,
+        title,
+        &format!("{intro}\n\n{how}"),
+        dialog::DialogIcon::Question,
+        &[
+            dialog::DialogButton {
+                label: "Download",
+                id: dialog::DLG_YES,
+                is_default: true,
+                is_cancel: false,
+            },
+            dialog::DialogButton {
+                label: "Not Now",
+                id: dialog::DLG_NO,
+                is_default: false,
+                is_cancel: true,
+            },
+        ],
+    ) == dialog::DLG_YES
+}
+
+/// What the question says a language's server is.
+pub(super) fn language_intro(language: &str, release: &Release) -> String {
+    format!(
+        "{language}'s language server is {}, which isn't installed. It gives completions, \
+         problems and more in {language} files.",
+        release.command
+    )
+}
+
+/// The servers an installed extension declares, and the name its messages
+/// use: its first language's, or for a checker its server's. Reads its
+/// files, so a worker calls it, or a click.
+pub(super) fn extension_servers(folder: &Path) -> Option<(String, Vec<String>, bool)> {
+    use lightline::extensions::{language, tools};
+    let languages = language::language_configs(folder);
+    if let Some((_, config)) = languages.first() {
+        return Some((
+            config.name.clone(),
+            language::language_servers(folder),
+            false,
+        ));
+    }
+    let tools = tools::tools_of(folder);
+    let first = tools.first()?.server.clone();
+    Some((
+        first,
+        tools.into_iter().map(|tool| tool.server).collect(),
+        true,
+    ))
+}
+
+/// The server an installed extension is missing that LightLine can
+/// download, as (server, command); for its row in Extensions.
+pub(super) fn missing_server(folder: &Path) -> Option<(String, String)> {
+    let (name, servers, _) = extension_servers(folder)?;
+    language_servers::needs_download(&name, &servers)
+        .map(|release| (release.server, release.command))
+}
+
+impl App {
+    /// After a language extension installs: its server isn't on this PC
+    /// and LightLine can download it, so ask once.
+    pub(super) fn offer_language_server(&mut self, hwnd: HWND, language: &str, release: Release) {
+        if self.tools_downloading.contains(&release.server) {
+            return;
+        }
+        let intro = language_intro(language, &release);
+        if ask_to_download(hwnd, &format!("Set up {language}"), &intro, &release) {
+            self.download_language_server(hwnd, language.to_string(), release);
+        }
+    }
+
+    // Downloads `release` on a worker; `language_server_downloaded` follows.
+    fn download_language_server(&mut self, hwnd: HWND, language: String, release: Release) {
+        self.tools_downloading.insert(release.server.clone());
+        self.status = format!(
+            "Setting up {language}: downloading {} {} (about {} MB)\u{2026}",
+            release.command, release.version, release.megabytes
+        );
+        self.refresh(hwnd);
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            let result = tool_download::download(&release);
+            tx.send(WorkerMessage::ServerDownloaded {
+                server: release.server.clone(),
+                command: release.command.clone(),
+                language,
+                result,
+            });
+        });
+    }
+
+    /// A language's server finished downloading: its files get it now, or
+    /// the status bar says why not.
+    pub(super) fn language_server_downloaded(
+        &mut self,
+        hwnd: HWND,
+        server: String,
+        command: String,
+        language: String,
+        result: Result<PathBuf, String>,
+    ) {
+        self.tools_downloading.remove(&server);
+        match result {
+            Ok(_) => {
+                // Looked for again now, not after the 3 s a failed start
+                // waits.
+                self.lsp_failed_at
+                    .retain(|(language, _), _| !matches!(language, LspLanguage::Extension(_)));
+                self.status = format!("{language} is set up: {command} is its language server");
+                self.ensure_lsp(hwnd);
+            }
+            Err(error) => {
+                self.status = format!("Couldn't set up {language}'s language server: {error}");
+            }
+        }
+        self.scan_installed_extensions();
+        self.refresh(hwnd);
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// The "Set up" link on an installed extension's row: asks to download
+    /// the server it's missing, as after its install.
+    pub(super) fn set_up_extension_server(&mut self, hwnd: HWND, index: usize) {
+        let Some(id) = self.extensions.get(index).map(|ext| ext.id.clone()) else {
+            return;
+        };
+        let Some(folder) = workflow::extensions_dir().map(|dir| dir.join(&id)) else {
+            return;
+        };
+        let Some((name, servers, tool)) = extension_servers(&folder) else {
+            return;
+        };
+        let Some(release) = language_servers::needs_download(&name, &servers) else {
+            self.status = format!("{name}'s server is already set up");
+            self.scan_installed_extensions();
+            return;
+        };
+        if self.tools_downloading.contains(&release.server) {
+            return;
+        }
+        if tool {
+            let intro = format!(
+                "{} checks your files with {}, which isn't installed.",
+                release.server, release.command
+            );
+            if ask_to_download(
+                hwnd,
+                &format!("Set up {}", release.server),
+                &intro,
+                &release,
+            ) {
+                self.download_tool(hwnd, release);
+            }
+        } else {
+            self.offer_language_server(hwnd, &name, release);
+        }
+    }
+
+    /// Before an extension's files go: the programs LightLine downloaded
+    /// for its servers, if the user agrees to delete them too. Asked only
+    /// when there are some.
+    pub(super) fn ask_to_remove_servers(&self, hwnd: HWND, name: &str, servers: &[String]) -> bool {
+        let (releases, megabytes) = tool_download::downloaded(servers);
+        if releases.is_empty() {
+            return false;
+        }
+        let programs = releases
+            .iter()
+            .map(|release| release.command.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        dialog::show_dialog(
+            hwnd,
+            &format!("Remove {name}"),
+            &format!(
+                "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\nDelete it \
+                 too? Keep it if you use it elsewhere; it stays in LightLine's tools folder."
+            ),
+            dialog::DialogIcon::Question,
+            &[
+                dialog::DialogButton {
+                    label: "Delete",
+                    id: dialog::DLG_YES,
+                    is_default: true,
+                    is_cancel: false,
+                },
+                dialog::DialogButton {
+                    label: "Keep",
+                    id: dialog::DLG_NO,
+                    is_default: false,
+                    is_cancel: true,
+                },
+            ],
+        ) == dialog::DLG_YES
+    }
+}

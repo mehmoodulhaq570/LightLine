@@ -346,6 +346,23 @@ bolted onto the loader:
   hardcoded Prettier integration, per §5 below) for extensions whose Zed
   `process:exec` capability usage maps onto "run this tool, read its output"
 
+**Language servers, built 2026-11-30** (design `design/extension-adapters-design.html`):
+most Zed extensions' WASM only finds or downloads a server and returns its command,
+so LightLine keeps the same facts as data. `registry/servers.toml`
+(`extensions/server_recipes.rs`) holds a recipe per declared server name: its command
+and arguments, fixed initialization options, and optionally a pinned download, either
+a GitHub release zip with its SHA-256, or an npm package installed with
+`npm ci --ignore-scripts` from `registry/npm/<name>.json`. It replaced the `KNOWN`
+table and the checkers' release list. LightLine asks before downloading, after a
+language installs or from the row's **Set up** link. The file is built in and
+refreshed with LightLine's list. First batch: taplo, lua-language-server, lemminx,
+zls, texlab (GitHub); HTML, Dockerfile, intelephense, some-sass, Svelte, Prisma,
+emmet (npm). Left out for now: Vue and Astro (they need TypeScript plugins set up
+beside the server) and tinymist (didn't answer `initialize` in a quick check).
+
+WASM is revisited only if the recipe table passes about 40 downloadable servers and
+upkeep hurts, or a popular extension needs something only its code can do.
+
 Explicitly **not** in Phase 4: executing a Zed extension's compiled WASM directly.
 That's a distinct, later, larger effort (embedding `wasmtime` + implementing enough of
 the `zed_extension_api` host surface to run real procedural extensions) — see §6.
@@ -559,9 +576,9 @@ install language extensions you trust.
    tree on the UI thread.
 2. `injections.scm` (languages embedded in others) and `outline.scm` (which
    could feed `@` file symbols without a language server).
-3. Servers that only the extension's WASM can find or download (most Zed
-   extensions download theirs), and server settings or initialization
-   options the extension computes. Those need the WASM runtime of §6.
+3. Servers without a recipe in `registry/servers.toml` (see Phase 4), and
+   server settings or initialization options the extension computes at run
+   time. Fixed options are in the recipes.
 4. File icons for the new languages.
 5. Registry entries with a `path` (inside another repository) are still
    refused before download (`zed_registry::check_installable`). Planned as
