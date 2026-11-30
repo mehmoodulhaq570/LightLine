@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-11-26 (Asia/Karachi). The sections are in date order. **Start with "Where things stand (2026-11-26)" at the end: it has the current state and the planned next steps.**
+Updated: 2026-11-30 (Asia/Karachi). The sections are in date order. **Start with "v0.13.0 released (2026-11-30)" at the end: it has the current state and the planned next steps.**
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -746,4 +746,22 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 - #124 (language row icon fix) squash-merged as `50faade`; `main` pulled.
 - Step 2 design page written: `design/extension-adapters-design.html` (uncommitted, on `main`). Data from `api.zed.dev/extensions` (top 1,000): 635 data-only (work today); 176 language + server found by WASM (30 M downloads, the big gap); 86 server-only; 58 MCP; 15 with debug adapters. The WASM in HTML/TOML/Lua/Dockerfile/Postgres-MCP only does PATH → download (GitHub release or npm + Node) → command/args/init options.
 - Proposal: **A** server recipes (`registry/servers.toml`, pinned + SHA-256, npm via lockfile + `npm ci --ignore-scripts`, ask after the language installs, row shows "no taplo · Set up"); **B** MCP for the AI Assistant later, own page; **C** debug adapter recipes on demand; WASM only on a trigger (>40 recipes, a must-have code-only feature).
-- Waiting on the maintainer: review the page's "Decisions for you", then apply (design-apply workflow).
+- Approved with all recommendations; **step A built** on `feat/server-recipes`, PR #125.
+  - `registry/servers.toml` (50 recipes, replaces `KNOWN` and the checkers' release list) + `registry/npm/<name>.json` lockfiles; `server_recipes.rs` (built in, refreshed from `main` with the list); `tool_download.rs` (GitHub zip + SHA-256, npm ci --ignore-scripts); `windows_app/server_setup.rs` (ask after install, row "no taplo · Set up", uninstall asks to delete servers).
+  - First batch: taplo, lua-language-server, lemminx, zls, texlab; npm: HTML, Dockerfile, intelephense, some-sass, Svelte, Prisma, emmet. Left out: Vue, Astro (need TS plugins), tinymist (no initialize reply).
+  - Tested: fmt, clippy, full tests; npm lockfile install test; zips hashed by hand (the ignored GitHub hash test didn't finish on this slow network); live hidden-window check of ask/Not Now/Set up/HTML install/uninstall.
+- Merged as #125 (`6958d4f`), CI green x64 + ARM64; full tests pass on `main`.
+- **Decision (maintainer, 2026-11-30): mature the project before new features.** MCP (step B), debug adapter recipes (C) and WASM wait.
+
+## v0.13.0 released (2026-11-30)
+
+- Speed against the published v0.12.0 exe (`scratchpad/live/perf.py` of session `73cb2c85…`: hidden window, 3 alternating runs, 200 keys at the end of v0.12.0's `workflow.rs` with rust-analyzer, idle via `\Thread(lightline*)\Context Switches/sec` 15 s after the last key + WM_KILLFOCUS): typing 6.0 M vs 5.9 M cycles/key, start 0.055 s vs 0.051 s (76 M vs 75 M cycles), idle 0 for both. psutil's process context-switch count goes negative when threads exit; use the per-thread counter.
+- Notes PR #126 (`4d010ff`); Release run 46415145665 passed (x64, ARM64, publish); Scoop commit `38fe3b7` pulled. Published `lightline.exe` hash checked; hidden smoke run: start 0.064 s, 6.7 M cycles/key, idle 0.
+- **Next, the maintainer's order:** (3) go through built features for rough edges in daily use (error messages, empty states, edge cases in the extension flows) and fix them; (4) fix what users report after the release.
+
+## Rough-edges pass 1: extension flows (2026-11-30, branch `fix/extension-flow-messages`, uncommitted)
+
+- Found live (hidden window, release v0.13.0): failures only in the status bar for 5 s, cut off, with URL + commit and no reason; "git was not found on PATH"; offline search said "No extensions match"; a deleted/private repo makes git call the credential manager (GitHub sign-in window); server-only extensions with an unknown server (Discord Presence) installed as checkers and errored on every file in ~250 languages. Fine: double-click Install, theme install, uninstalling the theme in use.
+- Fixed: `Extension::failed` shown in red on the row (lines 2-3, `split_to_fit`), button **Retry** (not for `UNSUPPORTED`); set for install, update, uninstall, server and checker downloads. `installer::git` captures stderr → `git_reason`; runs with `-c credential.helper=`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`. `extensions::network_reason`/`site` for ureq errors. `installer::NO_GIT`. `App::zed_registry_failed` → offline note, typing retries. `language_servers::knows_server` gates checker-only extensions. "Resolving X from the Zed registry" → "Installing X".
+- Tested: fmt, clippy, full tests; live with a dead proxy (offline), PATH without git, Discord Presence; git trace shows no credential-manager call. Driver `ext_live.py` (session scratchpad, `--env K=V`).
+- Not tested live: Update failure and GitHub rate limit (same code path). Next areas for the pass: not started.

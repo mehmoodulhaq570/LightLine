@@ -129,6 +129,7 @@ impl App {
     // Downloads `release` on a worker; `language_server_downloaded` follows.
     fn download_language_server(&mut self, hwnd: HWND, language: String, release: Release) {
         self.tools_downloading.insert(release.server.clone());
+        self.set_server_failure(&release.server, None);
         self.status = format!(
             "Setting up {language}: downloading {} {} (about {} MB)\u{2026}",
             release.command, release.version, release.megabytes
@@ -169,11 +170,29 @@ impl App {
             }
             Err(error) => {
                 self.status = format!("Couldn't set up {language}'s language server: {error}");
+                self.set_server_failure(
+                    &server,
+                    Some(format!("couldn't set up {command}: {error}")),
+                );
             }
         }
         self.scan_installed_extensions();
         self.refresh(hwnd);
         unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// Shows or clears why setting up `server` failed, on the rows of the
+    /// extensions that miss it.
+    pub(super) fn set_server_failure(&mut self, server: &str, failure: Option<String>) {
+        for ext in &mut self.extensions {
+            if ext
+                .missing_server
+                .as_ref()
+                .is_some_and(|(missing, _)| missing == server)
+            {
+                ext.failed = failure.clone();
+            }
+        }
     }
 
     /// The "Set up" link on an installed extension's row: asks to download

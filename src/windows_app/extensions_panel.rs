@@ -276,6 +276,14 @@ impl App {
                     rows.push(ExtensionRow::Note(
                         "Searching the Zed registry\u{2026}".into(),
                     ));
+                } else if self.zed_registry_failed && matches.is_empty() {
+                    // Typing in the box asks for it again.
+                    rows.push(ExtensionRow::Note(
+                        "Couldn't reach the Zed registry.".into(),
+                    ));
+                    rows.push(ExtensionRow::Note(
+                        "Search again once you're online.".into(),
+                    ));
                 } else if matches.is_empty() {
                     rows.push(ExtensionRow::Note(format!(
                         "No extensions match \"{}\"",
@@ -523,6 +531,13 @@ impl App {
             } else {
                 "Installing\u{2026}"
             }
+        } else if !ext.installed
+            && ext
+                .failed
+                .as_deref()
+                .is_some_and(|failed| !failed.starts_with(super::app::UNSUPPORTED))
+        {
+            "Retry"
         } else if !ext.installed {
             "Install"
         } else if ext.has_update() {
@@ -893,6 +908,13 @@ impl App {
                 format!("{name} is in use. Restart LightLine, then update {name}")
             }
             Err(error) => format!("Could not update {name}: {error}"),
+        };
+        ext.failed = match result {
+            Ok(_) => None,
+            Err(error) if language && held_by_windows(error) => {
+                Some("in use: restart LightLine, then update it".into())
+            }
+            Err(error) => Some(format!("update failed: {error}")),
         };
         if let Ok(kind) = result {
             self.forget_snippets();
@@ -1333,7 +1355,7 @@ fn update_batch_status(batch: &ExtensionUpdateBatch) -> String {
 
 // Whether `error` is Windows refusing to move a folder because a file in
 // it is open (access denied, or a sharing violation).
-fn held_by_windows(error: &str) -> bool {
+pub(super) fn held_by_windows(error: &str) -> bool {
     error.contains("(os error 5)") || error.contains("(os error 32)")
 }
 

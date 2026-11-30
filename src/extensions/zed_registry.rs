@@ -119,7 +119,7 @@ fn fetch(url: &str) -> Result<String, String> {
         .http_status_as_error(false)
         .build()
         .call()
-        .map_err(|error| format!("could not reach {url}: {error}"))?;
+        .map_err(|error| super::network_reason(&error, url))?;
     let status = response.status().as_u16();
     if status != 200 {
         let header = |name: &str| {
@@ -138,14 +138,14 @@ fn fetch(url: &str) -> Result<String, String> {
             header("x-ratelimit-reset").as_deref(),
             now,
         )
-        .unwrap_or_else(|| format!("could not reach {url}: it answered {status}")));
+        .unwrap_or_else(|| format!("{} answered {status}", super::site(url))));
     }
     response
         .body_mut()
         .with_config()
         .limit(16 * 1024 * 1024)
         .read_to_string()
-        .map_err(|error| format!("could not read the response from {url}: {error}"))
+        .map_err(|error| super::network_reason(&error, url))
 }
 
 // What to say when GitHub refuses because this network's hourly allowance

@@ -326,6 +326,10 @@ impl ExtensionCategory {
     }
 }
 
+/// How an install of an extension LightLine can't use fails; trying it
+/// again won't help, so its row doesn't offer Retry.
+pub(super) const UNSUPPORTED: &str = "isn't supported yet";
+
 // Owned strings: entries come from LightLine's extension list and the live
 // Zed registry at runtime.
 #[derive(Clone, Debug, Default)]
@@ -360,6 +364,9 @@ pub(super) struct Extension {
     // that LightLine can download: (server, command). Its row offers Set
     // up (server_setup.rs).
     pub(super) missing_server: Option<(String, String)>,
+    // Why its last install, update, removal or server setup failed, shown
+    // on its row until the next try.
+    pub(super) failed: Option<String>,
 }
 
 /// Update All while it runs: the updates start together and the installer
@@ -1301,6 +1308,8 @@ pub(super) struct App {
     pub(super) extensions_search_active: bool,
     pub(super) zed_registry_loaded: bool,
     pub(super) zed_registry_loading: bool,
+    // The last attempt to download Zed's registry failed.
+    pub(super) zed_registry_failed: bool,
     // Update All in progress: the ids still updating, how many it started
     // with, and the ones that failed with why.
     pub(super) extension_update_batch: Option<ExtensionUpdateBatch>,
@@ -1937,6 +1946,7 @@ impl App {
             extension_updates_report: None,
             extension_scan_pending: false,
             zed_registry_loading: false,
+            zed_registry_failed: false,
             extensions_scanned: false,
             debug: None,
             debug_event_tx: debug_tx,
@@ -1991,6 +2001,7 @@ impl App {
     /// skips copies from the last 10 minutes.
     pub(super) fn load_extension_lists(&mut self, fresh: bool) {
         self.zed_registry_loading = true;
+        self.zed_registry_failed = false;
         self.extension_lists_pending = 2;
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
@@ -2049,11 +2060,19 @@ impl App {
                 if let Err(error) = &removed
                     && lightline::extensions::installer::is_installed(&registry_id)
                 {
-                    self.status = format!("Could not remove {name}: {error}");
+                    let reason = if super::extensions_panel::held_by_windows(error) {
+                        "some of its files are in use. Restart LightLine, then uninstall it"
+                            .to_string()
+                    } else {
+                        error.clone()
+                    };
+                    self.status = format!("Could not remove {name}: {reason}");
+                    self.extensions[idx].failed = Some(reason);
                     self.refresh(hwnd);
                     return;
                 }
                 self.extensions[idx].installed = false;
+                self.extensions[idx].failed = None;
                 self.extensions[idx].installed_version.clear();
                 self.extensions[idx].icon = None;
                 self.extensions[idx].missing_server = None;
@@ -2108,15 +2127,14 @@ impl App {
             return;
         }
         ext.installing = true;
+        ext.failed = None;
         let registry_id = ext.id.clone();
         let name = ext.name.clone();
         let pinned = ext.repository.clone();
         let status = if ext.installed {
             format!("Updating {name} to {}...", ext.version)
-        } else if pinned.is_some() {
-            format!("Installing {name}...")
         } else {
-            format!("Resolving {name} from the Zed registry...")
+            format!("Installing {name}...")
         };
         self.status = status;
         {
@@ -2130,66 +2148,71 @@ impl App {
                     None => lightline::extensions::zed_registry::resolve(&registry_id)
                         .map(|resolved| (resolved.git_url, resolved.commit, resolved.path)),
                 };
-                let outcome = source.and_then(
-                    |(git_url, commit, folder)| {
-                        let dir = lightline::extensions::installer::install(
-                            &registry_id,
-                            &git_url,
-                            &commit,
-                            folder.as_deref(),
-                        )?;
-                        if lightline::extensions::language::is_language_extension(&dir) {
-                            // Already validated before it was moved into place.
-                            let names: Vec<String> = lightline::extensions::language::language_configs(&dir)
+                let outcome = source.and_then(|(git_url, commit, folder)| {
+                    let dir = lightline::extensions::installer::install(
+                        &registry_id,
+                        &git_url,
+                        &commit,
+                        folder.as_deref(),
+                    )?;
+                    if lightline::extensions::language::is_language_extension(&dir) {
+                        // Already validated before it was moved into place.
+                        let names: Vec<String> =
+                            lightline::extensions::language::language_configs(&dir)
                                 .into_iter()
                                 .map(|(_, config)| config.name)
                                 .collect();
-                            let servers = lightline::extensions::language::language_servers(&dir);
-                            let setup = names.first().and_then(|name| {
-                                lightline::extensions::language_servers::needs_download(
-                                    name, &servers,
-                                )
-                            });
-                            return Ok(ExtensionInstallKind::Languages {
-                                names,
-                                servers,
-                                setup,
-                            });
-                        }
-                        if lightline::extensions::zed_manifest::is_icon_theme(&dir) {
-                            return Ok(ExtensionInstallKind::IconTheme);
-                        }
-                        if lightline::extensions::zed_manifest::is_color_theme(&dir) {
-                            let Some(zed_theme) = lightline::color_theme::ZedColorTheme::load(&dir)
-                            else {
-                                return Err("its theme file could not be parsed".to_string());
-                            };
-                            return Ok(ExtensionInstallKind::ColorTheme(zed_theme.name));
-                        }
-                        if lightline::extensions::snippets::is_snippet_pack(&dir) {
-                            use lightline::extensions::snippets;
-                            return Ok(ExtensionInstallKind::Snippets {
-                                count: snippets::validate(&dir)?,
-                                languages: snippets::pack_languages(&dir),
-                            });
-                        }
-                        let tools = lightline::extensions::tools::tools_of(&dir);
-                        if !tools.is_empty() {
-                            return Ok(ExtensionInstallKind::Tools(
-                                super::language_tools::installed_tools(&tools),
-                            ));
-                        }
-                        // Not something LightLine can actually use yet
-                        // (needs WASM execution) -- don't leave a dead,
-                        // silently-half-installed entry behind.
+                        let servers = lightline::extensions::language::language_servers(&dir);
+                        let setup = names.first().and_then(|name| {
+                            lightline::extensions::language_servers::needs_download(name, &servers)
+                        });
+                        return Ok(ExtensionInstallKind::Languages {
+                            names,
+                            servers,
+                            setup,
+                        });
+                    }
+                    if lightline::extensions::zed_manifest::is_icon_theme(&dir) {
+                        return Ok(ExtensionInstallKind::IconTheme);
+                    }
+                    if lightline::extensions::zed_manifest::is_color_theme(&dir) {
+                        let Some(zed_theme) = lightline::color_theme::ZedColorTheme::load(&dir)
+                        else {
+                            return Err("its theme file could not be parsed".to_string());
+                        };
+                        return Ok(ExtensionInstallKind::ColorTheme(zed_theme.name));
+                    }
+                    if lightline::extensions::snippets::is_snippet_pack(&dir) {
+                        use lightline::extensions::snippets;
+                        return Ok(ExtensionInstallKind::Snippets {
+                            count: snippets::validate(&dir)?,
+                            languages: snippets::pack_languages(&dir),
+                        });
+                    }
+                    let tools = lightline::extensions::tools::tools_of(&dir);
+                    // A server LightLine can't start would only fail on
+                    // every file it claims.
+                    let known = tools.iter().any(|tool| {
+                        lightline::extensions::language_servers::knows_server(&tool.server)
+                    });
+                    if !tools.is_empty() && !known {
                         let _ = lightline::extensions::installer::uninstall(&registry_id);
-                        Err(
-                            "isn't supported yet (LightLine can use themes, snippets and languages with \
-                             a Tree-sitter grammar right now)"
-                                .to_string(),
-                        )
-                    },
-                );
+                        return Err(format!("{UNSUPPORTED}: LightLine can't start its program"));
+                    }
+                    if !tools.is_empty() {
+                        return Ok(ExtensionInstallKind::Tools(
+                            super::language_tools::installed_tools(&tools),
+                        ));
+                    }
+                    // Not something LightLine can actually use yet
+                    // (needs WASM execution) -- don't leave a dead,
+                    // silently-half-installed entry behind.
+                    let _ = lightline::extensions::installer::uninstall(&registry_id);
+                    Err(format!(
+                        "{UNSUPPORTED}: LightLine can use themes, snippets, checkers and \
+                         Tree-sitter languages"
+                    ))
+                });
                 tx.send(WorkerMessage::ZedExtensionInstalled(worker_id, outcome));
             });
             self.refresh(hwnd);

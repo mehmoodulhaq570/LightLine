@@ -154,7 +154,7 @@ pub(crate) fn install_in(
     }
     let target = dir.join(id);
     if !crate::workflow::command_available("git") {
-        return Err("git was not found on PATH".into());
+        return Err(NO_GIT.into());
     }
     std::fs::create_dir_all(dir).map_err(|error| format!("could not create {dir:?}: {error}"))?;
     let mut lock_options = std::fs::OpenOptions::new();
@@ -222,23 +222,89 @@ pub(crate) fn install_in(
     result
 }
 
+/// What an install says when git isn't installed.
+pub const NO_GIT: &str = "needs Git. Get it from git-scm.com, then restart LightLine";
+
 // Runs git with `args`, without a console window, inside the job that ends
-// with LightLine.
-fn git(args: &[&std::ffi::OsStr], failure: impl FnOnce() -> String) -> Result<(), String> {
+// with LightLine. A failure is git's reason in plain words (`git_reason`),
+// for a download from `git_url`.
+//
+// git never asks for a sign-in: a repository that was deleted or made
+// private answers like one that needs a password, and the Windows
+// credential manager would open a GitHub sign-in window for it.
+fn git(args: &[&std::ffi::OsStr], git_url: &str) -> Result<(), String> {
     let mut command = Command::new("git");
-    command.args(args);
+    command
+        .args(["-c", "credential.helper="])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .stdin(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let status =
-        crate::jobs::status(&mut command).map_err(|error| format!("could not run git: {error}"))?;
-    if status.success() {
+    let output =
+        crate::jobs::output(&mut command).map_err(|error| format!("could not run git: {error}"))?;
+    if output.status.success() {
         Ok(())
     } else {
-        Err(failure())
+        Err(git_reason(
+            &String::from_utf8_lossy(&output.stderr),
+            git_url,
+        ))
     }
+}
+
+/// Why git failed, from what it wrote to stderr: the common causes in
+/// words a user can act on, else the last thing git said.
+pub(crate) fn git_reason(stderr: &str, git_url: &str) -> String {
+    let lower = stderr.to_lowercase();
+    let says = |phrases: &[&str]| phrases.iter().any(|phrase| lower.contains(phrase));
+    if says(&[
+        "could not resolve host",
+        "could not resolve proxy",
+        "failed to connect",
+        "could not connect",
+        "couldn't connect",
+        "connection timed out",
+        "connection refused",
+        "network is unreachable",
+        "proxy connect aborted",
+    ]) {
+        return format!(
+            "no internet connection, or {} can't be reached",
+            super::site(git_url)
+        );
+    }
+    if says(&[
+        "repository not found",
+        "could not read username",
+        "could not read password",
+        "authentication failed",
+        "terminal prompts disabled",
+    ]) {
+        return "its repository is gone or private".into();
+    }
+    if says(&[
+        "not our ref",
+        "couldn't find remote ref",
+        "unadvertised object",
+        "no such remote ref",
+    ]) {
+        return "the version it pins is no longer in its repository".into();
+    }
+    stderr
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .map(|line| {
+            line.trim_start_matches("fatal: ")
+                .trim_start_matches("error: ")
+                .to_string()
+        })
+        .unwrap_or_else(|| "git couldn't download it".into())
 }
 
 // Only `folder` of `git_url` at `commit`, checked out under `root`: a
@@ -247,7 +313,6 @@ fn git(args: &[&std::ffi::OsStr], failure: impl FnOnce() -> String) -> Result<()
 // partial-clone settings are written directly rather than through `git
 // sparse-checkout`, whose options changed between git versions.
 fn fetch_folder(root: &Path, git_url: &str, commit: &str, folder: &str) -> Result<(), String> {
-    let failed = || format!("could not download {folder} of {git_url} at {commit}");
     let at = root.as_os_str();
     let config = |key: &str, value: &str| {
         git(
@@ -258,10 +323,10 @@ fn fetch_folder(root: &Path, git_url: &str, commit: &str, folder: &str) -> Resul
                 key.as_ref(),
                 value.as_ref(),
             ],
-            failed,
+            git_url,
         )
     };
-    git(&["init".as_ref(), "-q".as_ref(), at], failed)?;
+    git(&["init".as_ref(), "-q".as_ref(), at], git_url)?;
     config("remote.origin.url", git_url)?;
     config("remote.origin.promisor", "true")?;
     config("remote.origin.partialclonefilter", "blob:none")?;
@@ -283,7 +348,7 @@ fn fetch_folder(root: &Path, git_url: &str, commit: &str, folder: &str) -> Resul
             "origin".as_ref(),
             commit.as_ref(),
         ],
-        failed,
+        git_url,
     )?;
     git(
         &[
@@ -295,16 +360,14 @@ fn fetch_folder(root: &Path, git_url: &str, commit: &str, folder: &str) -> Resul
             "-q".as_ref(),
             "FETCH_HEAD".as_ref(),
         ],
-        failed,
+        git_url,
     )
 }
 
 // Exactly `commit` of `git_url` into `folder`, with no other history: the
 // version the registry pins, whatever the repository's branches say now.
 fn fetch_commit(folder: &Path, git_url: &str, commit: &str) -> Result<(), String> {
-    let git = |args: &[&std::ffi::OsStr]| {
-        git(args, || format!("could not download {git_url} at {commit}"))
-    };
+    let git = |args: &[&std::ffi::OsStr]| git(args, git_url);
     let folder = folder.as_os_str();
     git(&["init".as_ref(), "-q".as_ref(), folder])?;
     git(&[
@@ -370,6 +433,38 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         dir
     }
+    #[test]
+    fn git_failures_are_said_in_plain_words() {
+        let url = "https://github.com/mehmoodulhaq570/lightline-extensions";
+        // Offline, through a proxy that isn't there, and without DNS.
+        let offline = "fatal: unable to access 'https://github.com/x/y/': Failed to connect to \
+                       127.0.0.1 port 9 after 2045 ms: Could not connect to server\n";
+        let no_dns = "fatal: unable to access 'https://github.com/x/y/': Could not resolve host: \
+                      github.com\n";
+        for stderr in [offline, no_dns] {
+            assert_eq!(
+                git_reason(stderr, url),
+                "no internet connection, or GitHub can't be reached"
+            );
+        }
+        // A deleted repository, with sign-in prompts off.
+        let gone = "fatal: Cannot prompt because user interactivity has been disabled.\n\
+                    fatal: could not read Username for 'https://github.com': terminal prompts \
+                    disabled\n";
+        assert_eq!(git_reason(gone, url), "its repository is gone or private");
+        let moved = "fatal: remote error: upload-pack: not our ref 0123abcd\n";
+        assert_eq!(
+            git_reason(moved, url),
+            "the version it pins is no longer in its repository"
+        );
+        // Anything else: git's last line, without "fatal: ".
+        assert_eq!(
+            git_reason("warning: x\nfatal: disk full\n\n", url),
+            "disk full"
+        );
+        assert_eq!(git_reason("", url), "git couldn't download it");
+    }
+
     #[test]
     fn ids_cannot_escape_or_alias_windows_device_paths() {
         for id in [
