@@ -1102,6 +1102,8 @@ pub(super) struct App {
     pub(super) terminal_active: usize,
     pub(super) terminal_counter: usize,
     pub(super) run_session: Option<SessionId>,
+    // The run that is a Push, Pull or Fetch: Source Control refreshes when it ends.
+    pub(super) git_run: Option<SessionId>,
     // What Output says is running ("main.rs", "git push"), while it runs.
     pub(super) run_label: Option<String>,
     // The bottom panel's height before Maximize, to go back to.
@@ -1148,6 +1150,13 @@ pub(super) struct App {
     pub(super) git_ahead: usize,
     pub(super) git_behind: usize,
     pub(super) git_conflicted: bool,
+    // Why the Source Control panel has no repository to show (git.rs).
+    pub(super) git_absent: Option<git::GitAbsent>,
+    // The repository's remotes, the branch's upstream, and whether HEAD is
+    // detached: what the branch row says and what Push runs.
+    pub(super) git_remotes: Vec<String>,
+    pub(super) git_upstream: Option<String>,
+    pub(super) git_detached: bool,
     pub(super) git_staged_collapsed: bool,
     pub(super) git_changes_collapsed: bool,
     pub(super) git_history_collapsed: bool,
@@ -1801,6 +1810,7 @@ impl App {
             terminal_active: 0,
             terminal_counter: 0,
             run_session: None,
+            git_run: None,
             run_label: None,
             terminal_restore_height: None,
             terminal_symbol_font: None,
@@ -1832,6 +1842,10 @@ impl App {
             git_ahead: 0,
             git_behind: 0,
             git_conflicted: false,
+            git_absent: None,
+            git_remotes: Vec::new(),
+            git_upstream: None,
+            git_detached: false,
             git_staged_collapsed: false,
             git_changes_collapsed: false,
             git_history_collapsed: false,

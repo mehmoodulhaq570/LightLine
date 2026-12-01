@@ -420,6 +420,8 @@ pub struct RepoState {
     pub history: Vec<CommitEntry>,
     /// The absolute Git directory (`.git`, or a worktree's own directory).
     pub git_dir: Option<PathBuf>,
+    /// The repository's remotes by name (`origin`...); empty when it has none.
+    pub remotes: Vec<String>,
 }
 
 impl RepoState {
@@ -1189,12 +1191,39 @@ fn git_failure(output: &std::process::Output) -> String {
     if trimmed.is_empty() {
         return format!("Git failed ({}).", output.status);
     }
-    if trimmed.contains("not a git repository") {
-        return "This workspace is not inside a Git repository.".into();
+    git_reason(trimmed)
+}
+
+/// Git's error text in a few plain words where the cause is common, else
+/// its first lines without the blank and decoration ones.
+fn git_reason(text: &str) -> String {
+    if text.contains("not a git repository") {
+        return "This folder isn't a Git repository.".into();
+    }
+    if text.contains("Author identity unknown") || text.contains("Please tell me who you are") {
+        return "Git doesn't know your name and email yet, and puts them in every commit. \
+                Set them once in a terminal: git config --global user.name \"Your Name\" \
+                and git config --global user.email \"you@example.com\". Then commit again."
+            .into();
+    }
+    if text.contains("unmerged files") || text.contains("unresolved conflict") {
+        return "Some files still have merge conflicts. Resolve them, stage the files, then \
+                commit."
+            .into();
     }
     // A rejected commit or a conflicted merge spreads the reason over several
     // lines; keep enough of them to act on without flooding the status bar.
-    trimmed.lines().take(4).collect::<Vec<_>>().join(" / ")
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("***"))
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// Makes `root` a Git repository (`git init`).
+pub fn init_repository(root: &Path) -> Result<(), String> {
+    git_output(root, &["init"]).map(|_| ())
 }
 
 /// Top level of the repository containing `path`. Opening a subfolder of a
@@ -1225,6 +1254,9 @@ pub fn repo_state(root: &Path) -> Result<RepoState, String> {
     state.git_dir = git_output(root, &["rev-parse", "--absolute-git-dir"])
         .ok()
         .and_then(|text| text.lines().next().map(PathBuf::from));
+    state.remotes = git_output(root, &["remote"])
+        .map(|text| text.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
     Ok(state)
 }
 
@@ -1290,11 +1322,12 @@ pub fn parse_porcelain_v2(text: &str) -> RepoState {
             continue;
         }
         // Each entry lists its fixed fields first, so the path is whatever is
-        // left after them and may itself contain spaces.
+        // left after them and may itself contain spaces. An unmerged entry
+        // has four modes and three hashes: `u XY sub m1 m2 m3 mW h1 h2 h3 path`.
         let path_index = match kind {
             '1' => 8,
             '2' => 9,
-            'u' => 12,
+            'u' => 10,
             _ => continue,
         };
         let Some(status) = record.get(2..4) else {
@@ -1382,6 +1415,13 @@ pub fn remote_command(action: RemoteAction) -> &'static str {
         RemoteAction::Pull => "git pull --ff-only",
         RemoteAction::Fetch => "git fetch --all",
     }
+}
+
+/// Pushes a branch that has no upstream yet and makes `remote` its upstream,
+/// as a PowerShell line (names quoted, since a branch may hold any of `&;$`).
+pub fn publish_command(remote: &str, branch: &str) -> String {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    format!("git push -u {} {}", quote(remote), quote(branch))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2684,7 +2724,7 @@ mod tests {
                     2 R. N... 100644 100644 100644 cccc dddd R100 lib/new.rs\0lib/old.rs\0\
                     1 A. N... 000000 100644 100644 0000 eeee added.rs\0\
                     1 M. N... 100644 100644 100644 ffff 0000 staged.rs\0\
-                    u UU N... 100644 100644 100644 1111 2222 3333 1 2 3 conflicted.rs\0\
+                    u UU N... 100644 100644 100644 100644 1111 2222 3333 conflicted file.rs\0\
                     ? free.txt\0";
         let state = parse_porcelain_v2(text);
         assert_eq!(state.branch.as_deref(), Some("main"));
@@ -2710,6 +2750,8 @@ mod tests {
         assert_eq!(state.changes[3].label(), "Modified");
         assert!(state.changes[3].staged && !state.changes[3].unstaged);
         assert_eq!(state.changes[4].label(), "Conflicted");
+        // Git's own record: four modes and three hashes before the path.
+        assert_eq!(state.changes[4].path, Path::new("conflicted file.rs"));
         assert!(state.changes[4].unmerged && state.changes[4].staged && state.changes[4].unstaged);
         assert_eq!(state.changes[5].label(), "Untracked");
         // The conflicted path counts as staged because its index differs from
@@ -2969,6 +3011,30 @@ mod tests {
         assert_eq!(remote_command(RemoteAction::Push), "git push");
         assert_eq!(remote_command(RemoteAction::Pull), "git pull --ff-only");
         assert_eq!(remote_command(RemoteAction::Fetch), "git fetch --all");
+    }
+
+    #[test]
+    fn publish_command_quotes_the_names() {
+        assert_eq!(
+            publish_command("origin", "feat/it's"),
+            "git push -u 'origin' 'feat/it''s'"
+        );
+    }
+
+    #[test]
+    fn git_errors_read_as_plain_words() {
+        let identity = "Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  \
+                        git config --global user.email \"you@example.com\"\n";
+        let message = git_reason(identity);
+        assert!(message.contains("name and email") && message.contains("user.email"));
+        assert_eq!(
+            git_reason("fatal: not a git repository (or any of the parent directories): .git"),
+            "This folder isn't a Git repository."
+        );
+        assert_eq!(
+            git_reason("error: first\n\n*** noise\n  hint: second\n"),
+            "error: first / hint: second"
+        );
     }
 
     #[test]

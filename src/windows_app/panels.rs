@@ -960,7 +960,20 @@ impl App {
                         self.review_loading = false;
                         match result {
                             Ok(state) => self.apply_repo_state(hwnd, state),
-                            Err(error) => self.status = error,
+                            // No repository, or no Git: the panel says so
+                            // and what to do, not a passing status message.
+                            Err(error) => match git::GitAbsent::from_error(&error) {
+                                Some(absent) => {
+                                    self.git_absent = Some(absent);
+                                    self.workspace_branch = None;
+                                    self.changes.clear();
+                                    self.history.clear();
+                                    self.git_remotes.clear();
+                                    self.git_upstream = None;
+                                    self.refresh(hwnd);
+                                }
+                                None => self.status = error,
+                            },
                         }
                     }
                 }

@@ -99,6 +99,10 @@ impl App {
         self.git_ahead = 0;
         self.git_behind = 0;
         self.git_conflicted = false;
+        self.git_absent = None;
+        self.git_remotes.clear();
+        self.git_upstream = None;
+        self.git_detached = false;
         self.git_busy = false;
         self.commit_after_stage = false;
         self.commit_message.clear();
@@ -180,6 +184,10 @@ impl App {
         self.git_ahead = 0;
         self.git_behind = 0;
         self.git_conflicted = false;
+        self.git_absent = None;
+        self.git_remotes.clear();
+        self.git_upstream = None;
+        self.git_detached = false;
         self.git_busy = false;
         self.commit_message.clear();
         self.git_diff_cache.clear();

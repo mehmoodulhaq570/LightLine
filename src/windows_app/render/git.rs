@@ -251,7 +251,7 @@ impl App {
         let ready = match primary {
             GitPrimary::Busy => false,
             GitPrimary::Commit { ready } => ready,
-            GitPrimary::Push(_) | GitPrimary::Pull(_) => true,
+            GitPrimary::Push(_) | GitPrimary::Pull(_) | GitPrimary::Initialize => true,
         };
         let (fill, edge) = if ready {
             (
@@ -312,6 +312,9 @@ impl App {
                 Some(DebugGlyph::ArrowDown),
                 format!("Pull {count} {}", commits(count)),
             ),
+            GitPrimary::Initialize => {
+                (Some(DebugGlyph::Branch), "Initialize Repository".to_owned())
+            }
         };
         let size = self.scale(16);
         let gap = self.scale(6);
@@ -350,7 +353,11 @@ impl App {
         let Some(branch) = self.workspace_branch.as_deref() else {
             self.label_mid(
                 hdc,
-                "No repository",
+                if self.git_absent == Some(super::super::git::GitAbsent::NoGit) {
+                    "Git not installed"
+                } else {
+                    "No repository"
+                },
                 name_left,
                 middle,
                 self.theme.muted,
@@ -368,13 +375,18 @@ impl App {
             limit,
         );
         let commits = |count: usize| if count == 1 { "commit" } else { "commits" };
+        // What Push and Pull can do from here; the counts are on the
+        // buttons at the right.
         let (state, color) = if self.git_conflicted {
             ("conflicts".to_owned(), self.theme.error)
+        } else if self.git_detached {
+            ("detached".to_owned(), self.theme.muted)
+        } else if self.git_remotes.is_empty() {
+            ("no remote".to_owned(), self.theme.muted)
+        } else if self.git_upstream.is_none() {
+            ("not published".to_owned(), self.theme.blue)
         } else if self.git_ahead > 0 && self.git_behind > 0 {
-            (
-                format!("{} to push, {} to pull", self.git_ahead, self.git_behind),
-                self.theme.blue,
-            )
+            ("diverged".to_owned(), self.theme.warning)
         } else if self.git_ahead > 0 {
             (
                 format!("{} {} to push", self.git_ahead, commits(self.git_ahead)),

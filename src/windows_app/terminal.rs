@@ -642,6 +642,20 @@ impl App {
                     SessionStatus::Failed(error) => format!("Run failed: {error}"),
                     _ => unreachable!(),
                 };
+                // A Push, Pull or Fetch: its counts changed, and the status
+                // names the command.
+                if self.git_run == Some(event.session_id) {
+                    self.git_run = None;
+                    let command = self.run_label.clone().unwrap_or_default();
+                    self.status = match &self.run_snapshot.as_ref().unwrap().status {
+                        SessionStatus::Exited { code: 0 } => format!("{command} finished"),
+                        SessionStatus::Exited { .. } => {
+                            format!("{command} failed: Output says why")
+                        }
+                        _ => std::mem::take(&mut self.status),
+                    };
+                    self.refresh_git();
+                }
                 let _ = self.terminal.remove(event.session_id);
                 // run_label stays: Output's header names what ended.
                 self.run_session = None;
