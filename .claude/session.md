@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-11-30 (Asia/Karachi). The sections are in date order. **Start with "v0.13.0 released (2026-11-30)" at the end: it has the current state and the planned next steps.**
+Updated: 2026-12-01 (Asia/Karachi). The sections are in date order. **Start with "Next work (2026-12-01)" at the end: it has the current state and the planned next steps.**
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -773,5 +773,24 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 - Fixed: `show_run_error` without the tail; `panels::PYTHON_NOT_FOUND`, `c_compiler_missing`; run.json hint; Rust debug finds the Cargo root (workspace, else the file's) and checks cargo first; build error gets `file:line` (`primary_span`); F5 opens Run and Debug; Output header keeps `run_label` and says "X exited with code N" / finished / stopped.
 - Tested: fmt, clippy, full tests; live scenarios py-nopython, py-exit, py-twice, py-nodebugpy, rs-nocargo, rs-loose-debug, rs-compile-err, rs-nolldb, js-nonode, js-badpkg, js-throw, js-slow, c-nocc, go-nogo, bad-runjson, txt-run.
 - Not covered: Run on an untitled file (opens a native Save dialog, so not driven); Run test links; Stop button. `runners_live` not rerun.
-- Status: both behaviour changes approved (2026-12-01); committed and PR opened. After merge: re-check on main, then `/clear`.
-- Next areas for the pass (not started): language servers, Git, AI Assistant.
+- Status: both behaviour changes approved (2026-12-01); merged as #128 (`f5170e0`).
+
+## Next work (2026-12-01)
+
+Unreleased on `main`: rough-edges passes 1 (#127) and 2 (#128). The maintainer hasn't chosen an order yet. Recommended order: finish the rough-edges pass, starting with language servers, then auto save and tab dragging.
+
+1. **Rough-edges pass, areas left** (same method as passes 1–2: hidden live driver, isolated profiles, named scenarios):
+   - Language servers: missing, crashing or slow to start; problems/hover before the server has loaded.
+   - Git: no remote, merge conflicts, a folder that isn't a repo, sign-in errors on push/pull.
+   - AI Assistant: wrong API key, Ollama not running, rate limits, long replies.
+2. **Speed (roadmap item 1):**
+   - Count Find matches without rescanning the whole file on every typed character.
+   - Move saving off the UI thread (it copies the text there now: ~33 ms for a 1M-line file).
+3. **Missing features** (found no code or user-guide entry for them on 2026-12-01):
+   - Auto save after a delay or on focus loss. Small: one setting plus a one-shot timer.
+   - Column/box selection (Alt+Shift+drag). Small to medium; builds on multi-cursor.
+   - Drag tabs to reorder. Small.
+   - Custom keybindings (`keybindings.json`). Medium: `key()` and the menu bar need a lookup table.
+   - LSP call hierarchy and semantic tokens. Medium; measure the paint cost of semantic tokens first.
+   - Language extensions: `indents.scm`, `injections.scm`, `outline.scm` (left over from roadmap stage 3). Medium.
+4. **Later or blocked:** code signing (waiting on SignPath; closes #13); extensions that run code (WASM adapter), held until the rest matures.
