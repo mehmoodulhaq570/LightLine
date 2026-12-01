@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-11-30 (Asia/Karachi). The sections are in date order. **Start with "v0.13.0 released (2026-11-30)" at the end: it has the current state and the planned next steps.**
+Updated: 2026-12-01 (Asia/Karachi). The sections are in date order. **Start with "Next work (2026-12-01)" at the end: it has the current state and the planned next steps.**
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -773,5 +773,36 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 - Fixed: `show_run_error` without the tail; `panels::PYTHON_NOT_FOUND`, `c_compiler_missing`; run.json hint; Rust debug finds the Cargo root (workspace, else the file's) and checks cargo first; build error gets `file:line` (`primary_span`); F5 opens Run and Debug; Output header keeps `run_label` and says "X exited with code N" / finished / stopped.
 - Tested: fmt, clippy, full tests; live scenarios py-nopython, py-exit, py-twice, py-nodebugpy, rs-nocargo, rs-loose-debug, rs-compile-err, rs-nolldb, js-nonode, js-badpkg, js-throw, js-slow, c-nocc, go-nogo, bad-runjson, txt-run.
 - Not covered: Run on an untitled file (opens a native Save dialog, so not driven); Run test links; Stop button. `runners_live` not rerun.
-- Status: both behaviour changes approved (2026-12-01); committed and PR opened. After merge: re-check on main, then `/clear`.
-- Next areas for the pass (not started): language servers, Git, AI Assistant.
+- Status: both behaviour changes approved (2026-12-01); merged as #128 (`f5170e0`).
+
+## Next work (2026-12-01)
+
+Unreleased on `main`: rough-edges passes 1 (#127) and 2 (#128). The maintainer hasn't chosen an order yet. Recommended order: finish the rough-edges pass, starting with language servers, then auto save and tab dragging.
+
+1. **Rough-edges pass, areas left** (same method as passes 1–2: hidden live driver, isolated profiles, named scenarios):
+   - Language servers: missing, crashing or slow to start; problems/hover before the server has loaded.
+   - Git: no remote, merge conflicts, a folder that isn't a repo, sign-in errors on push/pull.
+   - AI Assistant: wrong API key, Ollama not running, rate limits, long replies.
+2. **Speed (roadmap item 1):**
+   - Count Find matches without rescanning the whole file on every typed character.
+   - Move saving off the UI thread (it copies the text there now: ~33 ms for a 1M-line file).
+3. **Missing features** (found no code or user-guide entry for them on 2026-12-01):
+   - Auto save after a delay or on focus loss. Small: one setting plus a one-shot timer.
+   - Column/box selection (Alt+Shift+drag). Small to medium; builds on multi-cursor.
+   - Drag tabs to reorder. Small.
+   - Custom keybindings (`keybindings.json`). Medium: `key()` and the menu bar need a lookup table.
+   - LSP call hierarchy and semantic tokens. Medium; measure the paint cost of semantic tokens first.
+   - Language extensions: `indents.scm`, `injections.scm`, `outline.scm` (left over from roadmap stage 3). Medium.
+4. **Later or blocked:** code signing (waiting on SignPath; closes #13); extensions that run code (WASM adapter), held until the rest matures.
+
+## AI Assistant fixes (2026-12-01, branch `fix/ai-popups-layout`, not committed)
+
+Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (both done), then A1 message-box selection (Ctrl+A, Shift+arrows, drag, Ctrl+C/X/V; `ai_composer.rs` has a caret only, no anchor), A5 plain network errors with Retry (e.g. "os error 11001"), A2 drag-select and copy in replies (paint must record text runs). Then the language-server rough-edges pass (Part B).
+- A3: model menu sized to its rows (`MODEL_MENU_ROWS` = 6, in `ai_chat.rs`), footer 102 px, theme colors instead of fixed navy, no "Selected" text, Local/Cloud only when mixed.
+- A4: chat search drawn as a field with a caret (`paint_ai_search_field` / `paint_ai_search_caret`, shared with the model menu, which also had no caret while empty); I-beam over both search boxes (`AiHits::history_search`, `window.rs` WM_SETCURSOR).
+- Tested: fmt, clippy, all tests; live hidden driver `popups_live.py` (this session's scratchpad, local stand-in model server, seeded chats): 1 and 12 models, history empty/typed, 0 stale px.
+- A1 done (same branch): `AiChat::anchor` (selection's other end), `selecting` (drag), `last_click` (double-click via GetMessageTime/GetDoubleClickTime; the app has no CS_DBLCLKS). Shift+moves, Ctrl+A/C/X, drag, Shift+click, double-click word (`word_around`, tested); typing/paste/Backspace replace the selection; `ai_input_changed` clears it. Highlight drawn per row in the composer paint. Live `select_live.py` (no Ctrl+C/X, to keep the maintainer's clipboard): all steps right, 0 stale px. Next: A5, then A2.
+- A5 done (same branch): `ai::unreachable` reads WSA codes (11001/11002/11004 not found, 10050/10051/10065 no network, 10053/10054 dropped), refused/connect timeouts, timeouts and TLS (`Tls`, `Rustls`) into plain messages with the host, not the URL; local endpoints keep `NOTHING_ANSWERED` (the Ollama hint keys on it). A stream that drops mid-answer says the connection was lost. A failed last answer gets a named **Retry** button (icon + "Retry" when there's no text). Test `network_errors_read_as_plain_words`; live `retry_live.py` (stand-in server RSTs the first POST, answers the second): message + Retry, Retry answers, 0 stale px.
+- A2 done (same branch): selecting in the conversation, `ai_select.rs`. A place is `ChatPoint` (entry, text = an answer's text part / 0 for a question, piece, UTF-16 offset). markdown_view's `Item::Text` gained `join: Join` (Glue/Space/Tab/Lines(n)), set by the layouter (`take_join`, `break_line`: blocks Lines(2), list items Lines(1), bullets Space, table cells Tab, code lines and blank code lines); `MarkdownSnippet::pieces`, `pieces_text`, `selected_span` (tested). Questions use `wrap_lines` (wrap_text with joins). Paint records `AiHits::conversation` and `texts`; `paint_snippet`/`paint_markdown_items` take a selection. Drag (`picking`), Shift+click, double-click word, Ctrl+A/Ctrl+C after a click in the chat (`in_chat`), Esc/typing/any click clears. I-beam over chat text. Live `chat_select_live.py`: drag, double-click, Ctrl+A, typing, 0 stale px; Ctrl+C not run live (clipboard).
+- Live driver fix: `ll.py` now launches LightLine with `SW_SHOWNOACTIVATE`; before, it took the foreground for a moment at launch and swallowed the maintainer's keystrokes (they appeared in the test editor).
+- Next: Part B, the language-server rough-edges pass, on its own branch.

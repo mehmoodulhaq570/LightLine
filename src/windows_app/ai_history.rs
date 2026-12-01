@@ -171,6 +171,7 @@ impl App {
             self.close_diff();
         }
         self.ai.entries = chat.entries.iter().map(ChatEntry::from_stored).collect();
+        self.ai_clear_picked();
         self.ai.chat_id = Some(chat.id);
         self.ai.chat_allowed = false;
         self.ai.scroll.set(0);

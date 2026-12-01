@@ -315,9 +315,11 @@ impl App {
         Some(true)
     }
 
-    /// The text box changed: the @ list opens again and starts at the top,
-    /// and the project's file list is read if it hasn't been yet.
+    /// The text box changed: the selection goes, the @ list opens again and
+    /// starts at the top, and the project's file list is read if it hasn't
+    /// been yet.
     pub(super) fn ai_input_changed(&mut self) {
+        self.ai.anchor = None;
         self.ai.mention_dismissed = false;
         self.ai.mention_selected = 0;
         if mention_token(&self.ai.input[..self.ai.caret.min(self.ai.input.len())]).is_some()

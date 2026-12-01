@@ -209,6 +209,82 @@ pub(super) struct CodeBlock {
     pub(super) text: String,
 }
 
+/// How a piece of laid-out text follows the one before it, so selected
+/// text copies with its line breaks: straight on (the same line, or a line
+/// wrapped to fit), after a space (a list marker) or a tab (the next table
+/// cell), or on a new line (`Lines(2)` leaves a blank line between blocks).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Join {
+    Glue,
+    Space,
+    Tab,
+    Lines(u8),
+}
+
+/// A piece of text as laid out, relative to the top-left corner of the
+/// text it belongs to: for selecting it with the mouse and copying it.
+#[derive(Clone)]
+pub(super) struct TextPiece {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) width: i32,
+    pub(super) height: i32,
+    pub(super) font: HFONT,
+    pub(super) text: Vec<u16>,
+    pub(super) join: Join,
+}
+
+/// The text between two places in `pieces` (a piece's index and a UTF-16
+/// offset in it, either past the end meaning its end), with the breaks
+/// between pieces.
+pub(super) fn pieces_text(
+    pieces: &[TextPiece],
+    from: (usize, usize),
+    to: (usize, usize),
+) -> String {
+    let mut text = String::new();
+    for (index, piece) in pieces.iter().enumerate() {
+        if index < from.0 || index > to.0 {
+            continue;
+        }
+        if index > from.0 {
+            match piece.join {
+                Join::Glue => {}
+                Join::Space => text.push(' '),
+                Join::Tab => text.push('\t'),
+                Join::Lines(count) => text.extend(std::iter::repeat_n('\n', count as usize)),
+            }
+        }
+        if let Some((start, end)) = selected_span((from, to), index, piece.text.len()) {
+            text.push_str(&String::from_utf16_lossy(&piece.text[start..end]));
+        }
+    }
+    text
+}
+
+/// The part of piece `index`, `length` UTF-16 units long, that lies
+/// between `from` and `to` (as in pieces_text); None when none does.
+pub(super) fn selected_span(
+    (from, to): ((usize, usize), (usize, usize)),
+    index: usize,
+    length: usize,
+) -> Option<(usize, usize)> {
+    if index < from.0 || index > to.0 {
+        return None;
+    }
+    let start = if index == from.0 {
+        from.1.min(length)
+    } else {
+        0
+    };
+    let end = if index == to.0 {
+        to.1.min(length)
+    } else {
+        length
+    };
+    (start < end).then_some((start, end))
+}
+
 enum Item {
     Text {
         x: i32,
@@ -220,6 +296,7 @@ enum Item {
         clip_right: i32,
         underline: bool,
         strike: bool,
+        join: Join,
     },
     Fill {
         rect: RECT,
@@ -392,11 +469,28 @@ struct Layouter<'a> {
     // The chat's narrow panel: long code lines wrap instead of being cut at
     // the box's edge, and lines of text sit closer than in the preview.
     wrap_code: bool,
+    // How the next piece of text follows the last one.
+    join: Join,
 }
 
 impl Layouter<'_> {
     fn s(&self, pixels: i32) -> i32 {
         self.app.scale(pixels)
+    }
+
+    // The join for the piece of text being added; the ones after it on the
+    // same line follow straight on.
+    fn take_join(&mut self) -> Join {
+        std::mem::replace(&mut self.join, Join::Glue)
+    }
+
+    // A line break before the next piece of text, on top of any already
+    // waiting (a blank code line adds one).
+    fn break_line(&mut self) {
+        self.join = match self.join {
+            Join::Lines(count) => Join::Lines(count.saturating_add(1)),
+            _ => Join::Lines(1),
+        };
     }
 
     fn measure(&self, font: Font, text: &str) -> i32 {
@@ -492,6 +586,7 @@ impl Layouter<'_> {
                     url.clone(),
                 ));
             }
+            let join = self.take_join();
             self.items.push(Item::Text {
                 x,
                 y,
@@ -502,6 +597,7 @@ impl Layouter<'_> {
                 clip_right: left + width.max(run.x + run.width + shift),
                 underline: run.link.is_some(),
                 strike: run.strike,
+                join,
             });
         }
         // The chat sets its lines closer than the preview does.
@@ -637,6 +733,7 @@ impl Layouter<'_> {
         for piece in pieces(text) {
             if piece == "\n" {
                 self.finish_line(line, left, width, align, base);
+                self.break_line();
                 *x = 0;
                 continue;
             }
@@ -803,6 +900,7 @@ impl Layouter<'_> {
             }
             let piece = line[start..end].replace('\t', "    ");
             let width = self.measure(Font::Code, &piece);
+            let join = self.take_join();
             self.items.push(Item::Text {
                 x: x + offset,
                 y,
@@ -813,6 +911,7 @@ impl Layouter<'_> {
                 clip_right,
                 underline: false,
                 strike: false,
+                join,
             });
             offset += width;
             start = end;
@@ -823,6 +922,13 @@ impl Layouter<'_> {
         let left = self.s(24) * block.indent as i32 + self.s(18) * block.quote as i32;
         let inner = (width - left).max(self.s(60));
         let top = self.y;
+        // Copied, list items follow each other on the next line; other
+        // blocks have a blank line between them.
+        self.join = if matches!(block.kind, BlockKind::ListItem(..)) {
+            Join::Lines(1)
+        } else {
+            Join::Lines(2)
+        };
         let text_tone = if block.quote > 0 {
             Tone::Muted
         } else {
@@ -871,6 +977,7 @@ impl Layouter<'_> {
                             "\u{2022}"
                         };
                         let bullet_width = self.measure(Font::Body, bullet);
+                        let join = self.take_join();
                         self.items.push(Item::Text {
                             x: left - self.s(14),
                             y: line_top,
@@ -881,11 +988,14 @@ impl Layouter<'_> {
                             clip_right: left,
                             underline: false,
                             strike: false,
+                            join,
                         });
+                        self.join = Join::Space;
                     }
                     Marker::Number(number) => {
                         let label = format!("{number}.");
                         let label_width = self.measure(Font::Body, &label);
+                        let join = self.take_join();
                         self.items.push(Item::Text {
                             x: left - self.s(6) - label_width,
                             y: line_top,
@@ -896,7 +1006,9 @@ impl Layouter<'_> {
                             clip_right: left,
                             underline: false,
                             strike: false,
+                            join,
                         });
+                        self.join = Join::Space;
                     }
                     Marker::Task(checked) => {
                         let size = self.s(13);
@@ -953,6 +1065,9 @@ impl Layouter<'_> {
                 let colors = lightline::syntax::highlight_snippet(language, text);
                 let mut row = 0;
                 for (index, line) in lines.iter().enumerate() {
+                    if index > 0 {
+                        self.break_line();
+                    }
                     let spans = colors
                         .as_ref()
                         .and_then(|lines| lines.get(index))
@@ -1105,8 +1220,30 @@ impl Layouter<'_> {
             let first_item = self.items.len();
             let mut row_bottom = row_top;
             let mut x = left;
+            if !is_header {
+                self.join = Join::Lines(1);
+            }
             for (column, &column_width) in widths.iter().enumerate() {
                 let cell = row.get(column).unwrap_or(&empty);
+                if column > 0 {
+                    self.join = Join::Tab;
+                }
+                if cell.is_empty() {
+                    // An empty cell still copies as its own column.
+                    let join = self.take_join();
+                    self.items.push(Item::Text {
+                        x: x + pad,
+                        y: row_top + pad,
+                        width: 0,
+                        font: Font::Body,
+                        tone: Tone::Text,
+                        text: Vec::new(),
+                        clip_right: x + pad,
+                        underline: false,
+                        strike: false,
+                        join,
+                    });
+                }
                 self.y = row_top + pad;
                 let font = if is_header { Font::Bold } else { Font::Body };
                 let cell_align = align.get(column).copied().unwrap_or(Align::Left);
@@ -1408,6 +1545,7 @@ impl App {
                 code_blocks: Vec::new(),
                 code_header: 0,
                 wrap_code: false,
+                join: Join::Glue,
             };
             for (index, block) in blocks.iter().enumerate() {
                 layouter.block(block, index == 0, width);
@@ -1445,6 +1583,7 @@ impl App {
                 &state.images,
                 (origin_x, origin_y),
                 bounds,
+                None,
             );
             if let Some((bar, button)) = banner {
                 self.paint_markdown_banner(hdc, bar, button, layout.blocked);
@@ -1469,6 +1608,7 @@ impl App {
 
     // Paints a laid-out document with its origin at `origin`, clipped to
     // `bounds`; only items inside `bounds` are drawn.
+    #[allow(clippy::too_many_arguments)]
     fn paint_markdown_items(
         &self,
         hdc: HDC,
@@ -1477,6 +1617,7 @@ impl App {
         images: &HashMap<String, Option<image_view::ImageAsset>>,
         (origin_x, origin_y): (i32, i32),
         bounds: RECT,
+        selection: Option<((usize, usize), (usize, usize))>,
     ) {
         unsafe {
             let visible = |top: i32, bottom: i32| {
@@ -1488,7 +1629,12 @@ impl App {
                 right: rect.right + origin_x,
                 bottom: rect.bottom + origin_y,
             };
+            // Which piece of text this is, counting only text.
+            let mut piece = 0;
             for item in &layout.items {
+                if matches!(item, Item::Text { .. }) {
+                    piece += 1;
+                }
                 match item {
                     Item::Fill { rect, tone } if visible(rect.top, rect.bottom) => {
                         Self::fill(hdc, shift(rect), self.tone(*tone));
@@ -1503,6 +1649,7 @@ impl App {
                         clip_right,
                         underline,
                         strike,
+                        ..
                     } if visible(*y, *y + fonts.height(*font)) => {
                         let (x, y) = (x + origin_x, y + origin_y);
                         let height = fonts.height(*font);
@@ -1515,6 +1662,32 @@ impl App {
                             right: (clip_right + origin_x).min(bounds.right),
                             bottom: y + height,
                         };
+                        if let Some((start, end)) =
+                            selection.and_then(|range| selected_span(range, piece - 1, text.len()))
+                        {
+                            let at = |offset: usize| {
+                                let mut size = SIZE::default();
+                                if offset > 0 {
+                                    GetTextExtentPoint32W(
+                                        hdc,
+                                        text.as_ptr(),
+                                        offset as i32,
+                                        &mut size,
+                                    );
+                                }
+                                x + size.cx
+                            };
+                            Self::fill(
+                                hdc,
+                                RECT {
+                                    left: at(start),
+                                    top: y,
+                                    right: at(end).min(clip.right),
+                                    bottom: y + height,
+                                },
+                                self.theme.select_bg,
+                            );
+                        }
                         ExtTextOutW(
                             hdc,
                             x,
@@ -1888,6 +2061,7 @@ impl App {
                 // Room for the chat's toolbar (language, Insert, Copy...).
                 code_header: self.scale(SNIPPET_CODE_HEADER),
                 wrap_code: true,
+                join: Join::Glue,
             };
             for (index, block) in state.blocks.iter().enumerate() {
                 layouter.block(block, index == 0, width);
@@ -1906,7 +2080,8 @@ impl App {
     }
 
     /// Paints a snippet laid out by snippet_height with its top-left corner
-    /// at `origin`, clipped to `bounds`.
+    /// at `origin`, clipped to `bounds`, with the text between two places
+    /// in its pieces (see pieces_text) shown selected.
     pub(super) fn paint_snippet(
         &self,
         hdc: HDC,
@@ -1914,6 +2089,7 @@ impl App {
         fonts: &SnippetFonts,
         origin: (i32, i32),
         bounds: RECT,
+        selection: Option<((usize, usize), (usize, usize))>,
     ) {
         let fonts = fonts.0.borrow();
         let state = snippet.state.borrow();
@@ -1924,13 +2100,54 @@ impl App {
             let saved = SaveDC(hdc);
             IntersectClipRect(hdc, bounds.left, bounds.top, bounds.right, bounds.bottom);
             SetBkMode(hdc, TRANSPARENT as i32);
-            self.paint_markdown_items(hdc, layout, fonts, &HashMap::new(), origin, bounds);
+            self.paint_markdown_items(
+                hdc,
+                layout,
+                fonts,
+                &HashMap::new(),
+                origin,
+                bounds,
+                selection,
+            );
             RestoreDC(hdc, saved);
         }
     }
 }
 
 impl MarkdownSnippet {
+    /// The pieces of text of the last layout, in reading order.
+    pub(super) fn pieces(&self, fonts: &SnippetFonts) -> Vec<TextPiece> {
+        let fonts = fonts.0.borrow();
+        let state = self.state.borrow();
+        let (Some(fonts), Some(layout)) = (fonts.as_ref(), state.layout.as_ref()) else {
+            return Vec::new();
+        };
+        layout
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Text {
+                    x,
+                    y,
+                    width,
+                    font,
+                    text,
+                    join,
+                    ..
+                } => Some(TextPiece {
+                    x: *x,
+                    y: *y,
+                    width: *width,
+                    height: fonts.height(*font),
+                    font: fonts.handle(*font),
+                    text: text.clone(),
+                    join: *join,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The fenced code blocks of the last layout: each one's box (relative
     /// to the snippet's top-left corner) and text.
     pub(super) fn code_blocks(&self) -> Vec<CodeBlock> {

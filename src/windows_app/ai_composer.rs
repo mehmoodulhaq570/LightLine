@@ -1,6 +1,8 @@
 //! The AI Assistant's message box as a text field: a caret that moves with
 //! the arrow keys, Home and End, Up and Down across wrapped lines, and a
-//! click; typing, pasting and deleting happen at the caret.
+//! click; typing, pasting and deleting happen at the caret. Shift with a
+//! move, Ctrl+A, a drag or a double-click select text, which Ctrl+C and
+//! Ctrl+X copy and typing replaces.
 //! The painter (render/ai_assistant.rs) wraps the text with `wrap_ranges`
 //! and records the rows it drew in `AiChat::composer_rows`, which clicks
 //! and Up/Down read.
@@ -77,12 +79,60 @@ pub(super) fn next_word(text: &str, at: usize) -> usize {
     text.len()
 }
 
+/// The word around `at` for a double-click: letters, digits and `_` on
+/// either side, or the one other character at `at`. Empty at the end.
+pub(super) fn word_around(text: &str, at: usize) -> (usize, usize) {
+    let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let Some(here) = text[at..].chars().next() else {
+        return (at, at);
+    };
+    if !is_word(here) {
+        return (at, at + here.len_utf8());
+    }
+    let start = text[..at]
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| is_word(*ch))
+        .last()
+        .map_or(at, |(index, _)| index);
+    let end = text[at..]
+        .char_indices()
+        .find(|(_, ch)| !is_word(*ch))
+        .map_or(text.len(), |(index, _)| at + index);
+    (start, end)
+}
+
 impl App {
-    /// Puts `text` in the message box at the caret, the caret after it.
+    /// The selected bytes of the message box, start first; None when
+    /// nothing is selected.
+    pub(super) fn ai_selection(&self) -> Option<(usize, usize)> {
+        let length = self.ai.input.len();
+        let anchor = self.ai.anchor?.min(length);
+        let caret = self.ai.caret.min(length);
+        (anchor != caret).then(|| (anchor.min(caret), anchor.max(caret)))
+    }
+
+    // Takes out the selected text, the caret where it was; whether there
+    // was any.
+    fn ai_delete_selection(&mut self) -> bool {
+        let Some((start, end)) = self.ai_selection() else {
+            self.ai.anchor = None;
+            return false;
+        };
+        self.ai.input.replace_range(start..end, "");
+        self.ai.caret = start;
+        self.ai_input_changed();
+        true
+    }
+
+    /// Puts `text` in the message box at the caret, in place of the
+    /// selection, the caret after it.
     pub(super) fn ai_insert(&mut self, text: &str) -> bool {
-        if self.ai.input.len() + text.len() > super::ai_chat::MAX_INPUT_BYTES {
+        let selected = self.ai_selection().map_or(0, |(start, end)| end - start);
+        if self.ai.input.len() - selected + text.len() > super::ai_chat::MAX_INPUT_BYTES {
             return false;
         }
+        self.ai_delete_selection();
         let caret = self.ai.caret.min(self.ai.input.len());
         self.ai.input.insert_str(caret, text);
         self.ai.caret = caret + text.len();
@@ -97,8 +147,12 @@ impl App {
         self.ai_input_changed();
     }
 
-    // Takes out the text between the caret and `to`.
+    // Takes out the selection if there is one, else the text between the
+    // caret and `to`.
     fn ai_delete_to(&mut self, to: usize) {
+        if self.ai_delete_selection() {
+            return;
+        }
         let caret = self.ai.caret.min(self.ai.input.len());
         let (start, end) = if to < caret { (to, caret) } else { (caret, to) };
         if start < end {
@@ -109,10 +163,37 @@ impl App {
     }
 
     /// The editing keys for the message box: Backspace, Delete, the arrows,
-    /// Home and End. None for any other key.
-    pub(super) fn ai_caret_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> Option<bool> {
+    /// Home and End (with Shift, they select), Ctrl+A, Ctrl+C and Ctrl+X.
+    /// None for any other key.
+    pub(super) fn ai_caret_key(
+        &mut self,
+        hwnd: HWND,
+        key: u32,
+        ctrl: bool,
+        shift: bool,
+    ) -> Option<bool> {
+        if ctrl && [0x41, 0x43, 0x58].contains(&key) {
+            self.ai_select_copy_cut(hwnd, key);
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            return Some(true);
+        }
+        let moves = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END]
+            .iter()
+            .any(|&code| code as u32 == key);
+        let before = self.ai.caret.min(self.ai.input.len());
+        // Left or Right with text selected goes to that end of it.
+        if !shift
+            && !ctrl
+            && (key == VK_LEFT as u32 || key == VK_RIGHT as u32)
+            && let Some((start, end)) = self.ai_selection()
+        {
+            self.ai.caret = if key == VK_LEFT as u32 { start } else { end };
+            self.ai.anchor = None;
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            return Some(true);
+        }
         let text = &self.ai.input;
-        let caret = self.ai.caret.min(text.len());
+        let caret = before;
         match key {
             k if k == VK_BACK as u32 => {
                 if text.is_empty() && !self.ai.attachments.is_empty() {
@@ -173,8 +254,36 @@ impl App {
             }
             _ => return None,
         }
+        if moves {
+            // Shift keeps (or starts) the selection at where the caret was.
+            self.ai.anchor = if shift {
+                Some(self.ai.anchor.unwrap_or(before))
+            } else {
+                None
+            };
+        }
         unsafe { InvalidateRect(hwnd, null(), 0) };
         Some(true)
+    }
+
+    // Ctrl+A selects all of the message box; Ctrl+C copies the selection,
+    // Ctrl+X cuts it. With nothing selected, Ctrl+C and Ctrl+X do nothing.
+    fn ai_select_copy_cut(&mut self, hwnd: HWND, key: u32) {
+        if key == 0x41 {
+            self.ai.anchor = Some(0);
+            self.ai.caret = self.ai.input.len();
+            return;
+        }
+        let Some((start, end)) = self.ai_selection() else {
+            return;
+        };
+        match clipboard::copy(hwnd, &self.ai.input[start..end]) {
+            Ok(()) if key == 0x58 => {
+                self.ai_delete_selection();
+            }
+            Ok(()) => {}
+            Err(error) => self.status = format!("Couldn't copy: {error}"),
+        }
     }
 
     // Up or Down: the same place on the wrapped line above or below; past
@@ -231,19 +340,56 @@ impl App {
         best.0
     }
 
-    /// A click in the message box puts the caret where it landed.
-    pub(super) fn ai_click_caret(&mut self, hwnd: HWND, x: i32, y: i32) {
+    // The place in the message box's text nearest to the point x, y: on
+    // the row it's on, else the nearest row.
+    fn ai_byte_at_point(&self, hwnd: HWND, x: i32, y: i32) -> usize {
         let rows = self.ai.composer_rows.borrow().clone();
-        if rows.is_empty() {
-            self.ai.caret = self.ai.input.len();
-            return;
+        let Some(last) = rows.last() else {
+            return self.ai.input.len();
+        };
+        let row = rows.iter().find(|row| y < row.rect.bottom).unwrap_or(last);
+        self.ai_byte_at(hwnd, (row.start, row.end), x - row.rect.left)
+    }
+
+    /// A click in the message box puts the caret where it landed and starts
+    /// a drag selection; with Shift it selects up to there, and a
+    /// double-click selects the word.
+    pub(super) fn ai_click_caret(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
+        let at = self.ai_byte_at_point(hwnd, x, y);
+        let (time, last_x, last_y) = self.ai.last_click;
+        let now = unsafe { GetMessageTime() };
+        let near = self.scale(4);
+        let double = !extend
+            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (x - last_x).abs() <= near
+            && (y - last_y).abs() <= near;
+        // A third click starts over rather than counting as another double.
+        self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
+        if double {
+            let (start, end) = word_around(&self.ai.input, at);
+            self.ai.anchor = Some(start);
+            self.ai.caret = end;
+        } else if extend {
+            let before = self.ai.caret.min(self.ai.input.len());
+            self.ai.anchor = Some(self.ai.anchor.unwrap_or(before));
+            self.ai.caret = at;
+        } else {
+            self.ai.anchor = Some(at);
+            self.ai.caret = at;
+            self.ai.selecting = true;
+            unsafe { SetCapture(hwnd) };
         }
-        let row = rows
-            .iter()
-            .find(|row| y < row.rect.bottom)
-            .unwrap_or(&rows[rows.len() - 1]);
-        self.ai.caret = self.ai_byte_at(hwnd, (row.start, row.end), x - row.rect.left);
         unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// The mouse moved while held in the message box: the selection runs
+    /// from where it went down to here.
+    pub(super) fn ai_drag_caret(&mut self, hwnd: HWND, x: i32, y: i32) {
+        let at = self.ai_byte_at_point(hwnd, x, y);
+        if at != self.ai.caret {
+            self.ai.caret = at;
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+        }
     }
 
     /// Copies `text`, and shows a tick on the Copy icon for a moment.
@@ -292,6 +438,20 @@ mod tests {
         assert_eq!(previous_char(text, 7), 3);
         assert_eq!(previous_char(text, 0), 0);
         assert_eq!(next_char(text, text.len()), text.len());
+    }
+
+    #[test]
+    fn a_double_click_selects_the_word_under_it() {
+        let text = "fix parse_line(é1) now";
+        assert_eq!(word_around(text, 0), (0, 3));
+        assert_eq!(word_around(text, 2), (0, 3));
+        assert_eq!(word_around(text, 8), (4, 14));
+        // Not a word: just that character.
+        assert_eq!(word_around(text, 3), (3, 4));
+        assert_eq!(word_around(text, 14), (14, 15));
+        // Letters beyond ASCII count as a word.
+        assert_eq!(word_around(text, 15), (15, 18));
+        assert_eq!(word_around(text, text.len()), (text.len(), text.len()));
     }
 
     #[test]
