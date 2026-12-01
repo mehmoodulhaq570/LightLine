@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-12-02 (Asia/Karachi). The sections are in date order. **Start with "Rough-edges pass 5: AI Assistant" at the end: it has the current state.** The older "Next work (2026-12-01)" section has the longer list.
+Updated: 2026-12-02 (Asia/Karachi). The sections are in date order. **Start with "Next work (2026-12-01)": it has the planned next steps. The rough-edges pass is finished (passes 1–5, #127–#132).**
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -777,12 +777,9 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 
 ## Next work (2026-12-01)
 
-Unreleased on `main`: rough-edges passes 1 (#127) and 2 (#128). The maintainer hasn't chosen an order yet. Recommended order: finish the rough-edges pass, starting with language servers, then auto save and tab dragging.
+Unreleased on `main`: rough-edges passes 1–5 (#127–#132). Recommended next: auto save and tab dragging, then the speed items.
 
-1. **Rough-edges pass, areas left** (same method as passes 1–2: hidden live driver, isolated profiles, named scenarios):
-   - Language servers: missing, crashing or slow to start; problems/hover before the server has loaded.
-   - Git: no remote, merge conflicts, a folder that isn't a repo, sign-in errors on push/pull.
-   - AI Assistant: wrong API key, Ollama not running, rate limits, long replies.
+1. **Rough-edges pass: done.** Language servers #130, Git #131, AI Assistant #132 (all merged 2026-12-01 to 2026-12-02).
 2. **Speed (roadmap item 1):**
    - Count Find matches without rescanning the whole file on every typed character.
    - Move saving off the UI thread (it copies the text there now: ~33 ms for a 1M-line file).
@@ -806,7 +803,7 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - A2 done (same branch): selecting in the conversation, `ai_select.rs`. A place is `ChatPoint` (entry, text = an answer's text part / 0 for a question, piece, UTF-16 offset). markdown_view's `Item::Text` gained `join: Join` (Glue/Space/Tab/Lines(n)), set by the layouter (`take_join`, `break_line`: blocks Lines(2), list items Lines(1), bullets Space, table cells Tab, code lines and blank code lines); `MarkdownSnippet::pieces`, `pieces_text`, `selected_span` (tested). Questions use `wrap_lines` (wrap_text with joins). Paint records `AiHits::conversation` and `texts`; `paint_snippet`/`paint_markdown_items` take a selection. Drag (`picking`), Shift+click, double-click word, Ctrl+A/Ctrl+C after a click in the chat (`in_chat`), Esc/typing/any click clears. I-beam over chat text. Live `chat_select_live.py`: drag, double-click, Ctrl+A, typing, 0 stale px; Ctrl+C not run live (clipboard).
 - Live driver fix: `ll.py` now launches LightLine with `SW_SHOWNOACTIVATE`; before, it took the foreground for a moment at launch and swallowed the maintainer's keystrokes (they appeared in the test editor).
 - Next: Part B, the language-server rough-edges pass, on its own branch.
-- Merged as #129 (`c791c49`, squash). Local `main` still has `e3c1aed` (already inside the squash); `git reset --hard origin/main` was blocked by the auto-mode check, so the maintainer resets it.
+- Merged as #129 (`c791c49`, squash).
 
 ## Rough-edges pass 3: language servers (2026-12-01, merged as #130 `3cc0cb5`)
 
@@ -828,9 +825,9 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - Found: (1) **conflicted files never listed**: `parse_porcelain_v2` read a `u` record's path at field 12, Git's is 10 (test used a made-up record) -> mid-merge panel says "No changes" and "Stage every change and commit?" **committed the conflict markers** (fixed in workflow.rs, test uses Git's real record). (2) Not a repo: "No repository" + "CHANGES 0 / No changes" + commit box; commit asks to stage, then "not inside a Git repository". (3) No git: same panel, status "Could not start Git". (4) No identity: dialog "Author identity unknown / / *** Please tell me who you are. /" (fix lines cut). (5) No remote and no upstream both say "up to date"; push gives Git's hint. (6) Diverged: primary "Pull 1 commit" runs `--ff-only` -> fails. (7) Push/Pull/Fetch typed into a shell: header stays "Running git push" with Stop after it ended. (8) Detached: "@abc up to date".
 
 
-## Rough-edges pass 5: AI Assistant (2026-12-02, branch `fix/ai-rough-edges` from `caef769`, built and tested, not committed)
+## Rough-edges pass 5: AI Assistant (2026-12-02, merged as #132 `af1e188`)
 
-**Done (uncommitted):**
+**Done:**
 - `src/ai.rs`: `status_error(status, body, model)` gives plain 403/404/5xx/503/529/overloaded messages (Ollama 404 -> `ollama pull X`); stream end without [DONE] -> `CONNECTION_LOST` unless a finish/stop reason came; 200 with no event -> `whole_body` (JSON error, a non-streamed answer, empty, else "isn't an AI answer"); Claude SSE `overloaded_error` -> `Event::Busy`; `stream_chat` returns `cut_off`, `ToolsEnded::cut_off`. Earlier: spaces collapsed in `unreachable()`.
 - `ai_chat.rs`: `CUT_OFF_NOTE`, `EMPTY_ANSWER` (finished with no visible text, steps or proposals), `ollama_hint` shared by connect and chat errors; text-only events repaint just the AI panel (`invalidate_ai_panel`), held back to 3x the panel's last paint (`paint_cost`, `AI_REPAINT_TIMER` = 30).
 - `markdown_view.rs`: incremental snippet layout (`Mark` per block, `fresh`); first changed block found by `Block` equality.
@@ -838,4 +835,4 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 
 **Verified:** fmt, Clippy, `cargo test` all pass. Live (`ai_live.py`, old scratchpad `68a1f251.../scratchpad`): every error scenario screenshotted; `length` and `drop` correct. Release, 3,000-line answer: UI thread 7-8 G cycles (was 26.8 G), late ping median 0-1 ms (was 82), max 44 ms list / 124 ms code; a forced full layout (window narrowed and back) differs by 0 px.
 
-**Left:** one growing code block under 64 KB (`syntax::SNIPPET_LIMIT`) is re-highlighted with Tree-sitter on each relayout (~100 ms near the limit), so long code answers still have rare ~120 ms pauses. Possible later fix: highlight the open block only when it's finished, or incrementally. Commit/PR on the maintainer's word.
+**Left:** one growing code block under 64 KB (`syntax::SNIPPET_LIMIT`) is re-highlighted with Tree-sitter on each relayout (~100 ms near the limit), so long code answers still have rare ~120 ms pauses. Possible later fix: highlight the open block only when it's finished, or incrementally.
