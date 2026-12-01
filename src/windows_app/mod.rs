@@ -5,6 +5,7 @@ mod ai_edits;
 mod ai_history;
 mod ai_project;
 mod ai_provider;
+mod ai_select;
 mod app;
 mod background_save;
 mod binary_view;

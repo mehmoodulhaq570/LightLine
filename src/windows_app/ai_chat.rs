@@ -349,6 +349,7 @@ pub(super) struct AiHits {
     /// position in the filtered list) and the ✕ on the chosen row.
     pub(super) history_button: Option<RECT>,
     pub(super) history_card: Option<RECT>,
+    pub(super) history_search: Option<RECT>,
     pub(super) history_rows: Vec<(RECT, usize)>,
     pub(super) history_delete: Option<(RECT, usize)>,
     /// "Read" lines, with the file and line each opens.
@@ -359,6 +360,10 @@ pub(super) struct AiHits {
     /// The changes card: a file's row (entry, file) and its buttons.
     pub(super) proposal_rows: Vec<(RECT, usize, usize)>,
     pub(super) proposal_buttons: Vec<(RECT, usize, ProposalButton)>,
+    /// The conversation's area, and where each of its texts was painted
+    /// (ai_select.rs).
+    pub(super) conversation: Option<RECT>,
+    pub(super) texts: Vec<super::ai_select::ChatText>,
 }
 
 pub(super) struct AiChat {
@@ -367,6 +372,22 @@ pub(super) struct AiChat {
     /// offset; ai_composer.rs).
     pub(super) input: String,
     pub(super) caret: usize,
+    /// The other end of the selection in the message box; the text between
+    /// it and the caret is selected. None, or equal to the caret, when
+    /// nothing is.
+    pub(super) anchor: Option<usize>,
+    /// The mouse is held down in the message box, selecting.
+    pub(super) selecting: bool,
+    /// The last click in the message box or the conversation (message
+    /// time, x, y), to tell a double-click.
+    pub(super) last_click: (i32, i32, i32),
+    /// The text selected in the conversation: where it started and where
+    /// it ends now (ai_select.rs).
+    pub(super) picked: Option<(super::ai_select::ChatPoint, super::ai_select::ChatPoint)>,
+    /// The mouse is held down on the conversation, selecting.
+    pub(super) picking: bool,
+    /// The conversation was clicked last, so Ctrl+A and Ctrl+C act on it.
+    pub(super) in_chat: bool,
     /// The message box as last painted: its wrapped lines (byte ranges)
     /// and the rows drawn, for Up/Down, Home/End and clicks.
     pub(super) composer_lines: RefCell<Vec<(usize, usize)>>,
@@ -437,6 +458,12 @@ impl AiChat {
             entries: Vec::new(),
             input: String::new(),
             caret: 0,
+            anchor: None,
+            selecting: false,
+            last_click: (0, 0, 0),
+            picked: None,
+            picking: false,
+            in_chat: false,
             composer_lines: RefCell::default(),
             composer_rows: RefCell::default(),
             composer_first: Cell::new(0),
@@ -483,6 +510,9 @@ impl AiChat {
         *self.key_source.borrow_mut() = None;
     }
 }
+
+/// How many models the model menu shows at once; the wheel scrolls the rest.
+pub(super) const MODEL_MENU_ROWS: usize = 6;
 
 /// Models shown by the custom picker: cloud first, local second, with the
 /// active model retained even when it was not returned by the latest refresh.
@@ -1233,6 +1263,7 @@ impl App {
         if self.ai_review.is_some() {
             self.close_diff();
         }
+        self.ai_clear_picked();
         self.ai.entries.pop();
         let Some(question) = self.ai.entries.pop() else {
             return;
@@ -1426,6 +1457,7 @@ impl App {
             self.close_diff();
         }
         self.ai.entries.clear();
+        self.ai_clear_picked();
         self.ai.chat_allowed = false;
         self.ai.scroll.set(0);
         self.ai.follow.set(true);
@@ -1508,7 +1540,7 @@ impl App {
     }
 
     /// A click inside the panel.
-    pub(super) fn ai_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn ai_click(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
         let inside =
             |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let mut client = RECT::default();
@@ -1524,6 +1556,10 @@ impl App {
             return;
         }
         let hits = self.ai.hits.borrow().clone();
+        // Any click ends the conversation's selection; a click on its text
+        // starts a new one (or extends this one, with Shift).
+        let picked = self.ai.picked;
+        self.ai_clear_picked();
         if self.ai.history_open {
             self.ai_history_click(hwnd, &hits, x, y);
             return;
@@ -1639,7 +1675,7 @@ impl App {
             self.focus_ai_input();
         } else if hits.composer.as_ref().is_some_and(inside) {
             self.focus_ai_input();
-            self.ai_click_caret(hwnd, x, y);
+            self.ai_click_caret(hwnd, x, y, extend);
         } else if let Some((_, action)) = hits.actions.iter().find(|(rect, _)| inside(rect)) {
             match action {
                 AiAction::Copy(text) => self.ai_copy(hwnd, text),
@@ -1661,6 +1697,8 @@ impl App {
                 }
                 AiAction::Retry => self.ai_retry(hwnd),
             }
+        } else if hits.conversation.as_ref().is_some_and(inside) {
+            self.ai_chat_press(hwnd, (x, y), extend, picked);
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
@@ -1673,7 +1711,7 @@ impl App {
                 self.settings.ai_model.as_deref(),
                 &self.ai.model_query,
             );
-            let max_first = models.len().saturating_sub(6);
+            let max_first = models.len().saturating_sub(MODEL_MENU_ROWS);
             if delta > 0 {
                 self.ai.model_menu_first = self.ai.model_menu_first.saturating_sub(1);
             } else if delta < 0 {
@@ -1729,10 +1767,13 @@ impl App {
                 _ => true,
             };
         }
+        if let Some(handled) = self.ai_chat_key(hwnd, key, ctrl) {
+            return handled;
+        }
         if let Some(handled) = self.ai_mention_key(hwnd, key, ctrl) {
             return handled;
         }
-        if let Some(handled) = self.ai_caret_key(hwnd, key, ctrl) {
+        if let Some(handled) = self.ai_caret_key(hwnd, key, ctrl, shift) {
             return handled;
         }
         match key {
@@ -1808,6 +1849,10 @@ impl App {
     }
 
     fn ai_type(&mut self, hwnd: HWND, text: &str) {
+        // Typing goes on in the message box; the chat's selection goes.
+        if self.ai.in_chat {
+            self.ai_clear_picked();
+        }
         self.ai_insert(text);
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }

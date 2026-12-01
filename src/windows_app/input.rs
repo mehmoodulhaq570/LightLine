@@ -1697,7 +1697,7 @@ impl App {
             let gap = self.chrome_gap();
             let ai_left = self.editor_right(hwnd) + gap;
             if x >= ai_left && x < rect.right - gap {
-                self.ai_click(hwnd, x, y);
+                self.ai_click(hwnd, x, y, extend);
                 return;
             }
         }
@@ -2204,6 +2204,14 @@ impl App {
         }
         if self.ai_dragging {
             self.resize_ai_panel(hwnd, x);
+            return;
+        }
+        if self.ai.selecting {
+            self.ai_drag_caret(hwnd, x, y);
+            return;
+        }
+        if self.ai.picking {
+            self.ai_chat_drag(hwnd, x, y);
             return;
         }
         if self.terminal_resizing {

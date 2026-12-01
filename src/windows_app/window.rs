@@ -336,13 +336,21 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                     && !app.quick_open
                     && point.x >= app.editor_right(hwnd)
                     && !app.on_ai_edge(hwnd, point.x);
+                // The message box and the popups' search boxes take typing;
+                // the conversation's text can be selected.
                 let over_ai_input = over_ai
-                    && app.ai.hits.borrow().composer.is_some_and(|rect| {
-                        point.x >= rect.left
-                            && point.x < rect.right
-                            && point.y >= rect.top
-                            && point.y < rect.bottom
-                    });
+                    && ({
+                        let hits = app.ai.hits.borrow();
+                        [hits.composer, hits.model_search, hits.history_search]
+                            .into_iter()
+                            .flatten()
+                            .any(|rect| {
+                                point.x >= rect.left
+                                    && point.x < rect.right
+                                    && point.y >= rect.top
+                                    && point.y < rect.bottom
+                            })
+                    } || app.ai_over_text(point.x, point.y));
                 let over_lens = !app.welcome
                     && !app.quick_open
                     && point.y >= app.editor_top()
@@ -517,6 +525,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 || app.divider_dragging
                 || app.sidebar_dragging
                 || app.ai_dragging
+                || app.ai.selecting
+                || app.ai.picking
                 || app.terminal_resizing
                 || app.terminal_selecting)
                 && wparam & 1 != 0
@@ -565,6 +575,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 // The edge's accent line goes.
                 unsafe { InvalidateRect(hwnd, null(), 0) };
             }
+            app.ai.selecting = false;
+            app.ai.picking = false;
             app.terminal_resizing = false;
             // Selection itself (anchor/end) stays put so it's still visible
             // and copyable with Ctrl+Shift+C after releasing the mouse.
@@ -588,6 +600,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.divider_dragging = false;
             app.sidebar_dragging = false;
             app.ai_dragging = false;
+            app.ai.selecting = false;
+            app.ai.picking = false;
             app.terminal_resizing = false;
             app.terminal_selecting = false;
             app.problem_scrollbar_grab = None;

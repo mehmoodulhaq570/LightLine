@@ -1,9 +1,11 @@
 use super::super::ai_chat::{
-    AiAction, AiTask, ChatEntry, ContextOffer, ProposalButton, SUGGESTED_MODEL, model_menu_models,
+    AiAction, AiTask, ChatEntry, ContextOffer, MODEL_MENU_ROWS, ProposalButton, SUGGESTED_MODEL,
+    model_menu_models,
 };
 use super::super::ai_edits::ProposalStatus;
 use super::super::ai_project::{Permission, StepKind};
-use super::super::markdown_view::{MarkdownSnippet, SNIPPET_CODE_HEADER};
+use super::super::ai_select::ChatText;
+use super::super::markdown_view::{Join, MarkdownSnippet, SNIPPET_CODE_HEADER, selected_span};
 use super::super::*;
 use super::blend;
 use lightline::ai::{self, Role};
@@ -219,6 +221,35 @@ impl App {
     // The list of earlier chats under the header: a filter line, then the
     // chats newest first in groups (TODAY, YESTERDAY, EARLIER), each with
     // its time; the chosen one has a ✕ that deletes it.
+    /// The search box at the top of the model menu and the chats list: a
+    /// field with an edge in the theme's accent, since typing goes there
+    /// while the popup is open.
+    fn paint_ai_search_field(&self, hdc: HDC, field: RECT, radius: i32) {
+        self.panel_card(
+            hdc,
+            field,
+            radius,
+            blend(self.theme.edge, self.theme.blue, 0.45),
+            blend(self.theme.editor_bg, self.theme.text, 0.04),
+        );
+    }
+
+    /// The caret at `x` in a popup's search box, `inset` from its top and
+    /// bottom. It stays lit: the popup is open only while it takes typing.
+    fn paint_ai_search_caret(&self, hdc: HDC, field: RECT, x: i32, inset: i32) {
+        let x = x.min(field.right - self.scale(10));
+        Self::fill(
+            hdc,
+            RECT {
+                left: x,
+                top: field.top + inset,
+                right: x + self.scale(1).max(1),
+                bottom: field.bottom - inset,
+            },
+            self.theme.cursor,
+        );
+    }
+
     fn paint_ai_history(&self, hdc: HDC, panel: RECT, header_bottom: i32) {
         use super::super::ai_history::{HISTORY_ROWS, chat_when};
         let s = |value: i32| self.scale(value);
@@ -265,7 +296,7 @@ impl App {
             left: panel.left + s(8),
             top: header_bottom + s(4),
             right: panel.right - s(8),
-            bottom: (header_bottom + s(4) + s(38) + body).min(panel.bottom - s(12)),
+            bottom: (header_bottom + s(4) + s(42) + body).min(panel.bottom - s(12)),
         };
         Self::rounded_fill(
             hdc,
@@ -289,41 +320,39 @@ impl App {
         hits.history_card = Some(card);
         drop(hits);
 
-        // The filter.
+        // The filter: a field like the model menu's, so it reads as a place
+        // to type.
         unsafe { SelectObject(hdc, self.ui_font) };
         let search = RECT {
-            left: card.left + s(10),
-            top: card.top + s(4),
-            right: card.right - s(10),
-            bottom: card.top + s(34),
+            left: card.left + s(8),
+            top: card.top + s(8),
+            right: card.right - s(8),
+            bottom: card.top + s(38),
         };
+        self.paint_ai_search_field(hdc, search, s(6));
         let mid = (search.top + search.bottom) / 2;
         self.glyph_in(
             hdc,
             DebugGlyph::Search,
             self.theme.muted,
             RECT {
-                right: search.left + s(18),
+                left: search.left + s(8),
+                right: search.left + s(22),
                 ..search
             },
             s(14),
         );
-        let (text, color) = if self.ai.history_query.is_empty() {
-            ("Search chats".to_string(), self.theme.muted)
+        let query_x = search.left + s(30);
+        let typed = if self.ai.history_query.is_empty() {
+            self.label_mid(hdc, "Search chats", query_x, mid, self.theme.muted, search);
+            0
         } else {
-            (format!("{}|", self.ai.history_query), self.theme.text)
+            let query = &self.ai.history_query;
+            self.label_mid(hdc, query, query_x, mid, self.theme.text, search);
+            self.text_width(hdc, query)
         };
-        self.label_mid(hdc, &text, search.left + s(26), mid, color, search);
-        Self::fill(
-            hdc,
-            RECT {
-                left: card.left + s(1),
-                top: search.bottom,
-                right: card.right - s(1),
-                bottom: search.bottom + s(1).max(1),
-            },
-            self.theme.edge,
-        );
+        self.paint_ai_search_caret(hdc, search, query_x + typed, s(8));
+        self.ai.hits.borrow_mut().history_search = Some(search);
 
         let inner = RECT {
             left: card.left + s(1),
@@ -580,14 +609,42 @@ impl App {
     // It opens above the message box (`above`), where its chip is.
     fn paint_ai_model_picker(&self, hdc: HDC, panel: RECT, header_bottom: i32, above: i32) {
         let s = |value: i32| self.scale(value);
+        let models = model_menu_models(
+            &self.ai.models,
+            self.settings.ai_model.as_deref(),
+            &self.ai.model_query,
+        );
+        let first = self.ai.model_menu_first.min(models.len().saturating_sub(1));
+        let row_height = s(36);
+        let section_height = s(22);
+        let remote = !ai::is_local(&self.settings.ai_endpoint);
+        // The popup is as tall as what it shows: the search box, up to
+        // MODEL_MENU_ROWS rows with their section titles, and the actions.
+        let list_height = if models.is_empty() {
+            s(40)
+        } else {
+            let mut height = 0;
+            let mut previous_cloud = None;
+            for model in models.iter().skip(first).take(MODEL_MENU_ROWS) {
+                let cloud = ai::is_cloud_model(model);
+                if previous_cloud != Some(cloud) {
+                    height += section_height;
+                    previous_cloud = Some(cloud);
+                }
+                height += row_height;
+            }
+            height
+        };
+        let footer = s(102);
+        let wanted = s(54) + s(9) + list_height + s(5) + footer;
         let menu_bottom = above - s(8);
         let menu = RECT {
             left: panel.left + s(18),
-            top: (menu_bottom - s(451)).max(header_bottom + s(8)),
+            top: (menu_bottom - wanted).max(header_bottom + s(8)),
             right: panel.right - s(18),
             bottom: menu_bottom,
         };
-        if menu.right - menu.left < s(210) || menu.bottom - menu.top < s(240) {
+        if menu.right - menu.left < s(210) || menu.bottom - menu.top < s(200) {
             return;
         }
 
@@ -602,9 +659,15 @@ impl App {
                 bottom: menu.bottom + s(5),
             },
             s(10),
-            ui(3, 9, 19),
+            blend(self.theme.sidebar_bg, ui(0, 0, 0), 0.5),
         );
-        self.panel_card(hdc, menu, s(10), ui(69, 75, 169), ui(10, 25, 47));
+        self.panel_card(
+            hdc,
+            menu,
+            s(10),
+            blend(self.theme.sidebar_bg, self.theme.blue, 0.4),
+            self.theme.editor_bg,
+        );
 
         let search = RECT {
             left: menu.left + s(12),
@@ -612,13 +675,13 @@ impl App {
             right: menu.right - s(12),
             bottom: menu.top + s(54),
         };
-        self.panel_card(hdc, search, s(8), ui(40, 75, 126), ui(13, 31, 57));
+        self.paint_ai_search_field(hdc, search, s(8));
         self.rail_icon(
             hdc,
             1,
             search.left + s(12),
             search.top + s(12),
-            ui(145, 174, 218),
+            self.theme.muted,
         );
         unsafe { SelectObject(hdc, self.ui_font) };
         let query_empty = self.ai.model_query.is_empty();
@@ -644,21 +707,15 @@ impl App {
                 ..search
             },
         );
-        if !query_empty {
-            let caret_x = (query_x + self.text_width(hdc, query)).min(search.right - s(10));
-            Self::fill(
-                hdc,
-                RECT {
-                    left: caret_x,
-                    top: search.top + s(10),
-                    right: caret_x + s(1).max(1),
-                    bottom: search.bottom - s(10),
-                },
-                ui(116, 190, 250),
-            );
-        }
+        // The caret shows the box takes typing even before anything is typed.
+        let typed = if query_empty {
+            0
+        } else {
+            self.text_width(hdc, query)
+        };
+        self.paint_ai_search_caret(hdc, search, query_x + typed, s(10));
 
-        let actions_top = menu.bottom - s(113);
+        let actions_top = menu.bottom - footer;
         Self::fill(
             hdc,
             RECT {
@@ -667,22 +724,22 @@ impl App {
                 right: menu.right - s(1),
                 bottom: actions_top + s(1).max(1),
             },
-            ui(31, 59, 99),
+            self.theme.edge,
         );
         let refresh = RECT {
             left: menu.left + s(8),
-            top: actions_top + s(7),
+            top: actions_top + s(6),
             right: menu.right - s(8),
-            bottom: actions_top + s(38),
+            bottom: actions_top + s(36),
         };
         let provider = RECT {
             top: refresh.bottom,
-            bottom: refresh.bottom + s(31),
+            bottom: refresh.bottom + s(30),
             ..refresh
         };
         let turn_off = RECT {
             top: provider.bottom,
-            bottom: menu.bottom - s(7),
+            bottom: provider.bottom + s(30),
             ..refresh
         };
         Self::label(
@@ -690,7 +747,7 @@ impl App {
             "\u{2699}",
             provider.left + s(10),
             provider.top + s(5),
-            ui(145, 174, 218),
+            self.theme.muted,
             provider,
         );
         self.label_ellipsis(
@@ -709,7 +766,7 @@ impl App {
             "\u{21bb}",
             refresh.left + s(10),
             refresh.top + s(5),
-            ui(145, 174, 218),
+            self.theme.muted,
             refresh,
         );
         Self::label(
@@ -729,7 +786,7 @@ impl App {
             "\u{23fb}",
             turn_off.left + s(10),
             turn_off.top + s(5),
-            ui(145, 174, 218),
+            self.theme.muted,
             turn_off,
         );
         Self::label(
@@ -741,28 +798,21 @@ impl App {
             turn_off,
         );
 
-        let models = model_menu_models(
-            &self.ai.models,
-            self.settings.ai_model.as_deref(),
-            &self.ai.model_query,
-        );
-        let first = self.ai.model_menu_first.min(models.len().saturating_sub(1));
         let list = RECT {
             left: menu.left + s(8),
             top: search.bottom + s(9),
             right: menu.right - s(8),
             bottom: actions_top - s(5),
         };
-        let row_height = s(36);
-        let section_height = s(22);
         let current = self.settings.ai_model.as_deref();
-        let remote = !ai::is_local(&self.settings.ai_endpoint);
+        let mixed = models.iter().any(|model| ai::is_cloud_model(model))
+            && models.iter().any(|model| !ai::is_cloud_model(model));
         let mut y = list.top;
         let mut previous_cloud = None;
         let mut visible_rows = 0usize;
         let mut row_hits = Vec::new();
         for model in models.iter().skip(first) {
-            if visible_rows >= 6 {
+            if visible_rows >= MODEL_MENU_ROWS {
                 break;
             }
             let cloud = ai::is_cloud_model(model);
@@ -787,7 +837,7 @@ impl App {
                     title,
                     list.left + s(8),
                     y + s(2),
-                    ui(145, 174, 218),
+                    self.theme.muted,
                     list,
                 );
                 let title_width = self.text_width(hdc, title);
@@ -797,9 +847,9 @@ impl App {
                         left: list.left + s(18) + title_width,
                         top: y + s(10),
                         right: list.right - s(12),
-                        bottom: y + s(11),
+                        bottom: y + s(10) + s(1).max(1),
                     },
-                    ui(34, 64, 105),
+                    self.theme.edge,
                 );
                 y += section_height;
                 previous_cloud = Some(cloud);
@@ -816,13 +866,19 @@ impl App {
             };
             let selected = current == Some(model.as_str());
             if selected {
-                self.panel_card(hdc, row, s(6), ui(73, 83, 170), ui(29, 37, 91));
+                self.panel_card(
+                    hdc,
+                    row,
+                    s(6),
+                    blend(self.theme.select_bg, self.theme.blue, 0.5),
+                    self.theme.select_bg,
+                );
                 Self::label(
                     hdc,
                     "\u{2713}",
                     row.left + s(10),
                     row.top + s(7),
-                    ui(71, 210, 250),
+                    self.theme.sky,
                     row,
                 );
             }
@@ -835,9 +891,9 @@ impl App {
             };
             self.paint_ai_model_icon(hdc, icon, model, cloud);
 
-            let meta = if selected {
-                "Selected"
-            } else if remote {
+            // The ✓ marks the chosen model; the right side only says where
+            // a model runs, and only when the list mixes local and cloud.
+            let meta = if remote || !mixed {
                 ""
             } else if cloud {
                 "Cloud"
@@ -845,20 +901,25 @@ impl App {
                 "Local"
             };
             let meta_width = self.text_width(hdc, meta);
-            if cloud && !selected {
+            if cloud && !meta.is_empty() {
                 let badge = RECT {
                     left: row.right - meta_width - s(22),
                     top: row.top + s(7),
                     right: row.right - s(7),
                     bottom: row.bottom - s(7),
                 };
-                Self::rounded_fill(hdc, badge, s(6), ui(24, 53, 92));
+                Self::rounded_fill(
+                    hdc,
+                    badge,
+                    s(6),
+                    blend(self.theme.editor_bg, self.theme.blue, 0.18),
+                );
                 Self::label(
                     hdc,
                     meta,
                     badge.left + s(8),
                     badge.top + s(3),
-                    ui(157, 190, 232),
+                    blend(self.theme.text, self.theme.blue, 0.3),
                     badge,
                 );
             } else {
@@ -867,11 +928,7 @@ impl App {
                     meta,
                     row.right - meta_width - s(9),
                     row.top + s(8),
-                    if selected {
-                        ui(71, 210, 250)
-                    } else {
-                        self.theme.muted
-                    },
+                    self.theme.muted,
                     row,
                 );
             }
@@ -908,7 +965,12 @@ impl App {
                 right: list.right,
                 bottom: list.bottom - s(4),
             };
-            Self::rounded_fill(hdc, track, s(2), ui(20, 45, 78));
+            Self::rounded_fill(
+                hdc,
+                track,
+                s(2),
+                blend(self.theme.editor_bg, self.theme.text, 0.06),
+            );
             let track_height = track.bottom - track.top;
             let thumb_height =
                 ((track_height as usize * visible_rows) / models.len()).max(s(24) as usize) as i32;
@@ -922,7 +984,7 @@ impl App {
                     ..track
                 },
                 s(2),
-                ui(70, 112, 170),
+                blend(self.theme.editor_bg, self.theme.text, 0.3),
             );
         }
 
@@ -1368,6 +1430,10 @@ impl App {
         // Back at the bottom: follow new text again.
         self.ai.follow.set(scroll >= max_scroll);
         self.ai.scroll.set(scroll);
+        self.ai.hits.borrow_mut().conversation = Some(RECT {
+            right: area.left + width,
+            ..area
+        });
         unsafe {
             let saved = SaveDC(hdc);
             IntersectClipRect(hdc, area.left, area.top, area.right, area.bottom);
@@ -1402,7 +1468,7 @@ impl App {
             bottom: 0,
         };
         if entry.role == Role::User {
-            self.ai_question(hdc, entry, bounds, bounds, false)
+            self.ai_question(hdc, index, entry, bounds, bounds, false)
         } else {
             self.ai_answer(hdc, index, entry, bounds, bounds, false)
         }
@@ -1411,18 +1477,19 @@ impl App {
     // Paints entry `index` of the conversation within `bounds`.
     fn paint_ai_entry(&self, hdc: HDC, index: usize, entry: &ChatEntry, bounds: RECT, clip: RECT) {
         if entry.role == Role::User {
-            self.ai_question(hdc, entry, bounds, clip, true);
+            self.ai_question(hdc, index, entry, bounds, clip, true);
         } else {
             self.ai_answer(hdc, index, entry, bounds, clip, true);
         }
     }
 
-    // A question: a bubble on the right, at most 85% of the panel wide,
-    // with the code and files sent along. Painted when `paint`; returns
-    // its height either way.
+    // Question `index`: a bubble on the right, at most 85% of the panel
+    // wide, with the code and files sent along. Painted when `paint`;
+    // returns its height either way. ai_question_pieces wraps it alike.
     fn ai_question(
         &self,
         hdc: HDC,
+        index: usize,
         entry: &ChatEntry,
         bounds: RECT,
         clip: RECT,
@@ -1481,7 +1548,36 @@ impl App {
             ..clip
         };
         let mut y = bubble.top + s(8);
-        for line in &lines {
+        self.ai.hits.borrow_mut().texts.push(ChatText {
+            entry: index,
+            text: 0,
+            rect: RECT {
+                left: inner.left,
+                top: y,
+                right: inner.right,
+                bottom: y + lines.len() as i32 * line_height,
+            },
+        });
+        let selection = self.ai_picked_in(index, 0);
+        for (number, line) in lines.iter().enumerate() {
+            if let Some((start, end)) = selection
+                .and_then(|range| selected_span(range, number, line.encode_utf16().count()))
+            {
+                let utf16: Vec<u16> = line.encode_utf16().collect();
+                let x = |at: usize| {
+                    inner.left + self.text_width(hdc, &String::from_utf16_lossy(&utf16[..at]))
+                };
+                Self::fill(
+                    hdc,
+                    RECT {
+                        left: x(start),
+                        top: y,
+                        right: x(end).min(inner.right),
+                        bottom: y + line_height,
+                    },
+                    self.theme.select_bg,
+                );
+            }
             Self::label(hdc, line, inner.left, y, self.theme.text, inner);
             y += line_height;
         }
@@ -1591,6 +1687,7 @@ impl App {
                         (1 << 63) | end as u64
                     };
                     let view = &views[next_view];
+                    let text = next_view;
                     next_view += 1;
                     let height = self.snippet_height(
                         hdc,
@@ -1600,7 +1697,24 @@ impl App {
                         width,
                     );
                     if shown(y, y + height) {
-                        self.paint_snippet(hdc, view, &self.ai.fonts, (bounds.left, y), clip);
+                        self.ai.hits.borrow_mut().texts.push(ChatText {
+                            entry: index,
+                            text,
+                            rect: RECT {
+                                left: bounds.left,
+                                top: y,
+                                right: bounds.right,
+                                bottom: y + height,
+                            },
+                        });
+                        self.paint_snippet(
+                            hdc,
+                            view,
+                            &self.ai.fonts,
+                            (bounds.left, y),
+                            clip,
+                            self.ai_picked_in(index, text),
+                        );
                         if !receiving {
                             self.paint_ai_code_toolbars(
                                 hdc,
@@ -1702,8 +1816,10 @@ impl App {
             y += self.ai_changes_height(entry);
         }
 
-        // Once it's done: Copy, Retry (the last answer), the steps and time.
-        if !receiving && (!answer.is_empty() || !entry.steps.is_empty()) {
+        // Once it's done: Copy, Retry (the last answer, also when it failed
+        // before any text came), the steps and time.
+        let failed = last && entry.error.is_some();
+        if !receiving && (!answer.is_empty() || !entry.steps.is_empty() || failed) {
             y += s(6);
             let row = s(24);
             if shown(y, y + row) {
@@ -1716,14 +1832,29 @@ impl App {
                     buttons.push((DebugGlyph::Refresh, AiAction::Retry));
                 }
                 for (glyph, action) in buttons {
+                    // Under an error with no answer, Retry is the way on, so
+                    // it's named, not just an icon.
+                    let named = answer.is_empty() && matches!(action, AiAction::Retry);
+                    let label_width = if named {
+                        self.text_width(hdc, "Retry") + s(8)
+                    } else {
+                        0
+                    };
                     let button = RECT {
                         left: x,
                         top: y,
-                        right: x + s(24),
+                        right: x + s(24) + label_width,
                         bottom: y + row,
                     };
                     let (glyph, color) = self.ai_copy_glyph(glyph, &action);
-                    self.glyph_in(hdc, glyph, color, button, s(14));
+                    let icon = RECT {
+                        right: x + s(24),
+                        ..button
+                    };
+                    self.glyph_in(hdc, glyph, color, icon, s(14));
+                    if named {
+                        self.label_mid(hdc, "Retry", icon.right, y + row / 2, color, text_clip);
+                    }
                     self.ai.hits.borrow_mut().actions.push((button, action));
                     x = button.right + s(2);
                 }
@@ -2517,8 +2648,27 @@ impl App {
             .min(lines.len().saturating_sub(fit));
         self.ai.composer_first.set(first);
         let mut rows = Vec::new();
+        let selection = self.ai_selection();
         for (index, &(start, end)) in lines.iter().enumerate().skip(first).take(fit) {
             let y = text.top + (index - first) as i32 * line_height;
+            if let Some((from, to)) = selection.filter(|(from, to)| *from <= end && *to > start) {
+                // A selection that goes on past the row's end shows a
+                // little past its last letter, as a selected line break.
+                let left = from.clamp(start, end);
+                let right = to.clamp(start, end);
+                let past_end = if to > end { s(4) } else { 0 };
+                let x = |at: usize| text.left + self.text_width(hdc, &self.ai.input[start..at]);
+                Self::fill(
+                    hdc,
+                    RECT {
+                        left: x(left).min(text.right),
+                        top: y,
+                        right: (x(right) + past_end).min(text.right),
+                        bottom: y + line_height,
+                    },
+                    self.theme.select_bg,
+                );
+            }
             if !self.ai.input.is_empty() {
                 Self::label(
                     hdc,
@@ -3027,9 +3177,25 @@ impl App {
     // at spaces where possible, inside a word only when it can't fit on a
     // line of its own. Line breaks in the text are kept.
     fn wrap_text(&self, hdc: HDC, text: &str, width: i32) -> Vec<String> {
+        self.wrap_lines(hdc, text, width)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect()
+    }
+
+    /// Wraps `text` like wrap_text, saying how each line follows the one
+    /// before: a new paragraph, after the space it wrapped at, or straight
+    /// on from a word split between characters.
+    pub(in crate::windows_app) fn wrap_lines(
+        &self,
+        hdc: HDC,
+        text: &str,
+        width: i32,
+    ) -> Vec<(String, Join)> {
         let mut lines = Vec::new();
         for paragraph in text.split('\n') {
             let mut line = String::new();
+            let mut join = Join::Lines(1);
             for word in paragraph.split(' ') {
                 let candidate = if line.is_empty() {
                     word.to_string()
@@ -3041,18 +3207,20 @@ impl App {
                     continue;
                 }
                 if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
+                    lines.push((std::mem::take(&mut line), join));
+                    join = Join::Space;
                 }
                 // A word longer than the line is split between characters.
                 for ch in word.chars() {
                     line.push(ch);
                     if line.chars().count() > 1 && self.text_width(hdc, &line) > width {
                         line.pop();
-                        lines.push(std::mem::replace(&mut line, ch.to_string()));
+                        lines.push((std::mem::replace(&mut line, ch.to_string()), join));
+                        join = Join::Glue;
                     }
                 }
             }
-            lines.push(line);
+            lines.push((line, join));
         }
         lines
     }

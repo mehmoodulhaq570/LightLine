@@ -263,21 +263,74 @@ fn api_url(endpoint: &str, path: &str) -> String {
 /// panel can add how to start one.
 pub const NOTHING_ANSWERED: &str = "Nothing answered at";
 
+// Windows socket errors that ureq passes on as io errors: the name wasn't
+// found, there's no network, the connection was dropped.
+const NO_SUCH_HOST: [i32; 3] = [11001, 11002, 11004];
+const NO_NETWORK: [i32; 3] = [10050, 10051, 10065];
+const DROPPED: [i32; 2] = [10053, 10054];
+
+// Whether `error` means the connection was lost or the network went away.
+fn connection_lost(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+    ) || error
+        .raw_os_error()
+        .is_some_and(|code| DROPPED.contains(&code) || NO_NETWORK.contains(&code))
+}
+
+/// Why `endpoint` couldn't be reached, in plain words and with what to try.
+/// Only the last case names the error itself.
 fn unreachable(endpoint: &str, error: &ureq::Error) -> String {
     use ureq::Timeout;
-    match error {
-        // Refused connections are retried by Windows for a few seconds, so
-        // a server that isn't running often shows up as a connect timeout.
-        ureq::Error::ConnectionFailed
-        | ureq::Error::HostNotFound
-        | ureq::Error::Timeout(Timeout::Connect | Timeout::Resolve) => {
-            format!("{NOTHING_ANSWERED} {endpoint}.")
+    let host = host(endpoint);
+    let local = is_local(endpoint);
+    let os = match error {
+        ureq::Error::Io(io) => io.raw_os_error(),
+        _ => None,
+    };
+    let in_list = |list: &[i32]| os.is_some_and(|code| list.contains(&code));
+    let not_found = matches!(
+        error,
+        ureq::Error::HostNotFound | ureq::Error::Timeout(Timeout::Resolve)
+    ) || in_list(&NO_SUCH_HOST);
+    // Refused connections are retried by Windows for a few seconds, so a
+    // server that isn't running often shows up as a connect timeout.
+    let no_answer = not_found
+        || matches!(
+            error,
+            ureq::Error::ConnectionFailed | ureq::Error::Timeout(Timeout::Connect)
+        )
+        || matches!(error, ureq::Error::Io(io)
+            if io.kind() == std::io::ErrorKind::ConnectionRefused);
+    if not_found && !local {
+        format!(
+            "Couldn't find {host}. Check your internet connection, and that the address is              right."
+        )
+    } else if no_answer && local {
+        format!("{NOTHING_ANSWERED} {endpoint}.")
+    } else if no_answer {
+        format!(
+            "Couldn't connect to {host}. Check your internet connection, and any firewall or              proxy that might block it."
+        )
+    } else if in_list(&NO_NETWORK) {
+        format!(
+            "There's no network connection, so {host} can't be reached. Check your internet              connection, then try again."
+        )
+    } else {
+        match error {
+            ureq::Error::Io(io) if connection_lost(io) => {
+                format!("The connection to {host} was cut off. Try again.")
+            }
+            ureq::Error::Timeout(_) => {
+                format!("{host} didn't answer in time. Try again in a moment.")
+            }
+            ureq::Error::Tls(_) | ureq::Error::Rustls(_) => format!(
+                "Couldn't make a secure connection to {host} ({error}). A proxy or antivirus                  that checks HTTPS traffic can cause this."
+            ),
+            _ => format!("Couldn't reach {host} ({error})."),
         }
-        ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
-            format!("{NOTHING_ANSWERED} {endpoint}.")
-        }
-        ureq::Error::Timeout(_) => format!("{endpoint} didn't answer in time."),
-        _ => format!("Couldn't reach {endpoint} ({error})."),
     }
 }
 
@@ -1184,7 +1237,13 @@ fn stream_turn(
             Err(RecvTimeoutError::Disconnected) => break,
         };
         last_line = Instant::now();
-        let line = line.map_err(|error| format!("The answer was cut off ({error})"))?;
+        let line = line.map_err(|error| {
+            if connection_lost(&error) {
+                "The connection was lost before the answer finished. Try again.".to_string()
+            } else {
+                format!("The answer was cut off ({error})")
+            }
+        })?;
         match reader.line(&line) {
             Event::Text(text) => {
                 quiet_limit = STALL_TIMEOUT;
@@ -2129,6 +2188,52 @@ mod tests {
         let error =
             stream_chat(&Server::new(endpoint, None), "m", &[], &cancel, |_| {}).unwrap_err();
         assert_eq!(error, "model 'm' not found");
+    }
+
+    #[test]
+    fn network_errors_read_as_plain_words() {
+        use std::io::Error as IoError;
+        let claude = "https://api.anthropic.com";
+        let os = |code| ureq::Error::Io(IoError::from_raw_os_error(code));
+        // "No such host is known" (os error 11001): offline, or a typo.
+        let message = unreachable(claude, &os(11001));
+        assert!(
+            message.starts_with("Couldn't find api.anthropic.com."),
+            "{message}"
+        );
+        assert!(!message.contains("os error"), "{message}");
+        assert!(unreachable(claude, &ureq::Error::HostNotFound).starts_with("Couldn't find"));
+        let message = unreachable(claude, &ureq::Error::ConnectionFailed);
+        assert!(
+            message.starts_with("Couldn't connect to api.anthropic.com."),
+            "{message}"
+        );
+        let message = unreachable(claude, &os(10051));
+        assert!(
+            message.starts_with("There's no network connection"),
+            "{message}"
+        );
+        let message = unreachable(claude, &os(10054));
+        assert_eq!(
+            message,
+            "The connection to api.anthropic.com was cut off. Try again."
+        );
+        let message = unreachable(claude, &ureq::Error::Timeout(ureq::Timeout::Global));
+        assert!(
+            message.starts_with("api.anthropic.com didn't answer in time."),
+            "{message}"
+        );
+        let message = unreachable(claude, &ureq::Error::Tls("bad certificate"));
+        assert!(message.contains("secure connection"), "{message}");
+        // On this PC, nothing answering means the server isn't running; the
+        // panel adds how to start Ollama.
+        let ollama = "http://localhost:11434/v1";
+        assert_eq!(
+            unreachable(ollama, &os(11001)),
+            format!("{NOTHING_ANSWERED} {ollama}.")
+        );
+        assert!(connection_lost(&IoError::from_raw_os_error(10054)));
+        assert!(!connection_lost(&IoError::other("bad data")));
     }
 
     #[test]
