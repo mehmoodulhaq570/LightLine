@@ -8,6 +8,21 @@ const QUICK_ROW: i32 = 26;
 const QUICK_PAD: i32 = 4;
 const QUICK_FOOTER: i32 = 30;
 
+/// Why Run, Run test, Debug or Install debugpy can't start a Python file.
+pub(super) const PYTHON_NOT_FOUND: &str = "Python was not found. Install it from https://www.python.org/downloads/, then restart LightLine. If it's installed somewhere else, pick it with Select Python interpreter in the Command Palette.";
+
+/// Why Run can't build a C or C++ file.
+pub(super) fn c_compiler_missing(cpp: bool) -> String {
+    let (kind, names) = if cpp {
+        ("C++", "g++ or clang++")
+    } else {
+        ("C", "gcc or clang")
+    };
+    format!(
+        "No {kind} compiler was found ({names}). Install MinGW-w64 or LLVM/Clang, add its bin folder to PATH, then restart LightLine."
+    )
+}
+
 /// The footer's mode buttons: the prefix each types, and its name.
 pub(super) const QUICK_MODES: [(char, &str); 4] = [
     ('>', "Commands"),
@@ -700,12 +715,7 @@ impl App {
         };
         let is_cpp = language == Some(RunLanguage::Cpp);
         let Some(compiler) = workflow::detect_c_compiler(is_cpp) else {
-            let error = if is_cpp {
-                "Missing C++ compiler: g++ or clang++. Install a MinGW-w64 toolchain or LLVM/Clang with Windows build tools.".into()
-            } else {
-                "Missing C compiler: gcc or clang. Install a MinGW-w64 toolchain or LLVM/Clang with Windows build tools.".into()
-            };
-            self.show_run_error(hwnd, error);
+            self.show_run_error(hwnd, c_compiler_missing(is_cpp));
             return;
         };
         self.check_c_syntax(file.clone(), compiler, is_cpp);
@@ -758,7 +768,7 @@ impl App {
         };
         let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
         let Some(interpreter) = self.resolve_python_interpreter(&root) else {
-            self.show_run_error(hwnd, "Python interpreter not found. Install Python from https://www.python.org/downloads/, or use Select Python interpreter / Select Python virtual environment in the Command Palette.".into());
+            self.show_run_error(hwnd, PYTHON_NOT_FOUND.into());
             return;
         };
         self.run_language_plan(
@@ -797,8 +807,7 @@ impl App {
                 .unwrap_or_else(|| PathBuf::from(".")),
         };
         let Some(interpreter) = self.resolve_python_interpreter(&root) else {
-            self.status = "Select a Python interpreter before installing debugpy".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            self.error(hwnd, &PYTHON_NOT_FOUND);
             return;
         };
         let command = format!(

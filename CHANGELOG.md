@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Changed
+
+- **F5 Opens Run and Debug**: Starting a debug session now shows the Run and Debug view, as VS Code does, so you can see it start, and see why if it can't.
+- **Output Says How the Last Run Ended**: After a program ends, the Output header says so, for example *bad.py exited with code 1* or *app.py finished*, until the next run. Before, only the status bar said it, for a few seconds.
+
 #### Fixed
 
+- **Output Lost a Program's Text When It Ended**: Running a file while the bottom panel was closed gave the program a one-row screen, so when it ended, Output was blank: a Python traceback, a Node error or a cargo compile error was gone, and only the status bar said *exited with code 1*. Output now gets its full size from the start and keeps everything the program printed. The same applied to terminals resized while the panel was hidden.
+- **Clearer Run and Debug Messages**: A run error no longer ends with advice about PATH when the cause is something else, such as an invalid `package.json` or `.lightline/run.json`; each message says how to fix its own cause. Debugging a `.rs` file that isn't in a Cargo project now says it needs one instead of *Build failed: could not find Cargo.toml*. A missing Cargo, Python or lldb-dap is named with where to get it; the old lldb-dap advice pointed to a rustup component that doesn't include it. A failed debug build names the file and line, and a missing debugpy points to **Python: Install debugpy**.
 - **Clearer Messages When an Extension Can't Install**: When an install, update, removal or server download fails, the extension's row now says why in red, for example *No internet connection, or GitHub can't be reached*, and keeps saying it until you try again with **Retry**. Before, the reason flashed in the status bar for five seconds, often cut off, and named a URL and a commit instead of the cause. LightLine now tells apart no connection, a repository that's gone or private, and a pinned version that's no longer there. Without Git, it says *Needs Git. Get it from git-scm.com, then restart LightLine*.
 - **No GitHub Sign-in Window During an Install**: An extension whose repository was deleted or made private could make Git open the Windows credential manager's GitHub sign-in window. LightLine's extension downloads never ask for a sign-in now; the row says the repository is gone or private.
 - **Searching Extensions Offline**: When the Zed registry can't be reached, a search now says *Couldn't reach the Zed registry. Search again once you're online.* instead of *No extensions match*, and typing in the search box tries again.

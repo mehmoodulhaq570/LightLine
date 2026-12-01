@@ -765,3 +765,13 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 - Fixed: `Extension::failed` shown in red on the row (lines 2-3, `split_to_fit`), button **Retry** (not for `UNSUPPORTED`); set for install, update, uninstall, server and checker downloads. `installer::git` captures stderr → `git_reason`; runs with `-c credential.helper=`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`. `extensions::network_reason`/`site` for ureq errors. `installer::NO_GIT`. `App::zed_registry_failed` → offline note, typing retries. `language_servers::knows_server` gates checker-only extensions. "Resolving X from the Zed registry" → "Installing X".
 - Tested: fmt, clippy, full tests; live with a dead proxy (offline), PATH without git, Discord Presence; git trace shows no credential-manager call. Driver `ext_live.py` (session scratchpad, `--env K=V`).
 - Not tested live: Update failure and GitHub rate limit (same code path). Next areas for the pass: not started.
+
+## Rough-edges pass 2: Run & Debug (2026-12-01, branch `fix/run-debug-messages`, uncommitted)
+
+- Pass 1 (extensions) merged as #127 (`d42faba`).
+- Found live (hidden debug build, isolated profiles; driver `run_live.py` + `ll.py` in session `1b1e2c15…` scratchpad, scenarios by name): **Output blank after a run ends** whenever the panel was closed at Run (also in v0.13.0): `terminal_size_with` used the panel's on-screen height (0 / easing), so ConPTY got 1 row and the text scrolled away; nothing resized it after the easing. Now sized from `terminal_height` (resting). Also: generic PATH advice under every run error; Rust debug ran `cargo build` with no Cargo.toml; missing cargo said "program not found"; wrong lldb-dap hint (llvm-tools); debug failures invisible with the debug view closed.
+- Fixed: `show_run_error` without the tail; `panels::PYTHON_NOT_FOUND`, `c_compiler_missing`; run.json hint; Rust debug finds the Cargo root (workspace, else the file's) and checks cargo first; build error gets `file:line` (`primary_span`); F5 opens Run and Debug; Output header keeps `run_label` and says "X exited with code N" / finished / stopped.
+- Tested: fmt, clippy, full tests; live scenarios py-nopython, py-exit, py-twice, py-nodebugpy, rs-nocargo, rs-loose-debug, rs-compile-err, rs-nolldb, js-nonode, js-badpkg, js-throw, js-slow, c-nocc, go-nogo, bad-runjson, txt-run.
+- Not covered: Run on an untitled file (opens a native Save dialog, so not driven); Run test links; Stop button. `runners_live` not rerun.
+- Status: both behaviour changes approved (2026-12-01); committed and PR opened. After merge: re-check on main, then `/clear`.
+- Next areas for the pass (not started): language servers, Git, AI Assistant.

@@ -389,11 +389,30 @@ impl App {
         }
         unsafe { SelectObject(hdc, old) };
 
-        // Output: what's running, beside Stop.
-        if self.terminal_tab == TerminalTab::Output && self.run_session.is_some() {
-            let label = match &self.run_label {
-                Some(name) => format!("Running {name}"),
-                None => "Running".to_owned(),
+        // Output: what's running beside Stop, or how the last run ended (the
+        // status bar says that only for a few seconds).
+        let ended = self
+            .run_snapshot
+            .as_ref()
+            .filter(|_| self.run_session.is_none())
+            .and_then(|snapshot| match &snapshot.status {
+                SessionStatus::Exited { code: 0 } => {
+                    Some(("finished".to_owned(), self.theme.green))
+                }
+                SessionStatus::Exited { code } => {
+                    Some((format!("exited with code {code}"), self.theme.error))
+                }
+                SessionStatus::Stopped => Some(("stopped".to_owned(), self.theme.muted)),
+                SessionStatus::Failed(_) => Some(("failed".to_owned(), self.theme.error)),
+                _ => None,
+            });
+        if self.terminal_tab == TerminalTab::Output
+            && (self.run_session.is_some() || ended.is_some())
+        {
+            let name = self.run_label.as_deref().unwrap_or("Program");
+            let (label, dot_color) = match &ended {
+                Some((how, color)) => (format!("{name} {how}"), *color),
+                None => (format!("Running {name}"), self.theme.green),
             };
             let width = self.text_width(hdc, &label);
             let x = layout.kill.left - s(8) - width;
@@ -402,7 +421,7 @@ impl App {
                 self.icons.draw_glyph(
                     hdc,
                     DebugGlyph::GutterDot,
-                    self.theme.green,
+                    dot_color,
                     x - s(13),
                     middle - dot / 2,
                     dot,

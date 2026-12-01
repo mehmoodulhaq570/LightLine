@@ -34,7 +34,11 @@ impl Configurations {
         match std::fs::read_to_string(Self::path(root)) {
             Ok(text) => {
                 let result: Self = serde_json::from_str(&text)
-                    .map_err(|e| format!("Invalid .lightline/run.json: {e}"))?;
+                    .map_err(|e| {
+                        format!(
+                            "Invalid .lightline/run.json: {e}. Fix the file, or delete it to run files automatically."
+                        )
+                    })?;
                 result.validate()?;
                 Ok(result)
             }

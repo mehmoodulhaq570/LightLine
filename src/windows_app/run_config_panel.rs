@@ -30,7 +30,7 @@ impl App {
             let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
             let interpreter = self
                 .resolve_python_interpreter(&root)
-                .ok_or("Select a Python interpreter before running")?;
+                .ok_or(super::panels::PYTHON_NOT_FOUND)?;
             return Ok(RunPlan {
                 cwd: PathBuf::from(display_path(&root)),
                 commands: vec![RunCommand {
@@ -42,7 +42,7 @@ impl App {
         if matches!(extension.as_str(), "c" | "cc" | "cpp" | "cxx") {
             let cpp = extension != "c";
             let compiler = workflow::detect_c_compiler(cpp)
-                .ok_or("Install GCC/MinGW or Clang before running C/C++")?;
+                .ok_or_else(|| super::panels::c_compiler_missing(cpp))?;
             let folder = file.parent().ok_or("The file has no parent directory")?;
             let output_dir =
                 lightline::runner::build_output_dir(&file).map_err(|e| e.to_string())?;
