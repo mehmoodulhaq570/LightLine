@@ -1169,7 +1169,11 @@ pub(super) struct App {
     pub(super) lsp: Vec<LspClient>,
     pub(super) lsp_event_tx: Sender<LspEvent>,
     pub(super) lsp_events: Receiver<LspEvent>,
+    // Servers not started again until this is cleared (a restart, a new
+    // workspace, changed settings): not installed, or crashing over and over.
     pub(super) lsp_failed_at: HashMap<(LspLanguage, PathBuf), Instant>,
+    // Each server's state for the status bar (server_health.rs).
+    pub(super) server_health: HashMap<(LspLanguage, PathBuf), server_health::ServerHealth>,
     // The user turned down downloading Pyright this session.
     pub(super) pyright_declined: bool,
     pub(super) python_interpreter: Option<PathBuf>,
@@ -1373,6 +1377,9 @@ pub(super) struct NavTarget {
     pub(super) uri: String,
     pub(super) version: i32,
     pub(super) pane: usize,
+    /// Where the caret was when asked: a jump that comes back after the
+    /// caret moved (a slow-starting server) is dropped.
+    pub(super) caret: Pos,
 }
 
 pub(super) struct HoverTarget {
@@ -1847,6 +1854,7 @@ impl App {
             lsp_event_tx: lsp_tx,
             lsp_events: lsp_rx,
             lsp_failed_at: HashMap::new(),
+            server_health: HashMap::new(),
             pyright_declined: false,
             python_interpreter: None,
             hover_mouse: None,

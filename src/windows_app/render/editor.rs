@@ -94,16 +94,20 @@ impl App {
 
     /// Where "Ready" (and its dot) starts at the status bar's right end.
     pub(in crate::windows_app) fn status_ready_x(&self, hdc: HDC, rect: RECT) -> i32 {
-        rect.right - self.text_width(hdc, self.status_ready_label()) - self.scale(16 + 14)
+        rect.right - self.text_width(hdc, &self.status_ready_label().0) - self.scale(16 + 14)
     }
 
-    /// The status bar's right-hand indicator: "Debugging" during a debug
-    /// session (the bar turns amber too), "Ready" otherwise.
-    fn status_ready_label(&self) -> &'static str {
+    /// The status bar's right-hand indicator and its dot's color:
+    /// "Debugging" during a debug session (the bar turns amber too), else
+    /// the file's language server if it isn't running ("Starting gopls…",
+    /// "gopls not installed"), else "Ready".
+    fn status_ready_label(&self) -> (std::borrow::Cow<'static, str>, u32) {
         if self.debug_session_shown() {
-            "Debugging"
+            ("Debugging".into(), ui(245, 184, 95))
+        } else if let Some((label, color)) = self.server_indicator() {
+            (label.into(), color)
         } else {
-            "Ready"
+            ("Ready".into(), ui(52, 211, 153))
         }
     }
 
@@ -186,7 +190,7 @@ impl App {
             return;
         }
         let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
-        let (health_left, health_right, middle) = unsafe {
+        let (health_left, health_right, middle, ready_x) = unsafe {
             let hdc = GetDC(hwnd);
             let old = SelectObject(hdc, self.small_font);
             let left = self.status_left(hdc);
@@ -196,11 +200,15 @@ impl App {
                 self.status_language_control(hdc, rect, editor_bottom, left_info_right, ready_x);
             SelectObject(hdc, old);
             ReleaseDC(hwnd, hdc);
-            (health_left, left_info_right, middle)
+            (health_left, left_info_right, middle, ready_x)
         };
         let (language_rect, indent_rect) = (middle.language_rect, middle.indent_rect);
+        // The language server's state at the right end says what it's doing
+        // and offers a restart.
+        if x >= ready_x - self.scale(6) && !self.debug_session_shown() {
+            self.server_indicator_click(hwnd);
         // The error and warning counts open the Problems list.
-        if x >= health_left - self.scale(6) && x < health_right + self.scale(6) {
+        } else if x >= health_left - self.scale(6) && x < health_right + self.scale(6) {
             self.show_problems(hwnd);
         } else if x >= language_rect.left && x < language_rect.right && y >= language_rect.top {
             self.show_language_pick(hwnd);
@@ -520,21 +528,18 @@ impl App {
 
                 let ready_x = self.status_ready_x(hdc, rect);
                 let dot = self.scale(8);
+                let (ready_label, ready_color) = self.status_ready_label();
                 self.icons.draw_glyph(
                     hdc,
                     DebugGlyph::GutterDot,
-                    if self.debug_session_shown() {
-                        ui(245, 184, 95)
-                    } else {
-                        ui(52, 211, 153)
-                    },
+                    ready_color,
                     ready_x,
                     middle - dot / 2,
                     dot,
                 );
                 self.label_mid(
                     hdc,
-                    self.status_ready_label(),
+                    &ready_label,
                     ready_x + self.scale(14),
                     middle,
                     self.theme.text,

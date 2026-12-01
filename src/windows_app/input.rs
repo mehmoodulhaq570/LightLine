@@ -1696,7 +1696,8 @@ impl App {
         if self.ai_assistant_visible {
             let gap = self.chrome_gap();
             let ai_left = self.editor_right(hwnd) + gap;
-            if x >= ai_left && x < rect.right - gap {
+            // The status bar under it isn't the panel's.
+            if x >= ai_left && x < rect.right - gap && y < rect.bottom - self.scale(STATUS) {
                 self.ai_click(hwnd, x, y, extend);
                 return;
             }

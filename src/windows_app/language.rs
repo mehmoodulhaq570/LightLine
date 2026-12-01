@@ -42,11 +42,9 @@ impl App {
         let running = |client: &LspClient| client.language() == language && client.root() == root;
         if !self.lsp.iter().any(running) {
             let key = (language, root.clone());
-            if self
-                .lsp_failed_at
-                .get(&key)
-                .is_some_and(|when| when.elapsed() < Duration::from_secs(3))
-            {
+            // Not installed, or crashing over and over: off until the user
+            // restarts it (server_health.rs), not tried on every hover.
+            if self.lsp_failed_at.contains_key(&key) {
                 return;
             }
             if language == LspLanguage::Python && self.python_interpreter.is_none() {
@@ -66,7 +64,7 @@ impl App {
                 wake,
             );
             self.lsp.push(client);
-            self.lsp_failed_at.remove(&key);
+            self.server_starting(language, root.clone());
         }
         let tab = self.tab();
         if !tab.lsp_opened
@@ -343,7 +341,8 @@ impl App {
                     | LspEvent::Highlights { .. }
             );
             match event {
-                LspEvent::Ready { language } => {
+                LspEvent::Ready { language, root } => {
+                    self.server_ready(language, root);
                     if self.tab().lsp_language() == Some(language) {
                         self.status = format!("{} language support ready", language.name());
                     }
@@ -457,6 +456,7 @@ impl App {
                     language,
                     root,
                     message,
+                    ..
                 } if self.is_tool_language(language) => {
                     self.tool_stopped(hwnd, language, root, message);
                 }
@@ -464,9 +464,9 @@ impl App {
                     language,
                     root,
                     message,
+                    missing,
                 } => {
                     self.reset_language_client(language, Some(&root));
-                    self.lsp_failed_at.insert((language, root), Instant::now());
                     self.occurrences.forget_request();
                     self.hover_target = None;
                     self.hover_card = None;
@@ -482,7 +482,9 @@ impl App {
                     self.signature = None;
                     self.completion_request = None;
                     self.completion = None;
-                    self.status = message;
+                    // Says why, and starts it again unless it's missing or
+                    // keeps crashing.
+                    self.server_stopped(hwnd, language, root, message, missing);
                 }
                 LspEvent::Definition {
                     language,
@@ -500,7 +502,15 @@ impl App {
                         continue;
                     };
                     let index = self.tab_for_pane(target.pane);
-                    if self.tabs[index].lsp_version != version {
+                    // An answer that took long (a server still starting)
+                    // doesn't pull the caret back after the user moved on.
+                    let moved = self.view_for_pane(target.pane).cursor != target.caret
+                        || self.tabs[index]
+                            .document
+                            .path
+                            .as_deref()
+                            .is_none_or(|path| !lsp::same_file_uri(&lsp::file_uri(path), &uri));
+                    if self.tabs[index].lsp_version != version || moved {
                         continue;
                     }
                     let Some(location) = targets.first() else {
@@ -683,9 +693,11 @@ impl App {
                         self.ensure_lsp(hwnd);
                     } else {
                         self.pyright_declined = true;
-                        self.status = "Python language support is off: Pyright isn't \
-                                       installed (npm install -g pyright)"
-                            .into();
+                        let message = "Python language support is off: Pyright isn't \
+                                       downloaded. Restart it to be asked again, or install \
+                                       it yourself with `npm install -g pyright`.";
+                        self.server_declined(root, message);
+                        self.say(message);
                     }
                 }
                 LspEvent::Completion {
@@ -999,6 +1011,15 @@ impl App {
             rect.left,
             rect.bottom + self.scale(5),
         );
+        // Asked from the keyboard (F1): say why no card will show.
+        if !self.tab().lsp_opened {
+            self.say(self.no_server_reason());
+        } else {
+            let waiting = self.asked_server("");
+            if !waiting.is_empty() {
+                self.status = waiting;
+            }
+        }
     }
 
     fn request_hover(&mut self, hwnd: HWND, pane: usize, pos: Pos, x: i32, y: i32) {
@@ -1057,7 +1078,7 @@ impl App {
         }
         let tab = &self.tabs[index];
         if !tab.lsp_opened {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
             return;
         }
         let Some(language) = tab.lsp_language else {
@@ -1088,8 +1109,9 @@ impl App {
                 uri,
                 version,
                 pane,
+                caret: self.view().cursor,
             });
-            self.status = "Finding definition...".into();
+            self.status = self.asked_server("Finding definition...");
         }
     }
 
@@ -1102,7 +1124,7 @@ impl App {
         }
         let tab = &self.tabs[index];
         if !tab.lsp_opened {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
             return;
         }
         let Some(language) = tab.lsp_language else {
@@ -1133,8 +1155,9 @@ impl App {
                 uri,
                 version,
                 pane,
+                caret: self.view().cursor,
             });
-            self.status = "Finding references...".into();
+            self.status = self.asked_server("Finding references...");
         }
     }
 
@@ -1288,7 +1311,7 @@ impl App {
         }
         let tab = &self.tabs[index];
         if !tab.lsp_opened {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
             return;
         }
         let Some(language) = tab.lsp_language else {
@@ -1314,6 +1337,7 @@ impl App {
                 uri,
                 version,
                 pane,
+                caret: self.view().cursor,
             });
             self.status = "Formatting...".into();
         }
@@ -1343,7 +1367,7 @@ impl App {
         if !server {
             // Snippets alone, when there are any.
             if !self.show_snippets_only(hwnd) && !self.tabs[index].lsp_opened {
-                self.status = "Language server not ready yet".into();
+                self.say(self.no_server_reason());
             }
             return;
         }

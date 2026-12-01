@@ -56,7 +56,7 @@ impl App {
             self.ensure_lsp(hwnd);
         }
         if !self.tab().lsp_opened {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
             unsafe { InvalidateRect(hwnd, null(), 0) };
             return;
         }
@@ -325,10 +325,10 @@ impl App {
                 });
                 status
             } else {
-                "Language server not ready yet".into()
+                self.no_server_reason()
             }
         } else {
-            "Language server not ready yet".into()
+            self.no_server_reason()
         };
         let status = self.status_area(hwnd);
         unsafe { InvalidateRect(hwnd, &status, 0) };

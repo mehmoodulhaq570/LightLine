@@ -382,8 +382,10 @@ pub enum Command {
 }
 
 pub enum Event {
+    /// The server for `root` answered `initialize` and takes requests.
     Ready {
         language: Language,
+        root: PathBuf,
     },
     Diagnostics {
         language: Language,
@@ -494,6 +496,9 @@ pub enum Event {
         language: Language,
         root: PathBuf,
         message: String,
+        /// The server (or what it needs) isn't installed, so starting it
+        /// again won't help until the user installs it.
+        missing: bool,
     },
     Status {
         language: Language,
@@ -805,54 +810,70 @@ fn emit(event: Event, events: &Sender<Event>, wake: &Arc<dyn Fn() + Send + Sync>
     }
 }
 
-fn stopped(language: Language, root: &Path, message: impl Into<String>) -> Event {
+fn stopped(language: Language, root: &Path, message: impl Into<String>, missing: bool) -> Event {
     Event::Stopped {
         language,
         root: root.to_path_buf(),
         message: message.into(),
+        missing,
     }
 }
 
-fn stop_message(config: &ServerConfig, error: &str, stderr: &str) -> String {
-    let stderr = stderr.trim();
-    if stderr.contains("is not recognized as an internal or external command") {
-        match config.language {
-            Language::Python => return NODE_MISSING.to_string(),
-            Language::Rust => {
-                return format!(
-                    "{} is not installed or not on PATH. Install it with `rustup component add rust-analyzer rust-src`, then reopen this file. Editing and running still work without it.",
-                    config.display_name
-                );
-            }
-            Language::C => {
-                return format!(
-                    "{} is not installed or not on PATH. Install LLVM/clangd (e.g. `winget install LLVM.LLVM`), then reopen this file. Editing and running still work without it.",
-                    config.display_name
-                );
-            }
-            Language::TypeScript => {
-                return format!(
-                    "{} is not installed or not on PATH. Install it with `npm install -g typescript-language-server typescript`, then reopen this file. Editing and running still work without it.",
-                    config.display_name
-                );
-            }
-            Language::Go => {
-                return format!(
-                    "{} is not installed or not on PATH. Install it with `go install golang.org/x/tools/gopls@latest`, then reopen this file. Editing and running still work without it.",
-                    config.display_name
-                );
-            }
-            Language::Extension(_) => {}
+/// What to say when the server's program can't be found.
+fn not_installed(config: &ServerConfig) -> String {
+    let install = match config.language {
+        Language::Python => return NODE_MISSING.to_string(),
+        Language::Rust => "Install it with `rustup component add rust-analyzer`",
+        Language::C => "Install LLVM, which includes it (`winget install LLVM.LLVM`)",
+        Language::TypeScript => {
+            "Install it with `npm install -g typescript-language-server typescript`"
         }
+        Language::Go => "Install it with `go install golang.org/x/tools/gopls@latest`",
+        Language::Extension(_) => "Install it",
+    };
+    format!(
+        "{} isn't installed, or isn't on PATH. {install}, then restart it.",
+        config.display_name
+    )
+}
+
+/// Why the server stopped, in plain words, and whether it is missing (so
+/// installing it is the fix) rather than broken.
+fn stop_message(config: &ServerConfig, error: &str, stderr: &str) -> (String, bool) {
+    let stderr = stderr.trim();
+    // rustup's proxy runs, but the toolchain has no rust-analyzer.
+    if stderr.contains("Unknown binary 'rust-analyzer") {
+        return (
+            "rust-analyzer isn't installed for this toolchain. Run \
+             `rustup component add rust-analyzer`, then restart it."
+                .into(),
+            true,
+        );
     }
-    if stderr.is_empty() {
-        error.to_string()
+    if stderr.contains("is not recognized as an internal or external command") {
+        return (not_installed(config), true);
+    }
+    // The first lines say what went wrong (a panic, an error); the rest is
+    // usually a backtrace.
+    let mut detail = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if detail.chars().count() > 200 {
+        detail = detail.chars().take(200).collect::<String>() + "…";
+    }
+    if detail.is_empty() {
+        (error.to_string(), false)
     } else {
-        format!("{error}: {stderr}")
+        (format!("{error}: {detail}"), false)
     }
 }
 
-const NODE_MISSING: &str = "Pyright setup needs Node.js. Install it once from nodejs.org (or `winget install OpenJS.NodeJS.LTS`) and reopen this file — LightLine then downloads and configures Pyright automatically. Editing and running Python work without it.";
+const NODE_MISSING: &str = "Python support needs Node.js. Install it \
+     (`winget install OpenJS.NodeJS.LTS`), then restart Pyright.";
 
 /// Supply installed MSVC/SDK headers only for files without a compilation
 /// database. Project-specific compiler commands remain authoritative.
@@ -1083,6 +1104,7 @@ fn run_server(
                                 format!(
                                     "Could not set up Pyright automatically: {error}. You can still install it manually with `npm.cmd install -g pyright`."
                                 ),
+                                false,
                             ),
                             &events,
                             &wake,
@@ -1092,7 +1114,11 @@ fn run_server(
                 }
             }
             PyrightLaunch::Missing(message) => {
-                emit(stopped(config.language, &root, message), &events, &wake);
+                emit(
+                    stopped(config.language, &root, message, true),
+                    &events,
+                    &wake,
+                );
                 return;
             }
         }
@@ -1100,7 +1126,11 @@ fn run_server(
         match extension_server(&mut config) {
             Ok(program) => ProcessCommand::new(program),
             Err(message) => {
-                emit(stopped(config.language, &root, message), &events, &wake);
+                emit(
+                    stopped(config.language, &root, message, true),
+                    &events,
+                    &wake,
+                );
                 return;
             }
         }
@@ -1114,7 +1144,11 @@ fn run_server(
         match extension_server(&mut config) {
             Ok(program) => ProcessCommand::new(program),
             Err(message) => {
-                emit(stopped(config.language, &root, message), &events, &wake);
+                emit(
+                    stopped(config.language, &root, message, true),
+                    &events,
+                    &wake,
+                );
                 return;
             }
         }
@@ -1138,26 +1172,14 @@ fn run_server(
             child
         }
         Err(error) => {
-            let hint = match config.language {
-                Language::Python => {
-                    ". Install Node.js once (nodejs.org) and LightLine sets Pyright up automatically"
-                }
-                Language::Rust => {
-                    ". Install rust-analyzer with `rustup component add rust-analyzer rust-src`"
-                }
-                Language::C => ". Install LLVM/clangd (e.g. `winget install LLVM.LLVM`)",
-                Language::TypeScript => {
-                    ". Install typescript-language-server with `npm install -g typescript-language-server typescript`"
-                }
-                Language::Go => ". Install gopls with `go install golang.org/x/tools/gopls@latest`",
-                Language::Extension(_) => "",
+            let missing = error.kind() == io::ErrorKind::NotFound;
+            let message = if missing {
+                not_installed(&config)
+            } else {
+                format!("Could not start {}: {error}", config.display_name)
             };
             emit(
-                stopped(
-                    config.language,
-                    &root,
-                    format!("Could not start {}: {error}{hint}", config.display_name),
-                ),
+                stopped(config.language, &root, message, missing),
                 &events,
                 &wake,
             );
@@ -1191,7 +1213,7 @@ fn run_server(
         loop {
             let incoming = match read_packet(&mut stdout) {
                 Ok(Some(message)) => Ok(message),
-                Ok(None) => Err(format!("{reader_name} closed its output")),
+                Ok(None) => Err(format!("{reader_name} stopped unexpectedly")),
                 Err(error) => Err(format!("LSP read failed: {error}")),
             };
             let last = incoming.is_err();
@@ -1277,6 +1299,7 @@ fn run_server(
                 config.language,
                 &root,
                 format!("Could not initialize {}", config.display_name),
+                false,
             ),
             &events,
             &wake,
@@ -1345,6 +1368,7 @@ fn run_server(
                 emit(
                     Event::Ready {
                         language: config.language,
+                        root: root.clone(),
                     },
                     &events,
                     &wake,
@@ -1644,12 +1668,9 @@ fn run_server(
     }
     if let Some(error) = failure {
         let stderr_text = stderr.lock().map(|saved| saved.clone()).unwrap_or_default();
+        let (message, missing) = stop_message(&config, &error, &stderr_text);
         emit(
-            stopped(
-                config.language,
-                &root,
-                stop_message(&config, &error, &stderr_text),
-            ),
+            stopped(config.language, &root, message, missing),
             &events,
             &wake,
         );
@@ -2780,25 +2801,52 @@ mod tests {
     #[test]
     fn missing_server_stderr_becomes_an_install_hint() {
         let config = server_config(Language::Python, None);
-        let message = stop_message(
+        let (message, missing) = stop_message(
             &config,
-            "Pyright closed its output",
+            "Pyright stopped unexpectedly",
             "'pyright-langserver' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
         );
+        assert!(missing);
         assert!(message.contains("Node.js"));
-        assert!(message.contains("automatically"));
         assert!(!message.contains("not recognized"));
-        let plain = stop_message(&config, "Pyright closed its output", "  ");
-        assert_eq!(plain, "Pyright closed its output");
-        let detailed = stop_message(&config, "Pyright closed its output", "boom");
-        assert_eq!(detailed, "Pyright closed its output: boom");
+        let plain = stop_message(&config, "Pyright stopped unexpectedly", "  ");
+        assert_eq!(plain, ("Pyright stopped unexpectedly".into(), false));
+        let detailed = stop_message(&config, "Pyright stopped unexpectedly", "boom");
+        assert_eq!(detailed.0, "Pyright stopped unexpectedly: boom");
         let rust = server_config(Language::Rust, None);
-        let rust_message = stop_message(
+        let (rust_message, missing) = stop_message(
             &rust,
-            "rust-analyzer closed its output",
+            "rust-analyzer stopped unexpectedly",
             "'rust-analyzer' is not recognized as an internal or external command",
         );
+        assert!(missing);
         assert!(rust_message.contains("rustup component add"));
+    }
+
+    #[test]
+    fn a_crash_keeps_its_first_lines_and_rustup_without_the_component_is_missing() {
+        let go = server_config(Language::Go, None);
+        let (message, missing) = stop_message(
+            &go,
+            "gopls stopped unexpectedly",
+            "\nthread 'main' panicked at src/main.rs:1:1:\nboom\nstack backtrace:\n  0: frame\n",
+        );
+        assert!(!missing);
+        assert_eq!(
+            message,
+            "gopls stopped unexpectedly: thread 'main' panicked at src/main.rs:1:1: boom"
+        );
+        let long = "x".repeat(500);
+        let (message, _) = stop_message(&go, "gopls stopped unexpectedly", &long);
+        assert!(message.ends_with('…') && message.chars().count() < 260);
+        let rust = server_config(Language::Rust, None);
+        let (message, missing) = stop_message(
+            &rust,
+            "rust-analyzer stopped unexpectedly",
+            "error: Unknown binary 'rust-analyzer.exe' in official toolchain 'stable-x86_64-pc-windows-msvc'.",
+        );
+        assert!(missing);
+        assert!(message.contains("this toolchain"));
     }
 
     #[test]

@@ -157,7 +157,7 @@ impl App {
                 ..
             }) => format!("No symbols: {reason}"),
             Some(_) => "No matching symbols".into(),
-            None => "Language server not ready yet".into(),
+            None => self.no_server_reason(),
         }
     }
 

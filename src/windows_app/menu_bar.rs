@@ -292,6 +292,7 @@ const GO: &[Entry] = &[
         shifted(VK_F12 as u32),
         ED,
     ),
+    Item("Restart Language Server", 'u', "", Action::Command(74), ED),
     Separator,
     Item("Next Merge Conflict", 'N', "", Action::Command(66), ED),
 ];

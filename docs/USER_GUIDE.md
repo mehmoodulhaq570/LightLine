@@ -319,6 +319,8 @@ Colors, folding and search are built in. Running uses the language tools listed 
 - **C and C++**: files can be run, not yet debugged.
 - **Formatting**: JSON and TOML format with nothing installed, keeping comments and key order. For JavaScript, TypeScript, CSS, HTML, Markdown and YAML, install Prettier in the project (`npm install --save-dev prettier`) or globally (`npm install -g prettier`); the project's copy is used first. LightLine only looks for it; it never installs it.
 
+**Is the language server running?** The right end of the status bar says. It shows **Starting gopls…** while the server starts, and **Ready** once it runs. **gopls not installed** or **gopls stopped** appear in red when it can't run. Click it to see why, with a **Restart** button; **Restart Language Server** is also in the Command Palette and the **Go** menu. A server that isn't installed isn't tried again until you restart it, so install it first. A server that crashes starts again on its own, up to three times in a few minutes, then stays off until you restart it. Editing, running and saving work without a server.
+
 ### Rename Symbol
 
 Put the cursor on a variable, function, type or other name and press `F2` (or right-click → **Rename symbol**, or **Rename Symbol** in the Command Palette). Type the new name in the box below it and press `Enter`; `Esc` cancels. The language server finds every use, in all files of the project:

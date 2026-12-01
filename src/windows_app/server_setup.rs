@@ -161,8 +161,8 @@ impl App {
         self.tools_downloading.remove(&server);
         match result {
             Ok(_) => {
-                // Looked for again now, not after the 3 s a failed start
-                // waits.
+                // Looked for again now: a server that wasn't found stays
+                // off until this is cleared.
                 self.lsp_failed_at
                     .retain(|(language, _), _| !matches!(language, LspLanguage::Extension(_)));
                 self.status = format!("{language} is set up: {command} is its language server");
