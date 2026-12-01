@@ -1018,6 +1018,7 @@ pub fn run() -> io::Result<()> {
                 app.check_minimap(hwnd);
                 app.check_brackets(hwnd);
                 app.check_lenses(hwnd);
+                app.check_status(hwnd);
             }
         }
         DeleteObject(app.borrow().font);

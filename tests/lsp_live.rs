@@ -54,6 +54,7 @@ fn rust_analyzer_publishes_diagnostics_and_hover() {
         match receiver.recv_timeout(Duration::from_millis(500)) {
             Ok(Event::Ready {
                 language: Language::Rust,
+                ..
             }) => {
                 println!("rust-analyzer ready");
                 ready = true;
@@ -201,6 +202,7 @@ fn pyright_publishes_diagnostics_and_hover() {
         match receiver.recv_timeout(Duration::from_millis(500)) {
             Ok(Event::Ready {
                 language: Language::Python,
+                ..
             }) => ready = true,
             Ok(Event::Diagnostics {
                 language: Language::Python,

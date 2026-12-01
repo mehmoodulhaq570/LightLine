@@ -121,6 +121,7 @@ impl App {
         self.panel_focus = false;
         self.lsp.clear();
         self.lsp_failed_at.clear();
+        self.server_health.clear();
         self.tools_failed.clear();
         self.hover_target = None;
         self.hover_card = None;
@@ -190,6 +191,7 @@ impl App {
         self.reset_terminal_sessions(hwnd);
         self.lsp.clear();
         self.lsp_failed_at.clear();
+        self.server_health.clear();
         self.hover_target = None;
         self.hover_card = None;
         self.tabs.clear();

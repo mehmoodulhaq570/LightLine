@@ -86,7 +86,7 @@ impl App {
             tab.document.path.as_deref(),
             tool.is_some() || tab.lsp_opened,
         ) else {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
             unsafe { InvalidateRect(hwnd, null(), 0) };
             return;
         };
@@ -171,7 +171,7 @@ impl App {
             }
             .into();
         } else {
-            self.status = "Language server not ready yet".into();
+            self.say(self.no_server_reason());
         }
         unsafe { InvalidateRect(hwnd, &self.status_area(hwnd), 0) };
     }

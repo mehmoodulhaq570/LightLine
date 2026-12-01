@@ -72,6 +72,7 @@ mod run_config_panel;
 mod run_config_ui;
 mod run_language;
 mod search_options;
+mod server_health;
 mod server_setup;
 mod session;
 mod settings_panel;
