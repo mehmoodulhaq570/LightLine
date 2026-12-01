@@ -40,6 +40,28 @@ pub(super) enum GitRow {
     Note(&'static str),
 }
 
+/// Why there's no repository to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GitAbsent {
+    /// The folder isn't inside a Git repository: the panel offers `git init`.
+    NotRepository,
+    /// Git itself can't be started.
+    NoGit,
+}
+
+impl GitAbsent {
+    /// From the error `repo_state` gave, when it's one of these.
+    pub(super) fn from_error(error: &str) -> Option<Self> {
+        if error.contains("isn't a Git repository") || error.contains("not a git repository") {
+            Some(Self::NotRepository)
+        } else if error.starts_with("Could not start Git") {
+            Some(Self::NoGit)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GitSection {
     Staged,
@@ -96,6 +118,8 @@ pub(super) enum GitPrimary {
     /// Nothing to commit and the branch is ahead / behind its upstream.
     Push(usize),
     Pull(usize),
+    /// The folder isn't a repository yet: `git init`.
+    Initialize,
 }
 
 // Where a click landed. Rows are addressed by index into `git_rows`.
@@ -262,6 +286,10 @@ impl App {
         self.git_ahead = state.ahead;
         self.git_behind = state.behind;
         self.git_conflicted = state.conflicted;
+        self.git_absent = None;
+        self.git_remotes = state.remotes;
+        self.git_upstream = state.upstream;
+        self.git_detached = state.branch.is_none() && state.detached.is_some();
         self.history = state.history;
         self.changes = state.changes;
         self.forget_git_hot_row(hwnd);
@@ -290,7 +318,27 @@ impl App {
             rows.push(GitRow::Note("Reading Git status..."));
             return rows;
         }
-        let staged: Vec<&Change> = self.changes.iter().filter(|change| change.staged).collect();
+        match self.git_absent {
+            Some(GitAbsent::NotRepository) => {
+                rows.push(GitRow::Note("This folder isn't a Git repository."));
+                rows.push(GitRow::Note("Initialize Repository above makes it one."));
+                return rows;
+            }
+            Some(GitAbsent::NoGit) => {
+                rows.push(GitRow::Note("Git isn't installed, or isn't on PATH."));
+                rows.push(GitRow::Note("Get it from git-scm.com, then"));
+                rows.push(GitRow::Note("restart LightLine."));
+                return rows;
+            }
+            None => {}
+        }
+        // A conflicted file is listed once, under Changes, until it's
+        // resolved and staged: Git counts it in both.
+        let staged: Vec<&Change> = self
+            .changes
+            .iter()
+            .filter(|change| change.staged && !change.unmerged)
+            .collect();
         let unstaged: Vec<&Change> = self
             .changes
             .iter()
@@ -586,6 +634,8 @@ impl App {
     pub(super) fn git_primary(&self) -> GitPrimary {
         if self.git_busy {
             GitPrimary::Busy
+        } else if self.git_absent == Some(GitAbsent::NotRepository) {
+            GitPrimary::Initialize
         } else if !self.commit_message.trim().is_empty() || !self.changes.is_empty() {
             GitPrimary::Commit {
                 ready: !self.commit_message.trim().is_empty(),
@@ -609,6 +659,7 @@ impl App {
                 GitPrimary::Commit { .. } => self.git_commit_pressed(hwnd),
                 GitPrimary::Push(_) => self.git_remote(hwnd, workflow::RemoteAction::Push),
                 GitPrimary::Pull(_) => self.git_remote(hwnd, workflow::RemoteAction::Pull),
+                GitPrimary::Initialize => self.git_initialize(hwnd),
             },
             GitButton::Pull => self.git_remote(hwnd, workflow::RemoteAction::Pull),
             GitButton::Push => self.git_remote(hwnd, workflow::RemoteAction::Push),
@@ -821,11 +872,59 @@ impl App {
             Some(GitRow::Change { staged, change }) if staged => {
                 self.git_write(hwnd, GitAction::Unstage(vec![change.path]));
             }
-            Some(GitRow::Change { change, .. }) => {
+            Some(GitRow::Change { change, .. })
+                if self.stage_conflicts_anyway(hwnd, std::slice::from_ref(&change)) =>
+            {
                 self.git_write(hwnd, GitAction::Stage(vec![change.path]));
             }
             _ => {}
         }
+    }
+
+    /// Staging a conflicted file tells Git it's resolved. If it still has
+    /// conflict markers, ask first: committing them is easy to miss.
+    fn stage_conflicts_anyway(&mut self, hwnd: HWND, changes: &[Change]) -> bool {
+        let Some(root) = self.git_root.clone() else {
+            return true;
+        };
+        let marked: Vec<String> = changes
+            .iter()
+            .filter(|change| change.unmerged)
+            .filter(|change| {
+                std::fs::read_to_string(root.join(&change.path)).is_ok_and(|text| {
+                    text.lines().any(|line| line.starts_with("<<<<<<< "))
+                        && text.lines().any(|line| line.starts_with(">>>>>>> "))
+                })
+            })
+            .map(|change| display_path(&change.path))
+            .collect();
+        if marked.is_empty() {
+            return true;
+        }
+        let message = format!(
+            "{} still {} conflict markers (<<<<<<< and >>>>>>>). Staging marks the conflict \
+             as resolved, and the markers would be committed. Stage anyway?",
+            marked.join(", "),
+            if marked.len() == 1 { "has" } else { "have" }
+        );
+        self.confirm_git(hwnd, "Stage with conflicts", &message)
+    }
+
+    /// Makes the workspace folder a Git repository.
+    pub(super) fn git_initialize(&mut self, hwnd: HWND) {
+        let Some(root) = self.workspace_root.clone() else {
+            self.say("Open a folder first");
+            return;
+        };
+        match workflow::init_repository(&root) {
+            Ok(()) => {
+                self.git_absent = None;
+                self.say("Initialized a Git repository: stage your files and commit");
+                self.refresh_git();
+            }
+            Err(error) => self.error(hwnd, &error),
+        }
+        unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
     pub(super) fn git_discard_row(&mut self, hwnd: HWND, index: usize) {
@@ -860,7 +959,10 @@ impl App {
     }
 
     pub(super) fn git_stage_all(&mut self, hwnd: HWND) {
-        self.git_write(hwnd, GitAction::Stage(Vec::new()));
+        let changes = self.changes.clone();
+        if self.stage_conflicts_anyway(hwnd, &changes) {
+            self.git_write(hwnd, GitAction::Stage(Vec::new()));
+        }
     }
 
     pub(super) fn git_unstage_all(&mut self, hwnd: HWND) {
@@ -868,6 +970,33 @@ impl App {
     }
 
     pub(super) fn git_commit_pressed(&mut self, hwnd: HWND) {
+        match self.git_absent {
+            Some(GitAbsent::NotRepository) => {
+                self.say("This folder isn't a Git repository: Initialize Repository makes it one");
+                return;
+            }
+            Some(GitAbsent::NoGit) => {
+                self.say("Git isn't installed. Get it from git-scm.com, then restart LightLine");
+                return;
+            }
+            None => {}
+        }
+        // Git refuses to commit until each conflicted file is staged, and
+        // staging them all here would commit their conflict markers.
+        let conflicted: Vec<String> = self
+            .changes
+            .iter()
+            .filter(|change| change.unmerged)
+            .map(|change| display_path(&change.path))
+            .collect();
+        if !conflicted.is_empty() {
+            self.say(format!(
+                "Resolve the conflicts in {}, then stage {} and commit",
+                conflicted.join(", "),
+                if conflicted.len() == 1 { "it" } else { "them" }
+            ));
+            return;
+        }
         if self.commit_message.trim().is_empty() {
             self.status = "Type a commit message first".into();
             self.commit_focus = true;
@@ -991,13 +1120,51 @@ impl App {
     /// Push, pull and fetch run in the terminal panel, where Git's own output
     /// and its credential prompt stay visible instead of a hidden child.
     pub(super) fn git_remote(&mut self, hwnd: HWND, action: workflow::RemoteAction) {
-        if self.workspace_root.is_none() {
-            self.status = "Open a folder first".into();
+        use workflow::RemoteAction;
+        let Some(root) = self.git_root.clone().or(self.workspace_root.clone()) else {
+            self.say("Open a folder first");
+            return;
+        };
+        if self.git_absent.is_some() {
+            self.git_commit_pressed(hwnd);
             return;
         }
-        let command = workflow::remote_command(action);
-        self.run_in_terminal(hwnd, command);
-        self.status = format!("Running {command} in the terminal");
+        if self.git_remotes.is_empty() {
+            self.say(
+                "This repository has no remote to push to or pull from. Add one in a terminal: \
+                 git remote add origin <url>",
+            );
+            return;
+        }
+        // A branch never pushed has no upstream: Push publishes it, as the
+        // branch row says; Pull has nothing to pull from yet.
+        let unpublished = self.git_upstream.is_none() && !self.git_detached;
+        let command = match action {
+            RemoteAction::Push if unpublished => {
+                let remote = self
+                    .git_remotes
+                    .iter()
+                    .find(|remote| *remote == "origin")
+                    .unwrap_or(&self.git_remotes[0])
+                    .clone();
+                let branch = self.workspace_branch.clone().unwrap_or_default();
+                workflow::publish_command(&remote, &branch)
+            }
+            RemoteAction::Pull if unpublished => {
+                self.say("This branch isn't published yet, so there's nothing to pull. Push publishes it");
+                return;
+            }
+            _ => workflow::remote_command(action).to_owned(),
+        };
+        // Run like a program in Output, so its header says when it ended
+        // and how; Git's messages and any sign-in prompt show there.
+        let before = self.run_session;
+        self.start_language_run(hwnd, root, command.clone());
+        if self.run_session.is_some() && self.run_session != before {
+            self.run_label = Some(command.clone());
+            self.git_run = self.run_session;
+            self.say(format!("Running {command}"));
+        }
     }
 
     /// Diff rows for `path` in the section the row came from.

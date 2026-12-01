@@ -218,19 +218,23 @@ pub(super) fn show_dialog(
     // Debug builds under a live test: the dialog would take the foreground
     // from whoever is using the PC, so it's written to the file named by
     // LIGHTLINE_TEST_DIALOG and answered with its default button instead
-    // (its cancel button when LIGHTLINE_TEST_DIALOG_ANSWER is "cancel").
+    // (its cancel button when LIGHTLINE_TEST_DIALOG_ANSWER is "cancel", the
+    // button with that label when one has it, such as "Yes").
     #[cfg(debug_assertions)]
     if let Some(log) = std::env::var_os("LIGHTLINE_TEST_DIALOG") {
         use std::io::Write;
-        let cancel = std::env::var("LIGHTLINE_TEST_DIALOG_ANSWER").is_ok_and(|a| a == "cancel");
+        let wanted = std::env::var("LIGHTLINE_TEST_DIALOG_ANSWER").unwrap_or_default();
         let answer = buttons
             .iter()
-            .find(|button| {
-                if cancel {
-                    button.is_cancel
-                } else {
-                    button.is_default
-                }
+            .find(|button| button.label == wanted)
+            .or_else(|| {
+                buttons.iter().find(|button| {
+                    if wanted == "cancel" {
+                        button.is_cancel
+                    } else {
+                        button.is_default
+                    }
+                })
             })
             .map_or(fallback, |button| button.id);
         if let Ok(mut file) = std::fs::OpenOptions::new()
