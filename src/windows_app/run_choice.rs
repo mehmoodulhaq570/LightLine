@@ -255,8 +255,10 @@ impl App {
         }
     }
 
+    // Each message says how to fix its own cause: advice about PATH was wrong
+    // under, say, an invalid package.json.
     pub(super) fn show_run_error(&mut self, hwnd: HWND, error: String) {
-        self.error(hwnd,&format!("Could not run the program\n\n{error}\n\nAfter installing a tool, add it to PATH and restart LightLine. For a custom executable, set its full path in Run Configurations."));
+        self.error(hwnd, &format!("Could not run the program\n\n{error}"));
     }
 }
 

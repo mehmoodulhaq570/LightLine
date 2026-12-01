@@ -171,8 +171,7 @@ impl Drop for DebugClient {
     }
 }
 
-/// Finds `lldb-dap` (or `lldb-dap.exe`) on PATH, including the copy rustup
-/// installs alongside the `llvm-tools` component.
+/// Finds `lldb-dap` (or `lldb-dap.exe`) on PATH.
 fn find_lldb_dap() -> Option<PathBuf> {
     let names: &[&str] = if cfg!(windows) {
         &["lldb-dap.exe", "lldb-dap"]
@@ -349,7 +348,7 @@ fn run_adapter(
             let Some(adapter) = find_lldb_dap() else {
                 emit(
                     Event::Failed {
-                        message: "lldb-dap was not found on PATH. Install LLVM (or `rustup component add llvm-tools`) to enable debugging.".into(),
+                        message: "lldb-dap was not found on PATH. Install LLVM from https://github.com/llvm/llvm-project/releases (it includes lldb-dap), add its bin folder to PATH, then restart LightLine.".into(),
                     },
                     &events,
                     &wake,
@@ -363,8 +362,7 @@ fn run_adapter(
                 emit(
                     Event::Failed {
                         message: format!(
-                            "debugpy is not installed for {}. Install it with: \"{}\" -m pip install debugpy",
-                            interpreter.display(),
+                            "debugpy isn't installed for {}. Run Python: Install debugpy from the Command Palette, then press F5 again.",
                             interpreter.display()
                         ),
                     },

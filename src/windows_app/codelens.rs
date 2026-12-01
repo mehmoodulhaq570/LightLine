@@ -329,7 +329,7 @@ impl App {
         } else if self.run_language() == Some(RunLanguage::Python) {
             let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
             let Some(interpreter) = self.resolve_python_interpreter(&root) else {
-                self.show_run_error(hwnd, "Python interpreter not found. Use Select Python interpreter in the Command Palette.".into());
+                self.show_run_error(hwnd, super::panels::PYTHON_NOT_FOUND.into());
                 return;
             };
             let mut target = display_path(&file);

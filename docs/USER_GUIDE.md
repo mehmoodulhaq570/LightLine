@@ -163,7 +163,7 @@ Prompts made with oh-my-posh, Starship or Powerlevel draw properly: LightLine dr
 | --- | --- |
 | `Ctrl+Shift+R` | Run the active Python, C/C++, JavaScript, TypeScript, Go or Rust file/project |
 | `Ctrl+Shift+B` | Run Rust tests (`cargo test`) |
-| `F5` / `Shift+F5` | Start or continue debugging / stop |
+| `F5` / `Shift+F5` | Start (opens Run and Debug) or continue debugging / stop |
 | `F10` | Step over |
 | `F11` / `Shift+F11` | Step into / step out |
 | `F9` or a click in the gutter | Toggle a breakpoint |

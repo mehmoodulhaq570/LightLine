@@ -126,6 +126,11 @@ impl App {
             self.debug_continue(hwnd);
             return;
         }
+        // As VS Code does: Run and Debug opens when a session starts, so its
+        // progress, and why it couldn't start, are in view.
+        if !(self.explorer_visible && self.side_view == SideView::Debug) {
+            self.toggle_side_view(hwnd, SideView::Debug);
+        }
         match self.effective_debug_config() {
             Some(DebugConfig::RustWorkspace) => self.start_rust_debug(hwnd),
             Some(DebugConfig::PythonFile) => self.start_python_debug(hwnd),
@@ -158,10 +163,7 @@ impl App {
     fn launch_python_debug(&mut self, hwnd: HWND, file: PathBuf) {
         let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
         let Some(interpreter) = self.resolve_python_interpreter(&root) else {
-            self.debug_not_started(
-                hwnd,
-                "Select a Python interpreter or virtual environment before debugging",
-            );
+            self.debug_not_started(hwnd, super::panels::PYTHON_NOT_FOUND);
             return;
         };
         // Plain paths: canonicalize()'s \\?\ prefix would reach the program's
@@ -202,8 +204,30 @@ impl App {
     fn start_rust_debug(&mut self, hwnd: HWND) {
         // The build reads the files from disk.
         self.finish_background_save(hwnd);
-        let Some(root) = self.workspace_root.clone() else {
-            self.debug_not_started(hwnd, "Open a Rust workspace to debug");
+        // The workspace when it's a Cargo project, else the active file's.
+        let root = self
+            .workspace_root
+            .clone()
+            .filter(|root| root.join("Cargo.toml").is_file())
+            .or_else(|| {
+                let file = self.doc().path.as_deref()?;
+                file.parent()?
+                    .ancestors()
+                    .find(|folder| folder.join("Cargo.toml").is_file())
+                    .map(Path::to_path_buf)
+            });
+        let Some(root) = root else {
+            self.debug_not_started(
+                hwnd,
+                "Debugging Rust needs a Cargo project, and this file isn't in one. Run `cargo init` in its folder, or open a Cargo project.",
+            );
+            return;
+        };
+        let Some(cargo) = workflow::resolve_command("cargo") else {
+            self.debug_not_started(
+                hwnd,
+                "Cargo was not found on PATH. Install Rust through https://rustup.rs/ (includes cargo), then restart LightLine.",
+            );
             return;
         };
         let breakpoints = self.debug_breakpoints(|path| !is_python_path(path));
@@ -216,7 +240,7 @@ impl App {
         self.debug_pending_breakpoints = breakpoints;
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
-            let result = build_debug_binary(&root);
+            let result = build_debug_binary(&cargo, &root);
             tx.send(WorkerMessage::DebugBuild(result));
         });
         unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -253,7 +277,7 @@ impl App {
                     ),
                 );
                 self.debug_state.status = format!("Build failed: {error}");
-                self.status = "Debug build failed".into();
+                self.status = format!("Debug build failed: {error}");
             }
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -509,8 +533,8 @@ impl App {
 // Builds the workspace and resolves the produced `[[bin]]` executable via
 // cargo's own JSON build log, so this works the same whether the workspace
 // has one crate or several.
-fn build_debug_binary(root: &Path) -> Result<PathBuf, String> {
-    let mut command = ProcessCommand::new("cargo");
+fn build_debug_binary(cargo: &Path, root: &Path) -> Result<PathBuf, String> {
+    let mut command = ProcessCommand::new(cargo);
     command
         .args(["build", "--message-format=json"])
         .current_dir(root)
@@ -537,7 +561,10 @@ fn build_debug_binary(root: &Path) -> Result<PathBuf, String> {
                 && value.pointer("/message/level").and_then(Value::as_str) == Some("error")
                 && let Some(text) = value.pointer("/message/message").and_then(Value::as_str)
             {
-                message = Some(text.to_string());
+                message = Some(match primary_span(&value) {
+                    Some(place) => format!("{text} ({place})"),
+                    None => text.to_string(),
+                });
             }
         }
         let message = message.unwrap_or_else(|| {
@@ -570,6 +597,18 @@ fn build_debug_binary(root: &Path) -> Result<PathBuf, String> {
     executable.ok_or_else(|| "cargo build did not produce a [[bin]] executable".to_string())
 }
 
+// Where a compiler message points, as "src/main.rs:2", so a failed debug
+// build says where to look.
+fn primary_span(message: &Value) -> Option<String> {
+    let spans = message.pointer("/message/spans")?.as_array()?;
+    let span = spans
+        .iter()
+        .find(|span| span.get("is_primary").and_then(Value::as_bool) == Some(true))?;
+    let file = span.get("file_name")?.as_str()?;
+    let line = span.get("line_start")?.as_u64()?;
+    Some(format!("{file}:{line}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,6 +637,18 @@ mod tests {
              & 'C:\\Python\\python.exe' 'C:\\site-packages\\debugpy\\launcher' '61804' '--' \
              'C:\\it''s here\\a\u{2019}\u{2019}b.py'"
         );
+    }
+
+    #[test]
+    fn build_error_names_its_primary_span() {
+        let message = serde_json::json!({"reason": "compiler-message", "message": {
+        "level": "error", "message": "mismatched types", "spans": [
+            {"file_name": "src/lib.rs", "line_start": 9, "is_primary": false},
+            {"file_name": "src/main.rs", "line_start": 2, "is_primary": true},
+        ]}});
+        assert_eq!(primary_span(&message).as_deref(), Some("src/main.rs:2"));
+        let bare = serde_json::json!({"message": {"message": "linking failed", "spans": []}});
+        assert_eq!(primary_span(&bare), None);
     }
 
     #[test]

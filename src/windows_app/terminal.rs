@@ -643,8 +643,8 @@ impl App {
                     _ => unreachable!(),
                 };
                 let _ = self.terminal.remove(event.session_id);
+                // run_label stays: Output's header names what ended.
                 self.run_session = None;
-                self.run_label = None;
                 self.run_applied_size = None;
                 if self.terminal_tab == TerminalTab::Output {
                     self.terminal_focus = false;
@@ -1435,7 +1435,12 @@ impl App {
             self.editor_right(hwnd)
         };
         let right = edge - self.scale(TERMINAL_PAD_RIGHT);
-        let top = self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER) + self.scale(2);
+        // The panel's resting height, not its height on screen: a run starts
+        // before a closed panel opens (or while it eases open), and a session
+        // sized then would get one row and scroll its output away.
+        let panel_top =
+            (rect.bottom - self.scale(STATUS) - self.scale(self.terminal_height)).max(0);
+        let top = panel_top + self.scale(TERMINAL_HEADER) + self.scale(2);
         let bottom = rect.bottom - self.scale(STATUS) - self.scale(4);
         let columns = ((right - left).max(1) / cell_width).clamp(1, 400) as u16;
         let rows = ((bottom - top).max(1) / cell_height).clamp(1, 200) as u16;
