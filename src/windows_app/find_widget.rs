@@ -7,6 +7,7 @@
 // nothing happened (#55).
 
 use super::*;
+use lightline::text_search::SearchOptions;
 
 const WIDTH: i32 = 400;
 const MIN_WIDTH: i32 = 260;
@@ -32,15 +33,87 @@ const SEEK_AT_ONCE_LINES: usize = 50_000;
 pub(super) struct FindCounting {
     document: u64,
     serial: u64,
+    query: String,
+    options: SearchOptions,
     matcher: Matcher,
     current: Option<(Pos, Pos)>,
+    // The lines to look at, ascending: those listed, then every line from
+    // `then_from` on. A whole count lists none and goes on from 0.
+    listed: Vec<u32>,
+    then_from: usize,
+    // How many of those lines have been counted.
     next_line: usize,
     counted: (usize, usize),
+    // Each line with matches, and how many matches come before it.
+    found: Vec<(u32, u32)>,
     // Where the find box's first match is still being looked for, and the
     // first matches (with their numbers) at or after it and before it.
     seek: Option<Pos>,
     before_seek: Option<((Pos, Pos), usize)>,
     at_seek: Option<((Pos, Pos), usize)>,
+}
+
+/// A finished count's matches, kept while the document, query and options
+/// stay the same: Enter and F3 read "i of N" from it, and a query typed
+/// longer only looks at the lines it lists (a line can't contain `self.l`
+/// without `self.`). One at a time, an entry per line with matches.
+pub(super) struct FindIndex {
+    document: u64,
+    serial: u64,
+    query: String,
+    options: SearchOptions,
+    matcher: Matcher,
+    // Each line with matches and how many matches come before it.
+    lines: Vec<(u32, u32)>,
+    total: usize,
+}
+
+impl FindIndex {
+    fn is_for(&self, doc: &Document, query: &str, options: SearchOptions) -> bool {
+        self.document == doc.id()
+            && self.serial == doc.change_serial()
+            && self.options == options
+            && self.query == query
+    }
+
+    /// The 1-based number of the match that is exactly `current`, or 0.
+    fn ordinal(&self, doc: &Document, current: Option<(Pos, Pos)>) -> usize {
+        let Some((start, end)) = current.filter(|(start, end)| start.line == end.line) else {
+            return 0;
+        };
+        let Ok(at) = self
+            .lines
+            .binary_search_by_key(&(start.line as u32), |&(line, _)| line)
+        else {
+            return 0;
+        };
+        let before = self.lines[at].1 as usize;
+        self.matcher
+            .matches(doc.line(start.line))
+            .position(|range| range == (start.byte, end.byte))
+            .map_or(0, |index| before + index + 1)
+    }
+}
+
+/// True when `query` with `options` only adds plain text to the query of a
+/// count of `document` at `serial`, so its matches can only be on lines that
+/// count found.
+fn extends(
+    doc: &Document,
+    document: u64,
+    serial: u64,
+    counted: &str,
+    counted_options: SearchOptions,
+    query: &str,
+    options: SearchOptions,
+) -> bool {
+    document == doc.id()
+        && serial == doc.change_serial()
+        && counted_options == options
+        && !options.regex
+        && !options.whole_word
+        && query.len() > counted.len()
+        && query.starts_with(counted)
 }
 
 pub(super) struct FindLayout {
@@ -88,6 +161,7 @@ impl App {
     pub(super) fn close_find(&mut self, hwnd: HWND) {
         self.find_mode = false;
         self.replace_mode = false;
+        self.find_index = None;
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
@@ -126,10 +200,16 @@ impl App {
         // match when it gets to it.
         let big = self.doc().line_count() > COUNT_AT_ONCE_LINES;
         let reach = if big { SEEK_AT_ONCE_LINES } else { usize::MAX };
+        // When the count will look at only a few lines (see FindIndex), it
+        // finds the first match itself, wherever it is.
+        let narrowed = self
+            .narrowed_lines()
+            .is_some_and(|lines| lines <= COUNT_AT_ONCE_LINES);
         let found = matcher
             .as_ref()
+            .filter(|_| !narrowed)
             .and_then(|matcher| self.doc().find_next_within(origin, matcher, reach));
-        let seek = (big && found.is_none() && matcher.is_some()).then_some(origin);
+        let seek = ((big || narrowed) && found.is_none() && matcher.is_some()).then_some(origin);
         match found {
             Some((start, end)) => {
                 self.view_mut().selection_anchor = Some(start);
@@ -147,6 +227,65 @@ impl App {
 
     pub(super) fn update_find_count(&mut self) {
         self.start_find_count(None);
+    }
+
+    /// After Enter or F3 moved to another match: its number from the last
+    /// count, without counting again, when nothing changed since.
+    pub(super) fn update_find_position(&mut self) {
+        let current = self.selection_range();
+        let doc = &self.tabs[self.active].document;
+        let known = self
+            .find_index
+            .as_ref()
+            .filter(|index| index.is_for(doc, &self.find_query, self.find_options))
+            .map(|index| (index.ordinal(doc, current), index.total));
+        match known {
+            Some(count) if self.find_counting.is_none() => self.find_count = count,
+            _ => self.update_find_count(),
+        }
+    }
+
+    // How many lines a count of the query would look at, when the last count
+    // (finished or still going) lets it skip the rest. None: every line.
+    fn narrowed_lines(&self) -> Option<usize> {
+        let doc = self.doc();
+        let (query, options) = (self.find_query.as_str(), self.find_options);
+        if let Some(c) = &self.find_counting {
+            return extends(
+                doc, c.document, c.serial, &c.query, c.options, query, options,
+            )
+            .then(|| c.found.len() + c.to_visit(doc) - c.next_line);
+        }
+        let index = self.find_index.as_ref()?;
+        extends(
+            doc,
+            index.document,
+            index.serial,
+            &index.query,
+            index.options,
+            query,
+            options,
+        )
+        .then_some(index.lines.len())
+    }
+
+    // The lines a count of the query must look at, as (listed, then every
+    // line from), taken from the last count when it narrows the query; else
+    // every line. Ends that count.
+    fn take_narrowed_lines(&mut self) -> (Vec<u32>, usize) {
+        let narrowed = self.narrowed_lines().is_some();
+        let counting = self.find_counting.take();
+        let index = self.find_index.take();
+        if !narrowed {
+            return (Vec::new(), 0);
+        }
+        if let Some(counting) = counting {
+            return counting.lines_for_longer_query();
+        }
+        let lines = index.map_or_else(Vec::new, |index| {
+            index.lines.iter().map(|&(line, _)| line).collect()
+        });
+        (lines, usize::MAX)
     }
 
     /// Counts the find box's matches: at once in a file of up to
@@ -167,21 +306,28 @@ impl App {
         let current = self
             .selection_range()
             .filter(|(start, end)| start.line == end.line);
+        let (listed, then_from) = self.take_narrowed_lines();
         let doc = &self.tabs[self.active].document;
         let mut counting = FindCounting {
             seek,
+            query: self.find_query.clone(),
+            options: self.find_options,
+            listed,
+            then_from,
             ..FindCounting::new(doc, matcher, current)
         };
-        let slice = if doc.line_count() <= COUNT_AT_ONCE_LINES {
-            COUNT_AT_ONCE_LINES
-        } else {
-            COUNT_SLICE_LINES
-        };
-        counting.step(doc, slice);
-        let done = counting.next_line >= doc.line_count();
+        // A big count starts on the timer, after the key's own repaint.
+        if counting.to_visit(doc) <= COUNT_AT_ONCE_LINES {
+            counting.step(doc, COUNT_AT_ONCE_LINES);
+        }
+        let done = counting.done(doc);
         self.select_found(&mut counting, done);
         self.find_count = counting.counted;
-        self.find_counting = (!done).then_some(counting);
+        if done {
+            self.find_index = Some(counting.into_index());
+        } else {
+            self.find_counting = Some(counting);
+        }
         unsafe {
             if done {
                 KillTimer(self.hwnd, FIND_COUNT_TIMER);
@@ -211,7 +357,7 @@ impl App {
             return;
         }
         counting.step(doc, COUNT_SLICE_LINES);
-        let done = counting.next_line >= doc.line_count();
+        let done = counting.done(doc);
         if self.select_found(&mut counting, done) {
             self.refresh(hwnd);
             unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -219,6 +365,7 @@ impl App {
         self.find_count = counting.counted;
         if done {
             unsafe { KillTimer(hwnd, FIND_COUNT_TIMER) };
+            self.find_index = Some(counting.into_index());
         } else {
             self.find_counting = Some(counting);
         }
@@ -488,23 +635,72 @@ impl FindCounting {
         Self {
             document: document.id(),
             serial: document.change_serial(),
+            query: String::new(),
+            options: SearchOptions::default(),
             matcher,
             current,
+            listed: Vec::new(),
+            then_from: 0,
             next_line: 0,
             counted: (0, 0),
+            found: Vec::new(),
             seek: None,
             before_seek: None,
             at_seek: None,
         }
     }
 
+    /// How many lines the whole count looks at.
+    fn to_visit(&self, doc: &Document) -> usize {
+        self.listed.len() + doc.line_count().saturating_sub(self.then_from)
+    }
+
+    fn done(&self, doc: &Document) -> bool {
+        self.next_line >= self.to_visit(doc)
+    }
+
     /// Counts up to `lines` more lines of `doc`.
     fn step(&mut self, doc: &Document, lines: usize) {
-        let end = (self.next_line + lines).min(doc.line_count());
-        for line in self.next_line..end {
+        let end = (self.next_line + lines).min(self.to_visit(doc));
+        for at in self.next_line..end {
+            let line = match self.listed.get(at) {
+                Some(&line) => line as usize,
+                None => self.then_from + (at - self.listed.len()),
+            };
+            let before = self.counted.1;
             self.tally(line, doc.line(line));
+            if self.counted.1 > before {
+                self.found.push((line as u32, before as u32));
+            }
         }
         self.next_line = end;
+    }
+
+    /// The lines a longer query's count must look at, as (listed, then every
+    /// line from): those this count found matches on, then those it hasn't
+    /// got to yet.
+    fn lines_for_longer_query(self) -> (Vec<u32>, usize) {
+        let mut listed: Vec<u32> = self.found.iter().map(|&(line, _)| line).collect();
+        let then_from = if self.next_line < self.listed.len() {
+            listed.extend_from_slice(&self.listed[self.next_line..]);
+            self.then_from
+        } else {
+            self.then_from
+                .saturating_add(self.next_line - self.listed.len())
+        };
+        (listed, then_from)
+    }
+
+    fn into_index(self) -> FindIndex {
+        FindIndex {
+            document: self.document,
+            serial: self.serial,
+            query: self.query,
+            options: self.options,
+            matcher: self.matcher,
+            lines: self.found,
+            total: self.counted.1,
+        }
     }
 
     /// Counts line `line`'s matches: `counted` is (current, total), where
@@ -619,7 +815,7 @@ mod tests {
         let lines: Vec<&str> = (0..doc.line_count()).map(|line| doc.line(line)).collect();
         let whole = count_matches(lines.into_iter(), &matcher, current);
         let mut counting = FindCounting::new(&doc, matcher.clone(), current);
-        while counting.next_line < doc.line_count() {
+        while !counting.done(&doc) {
             counting.step(&doc, 37);
         }
         assert_eq!(counting.counted, whole);
@@ -647,6 +843,128 @@ mod tests {
         assert!(counting.at_seek.is_none());
         let (range, number) = counting.before_seek.unwrap();
         assert_eq!((range.0.line, number), (0, 1));
+    }
+
+    fn options() -> SearchOptions {
+        SearchOptions {
+            match_case: false,
+            ..Default::default()
+        }
+    }
+
+    // A count of `query` over `lines` (listed, then every line from), as
+    // start_find_count starts it.
+    fn counting_for(doc: &Document, query: &str, lines: (Vec<u32>, usize)) -> FindCounting {
+        FindCounting {
+            query: query.into(),
+            options: options(),
+            listed: lines.0,
+            then_from: lines.1,
+            ..FindCounting::new(doc, Matcher::new(query, options()).unwrap(), None)
+        }
+    }
+
+    fn finish(doc: &Document, mut counting: FindCounting) -> FindIndex {
+        while !counting.done(doc) {
+            counting.step(doc, 7);
+        }
+        counting.into_index()
+    }
+
+    fn index_lines(index: &FindIndex) -> (Vec<u32>, usize) {
+        (
+            index.lines.iter().map(|&(line, _)| line).collect(),
+            usize::MAX,
+        )
+    }
+
+    fn lsp_doc() -> Document {
+        let text: String = (0..300)
+            .map(|i| match i % 3 {
+                0 => format!("self.lsp_{i}(); Self.LSP\n"),
+                1 => format!("self.other_{i}();\n"),
+                _ => format!("nothing here {i}\n"),
+            })
+            .collect();
+        let mut doc = Document::new();
+        doc.seed(&text);
+        doc
+    }
+
+    #[test]
+    fn a_longer_query_counts_only_the_lines_listed() {
+        let mut doc = lsp_doc();
+        let short = finish(&doc, counting_for(&doc, "self.", (Vec::new(), 0)));
+        assert_eq!((short.lines.len(), short.total), (200, 300));
+        let extends_short = |doc: &Document, query: &str, options: SearchOptions| {
+            extends(
+                doc,
+                short.document,
+                short.serial,
+                &short.query,
+                short.options,
+                query,
+                options,
+            )
+        };
+        assert!(extends_short(&doc, "self.l", options()));
+        assert!(!extends_short(&doc, "self", options()));
+        assert!(!extends_short(&doc, "sel.l", options()));
+        let word = SearchOptions {
+            whole_word: true,
+            ..options()
+        };
+        assert!(!extends_short(&doc, "self.l", word));
+        // Narrowed, the count agrees with one over every line.
+        let narrowed = finish(&doc, counting_for(&doc, "self.lsp", index_lines(&short)));
+        let whole = finish(&doc, counting_for(&doc, "self.lsp", (Vec::new(), 0)));
+        assert_eq!(narrowed.lines, whole.lines);
+        assert_eq!((narrowed.total, narrowed.lines.len()), (200, 100));
+        // An edit makes the index stale.
+        doc.replace(Pos::default(), Pos::default(), "x");
+        assert!(!extends_short(&doc, "self.l", options()));
+        assert!(!whole.is_for(&doc, "self.lsp", options()));
+    }
+
+    #[test]
+    fn a_longer_query_narrows_an_unfinished_count_too() {
+        let doc = lsp_doc();
+        let whole = finish(&doc, counting_for(&doc, "self.lsp", (Vec::new(), 0)));
+        // Stopped part way, at a whole count and at a narrowed one.
+        for (first, stop) in [((Vec::new(), 0), 125), (index_lines(&whole), 40)] {
+            let mut short = counting_for(&doc, "self.", first);
+            short.step(&doc, stop);
+            assert!(!short.done(&doc));
+            let lines = short.lines_for_longer_query();
+            let narrowed = finish(&doc, counting_for(&doc, "self.lsp", lines));
+            assert_eq!(narrowed.lines, whole.lines);
+            assert_eq!(narrowed.total, whole.total);
+        }
+    }
+
+    #[test]
+    fn the_index_numbers_a_match_without_counting() {
+        let mut doc = Document::new();
+        doc.seed("foo foo\nbar\nxfoo foo foo\n");
+        let index = finish(&doc, counting_for(&doc, "foo", (Vec::new(), 0)));
+        let at = |line, byte| {
+            Some((
+                Pos { line, byte },
+                Pos {
+                    line,
+                    byte: byte + 3,
+                },
+            ))
+        };
+        assert_eq!(index.total, 5);
+        assert_eq!(index.ordinal(&doc, at(0, 0)), 1);
+        assert_eq!(index.ordinal(&doc, at(0, 4)), 2);
+        assert_eq!(index.ordinal(&doc, at(2, 1)), 3);
+        assert_eq!(index.ordinal(&doc, at(2, 9)), 5);
+        // Not exactly a match: no number.
+        assert_eq!(index.ordinal(&doc, at(2, 0)), 0);
+        assert_eq!(index.ordinal(&doc, at(1, 0)), 0);
+        assert_eq!(index.ordinal(&doc, None), 0);
     }
 
     #[test]

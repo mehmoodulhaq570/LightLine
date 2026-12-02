@@ -1013,6 +1013,8 @@ pub(super) struct App {
     pub(super) find_count: (usize, usize),
     // A big file's count still going, a slice per FIND_COUNT_TIMER.
     pub(super) find_counting: Option<find_widget::FindCounting>,
+    // The last finished count, while it still applies (find_widget.rs).
+    pub(super) find_index: Option<find_widget::FindIndex>,
     // The find text came from the selection and shows as selected: the
     // first key typed replaces it.
     pub(super) find_text_selected: bool,
@@ -1745,6 +1747,7 @@ impl App {
             find_origin: Pos::default(),
             find_count: (0, 0),
             find_counting: None,
+            find_index: None,
             find_text_selected: false,
             pending_high_surrogate: None,
             explorer_visible: true,
@@ -3535,7 +3538,7 @@ impl App {
         } else if !self.find_mode {
             self.status = format!("Not found: {}", self.find_query);
         }
-        self.update_find_count();
+        self.update_find_position();
         self.refresh(hwnd);
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
