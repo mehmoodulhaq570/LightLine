@@ -928,6 +928,8 @@ pub(super) struct App {
     pub(super) split_visible: bool,
     pub(super) split_ratio: f64,
     pub(super) divider_dragging: bool,
+    /// A press on a tab that may become a drag (tab_drag.rs).
+    pub(super) tab_drag: Option<super::tab_drag::TabDrag>,
     pub(super) tab_first: usize,
     pub(super) font: HFONT,
     pub(super) ui_font: HFONT,
@@ -1693,6 +1695,7 @@ impl App {
             split_visible: false,
             split_ratio: 0.5,
             divider_dragging: false,
+            tab_drag: None,
             tab_first: 0,
             font,
             ui_font: Self::ui_font_for_dpi(dpi, zoom),

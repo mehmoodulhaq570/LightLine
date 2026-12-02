@@ -539,6 +539,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 || app.minimap_grab.is_some()
                 || app.problem_scrollbar_grab.is_some()
                 || app.divider_dragging
+                || app.tab_drag.is_some()
                 || app.sidebar_dragging
                 || app.ai_dragging
                 || app.ai.selecting
@@ -586,6 +587,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             app.dragging = false;
             app.divider_dragging = false;
+            app.end_tab_drag();
             app.sidebar_dragging = false;
             if std::mem::take(&mut app.ai_dragging) {
                 // The edge's accent line goes.
@@ -614,6 +616,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 || app.terminal_selecting;
             app.dragging = false;
             app.divider_dragging = false;
+            app.end_tab_drag();
             app.sidebar_dragging = false;
             app.ai_dragging = false;
             app.ai.selecting = false;

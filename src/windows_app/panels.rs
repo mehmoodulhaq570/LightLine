@@ -103,6 +103,14 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("Markdown: Open Preview to the Side", 37),
     ("View: Toggle Word Wrap (Alt+Z)", 38),
     ("File: Toggle Auto Save", super::auto_save::TOGGLE_AUTO_SAVE),
+    (
+        "View: Move Editor Left (Ctrl+Shift+PageUp)",
+        super::tab_drag::MOVE_EDITOR_LEFT,
+    ),
+    (
+        "View: Move Editor Right (Ctrl+Shift+PageDown)",
+        super::tab_drag::MOVE_EDITOR_RIGHT,
+    ),
     ("Preferences: Color Theme", 39),
     ("AI: Explain Selection", 40),
     ("AI: Fix Selection", 41),
@@ -356,6 +364,8 @@ impl App {
             51 => self.start_rename(hwnd),
             74 => self.restart_language_server(hwnd),
             super::auto_save::TOGGLE_AUTO_SAVE => self.toggle_auto_save(hwnd),
+            super::tab_drag::MOVE_EDITOR_LEFT => self.move_active_tab(hwnd, false),
+            super::tab_drag::MOVE_EDITOR_RIGHT => self.move_active_tab(hwnd, true),
             52 => self.request_code_actions(hwnd),
             56 => self.show_workspace_symbols(hwnd),
             62 => self.show_goto_line(hwnd),

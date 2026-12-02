@@ -818,6 +818,10 @@ impl App {
                     self.activate_tab(hwnd, next);
                     return true;
                 }
+                x if (x == VK_PRIOR as u32 || x == VK_NEXT as u32) && shift => {
+                    self.move_active_tab(hwnd, x == VK_NEXT as u32);
+                    return true;
+                }
                 x if x == VK_PRIOR as u32 => {
                     self.activate_tab(hwnd, self.active.saturating_sub(1));
                     return true;
@@ -2084,6 +2088,9 @@ impl App {
                     self.close_tab(hwnd, index);
                 } else {
                     self.activate_tab(hwnd, index);
+                    if self.active == index {
+                        self.start_tab_drag(hwnd, index, x);
+                    }
                 }
             }
             return;
@@ -2176,6 +2183,10 @@ impl App {
     }
 
     pub(super) fn mouse_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
+        if self.tab_drag.is_some() {
+            self.tab_drag_move(hwnd, x);
+            return;
+        }
         if self.run_config_panel.is_some() {
             self.run_config_click(hwnd, x, y, true, true);
             return;
