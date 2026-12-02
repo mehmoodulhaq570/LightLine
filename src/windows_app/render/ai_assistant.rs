@@ -128,6 +128,14 @@ fn step_glyph(kind: StepKind, error: bool) -> DebugGlyph {
 
 impl App {
     pub(in crate::windows_app) fn paint_ai_assistant(&self, hdc: HDC, rect: RECT) {
+        let started = Instant::now();
+        self.paint_ai_panel(hdc, rect);
+        self.ai
+            .paint_cost
+            .set((started.elapsed(), Some(Instant::now())));
+    }
+
+    fn paint_ai_panel(&self, hdc: HDC, rect: RECT) {
         let s = |value: i32| self.scale(value);
         self.panel_card(
             hdc,

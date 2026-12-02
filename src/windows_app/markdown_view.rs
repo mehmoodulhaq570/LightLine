@@ -1998,6 +1998,23 @@ struct SnippetState {
     revision: Option<u64>,
     blocks: Vec<Block>,
     layout: Option<Layout>,
+    // Where each block of `layout` starts, and one more for its end. A
+    // streamed answer changes only its last blocks, so the ones before keep
+    // their layout.
+    marks: Vec<Mark>,
+    // How many leading blocks of `layout` are still right for `blocks`.
+    fresh: usize,
+}
+
+// How far a layout had got before a block: its y and the lengths of its
+// lists. Nothing else carries from one block to the next.
+#[derive(Clone, Copy)]
+struct Mark {
+    y: i32,
+    items: usize,
+    links: usize,
+    anchors: usize,
+    code_blocks: usize,
 }
 
 /// The fonts snippets are drawn with, shared by every snippet in a view and
@@ -2033,13 +2050,50 @@ impl App {
             return 0;
         };
         let mut state = snippet.state.borrow_mut();
+        let mut stale = false;
         if state.revision != Some(revision) {
-            state.blocks = markdown::parse(text);
+            let blocks = markdown::parse(text);
+            let same = state
+                .blocks
+                .iter()
+                .zip(&blocks)
+                .take_while(|(old, new)| old == new)
+                .count();
+            state.fresh = state.fresh.min(same);
+            state.blocks = blocks;
             state.revision = Some(revision);
-            state.layout = None;
+            stale = true;
         }
         let key = (width, self.dpi, self.zoom, 0, false);
-        if state.layout.as_ref().is_none_or(|layout| layout.key != key) {
+        if stale || state.layout.as_ref().is_none_or(|layout| layout.key != key) {
+            let state = &mut *state;
+            // Keep what's laid out before the first block that changed.
+            let kept = match state.layout.take() {
+                Some(layout) if layout.key == key && !state.marks.is_empty() => {
+                    let start = state.fresh.min(state.marks.len() - 1);
+                    Some((layout, start))
+                }
+                _ => None,
+            };
+            let (items, links, anchors, code_blocks, y, start) = match kept {
+                Some((mut layout, start)) => {
+                    let mark = state.marks[start];
+                    layout.items.truncate(mark.items);
+                    layout.links.truncate(mark.links);
+                    layout.anchors.truncate(mark.anchors);
+                    layout.code_blocks.truncate(mark.code_blocks);
+                    (
+                        layout.items,
+                        layout.links,
+                        layout.anchors,
+                        layout.code_blocks,
+                        mark.y,
+                        start,
+                    )
+                }
+                None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0, 0),
+            };
+            state.marks.truncate(start);
             let mut images = HashMap::new();
             let downloads = Arc::default();
             let mut layouter = Layouter {
@@ -2053,19 +2107,29 @@ impl App {
                 blocked: 0,
                 document_dir: PathBuf::new(),
                 root: PathBuf::new(),
-                y: 0,
-                items: Vec::new(),
-                links: Vec::new(),
-                anchors: Vec::new(),
-                code_blocks: Vec::new(),
+                y,
+                items,
+                links,
+                anchors,
+                code_blocks,
                 // Room for the chat's toolbar (language, Insert, Copy...).
                 code_header: self.scale(SNIPPET_CODE_HEADER),
                 wrap_code: true,
                 join: Join::Glue,
             };
-            for (index, block) in state.blocks.iter().enumerate() {
+            let mark = |layouter: &Layouter| Mark {
+                y: layouter.y,
+                items: layouter.items.len(),
+                links: layouter.links.len(),
+                anchors: layouter.anchors.len(),
+                code_blocks: layouter.code_blocks.len(),
+            };
+            for (index, block) in state.blocks.iter().enumerate().skip(start) {
+                state.marks.push(mark(&layouter));
                 layouter.block(block, index == 0, width);
             }
+            state.marks.push(mark(&layouter));
+            state.fresh = state.blocks.len();
             state.layout = Some(Layout {
                 key,
                 height: layouter.y,

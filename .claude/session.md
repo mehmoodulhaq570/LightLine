@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-12-01 (Asia/Karachi). The sections are in date order. **Start with "Next work (2026-12-01)" at the end: it has the current state and the planned next steps.**
+Updated: 2026-12-02 (Asia/Karachi). The sections are in date order. **Start with "Rough-edges pass 5: AI Assistant" at the end: it has the current state.** The older "Next work (2026-12-01)" section has the longer list.
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -817,13 +817,25 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - Tested: fmt, clippy -D warnings, cargo test (355/183/9), `lsp_live -- --ignored` (rust-analyzer, Pyright); live: all 10 scenarios + go-install (install mid-run, Restart works), rs-real, 0 stale px. Note: live keys must be **posted** for loop hooks (driver posts F1/F12).
 - Left: commit/PR on the maintainer's word. Not measured: typing paint cost (indicator adds a small map lookup per status-bar paint; no timers).
 
-## Rough-edges pass 4: Git (2026-12-02, branch `fix/git-rough-edges`, done, not committed)
+## Rough-edges pass 4: Git (2026-12-02, merged as #131 `caef769`)
 
 - Fixed: `u` porcelain records read path field 10 (was 12); commit refused while unmerged; staging a file with markers asks; `git_reason` plain errors (identity, not a repo, conflicts); Push/Pull/Fetch as managed runs with an ending status (`git_run`); `GitAbsent` notes + **Initialize Repository**; branch row states (no remote, not published, diverged, detached); unpublished Push → `git push -u`.
 - Verified live with `git_live.py` on every scenario; fmt, clippy clean; tests 357 lib / 183 app / 9 integration pass. CHANGELOG and USER_GUIDE updated.
-- Left: commit + PR on the maintainer's word.
+- Merged as #131 (`caef769`, squash).
 
 - Scenarios planned: not a repository, no remote (push/pull), sign-in failure / rejected push, conflicts after pull, no git on PATH.
 - Driver `git_live.py` (+ `panels.py` montage) in this session's scratchpad; repos built with real git and an isolated `GIT_CONFIG_GLOBAL`. Debug dialog hook now also takes a button label (`LIGHTLINE_TEST_DIALOG_ANSWER=Yes`).
 - Found: (1) **conflicted files never listed**: `parse_porcelain_v2` read a `u` record's path at field 12, Git's is 10 (test used a made-up record) -> mid-merge panel says "No changes" and "Stage every change and commit?" **committed the conflict markers** (fixed in workflow.rs, test uses Git's real record). (2) Not a repo: "No repository" + "CHANGES 0 / No changes" + commit box; commit asks to stage, then "not inside a Git repository". (3) No git: same panel, status "Could not start Git". (4) No identity: dialog "Author identity unknown / / *** Please tell me who you are. /" (fix lines cut). (5) No remote and no upstream both say "up to date"; push gives Git's hint. (6) Diverged: primary "Pull 1 commit" runs `--ff-only` -> fails. (7) Push/Pull/Fetch typed into a shell: header stays "Running git push" with Stop after it ended. (8) Detached: "@abc up to date".
 
+
+## Rough-edges pass 5: AI Assistant (2026-12-02, branch `fix/ai-rough-edges` from `caef769`, built and tested, not committed)
+
+**Done (uncommitted):**
+- `src/ai.rs`: `status_error(status, body, model)` gives plain 403/404/5xx/503/529/overloaded messages (Ollama 404 -> `ollama pull X`); stream end without [DONE] -> `CONNECTION_LOST` unless a finish/stop reason came; 200 with no event -> `whole_body` (JSON error, a non-streamed answer, empty, else "isn't an AI answer"); Claude SSE `overloaded_error` -> `Event::Busy`; `stream_chat` returns `cut_off`, `ToolsEnded::cut_off`. Earlier: spaces collapsed in `unreachable()`.
+- `ai_chat.rs`: `CUT_OFF_NOTE`, `EMPTY_ANSWER` (finished with no visible text, steps or proposals), `ollama_hint` shared by connect and chat errors; text-only events repaint just the AI panel (`invalidate_ai_panel`), held back to 3x the panel's last paint (`paint_cost`, `AI_REPAINT_TIMER` = 30).
+- `markdown_view.rs`: incremental snippet layout (`Mark` per block, `fresh`); first changed block found by `Block` equality.
+- Temporary `LIGHTLINE_AI_PROF` log removed. CHANGELOG (3 Fixed bullets) and USER_GUIDE (AI paragraph) updated.
+
+**Verified:** fmt, Clippy, `cargo test` all pass. Live (`ai_live.py`, old scratchpad `68a1f251.../scratchpad`): every error scenario screenshotted; `length` and `drop` correct. Release, 3,000-line answer: UI thread 7-8 G cycles (was 26.8 G), late ping median 0-1 ms (was 82), max 44 ms list / 124 ms code; a forced full layout (window narrowed and back) differs by 0 px.
+
+**Left:** one growing code block under 64 KB (`syntax::SNIPPET_LIMIT`) is re-highlighted with Tree-sitter on each relayout (~100 ms near the limit), so long code answers still have rare ~120 ms pauses. Possible later fix: highlight the open block only when it's finished, or incrementally. Commit/PR on the maintainer's word.

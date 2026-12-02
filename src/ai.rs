@@ -119,9 +119,22 @@ impl Server {
         }
     }
 
-    // An answer other than 200 OK, as a message for the panel.
-    fn status_error(&self, status: u16, body: &str) -> String {
+    // An answer other than 200 OK, as a message for the panel. `model` is
+    // the one asked, when there was one.
+    fn status_error(&self, status: u16, body: &str, model: Option<&str>) -> String {
         let host = host(&self.endpoint);
+        let value = serde_json::from_str::<Value>(body).ok();
+        // The server's own words, without a closing period (one is added).
+        let said = value
+            .as_ref()
+            .and_then(error_message)
+            .map(|said| said.trim().trim_end_matches('.').to_owned())
+            .filter(|said| !said.is_empty());
+        let overloaded = value
+            .as_ref()
+            .and_then(|value| value.pointer("/error/type"))
+            .and_then(Value::as_str)
+            == Some("overloaded_error");
         let message = match status {
             // The way to a new key (the provider card) is named by whoever
             // shows this.
@@ -133,7 +146,41 @@ impl Server {
                 "{host} is limiting requests, or the account's quota is used up. Wait a \
                  minute and try again, or check the plan and billing with the service."
             ),
-            _ => server_error(status, body),
+            503 | 529 => busy(&host),
+            _ if overloaded => busy(&host),
+            403 => match said {
+                Some(said) => format!("{host} refused the request: {said}."),
+                None => format!(
+                    "{host} refused the request (HTTP 403). Check that the account can use \
+                     this model."
+                ),
+            },
+            404 => match (said, model) {
+                // Ollama: "model \"x\" not found, try pulling it first".
+                (Some(said), Some(model)) if said.contains("try pulling") => format!(
+                    "The model {model} isn't installed. In a terminal, run: ollama pull {model}"
+                ),
+                (Some(said), Some(model)) if said.to_ascii_lowercase().contains("model") => {
+                    format!(
+                        "{host} doesn't offer the model {model}. Pick another in the model menu."
+                    )
+                }
+                (Some(said), _) => format!("{said}."),
+                (None, _) => format!(
+                    "{host} has no AI service at this address (HTTP 404). Check the address \
+                     in AI: Choose Provider\u{2026}"
+                ),
+            },
+            500..=599 => match said {
+                Some(said) => {
+                    format!("{host} had a problem (HTTP {status}): {said}. Try again in a moment.")
+                }
+                None => format!("{host} had a problem (HTTP {status}). Try again in a moment."),
+            },
+            _ => match said {
+                Some(said) => format!("{said}."),
+                None => format!("{host} answered with HTTP {status}."),
+            },
         };
         self.redact(message)
     }
@@ -306,17 +353,17 @@ fn unreachable(endpoint: &str, error: &ureq::Error) -> String {
             if io.kind() == std::io::ErrorKind::ConnectionRefused);
     if not_found && !local {
         format!(
-            "Couldn't find {host}. Check your internet connection, and that the address is              right."
+            "Couldn't find {host}. Check your internet connection, and that the address is right."
         )
     } else if no_answer && local {
         format!("{NOTHING_ANSWERED} {endpoint}.")
     } else if no_answer {
         format!(
-            "Couldn't connect to {host}. Check your internet connection, and any firewall or              proxy that might block it."
+            "Couldn't connect to {host}. Check your internet connection, and any firewall or proxy that might block it."
         )
     } else if in_list(&NO_NETWORK) {
         format!(
-            "There's no network connection, so {host} can't be reached. Check your internet              connection, then try again."
+            "There's no network connection, so {host} can't be reached. Check your internet connection, then try again."
         )
     } else {
         match error {
@@ -327,7 +374,7 @@ fn unreachable(endpoint: &str, error: &ureq::Error) -> String {
                 format!("{host} didn't answer in time. Try again in a moment.")
             }
             ureq::Error::Tls(_) | ureq::Error::Rustls(_) => format!(
-                "Couldn't make a secure connection to {host} ({error}). A proxy or antivirus                  that checks HTTPS traffic can cause this."
+                "Couldn't make a secure connection to {host} ({error}). A proxy or antivirus that checks HTTPS traffic can cause this."
             ),
             _ => format!("Couldn't reach {host} ({error})."),
         }
@@ -345,13 +392,21 @@ fn error_message(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn server_error(status: u16, body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .as_ref()
-        .and_then(error_message)
-        .unwrap_or_else(|| format!("The server answered with HTTP {status}"))
+fn busy(host: &str) -> String {
+    format!("{host} is busy right now. Try again in a moment.")
 }
+
+// A server that answered 200 with something that isn't an event stream.
+fn not_an_answer(endpoint: &str) -> String {
+    format!(
+        "{} sent something that isn't an AI answer. Check the address in AI: Choose \
+         Provider\u{2026}",
+        host(endpoint)
+    )
+}
+
+/// Ends a stream that stopped before the server said the answer was done.
+pub const CONNECTION_LOST: &str = "The connection was lost before the answer finished. Try again.";
 
 /// The models `server` offers, sorted by name.
 pub fn list_models(server: &Server) -> Result<Vec<String>, String> {
@@ -380,7 +435,7 @@ pub fn list_models(server: &Server) -> Result<Vec<String>, String> {
         .read_to_string()
         .map_err(|error| server.redact(format!("Couldn't read the model list ({error})")))?;
     if status != 200 {
-        return Err(server.status_error(status, &body));
+        return Err(server.status_error(status, &body, None));
     }
     parse_models(&body)
 }
@@ -661,6 +716,11 @@ fn parse_claude_event(line: &str) -> Event {
             Event::Error(CLAUDE_DECLINED.into())
         }
         Some("message_stop") => Event::Done,
+        Some("error")
+            if value.pointer("/error/type").and_then(Value::as_str) == Some("overloaded_error") =>
+        {
+            Event::Busy
+        }
         Some("error") => Event::Error(
             error_message(&value).unwrap_or_else(|| "Claude's API reported an error".into()),
         ),
@@ -673,6 +733,8 @@ enum Event {
     Text(String),
     Done,
     Error(String),
+    // Claude's servers are overloaded.
+    Busy,
     Nothing,
 }
 
@@ -705,14 +767,15 @@ fn parse_event(line: &str) -> Event {
 /// the answer to `on_text` as it arrives. While the answer is quiet,
 /// `on_text` also gets an empty piece every `CANCEL_CHECK`, so a caller that
 /// batches pieces can pass on what it holds. Returns early (Ok) once
-/// `cancel` is set.
+/// `cancel` is set. True when the answer stopped at the model's length
+/// limit.
 pub fn stream_chat(
     server: &Server,
     model: &str,
     messages: &[Message],
     cancel: &AtomicBool,
     on_text: impl FnMut(&str),
-) -> Result<(), String> {
+) -> Result<bool, String> {
     stream_answer(server, model, messages, Purpose::Chat, cancel, on_text)
         .map_err(|error| server.redact(error))
 }
@@ -724,14 +787,15 @@ fn stream_answer(
     purpose: Purpose,
     cancel: &AtomicBool,
     on_text: impl FnMut(&str),
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let body = if server.claude {
         claude_body(model, messages, purpose)
     } else {
         openai_body(model, messages)
     };
     let mut reader = Reader::new(server.claude);
-    stream_turn(server, model, body, cancel, &mut reader, on_text)
+    stream_turn(server, model, body, cancel, &mut reader, on_text)?;
+    Ok(reader.cut_off())
 }
 
 /// A tool call the model made.
@@ -756,6 +820,8 @@ pub struct ToolsEnded {
     /// The server or model refused tools, so it was asked without them.
     pub tools_refused: bool,
     pub steps: usize,
+    /// The last answer stopped at the model's length limit.
+    pub cut_off: bool,
 }
 
 // What one streamed answer held besides its text.
@@ -918,6 +984,22 @@ impl Reader {
                 }
                 event
             }
+        }
+    }
+
+    // The server said why the answer ended (a finish or stop reason).
+    fn finished(&self) -> bool {
+        match self {
+            Reader::OpenAi { finish, .. } => finish.is_some(),
+            Reader::Claude { stop, .. } => stop.is_some(),
+        }
+    }
+
+    // It ended at the model's length limit.
+    fn cut_off(&self) -> bool {
+        match self {
+            Reader::OpenAi { finish, .. } => finish.as_deref() == Some("length"),
+            Reader::Claude { stop, .. } => stop.as_deref() == Some("max_tokens"),
         }
     }
 
@@ -1118,6 +1200,7 @@ pub fn chat_with_tools(
         }
         let turn = reader.finish();
         if turn.calls.is_empty() || !use_tools || last_round {
+            ended.cut_off = turn.cut_off;
             return Ok(ended);
         }
         if turn.cut_off {
@@ -1204,7 +1287,7 @@ fn stream_turn(
             .limit(64 * 1024)
             .read_to_string()
             .unwrap_or_default();
-        return Err(server.status_error(status, &text));
+        return Err(server.status_error(status, &text, Some(model)));
     }
     // Read on a thread of its own, so that a server that goes quiet can
     // still be stopped. Once nobody is listening, the reader stops at the
@@ -1221,6 +1304,10 @@ fn stream_turn(
     let mut received = 0;
     let mut quiet_limit = FIRST_TOKEN_TIMEOUT;
     let mut last_line = Instant::now();
+    // Whether any line was an event this stream format has ("data: {json}"
+    // or "data: [DONE]"), and the start of the body while none was.
+    let mut understood = false;
+    let mut other = String::new();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(());
@@ -1234,16 +1321,35 @@ fn stream_turn(
                 on_text("");
                 continue;
             }
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                if understood {
+                    // Some servers skip the closing [DONE] but still say
+                    // why the answer ended.
+                    if reader.finished() {
+                        break;
+                    }
+                    return Err(CONNECTION_LOST.into());
+                }
+                return whole_body(endpoint, &other, &mut on_text);
+            }
         };
         last_line = Instant::now();
         let line = line.map_err(|error| {
             if connection_lost(&error) {
-                "The connection was lost before the answer finished. Try again.".to_string()
+                CONNECTION_LOST.to_string()
             } else {
                 format!("The answer was cut off ({error})")
             }
         })?;
+        if !understood {
+            if let Some(data) = line.strip_prefix("data:") {
+                let data = data.trim();
+                understood = data == "[DONE]" || serde_json::from_str::<Value>(data).is_ok();
+            } else if other.len() < 64 * 1024 {
+                other.push_str(&line);
+                other.push('\n');
+            }
+        }
         match reader.line(&line) {
             Event::Text(text) => {
                 quiet_limit = STALL_TIMEOUT;
@@ -1255,10 +1361,37 @@ fn stream_turn(
             }
             Event::Done => break,
             Event::Error(message) => return Err(message),
+            Event::Busy => return Err(busy(&host(endpoint))),
             Event::Nothing => {}
         }
     }
     Ok(())
+}
+
+// A 200 answer with no event in it: an error or a whole answer sent as one
+// JSON body (by a server that doesn't stream), else something that isn't an
+// AI service at all (a proxy's page, a wrong address).
+fn whole_body(endpoint: &str, body: &str, on_text: &mut impl FnMut(&str)) -> Result<(), String> {
+    let value = serde_json::from_str::<Value>(body.trim()).ok();
+    if let Some(value) = &value {
+        if let Some(said) = error_message(value) {
+            return Err(said);
+        }
+        if let Some(text) = value
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+        {
+            on_text(text);
+            return Ok(());
+        }
+    }
+    if body.trim().is_empty() {
+        return Err(format!(
+            "{} sent an empty answer. Try again.",
+            host(endpoint)
+        ));
+    }
+    Err(not_an_answer(endpoint))
 }
 
 /// Inline code completion: predicts the code snippet that should be inserted at the cursor.
@@ -1440,17 +1573,60 @@ mod tests {
     }
 
     #[test]
-    fn server_errors_use_the_servers_own_message() {
+    fn server_errors_read_as_plain_words() {
+        let ollama = Server::new(DEFAULT_ENDPOINT, None);
+        let openai = Server::new("https://api.openai.com/v1", Some("sk-test".into()));
+        let claude = Server::new("https://api.anthropic.com", Some("sk-test".into()));
+        let error = |message: &str| json!({"error": {"message": message}}).to_string();
         assert_eq!(
-            server_error(
+            ollama.status_error(
                 404,
-                r#"{"error":{"message":"model \"x\" not found, try pulling it first"}}"#
+                &error("model \"x\" not found, try pulling it first"),
+                Some("x")
             ),
-            "model \"x\" not found, try pulling it first"
+            "The model x isn't installed. In a terminal, run: ollama pull x"
         );
         assert_eq!(
-            server_error(500, "oops"),
-            "The server answered with HTTP 500"
+            openai.status_error(
+                404,
+                &error("The model `gpt-9` does not exist or you do not have access to it."),
+                Some("gpt-9")
+            ),
+            "api.openai.com doesn't offer the model gpt-9. Pick another in the model menu."
+        );
+        assert_eq!(
+            openai.status_error(404, "<html>Not Found</html>", Some("m")),
+            "api.openai.com has no AI service at this address (HTTP 404). Check the address \
+             in AI: Choose Provider\u{2026}"
+        );
+        assert_eq!(
+            openai.status_error(500, "<html>oops</html>", Some("m")),
+            "api.openai.com had a problem (HTTP 500). Try again in a moment."
+        );
+        assert_eq!(
+            openai.status_error(500, &error("The server had an error."), Some("m")),
+            "api.openai.com had a problem (HTTP 500): The server had an error. Try again in \
+             a moment."
+        );
+        assert_eq!(
+            openai.status_error(503, "", Some("m")),
+            "api.openai.com is busy right now. Try again in a moment."
+        );
+        let overloaded =
+            r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
+        for status in [529, 500] {
+            assert_eq!(
+                claude.status_error(status, overloaded, Some("m")),
+                "api.anthropic.com is busy right now. Try again in a moment."
+            );
+        }
+        assert_eq!(
+            openai.status_error(403, &error("Country not supported"), Some("m")),
+            "api.openai.com refused the request: Country not supported."
+        );
+        assert_eq!(
+            openai.status_error(418, "", None),
+            "api.openai.com answered with HTTP 418."
         );
     }
 
@@ -1656,10 +1832,9 @@ mod tests {
         assert_eq!(parse_claude_event(finished), Event::Nothing);
         let overloaded =
             r#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
-        assert_eq!(
-            parse_claude_event(overloaded),
-            Event::Error("Overloaded".into())
-        );
+        assert_eq!(parse_claude_event(overloaded), Event::Busy);
+        let other = r#"data: {"type":"error","error":{"type":"api_error","message":"Internal"}}"#;
+        assert_eq!(parse_claude_event(other), Event::Error("Internal".into()));
     }
 
     #[test]
@@ -1729,7 +1904,10 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let server = Server::claude_at(endpoint, Some("sk-ant-test".into()));
         let error = stream_chat(&server, "claude-opus-5-5", &[], &cancel, |_| {}).unwrap_err();
-        assert_eq!(error, "Overloaded");
+        assert!(
+            error.ends_with(" is busy right now. Try again in a moment."),
+            "{error}"
+        );
     }
 
     // A server that answers each connection with the next of `responses`,
@@ -2031,7 +2209,10 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let server = Server::new(endpoint, Some("sk-abc123".into()));
         let error = stream_chat(&server, "m", &[], &cancel, |_| {}).unwrap_err();
-        assert_eq!(error, "bad key [API key]");
+        assert!(
+            error.contains("(HTTP 500): bad key [API key]. Try again"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -2039,7 +2220,7 @@ mod tests {
         let server = Server::new("https://api.openai.com/v1", None);
         assert!(
             server
-                .status_error(401, "")
+                .status_error(401, "", None)
                 .starts_with("api.openai.com needs an API key")
         );
         let server = Server::new("https://api.openai.com/v1", Some("k".into()));
@@ -2047,7 +2228,8 @@ mod tests {
             server
                 .status_error(
                     429,
-                    r#"{"error":{"message":"You exceeded your current quota"}}"#
+                    r#"{"error":{"message":"You exceeded your current quota"}}"#,
+                    Some("m")
                 )
                 .starts_with("api.openai.com is limiting requests, or the account's quota")
         );
@@ -2137,6 +2319,78 @@ mod tests {
         assert_eq!(pieces, ["Hel", "lo"]);
     }
 
+    // What stream_chat gives for `body`, sent as a 200 answer, and the text
+    // that reached the panel.
+    fn chat_answer(content_type: &str, body: &str) -> (Result<bool, String>, String) {
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n{body}"
+        );
+        let endpoint = serve_once(Box::leak(response.into_boxed_str()));
+        let cancel = AtomicBool::new(false);
+        let mut text = String::new();
+        let result = stream_chat(&Server::new(endpoint, None), "m", &[], &cancel, |piece| {
+            text.push_str(piece)
+        });
+        (result, text)
+    }
+
+    #[test]
+    fn how_a_stream_ends_is_told_apart() {
+        const HELLO: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n";
+        // Dropped before the end: the text stays, but it's an error.
+        let (result, text) = chat_answer("text/event-stream", HELLO);
+        assert_eq!(result, Err(CONNECTION_LOST.into()));
+        assert_eq!(text, "Hello");
+        // No [DONE], but the server said why it stopped.
+        let stop = format!(
+            "{HELLO}data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n"
+        );
+        assert_eq!(chat_answer("text/event-stream", &stop).0, Ok(false));
+        // Stopped at the length limit.
+        let length = format!(
+            "{HELLO}data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"length\"}}]}}\n\n\
+             data: [DONE]\n\n"
+        );
+        assert_eq!(chat_answer("text/event-stream", &length).0, Ok(true));
+        // A page that isn't an AI answer, and an empty one.
+        let (result, _) = chat_answer("text/html", "<html><body>Sign in</body></html>");
+        let error = result.unwrap_err();
+        assert!(error.ends_with("sent something that isn't an AI answer. Check the address in AI: Choose Provider\u{2026}"), "{error}");
+        let (result, _) = chat_answer("text/event-stream", "");
+        assert!(
+            result
+                .unwrap_err()
+                .ends_with("sent an empty answer. Try again.")
+        );
+        // A whole answer at once, from a server that doesn't stream, and an
+        // error sent with 200.
+        let whole = r#"{"choices":[{"message":{"role":"assistant","content":"Hi there"}}]}"#;
+        assert_eq!(
+            chat_answer("application/json", whole),
+            (Ok(false), "Hi there".into())
+        );
+        let (result, _) = chat_answer(
+            "application/json",
+            r#"{"error":{"message":"No credits left"}}"#,
+        );
+        assert_eq!(result, Err("No credits left".into()));
+    }
+
+    #[test]
+    fn claudes_length_limit_is_reported() {
+        let response = sse(&[
+            json!({"type": "message_start", "message": {}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hi"}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}}),
+            json!({"type": "message_stop"}),
+        ]);
+        let endpoint = serve_once(Box::leak(response.into_boxed_str()));
+        let cancel = AtomicBool::new(false);
+        let server = Server::claude_at(endpoint, None);
+        assert_eq!(stream_chat(&server, "m", &[], &cancel, |_| {}), Ok(true));
+    }
+
     #[test]
     fn a_server_that_goes_quiet_can_still_be_stopped() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2179,15 +2433,19 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_model_reports_the_servers_message() {
+    fn a_missing_model_is_named() {
         let endpoint = serve_once(
             "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: close\r\n\
              Content-Length: 43\r\n\r\n{\"error\":{\"message\":\"model 'm' not found\"}}",
         );
+        let host = host(&endpoint);
         let cancel = AtomicBool::new(false);
         let error =
             stream_chat(&Server::new(endpoint, None), "m", &[], &cancel, |_| {}).unwrap_err();
-        assert_eq!(error, "model 'm' not found");
+        assert_eq!(
+            error,
+            format!("{host} doesn't offer the model m. Pick another in the model menu.")
+        );
     }
 
     #[test]
