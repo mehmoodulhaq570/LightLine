@@ -4195,7 +4195,11 @@ impl App {
     fn save_in(&mut self, hwnd: HWND, save_as: bool, format: bool, background: bool) -> bool {
         // One save at a time: a background one finishes first. If that was
         // this file and nothing was typed since, it's saved already.
+        // Ctrl+S again while this file's text is still being copied.
         let doc_id = self.doc().id();
+        if background && !save_as && self.repeat_background_save(hwnd, doc_id) {
+            return true;
+        }
         if self.finish_background_save(hwnd) == Some(doc_id) && !save_as && !self.doc().is_dirty() {
             return true;
         }
@@ -4266,9 +4270,8 @@ impl App {
                 self.error(hwnd, &error);
                 return false;
             }
-            if self.start_background_save(hwnd, &path) {
-                return true;
-            }
+            self.start_background_save(hwnd, &path);
+            return true;
         }
         let written = if overwrite {
             self.doc_mut().save_over_disk_changes(&path)

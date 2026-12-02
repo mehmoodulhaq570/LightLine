@@ -277,6 +277,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             0
         }
+        WM_TIMER if wparam == background_save::SAVE_COPY_TIMER => {
+            app.save_copy_timer(hwnd);
+            0
+        }
         WM_TIMER if wparam == auto_save::AUTO_SAVE_TIMER => {
             app.auto_save_timer(hwnd);
             0
