@@ -777,7 +777,7 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 
 ## Next work (2026-12-01)
 
-Unreleased on `main`: rough-edges passes 1–5 (#127–#132). Auto save merged as #133 (2026-12-02). Tab reordering built on `feat/tab-drag` (2026-12-02, not committed). Recommended next: the speed items; release v0.14.0 when the maintainer says.
+Unreleased on `main`: rough-edges passes 1–5 (#127–#132). Auto save merged as #133 (2026-12-02). Tab reordering merged as #134 (2026-12-02). Speed item 1 (Find index) built on `perf/find-index` (2026-12-02, not committed); item 2 (save copy in slices, `perf/save-slices`) next, plan approved. Release v0.14.0 when the maintainer says.
 
 1. **Rough-edges pass: done.** Language servers #130, Git #131, AI Assistant #132 (all merged 2026-12-01 to 2026-12-02).
 2. **Speed (roadmap item 1):**
@@ -845,8 +845,15 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - Tested: fmt, clippy -D warnings, cargo test (361/183/9); live `auto_save_live.py` (this session's scratchpad, uses `ll.py`): delay, trim, focus, disk, untitled, history, toggle: 18/18, 0 stale px. CHANGELOG (Added) and USER_GUIDE (Auto save section, settings table, Local History note) updated.
 - Not measured: typing cost (adds one SetTimer per edit only while afterDelay is on).
 
-## Tab reordering (2026-12-02, branch `feat/tab-drag`, not committed)
+## Tab reordering (2026-12-02, merged as #134 `f7a2950`)
 
 - `windows_app/tab_drag.rs`: `App::tab_drag` (index, press x, moved). A press on a tab's label (after `activate_tab`) starts it with SetCapture; past `SM_CXDRAG` the tab swaps with whichever tab is under the pointer (`tab_index_at`, kept to the drawn tabs; no scrolling of hidden tabs). `move_tab` remaps `pane_tabs` and `active` (`tab_index_after_move`, tested), clears `ghost_text`, invalidates only the tab strip. Release or capture loss -> `end_tab_drag` -> `save_session`.
 - Ctrl+Shift+PageUp/PageDown (`move_active_tab`) and palette **View: Move Editor Left/Right** (ids 76, 77).
 - Tested: fmt, clippy, cargo test (361/184/9); live `tab_drag_live.py` (this session's scratchpad, window 1800 wide so 4 tabs fit): drag two places, small move = click, keys, end stop, split panes keep their files, order in session.json, 0 stale px: 11/11. CHANGELOG, USER_GUIDE (Layout table), README.
+
+## Speed 1: Find index (2026-12-02, branch `perf/find-index`, not committed)
+
+- `find_widget.rs`: `FindIndex` (doc id, serial, query, options, matcher, lines with matches + matches before each, total), kept after a finished count, dropped on close. `FindCounting` visits `listed` lines then every line from `then_from`, records `found`. `extends()`: same doc/serial/options, not regex, not whole word, query = old + more. `take_narrowed_lines` narrows from the index or from an unfinished count (`lines_for_longer_query`: found so far + not yet reached). `update_find_position` (Enter/F3 via `find`): ordinal by binary search, no recount. A big count's first slice now runs on the timer, not in the key.
+- Tried and dropped: a `memmem` prefilter in `Matcher` (best ~25%, within the 2x wall-clock noise on this PC).
+- Measured (`find_perf.py` + `bin/base.exe` / `bin/index.exe` in this session's scratchpad; 1M lines of app.rs as .txt, hidden release, median of 3, UI-thread cycles): query `self.lsp` 1 s/key 2,393 -> 1,282 M; per-key stall 8-20 -> 1-5 M; 120 ms/key 1,326 -> 888 M; Enter 283 -> 32 M; first key `s` 398 -> 470 M (builds the list).
+- Tested: fmt, clippy, cargo test (361/187/9; new tests: narrowing, unfinished-count narrowing, ordinal); live `find_live.py` (fo/foo/Enter/Shift+Enter/food/Backspace/edit -> counts right, 0 stale px). CHANGELOG (Changed).

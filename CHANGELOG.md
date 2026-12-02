@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
+- **Faster Find in Large Files**: Find now remembers which lines matched. Typing more of the query only checks those lines, and **Enter** or **F3** move to the next match without counting the whole file again. In a 1-million-line file, typing `self.lsp` in the find box took 46% less work on the editor's thread (1,282 M cycles, was 2,393 M), each key itself took 1-5 M cycles (was 8-20 M), and **Enter** took 32 M cycles (was 283 M). The first key of a query costs slightly more (470 M, was 398 M), because it builds the list.
 - **F5 Opens Run and Debug**: Starting a debug session now shows the Run and Debug view, as VS Code does, so you can see it start, and see why if it can't.
 - **Output Says How the Last Run Ended**: After a program ends, the Output header says so, for example *bad.py exited with code 1* or *app.py finished*, until the next run. Before, only the status bar said it, for a few seconds.
 - **Tidier AI Model Menu**: The model menu in the AI Assistant is now only as tall as the models it lists, up to six rows before it scrolls. Before, it always filled most of the panel, so with one model it was mostly empty. It also takes its colors from the color theme. The ✓ alone marks the chosen model, and *Local* or *Cloud* is shown only when the list has both.
