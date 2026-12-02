@@ -85,7 +85,16 @@ Each time you save a file, LightLine keeps a copy of it, so you can go back to a
 2. Pick one and press `Enter`. It appears beside the file as it is now, with the changed lines colored. `F7` and `Shift+F7` jump between changes; click a line to go to it in the file.
 3. Click **Restore** to put that version in the editor. It's an ordinary edit: `Ctrl+Z` undoes it, and nothing is written until you save. **Close** or `Esc` leaves without changing anything.
 
-Versions are kept in `%APPDATA%\LightLine\history`, never next to your files: the last 50 versions of each file up to 1 MB. Saving a file without changing it adds nothing. Turn it off with `"localHistory": false`; versions already kept stay until you delete that folder.
+Versions are kept in `%APPDATA%\LightLine\history`, never next to your files: the last 50 versions of each file up to 1 MB. Saving a file without changing it adds nothing. An [auto save](#auto-save) adds a version only when the file's newest one is at least 5 minutes old, so frequent auto saves don't push out older versions. Turn it off with `"localHistory": false`; versions already kept stay until you delete that folder.
+
+### Auto save
+
+Auto save is off by default. Turn it on with **Auto save** in Settings (`autoSave`), or with **File: Toggle Auto Save** in the File menu or the Command Palette, which switches between off and after a delay.
+
+- **After a delay** (`"afterDelay"`) saves every changed file a moment after your last edit. The delay is **Auto save delay** (`autoSaveDelay`, in milliseconds, 1000 by default). These saves write the text as it is: format-on-save and the `.editorconfig` whitespace trim run only on Ctrl+S, so the space you just typed isn't removed.
+- **On focus change** (`"onFocusChange"`) saves when you switch to another tab or pane, open another file, or switch to another program. The file you leave is formatted and tidied as Ctrl+S would do it; an external formatter such as Prettier runs only when you switch to another program.
+
+Auto save never asks anything. Untitled files wait for Ctrl+S. A file that another program changed since you opened it stays unsaved, and the status bar says so; press Ctrl+S to choose which version to keep.
 
 ### Files and workspace
 
@@ -245,6 +254,8 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
   "linkedTagRename": true,
   "pathCompletion": true,
   "formatOnSave": false,
+  "autoSave": "off",
+  "autoSaveDelay": 1000,
   "inlayHints": true,
   "occurrencesHighlight": true,
   "stickyScroll": true,
@@ -294,6 +305,8 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
 | `animations` | Ease the side panel and the bottom panel open and closed, and fade in the button under the mouse. Short, and never while you type or while LightLine is idle. Windows' **Show animations** (Settings → Accessibility → Visual effects) turns it off too |
 | `smoothScrolling` | A mouse-wheel notch or Page Up/Down glides into place instead of jumping (off by default: a glide draws three frames where a jump draws one). Needs `animations` |
 | `formatOnSave` | Format the file before each save |
+| `autoSave` | Save without Ctrl+S: `"off"` (the default), `"afterDelay"` or `"onFocusChange"`. See [Auto save](#auto-save) |
+| `autoSaveDelay` | Milliseconds after the last edit before an `"afterDelay"` save, 100–600000 (1000 by default) |
 | `editorConfig` | Follow the project's `.editorconfig` files (on by default): `indent_style`, `indent_size` and `tab_width` set what Tab inserts and the indent guides; at each save, `trim_trailing_whitespace`, `insert_final_newline` (`true`) and `end_of_line` (`lf` or `crlf`) are applied, as one step Ctrl+Z undoes. The status bar then says **Spaces: 2 · .editorconfig**; click it to see the rules and open the file. Tab characters are drawn `tab_width` columns wide |
 | `inlayHints` | Show the language server's type and parameter-name hints inside the code (`let total: i32`) |
 | `occurrencesHighlight` | Highlight the other uses of the name at the caret |

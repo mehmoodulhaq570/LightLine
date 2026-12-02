@@ -19,9 +19,16 @@ pub const MAX_BYTES: u64 = 1024 * 1024;
 /// Versions kept per file; the oldest go first.
 pub const MAX_VERSIONS: usize = 50;
 
+/// An auto save adds a version only if the newest one is at least this old,
+/// so saving a second after each edit doesn't push out every kept version.
+pub const AUTO_SAVE_GAP_MS: u64 = 5 * 60 * 1000;
+
 // Off until the app turns it on (`localHistory` in settings), so tests that
 // save documents don't write into the real history.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+
+// True while the UI thread writes a file for auto save (`set_auto_saving`).
+static AUTO_SAVING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -29,6 +36,12 @@ pub fn set_enabled(on: bool) {
 
 pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
+}
+
+/// Marks the saves that follow, until it's set back to false, as auto saves
+/// (see `AUTO_SAVE_GAP_MS`). Only for saves written on the calling thread.
+pub fn set_auto_saving(on: bool) {
+    AUTO_SAVING.store(on, Ordering::Relaxed);
 }
 
 /// One kept version of a file.
@@ -74,8 +87,13 @@ pub fn after_save(path: &Path) {
         return;
     };
     let path = path.to_path_buf();
+    let gap = if AUTO_SAVING.load(Ordering::Relaxed) {
+        AUTO_SAVE_GAP_MS
+    } else {
+        0
+    };
     std::thread::spawn(move || {
-        let _ = remember(&root, &path, now_ms());
+        let _ = remember(&root, &path, now_ms(), gap);
     });
 }
 
@@ -151,14 +169,22 @@ fn keep_original(root: &Path, path: &Path) -> io::Result<()> {
     write_version(root, path, &fs::read(path)?, changed)
 }
 
-fn remember(root: &Path, path: &Path, saved_ms: u64) -> io::Result<()> {
+// `gap`: no version is added if the newest is younger than this (auto saves).
+fn remember(root: &Path, path: &Path, saved_ms: u64, gap: u64) -> io::Result<()> {
     if is_keepable(root, path).is_none() {
+        return Ok(());
+    }
+    let newest = versions_in(root, path).into_iter().next();
+    if newest
+        .as_ref()
+        .is_some_and(|newest| saved_ms.saturating_sub(newest.saved_ms) < gap)
+    {
         return Ok(());
     }
     let bytes = fs::read(path)?;
     // Saving without a change (or a formatter that changed nothing) adds
     // nothing new.
-    if let Some(newest) = versions_in(root, path).first()
+    if let Some(newest) = newest
         && newest.len == bytes.len() as u64
         && fs::read(&newest.file).is_ok_and(|kept| kept == bytes)
     {
@@ -212,9 +238,9 @@ mod tests {
         let root = dir.join("history");
         let file = dir.join("main.rs");
         fs::write(&file, "one").unwrap();
-        remember(&root, &file, 1_000).unwrap();
+        remember(&root, &file, 1_000, 0).unwrap();
         fs::write(&file, "two").unwrap();
-        remember(&root, &file, 2_000).unwrap();
+        remember(&root, &file, 2_000, 0).unwrap();
         let versions = versions_in(&root, &file);
         assert_eq!(
             versions.iter().map(|v| v.saved_ms).collect::<Vec<_>>(),
@@ -230,9 +256,29 @@ mod tests {
         let root = dir.join("history");
         let file = dir.join("a.txt");
         fs::write(&file, "same").unwrap();
-        remember(&root, &file, 1_000).unwrap();
-        remember(&root, &file, 2_000).unwrap();
+        remember(&root, &file, 1_000, 0).unwrap();
+        remember(&root, &file, 2_000, 0).unwrap();
         assert_eq!(versions_in(&root, &file).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_saves_add_a_version_only_after_the_gap() {
+        let dir = scratch("gap");
+        let root = dir.join("history");
+        let file = dir.join("a.txt");
+        fs::write(&file, "one").unwrap();
+        remember(&root, &file, 1_000, AUTO_SAVE_GAP_MS).unwrap();
+        fs::write(&file, "two").unwrap();
+        remember(&root, &file, 2_000, AUTO_SAVE_GAP_MS).unwrap();
+        assert_eq!(versions_in(&root, &file).len(), 1);
+        fs::write(&file, "three").unwrap();
+        remember(&root, &file, 1_000 + AUTO_SAVE_GAP_MS, AUTO_SAVE_GAP_MS).unwrap();
+        assert_eq!(versions_in(&root, &file).len(), 2);
+        // Ctrl+S (no gap) always keeps a changed file.
+        fs::write(&file, "four").unwrap();
+        remember(&root, &file, 2_000 + AUTO_SAVE_GAP_MS, 0).unwrap();
+        assert_eq!(versions_in(&root, &file).len(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -258,7 +304,7 @@ mod tests {
         let file = dir.join("a.txt");
         for n in 0..MAX_VERSIONS as u64 + 5 {
             fs::write(&file, n.to_string()).unwrap();
-            remember(&root, &file, 1_000 + n).unwrap();
+            remember(&root, &file, 1_000 + n, 0).unwrap();
         }
         let versions = versions_in(&root, &file);
         assert_eq!(versions.len(), MAX_VERSIONS);
@@ -272,12 +318,12 @@ mod tests {
         let root = dir.join("history");
         let big = dir.join("big.bin");
         fs::write(&big, vec![b'x'; MAX_BYTES as usize + 1]).unwrap();
-        remember(&root, &big, 1_000).unwrap();
+        remember(&root, &big, 1_000, 0).unwrap();
         assert!(versions_in(&root, &big).is_empty());
         fs::create_dir_all(&root).unwrap();
         let inside = root.join("note.txt");
         fs::write(&inside, "x").unwrap();
-        remember(&root, &inside, 1_000).unwrap();
+        remember(&root, &inside, 1_000, 0).unwrap();
         assert!(versions_in(&root, &inside).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }

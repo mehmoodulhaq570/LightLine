@@ -21,6 +21,10 @@ pub struct Settings {
     /// Typing `./` or `../` in a string lists the files there.
     pub path_completion: bool,
     pub format_on_save: bool,
+    /// `autoSave`: "off", "afterDelay" or "onFocusChange" (auto_save.rs).
+    pub auto_save: AutoSave,
+    /// `autoSaveDelay`: milliseconds after the last edit for "afterDelay".
+    pub auto_save_delay: u32,
     /// False once the user turns Prettier off in the Extensions panel; its
     /// file types are then left to the language server.
     pub prettier_enabled: bool,
@@ -104,6 +108,8 @@ impl Default for Settings {
             linked_tag_rename: true,
             path_completion: true,
             format_on_save: false,
+            auto_save: AutoSave::Off,
+            auto_save_delay: 1000,
             prettier_enabled: true,
             inlay_hints: true,
             occurrences_highlight: true,
@@ -232,6 +238,16 @@ impl Settings {
         }
         if let Some(b) = value.get("formatOnSave").and_then(|v| v.as_bool()) {
             settings.format_on_save = b;
+        }
+        if let Some(mode) = value
+            .get("autoSave")
+            .and_then(|v| v.as_str())
+            .and_then(AutoSave::parse)
+        {
+            settings.auto_save = mode;
+        }
+        if let Some(n) = value.get("autoSaveDelay").and_then(|v| v.as_u64()) {
+            settings.auto_save_delay = n.clamp(100, 600_000) as u32;
         }
         if let Some(b) = value.get("prettierEnabled").and_then(|v| v.as_bool()) {
             settings.prettier_enabled = b;
@@ -439,6 +455,14 @@ impl Settings {
             serde_json::Value::Bool(self.format_on_save),
         );
         obj.insert(
+            "autoSave".into(),
+            serde_json::Value::String(self.auto_save.key().into()),
+        );
+        obj.insert(
+            "autoSaveDelay".into(),
+            serde_json::Value::from(self.auto_save_delay),
+        );
+        obj.insert(
             "prettierEnabled".into(),
             serde_json::Value::Bool(self.prettier_enabled),
         );
@@ -588,6 +612,38 @@ impl AiProjectAccess {
     }
 }
 
+/// When files save without Ctrl+S.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoSave {
+    Off,
+    /// `autoSaveDelay` ms after the last edit.
+    AfterDelay,
+    /// On switching tabs or to another program.
+    OnFocusChange,
+}
+
+impl AutoSave {
+    /// Its value in settings.json.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::AfterDelay => "afterDelay",
+            Self::OnFocusChange => "onFocusChange",
+        }
+    }
+
+    /// Reads a settings.json value; VS Code's `onWindowChange` counts as
+    /// `onFocusChange`. None leaves the default.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "off" | "false" | "none" => Some(Self::Off),
+            "afterdelay" | "delay" | "on" | "true" => Some(Self::AfterDelay),
+            "onfocuschange" | "onwindowchange" | "focus" => Some(Self::OnFocusChange),
+            _ => None,
+        }
+    }
+}
+
 /// Which problems get their message written after their line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InlineDiagnostics {
@@ -638,6 +694,8 @@ const OWN_KEYS: &[&str] = &[
     "autoClosePairs",
     "autoIndent",
     "formatOnSave",
+    "autoSave",
+    "autoSaveDelay",
     "prettierEnabled",
     "inlayHints",
     "occurrencesHighlight",
@@ -717,6 +775,29 @@ mod tests {
         };
         let loaded = Settings::parse(&s.to_json()).unwrap();
         assert!(loaded.format_on_save);
+    }
+
+    #[test]
+    fn auto_save_round_trips_and_reads_loose_values() {
+        assert_eq!(Settings::default().auto_save, AutoSave::Off);
+        assert_eq!(Settings::default().auto_save_delay, 1000);
+        for mode in [AutoSave::Off, AutoSave::AfterDelay, AutoSave::OnFocusChange] {
+            let s = Settings {
+                auto_save: mode,
+                auto_save_delay: 2500,
+                ..Settings::default()
+            };
+            let loaded = Settings::parse(&s.to_json()).unwrap();
+            assert_eq!(loaded.auto_save, mode);
+            assert_eq!(loaded.auto_save_delay, 2500);
+        }
+        let read = |text: &str| Settings::parse(text).unwrap();
+        assert_eq!(
+            read(r#"{"autoSave": "onWindowChange"}"#).auto_save,
+            AutoSave::OnFocusChange
+        );
+        assert_eq!(read(r#"{"autoSave": "soon"}"#).auto_save, AutoSave::Off);
+        assert_eq!(read(r#"{"autoSaveDelay": 5}"#).auto_save_delay, 100);
     }
 
     #[test]

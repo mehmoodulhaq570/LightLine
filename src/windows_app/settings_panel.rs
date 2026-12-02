@@ -11,7 +11,7 @@
 
 use super::render::blend;
 use super::*;
-use lightline::settings::{AiProjectAccess, InlineDiagnostics, Settings};
+use lightline::settings::{AiProjectAccess, AutoSave, InlineDiagnostics, Settings};
 use lightline::terminal::ShellKind;
 use std::sync::OnceLock;
 
@@ -50,6 +50,8 @@ enum Setting {
     TodoHighlight,
     InlineProblems,
     FormatOnSave,
+    AutoSave,
+    AutoSaveDelay,
     EditorConfig,
     ParseLimit,
     ColorTheme,
@@ -107,6 +109,8 @@ const ROWS: &[Row] = &[
     Row::Toggle(Setting::TodoHighlight),
     Row::Choice(Setting::InlineProblems),
     Row::Heading("FILES"),
+    Row::Choice(Setting::AutoSave),
+    Row::Choice(Setting::AutoSaveDelay),
     Row::Toggle(Setting::FormatOnSave),
     Row::Toggle(Setting::EditorConfig),
     Row::Choice(Setting::ParseLimit),
@@ -153,6 +157,8 @@ fn label(setting: Setting) -> &'static str {
         Setting::TodoHighlight => "Highlight TODOs",
         Setting::InlineProblems => "Inline problems",
         Setting::FormatOnSave => "Format on save",
+        Setting::AutoSave => "Auto save",
+        Setting::AutoSaveDelay => "Auto save delay",
         Setting::EditorConfig => "Use .editorconfig",
         Setting::ParseLimit => "Syntax colors up to",
         Setting::ColorTheme => "Color theme",
@@ -188,6 +194,8 @@ fn json_key(setting: Setting) -> &'static str {
         Setting::TodoHighlight => "todoHighlight",
         Setting::InlineProblems => "inlineDiagnostics",
         Setting::FormatOnSave => "formatOnSave",
+        Setting::AutoSave => "autoSave",
+        Setting::AutoSaveDelay => "autoSaveDelay",
         Setting::EditorConfig => "editorConfig",
         Setting::ParseLimit => "parseLimitKb",
         Setting::ColorTheme => "colorTheme",
@@ -229,6 +237,10 @@ fn tip(setting: Setting) -> &'static str {
             "Write each line's worst problem after it  \u{b7}  inlineDiagnostics"
         }
         Setting::FormatOnSave => "Format the file after each save  \u{b7}  formatOnSave",
+        Setting::AutoSave => {
+            "Save files without Ctrl+S: after a pause or on leaving the file  \u{b7}  autoSave"
+        }
+        Setting::AutoSaveDelay => "How long after the last edit to save  \u{b7}  autoSaveDelay",
         Setting::EditorConfig => {
             "Indent, line endings and whitespace from the project  \u{b7}  editorConfig"
         }
@@ -388,6 +400,8 @@ impl App {
                 .clone()
                 .unwrap_or_else(|| "LightLine".into()),
             Setting::TerminalProfile => settings.default_terminal_profile.name().into(),
+            Setting::AutoSave => self.auto_save_label(),
+            Setting::AutoSaveDelay => super::auto_save::seconds(settings.auto_save_delay),
             Setting::InlineProblems => match settings.inline_diagnostics {
                 InlineDiagnostics::Off => "Off",
                 InlineDiagnostics::Errors => "Errors",
@@ -430,6 +444,8 @@ impl App {
                 now.default_terminal_profile != default.default_terminal_profile
             }
             Setting::InlineProblems => now.inline_diagnostics != default.inline_diagnostics,
+            Setting::AutoSave => now.auto_save != default.auto_save,
+            Setting::AutoSaveDelay => now.auto_save_delay != default.auto_save_delay,
             Setting::AiProjectAccess => now.ai_project_access != default.ai_project_access,
             Setting::AiEndpoint | Setting::AiModel => false,
             toggle => setting_on_in(now, toggle) != setting_on_in(default, toggle),
@@ -464,6 +480,16 @@ impl App {
             }
             Setting::InlineProblems => {
                 self.settings.inline_diagnostics = default.inline_diagnostics;
+                self.save_settings_change(hwnd);
+            }
+            Setting::AutoSave => {
+                self.settings.auto_save = default.auto_save;
+                self.auto_save_mode_changed(hwnd);
+                self.save_settings_change(hwnd);
+            }
+            Setting::AutoSaveDelay => {
+                self.settings.auto_save_delay = default.auto_save_delay;
+                self.auto_save_mode_changed(hwnd);
                 self.save_settings_change(hwnd);
             }
             Setting::AiProjectAccess => {
@@ -762,6 +788,25 @@ impl App {
                     InlineDiagnostics::Errors => InlineDiagnostics::Off,
                     InlineDiagnostics::Off => InlineDiagnostics::ErrorsAndWarnings,
                 };
+                self.save_settings_change(hwnd);
+            }
+            Row::Choice(Setting::AutoSave) => {
+                self.settings.auto_save = match self.settings.auto_save {
+                    AutoSave::Off => AutoSave::AfterDelay,
+                    AutoSave::AfterDelay => AutoSave::OnFocusChange,
+                    AutoSave::OnFocusChange => AutoSave::Off,
+                };
+                self.auto_save_mode_changed(hwnd);
+                self.save_settings_change(hwnd);
+            }
+            Row::Choice(Setting::AutoSaveDelay) => {
+                const DELAYS: [u32; 5] = [500, 1000, 2000, 5000, 10000];
+                let next = DELAYS
+                    .iter()
+                    .position(|&ms| ms == self.settings.auto_save_delay)
+                    .map_or(1, |current| (current + 1) % DELAYS.len());
+                self.settings.auto_save_delay = DELAYS[next];
+                self.auto_save_mode_changed(hwnd);
                 self.save_settings_change(hwnd);
             }
             Row::Choice(Setting::AiEndpoint) => self.show_ai_provider(hwnd, false),
@@ -1254,7 +1299,7 @@ mod tests {
 
     #[test]
     fn every_setting_is_listed_once() {
-        assert_eq!(setting_count(), 29);
+        assert_eq!(setting_count(), 31);
         let all = shown_rows("");
         assert_eq!(all.len(), ROWS.len());
     }

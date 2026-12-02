@@ -7,6 +7,7 @@ mod ai_project;
 mod ai_provider;
 mod ai_select;
 mod app;
+mod auto_save;
 mod background_save;
 mod binary_view;
 mod blame;
@@ -84,6 +85,7 @@ use app::{
     TerminalPane, TerminalTab, WATCHER_EVENT_MESSAGE, WORKER_EVENT_MESSAGE, WorkerMessage,
     is_c_family_path, is_cpp_path, take_keyboard,
 };
+use auto_save::AutoSaveReason;
 use debug_panel::{DebugButton, DebugHot};
 use editor_context::{EditorContextDiagnostic, EditorContextMenu};
 use extensions_panel::{ExtensionsButton, ExtensionsHot};

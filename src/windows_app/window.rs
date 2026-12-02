@@ -269,6 +269,18 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.poll_watcher(hwnd);
             0
         }
+        // Another program is being activated (not one of LightLine's own
+        // dialogs or popups, which keep the app active).
+        WM_ACTIVATEAPP => {
+            if wparam == 0 {
+                app.auto_save_on_focus_change(hwnd, AutoSaveReason::WindowSwitch);
+            }
+            0
+        }
+        WM_TIMER if wparam == auto_save::AUTO_SAVE_TIMER => {
+            app.auto_save_timer(hwnd);
+            0
+        }
         WM_TIMER if wparam == RECOVERY_TIMER => {
             unsafe { KillTimer(hwnd, RECOVERY_TIMER) };
             app.recovery_armed.set(false);
