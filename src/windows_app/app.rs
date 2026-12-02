@@ -2327,6 +2327,7 @@ impl App {
         if !self.split_visible || pane > 1 || pane == self.focused_pane {
             return;
         }
+        self.auto_save_on_focus_change(hwnd, AutoSaveReason::TabSwitch);
         self.focused_pane = pane;
         self.active = self.pane_tabs[pane];
         self.show_active_tab(hwnd);
@@ -2753,6 +2754,7 @@ impl App {
             if !from_welcome {
                 self.start_transition(hwnd);
             }
+            self.auto_save_on_focus_change(hwnd, AutoSaveReason::TabSwitch);
             self.tabs.push(Tab::new(Document::new()));
             self.set_active_index(self.tabs.len() - 1);
         }
@@ -2893,6 +2895,7 @@ impl App {
             self.terminal_focus = false;
             self.problem_focus = false;
             if index != self.active {
+                self.auto_save_on_focus_change(hwnd, AutoSaveReason::TabSwitch);
                 self.start_transition(hwnd);
             }
             // The side panel keeps its view: switching to Explorer here made
@@ -3385,6 +3388,7 @@ impl App {
         let delta = self.doc().line_count() as isize - lines_before as isize;
         self.shift_gutter_marks(start.line, end.line, delta);
         self.schedule_gutter_diff();
+        self.schedule_auto_save();
         // A no-op replace records no change, and replaying the previous one
         // would move the highlighter's colors a second time.
         if self.doc().change_serial() != serial_before {
@@ -3424,6 +3428,7 @@ impl App {
             let delta = self.doc().line_count() as isize - lines_before as isize;
             self.shift_gutter_marks(line, line + (-delta).max(0) as usize, delta);
             self.schedule_gutter_diff();
+            self.schedule_auto_save();
             let more = if redo {
                 self.doc().redo_continues()
             } else {
@@ -4532,6 +4537,7 @@ impl App {
                     self.tabs[0] = tab;
                     self.set_active_index(0);
                 } else {
+                    self.auto_save_on_focus_change(hwnd, AutoSaveReason::TabSwitch);
                     self.tabs.push(tab);
                     self.set_active_index(self.tabs.len() - 1);
                 }

@@ -150,6 +150,13 @@ const FILE: &[Entry] = &[
     ),
     Separator,
     Item("Save", 'S', "Ctrl+S", ctrl(0x53), ED),
+    Item(
+        "Toggle Auto Save",
+        'A',
+        "",
+        Action::Command(super::auto_save::TOGGLE_AUTO_SAVE),
+        N,
+    ),
     Item("Local History...", 'H', "", Action::Command(65), ED),
     Separator,
     Item(

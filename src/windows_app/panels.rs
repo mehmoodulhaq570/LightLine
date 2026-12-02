@@ -102,6 +102,7 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("Markdown: Open Preview", 36),
     ("Markdown: Open Preview to the Side", 37),
     ("View: Toggle Word Wrap (Alt+Z)", 38),
+    ("File: Toggle Auto Save", super::auto_save::TOGGLE_AUTO_SAVE),
     ("Preferences: Color Theme", 39),
     ("AI: Explain Selection", 40),
     ("AI: Fix Selection", 41),
@@ -354,6 +355,7 @@ impl App {
             20 => self.find_references(hwnd),
             51 => self.start_rename(hwnd),
             74 => self.restart_language_server(hwnd),
+            super::auto_save::TOGGLE_AUTO_SAVE => self.toggle_auto_save(hwnd),
             52 => self.request_code_actions(hwnd),
             56 => self.show_workspace_symbols(hwnd),
             62 => self.show_goto_line(hwnd),
@@ -515,7 +517,12 @@ impl App {
                 }
                 let symbol_font_changed =
                     settings.terminal_symbol_font != self.settings.terminal_symbol_font;
+                let auto_save_changed = settings.auto_save != self.settings.auto_save
+                    || settings.auto_save_delay != self.settings.auto_save_delay;
                 self.settings = settings;
+                if auto_save_changed {
+                    self.auto_save_mode_changed(self.hwnd);
+                }
                 if symbol_font_changed {
                     self.reset_terminal_symbol_font();
                 }
