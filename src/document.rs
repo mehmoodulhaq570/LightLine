@@ -78,6 +78,8 @@ pub struct Document {
     // Collapsed line ranges: (start_line, end_line), inclusive.
     // Lines (start_line + 1)..=end_line are hidden from view.
     folded_ranges: BTreeSet<(usize, usize)>,
+    // A background save's copy of a revision, while it's made in parts.
+    save_copy: Option<SaveCopy>,
 }
 
 impl Default for Document {
@@ -106,6 +108,7 @@ impl Document {
             group: None,
             breakpoints: BTreeSet::new(),
             folded_ranges: BTreeSet::new(),
+            save_copy: None,
         }
     }
 
@@ -157,6 +160,7 @@ impl Document {
             group: None,
             breakpoints: BTreeSet::new(),
             folded_ranges: BTreeSet::new(),
+            save_copy: None,
         })
     }
 
@@ -164,6 +168,7 @@ impl Document {
     // generated read-only preview) directly, bypassing undo tracking. Only
     // meaningful before any real edit has happened.
     pub fn seed(&mut self, text: &str) {
+        self.continue_save_copy(usize::MAX);
         self.lines = text.split('\n').map(str::to_owned).collect();
         self.crlf = None;
     }
@@ -970,6 +975,18 @@ impl Document {
     }
 
     fn replace_raw(&mut self, start: Pos, end: Pos, replacement: &str) -> Pos {
+        let Some(mut copy) = self.save_copy.take() else {
+            return self.edit_lines(start, end, replacement);
+        };
+        self.save_copy_before_edit(&mut copy, start.line, end.line);
+        let count = self.lines.len();
+        let cursor = self.edit_lines(start, end, replacement);
+        copy.shift_after(end.line, self.lines.len() as isize - count as isize);
+        self.save_copy = Some(copy);
+        cursor
+    }
+
+    fn edit_lines(&mut self, start: Pos, end: Pos, replacement: &str) -> Pos {
         // Typing, deleting or pasting within one line: edited in place, which
         // moves only the text after the edit. Copying the line's two halves
         // and rebuilding it cost each keystroke the whole line, about 0.2 ms
@@ -1190,15 +1207,134 @@ impl Document {
     /// The bytes `save` would write, with this revision, for writing on
     /// another thread (`SaveSnapshot::write`, then `finish_save`). It makes
     /// no disk check: call `check_unchanged_on_disk` first where `save` would.
-    pub fn snapshot_for_save(&self, path: &Path) -> SaveSnapshot {
-        let mut bytes = Vec::with_capacity(self.byte_len() + 3 + self.lines.len());
-        // Writing into memory can't fail.
-        let _ = self.write_contents(&mut bytes);
-        SaveSnapshot {
+    /// Starts copying this revision's file contents for a background save a
+    /// part at a time (`continue_save_copy`), so the copy never holds the UI
+    /// thread for long. Edits made meanwhile first copy the lines they change
+    /// that aren't copied yet, so the copy keeps this revision's text.
+    /// Replaces a copy already under way.
+    pub fn start_save_copy(&mut self, path: &Path) {
+        let mut parts = Vec::new();
+        if self.bom {
+            parts.push(CopyPart::Copied(vec![0xef, 0xbb, 0xbf]));
+        }
+        parts.push(CopyPart::Lines(0, self.lines.len()));
+        self.save_copy = Some(SaveCopy {
             path: path.to_owned(),
             revision: self.revision,
-            bytes,
+            parts,
+        });
+    }
+
+    /// Copies up to `lines` more lines of the copy under way. True once all
+    /// of it is copied, or when there is none.
+    pub fn continue_save_copy(&mut self, lines: usize) -> bool {
+        let Some(mut copy) = self.save_copy.take() else {
+            return true;
+        };
+        let mut budget = lines;
+        while budget > 0 {
+            let Some(index) = copy
+                .parts
+                .iter()
+                .position(|part| matches!(part, CopyPart::Lines(..)))
+            else {
+                break;
+            };
+            let CopyPart::Lines(start, end) = copy.parts[index] else {
+                unreachable!()
+            };
+            let upto = end.min(start.saturating_add(budget));
+            budget -= upto - start;
+            let copied = CopyPart::Copied(self.copy_lines(start, upto));
+            if upto < end {
+                copy.parts[index] = CopyPart::Lines(upto, end);
+                copy.parts.insert(index, copied);
+            } else {
+                copy.parts[index] = copied;
+            }
         }
+        let done = copy.lines_left() == 0;
+        self.save_copy = Some(copy);
+        done
+    }
+
+    /// Lines the copy under way still has to copy, if there is one.
+    pub fn save_copy_lines_left(&self) -> Option<usize> {
+        self.save_copy.as_ref().map(SaveCopy::lines_left)
+    }
+
+    /// Finishes the copy under way, copying what is left now, and hands it
+    /// over to write.
+    pub fn take_save_copy(&mut self) -> Option<SaveSnapshot> {
+        self.continue_save_copy(usize::MAX);
+        let copy = self.save_copy.take()?;
+        let parts = copy
+            .parts
+            .into_iter()
+            .map(|part| match part {
+                CopyPart::Copied(bytes) => bytes,
+                CopyPart::Lines(..) => unreachable!("all lines were copied"),
+            })
+            .collect();
+        Some(SaveSnapshot {
+            path: copy.path,
+            revision: copy.revision,
+            parts,
+        })
+    }
+
+    /// Drops the copy under way, if any.
+    pub fn cancel_save_copy(&mut self) {
+        self.save_copy = None;
+    }
+
+    // Before an edit of lines `first..=last`: copies those of them the copy
+    // hasn't copied yet, as they are now.
+    fn save_copy_before_edit(&self, copy: &mut SaveCopy, first: usize, last: usize) {
+        let mut index = 0;
+        while index < copy.parts.len() {
+            if let CopyPart::Lines(start, end) = copy.parts[index]
+                && start <= last
+                && end > first
+            {
+                let (from, to) = (start.max(first), end.min(last + 1));
+                let mut replacement = Vec::with_capacity(3);
+                if start < from {
+                    replacement.push(CopyPart::Lines(start, from));
+                }
+                replacement.push(CopyPart::Copied(self.copy_lines(from, to)));
+                if to < end {
+                    replacement.push(CopyPart::Lines(to, end));
+                }
+                let added = replacement.len();
+                copy.parts.splice(index..=index, replacement);
+                index += added;
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    // Lines `start..end` as the file has them: each with its line ending,
+    // except the document's last line.
+    fn copy_lines(&self, start: usize, end: usize) -> Vec<u8> {
+        let ending = |line: usize| match &self.crlf {
+            Some(crlf) if crlf[line] => "\r\n",
+            Some(_) => "\n",
+            None => self.eol,
+        };
+        let last = self.lines.len().saturating_sub(1);
+        let size: usize = (start..end)
+            .map(|line| self.lines[line].len() + if line < last { ending(line).len() } else { 0 })
+            .sum();
+        let mut bytes = Vec::with_capacity(size);
+        for line in start..end {
+            bytes.extend_from_slice(self.lines[line].as_bytes());
+            if line < last {
+                bytes.extend_from_slice(ending(line).as_bytes());
+            }
+        }
+        bytes
     }
 
     /// Records a finished write of revision `revision` to `path`, with the
@@ -1225,12 +1361,14 @@ impl Document {
         if self.line_ending() == Some(crlf) {
             return false;
         }
+        // A save under way keeps the endings it started with.
+        self.continue_save_copy(usize::MAX);
         self.eol = if crlf { "\r\n" } else { "\n" };
         self.crlf = None;
         true
     }
 
-    /// The revision the text is at; `snapshot_for_save` records it.
+    /// The revision the text is at; `start_save_copy` records it.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1259,27 +1397,77 @@ impl Document {
 /// A file's modification time and length right after LightLine wrote it.
 pub type SaveStamp = (SystemTime, u64);
 
-/// A document's file contents as of one revision (`Document::snapshot_for_save`),
+/// A document's file contents as of one revision (`Document::take_save_copy`),
 /// to be written off the UI thread.
 pub struct SaveSnapshot {
     pub path: PathBuf,
     pub revision: u64,
-    bytes: Vec<u8>,
+    // The file's bytes, in order.
+    parts: Vec<Vec<u8>>,
 }
 
 impl SaveSnapshot {
     pub fn len(&self) -> usize {
-        self.bytes.len()
+        self.parts.iter().map(Vec::len).sum()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
+        self.len() == 0
     }
 
     /// Writes the file exactly as `Document::save_over_disk_changes` does,
     /// and returns the stamp to pass to `Document::finish_save`.
     pub fn write(&self) -> io::Result<SaveStamp> {
-        write_file(&self.path, |writer| writer.write_all(&self.bytes))
+        write_file(&self.path, |writer| {
+            for part in &self.parts {
+                writer.write_all(part)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// A revision's file contents being copied a part at a time for a
+/// background save (`Document::start_save_copy`).
+struct SaveCopy {
+    path: PathBuf,
+    // The revision whose text is copied.
+    revision: u64,
+    // The file in order: bytes copied, and lines still to copy (start, end),
+    // numbered as the document has them now.
+    parts: Vec<CopyPart>,
+}
+
+enum CopyPart {
+    Copied(Vec<u8>),
+    Lines(usize, usize),
+}
+
+impl SaveCopy {
+    fn lines_left(&self) -> usize {
+        self.parts
+            .iter()
+            .map(|part| match part {
+                CopyPart::Lines(start, end) => end - start,
+                CopyPart::Copied(_) => 0,
+            })
+            .sum()
+    }
+
+    // After an edit that ended at old line `last` and changed the line count
+    // by `delta`: the lines still to copy below it move with it.
+    fn shift_after(&mut self, last: usize, delta: isize) {
+        if delta == 0 {
+            return;
+        }
+        for part in &mut self.parts {
+            if let CopyPart::Lines(start, end) = part
+                && *start > last
+            {
+                *start = start.saturating_add_signed(delta);
+                *end = end.saturating_add_signed(delta);
+            }
+        }
     }
 }
 
@@ -1728,20 +1916,176 @@ mod tests {
         }
     }
 
+    // A save copy made `lines` lines at a time.
+    fn sliced_copy(doc: &mut Document, path: &Path, lines: usize) -> SaveSnapshot {
+        doc.start_save_copy(path);
+        while !doc.continue_save_copy(lines) {}
+        doc.take_save_copy().unwrap()
+    }
+
+    // The bytes a synchronous save writes.
+    fn file_bytes(doc: &Document) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        doc.write_contents(&mut bytes).unwrap();
+        bytes
+    }
+
+    const SAVE_CASES: [&[u8]; 9] = [
+        b"",
+        b"one line",
+        b"lf\nlines\n",
+        b"crlf\r\nlines\r\nno final newline",
+        b"\xef\xbb\xbfbom\r\nand crlf\r\n",
+        b"\xef\xbb\xbf",
+        b"mixed\r\nendings\nkept\r\nper line\n",
+        b"\n\n\r\n",
+        b"unicode \xf0\x9f\x98\x80\r\n\xc3\xa9\n",
+    ];
+
+    // A document holding `bytes` as read from a file.
+    fn opened(dir: &TempDir, n: usize, bytes: &[u8]) -> (Document, PathBuf) {
+        let path = dir.0.join(format!("open-{n}-{}.txt", next_id()));
+        std::fs::write(&path, bytes).unwrap();
+        (Document::open(path.clone()).unwrap(), path)
+    }
+
+    #[test]
+    fn a_save_copied_in_slices_matches_one_copied_at_once() {
+        let dir = TempDir::new("slices");
+        for (n, original) in SAVE_CASES.iter().enumerate() {
+            let (mut doc, path) = opened(&dir, n, original);
+            for lines in [1, 2, 3, usize::MAX] {
+                let snapshot = sliced_copy(&mut doc, &path, lines);
+                assert_eq!(snapshot.parts.concat(), *original, "case {n}, {lines}");
+                assert_eq!(snapshot.revision, doc.revision());
+            }
+            // No copy under way: nothing to take.
+            assert!(doc.take_save_copy().is_none());
+            assert!(doc.continue_save_copy(1));
+        }
+    }
+
+    #[test]
+    fn edits_during_a_save_copy_leave_the_copied_revision() {
+        let dir = TempDir::new("copy-edits");
+        let text = |count: usize, crlf_every: usize| {
+            let mut text = String::new();
+            for line in 0..count {
+                text.push_str(&format!("line {line}"));
+                text.push_str(if crlf_every > 0 && line % crlf_every == 0 {
+                    "\r\n"
+                } else {
+                    "\n"
+                });
+            }
+            text
+        };
+        // Uniform LF, uniform CRLF with a BOM and no final newline, mixed.
+        let files = [
+            text(40, 0),
+            format!("\u{feff}{}", text(40, 1).trim_end()),
+            text(40, 3),
+        ];
+        type Edit = fn(&mut Document);
+        let edits: [(&str, Edit); 12] = [
+            ("type above", |doc| {
+                doc.replace(Pos { line: 2, byte: 0 }, Pos { line: 2, byte: 0 }, "x");
+            }),
+            ("type below", |doc| {
+                doc.replace(Pos { line: 35, byte: 1 }, Pos { line: 35, byte: 1 }, "y");
+            }),
+            ("enter below", |doc| {
+                doc.replace(Pos { line: 30, byte: 2 }, Pos { line: 30, byte: 2 }, "\n\n");
+            }),
+            ("join lines across the copied part", |doc| {
+                doc.replace(Pos { line: 5, byte: 1 }, Pos { line: 25, byte: 3 }, "");
+            }),
+            ("paste lines above", |doc| {
+                doc.replace(
+                    Pos { line: 1, byte: 0 },
+                    Pos { line: 1, byte: 0 },
+                    "a\nb\nc\n",
+                );
+            }),
+            ("delete to the end", |doc| {
+                let end = doc.end();
+                doc.replace(Pos { line: 12, byte: 0 }, end, "");
+            }),
+            ("delete everything", |doc| {
+                let end = doc.end();
+                doc.replace(Pos::default(), end, "");
+            }),
+            ("append after the last line", |doc| {
+                let end = doc.end();
+                doc.replace(end, end, "\nmore\nlines");
+            }),
+            ("undo and redo", |doc| {
+                doc.replace(Pos { line: 33, byte: 0 }, Pos { line: 36, byte: 0 }, "z");
+                doc.undo();
+                doc.undo();
+                doc.redo();
+            }),
+            ("grouped edits", |doc| {
+                doc.begin_group();
+                for line in (0..doc.line_count()).step_by(4) {
+                    doc.replace(Pos { line, byte: 0 }, Pos { line, byte: 0 }, "\n");
+                }
+                doc.end_group();
+            }),
+            ("line endings changed", |doc| {
+                let crlf = doc.line_ending() != Some(true);
+                doc.set_line_ending(crlf);
+                doc.replace(Pos { line: 20, byte: 0 }, Pos { line: 20, byte: 0 }, "\n");
+            }),
+            ("seeded", |doc| doc.seed("other\ntext")),
+        ];
+        for (n, original) in files.iter().enumerate() {
+            for (name, edit) in edits {
+                for copied_first in [0, 10, 18, 40] {
+                    let (mut doc, path) = opened(&dir, n, original.as_bytes());
+                    doc.replace(Pos { line: 0, byte: 0 }, Pos { line: 0, byte: 0 }, "saved ");
+                    let expected = file_bytes(&doc);
+                    let revision = doc.revision();
+                    doc.start_save_copy(&path);
+                    doc.continue_save_copy(copied_first);
+                    edit(&mut doc);
+                    edit(&mut doc);
+                    let after = file_bytes(&doc);
+                    while !doc.continue_save_copy(7) {}
+                    let snapshot = doc.take_save_copy().unwrap();
+                    let at = format!("file {n}, {name}, {copied_first} lines copied first");
+                    assert_eq!(
+                        String::from_utf8_lossy(&snapshot.parts.concat()),
+                        String::from_utf8_lossy(&expected),
+                        "{at}"
+                    );
+                    assert_eq!(snapshot.revision, revision, "{at}");
+                    // The edits themselves are kept as made.
+                    assert_eq!(file_bytes(&doc), after, "{at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_save_copy_leaves_nothing_to_take() {
+        let mut doc = Document::new();
+        doc.replace(Pos::default(), Pos::default(), "a\nb\nc");
+        doc.start_save_copy(Path::new("unused"));
+        doc.continue_save_copy(1);
+        assert_eq!(doc.save_copy_lines_left(), Some(2));
+        doc.cancel_save_copy();
+        assert_eq!(doc.save_copy_lines_left(), None);
+        assert!(doc.take_save_copy().is_none());
+        // Edits after it don't copy anything.
+        doc.replace(Pos::default(), Pos::default(), "x");
+        assert_eq!(doc.text(), "xa\nb\nc");
+    }
+
     #[test]
     fn a_background_save_writes_the_same_bytes_as_a_synchronous_one() {
         let dir = TempDir::new("snapshot");
-        let cases: [&[u8]; 9] = [
-            b"",
-            b"one line",
-            b"lf\nlines\n",
-            b"crlf\r\nlines\r\nno final newline",
-            b"\xef\xbb\xbfbom\r\nand crlf\r\n",
-            b"\xef\xbb\xbf",
-            b"mixed\r\nendings\nkept\r\nper line\n",
-            b"\n\n\r\n",
-            "unicode \u{1f600}\r\n\u{e9}\n".as_bytes(),
-        ];
+        let cases = SAVE_CASES;
         for (n, original) in cases.iter().enumerate() {
             let sync_path = dir.0.join(format!("sync-{n}.txt"));
             let background_path = dir.0.join(format!("background-{n}.txt"));
@@ -1761,7 +2105,7 @@ mod tests {
                 background
                     .check_unchanged_on_disk(&background_path)
                     .unwrap();
-                let snapshot = background.snapshot_for_save(&background_path);
+                let snapshot = sliced_copy(&mut background, &background_path, 1);
                 let stamp = snapshot.write().unwrap();
                 background.finish_save(&background_path, stamp, snapshot.revision);
                 let expected = std::fs::read(&sync_path).unwrap();
@@ -1790,7 +2134,7 @@ mod tests {
         std::fs::write(&path, "start").unwrap();
         let mut doc = Document::open(path.clone()).unwrap();
         doc.replace(Pos::default(), Pos::default(), "saved ");
-        let snapshot = doc.snapshot_for_save(&path);
+        let snapshot = sliced_copy(&mut doc, &path, 1);
         assert_eq!(snapshot.revision, doc.revision());
         // Typed while the worker writes.
         doc.replace(doc.end(), doc.end(), " typed");
@@ -1819,7 +2163,7 @@ mod tests {
         std::fs::write(&path, "on disk").unwrap();
         let mut doc = Document::open(path.clone()).unwrap();
         doc.replace(Pos::default(), Pos::default(), "edited ");
-        let snapshot = doc.snapshot_for_save(&path);
+        let snapshot = sliced_copy(&mut doc, &path, 1);
         {
             // Opened by another program with no sharing, as an editor or a
             // virus scanner might.

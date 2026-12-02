@@ -1,7 +1,10 @@
 // Saving a large file off the UI thread. Ctrl+S on a file over
-// BACKGROUND_SAVE_BYTES copies its text into one buffer (as fast as
-// `Document::text`), and a worker writes, flushes and moves that into place
-// the way a synchronous save does. Until it finishes the tab stays unsaved, so
+// BACKGROUND_SAVE_BYTES copies its text a slice at a time between input and
+// paint (`Document::start_save_copy`; an edit meanwhile first copies the lines
+// it changes, so the copy stays one revision), and then a worker writes,
+// flushes and moves that into place the way a synchronous save does. A second
+// Ctrl+S while the text is still being copied starts over with the newer text.
+// Until the save finishes the tab stays unsaved, so
 // the recovery snapshot keeps the text; once it has, the document is marked
 // saved at the revision that was copied, so edits typed meanwhile stay unsaved.
 //
@@ -15,13 +18,20 @@ use lightline::document::SaveStamp;
 use std::thread::JoinHandle;
 
 /// Files at least this large (in bytes, not counting CRs) save in the
-/// background on Ctrl+S; smaller ones save on the spot, as before. Measured
-/// on a nearly full SSD (two runs, median of seven saves), a synchronous save
-/// took 12-18 ms at 2 MiB and 18-29 ms at 4 MiB, then jumped to 83-96 ms at
-/// 8 MiB and 310-340 ms at 36 MiB, mostly waiting for the flush to disk. The
-/// background path still copies the text on the UI thread (6-12 ms at
-/// 4 MiB), so below this it would save little.
-pub(super) const BACKGROUND_SAVE_BYTES: usize = 4 * 1024 * 1024;
+/// background on Ctrl+S and auto save; smaller ones save on the spot. Measured
+/// in a release build (UI-thread cycles of the Ctrl+S key, median of five), a
+/// synchronous save took 20-30 M cycles at 1 MB, 27-34 M at 2 MB and 37 M at
+/// 4 MB, mostly the write and flush; a background one took 5-8 M at 2-4 MB
+/// and 10 M at 40 MB, its copy running in slices afterwards.
+pub(super) const BACKGROUND_SAVE_BYTES: usize = 1024 * 1024;
+
+/// Lines copied each tick of SAVE_COPY_TIMER.
+const SAVE_COPY_LINES: usize = 50_000;
+
+/// Copies the text of a large file being saved, a slice per tick. Timer
+/// messages come only once input and paint are handled, so typing and
+/// scrolling go first.
+pub(super) const SAVE_COPY_TIMER: usize = 32;
 
 pub(super) struct BackgroundSave {
     // Matches the worker's WorkerMessage::Saved.
@@ -30,18 +40,65 @@ pub(super) struct BackgroundSave {
     doc_id: u64,
     revision: u64,
     path: PathBuf,
-    worker: JoinHandle<io::Result<SaveStamp>>,
+    // None while the text is still being copied on the UI thread.
+    worker: Option<JoinHandle<io::Result<SaveStamp>>>,
 }
 
 impl App {
-    /// Starts writing the active document to `path` on a worker. False if the
-    /// thread couldn't be started; nothing was written then.
-    pub(super) fn start_background_save(&mut self, hwnd: HWND, path: &Path) -> bool {
+    /// Starts saving the active document to `path`: its text is copied a
+    /// slice at a time on SAVE_COPY_TIMER, then written on a worker.
+    pub(super) fn start_background_save(&mut self, hwnd: HWND, path: &Path) {
         debug_assert!(self.background_save.is_none());
-        let snapshot = self.doc().snapshot_for_save(path);
-        let (doc_id, revision) = (self.doc().id(), snapshot.revision);
+        self.doc_mut().start_save_copy(path);
         self.background_save_serial += 1;
-        let id = self.background_save_serial;
+        self.background_save = Some(BackgroundSave {
+            id: self.background_save_serial,
+            doc_id: self.doc().id(),
+            revision: self.doc().revision(),
+            path: path.to_owned(),
+            worker: None,
+        });
+        unsafe { SetTimer(hwnd, SAVE_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+        self.status = format!(
+            "Saving {}...",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        self.update_title(hwnd);
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    // The tab holding the document being saved.
+    fn background_save_tab(&self, doc_id: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.document.id() == doc_id)
+    }
+
+    /// SAVE_COPY_TIMER: copies the next slice, and once it's all copied
+    /// starts the worker that writes it.
+    pub(super) fn save_copy_timer(&mut self, hwnd: HWND) {
+        let copying = self
+            .background_save
+            .as_ref()
+            .filter(|save| save.worker.is_none())
+            .map(|save| (save.doc_id, save.id));
+        let Some((doc_id, id)) = copying else {
+            unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+            return;
+        };
+        let Some(index) = self.background_save_tab(doc_id) else {
+            // Its document is gone, and with it the copy: nothing to write.
+            unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+            self.background_save = None;
+            return;
+        };
+        let document = &mut self.tabs[index].document;
+        if !document.continue_save_copy(SAVE_COPY_LINES) {
+            return;
+        }
+        unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+        let Some(snapshot) = document.take_save_copy() else {
+            self.background_save = None;
+            return;
+        };
         let tx = self.worker_tx.clone();
         let worker = std::thread::Builder::new()
             .name("save".into())
@@ -51,23 +108,40 @@ impl App {
                 tx.send(WorkerMessage::Saved(id));
                 result
             });
-        let Ok(worker) = worker else {
+        match worker {
+            Ok(worker) => {
+                if let Some(save) = &mut self.background_save {
+                    save.worker = Some(worker);
+                }
+            }
+            Err(error) => {
+                self.background_save = None;
+                self.error(hwnd, &error);
+            }
+        }
+    }
+
+    /// Ctrl+S again on document `doc_id` while its text is still being
+    /// copied. True when nothing was typed since, so that save carries on and
+    /// there's nothing more to do. Otherwise it's dropped, since nothing is
+    /// written yet and this save writes the newer text.
+    pub(super) fn repeat_background_save(&mut self, hwnd: HWND, doc_id: u64) -> bool {
+        let Some(save) = self
+            .background_save
+            .as_ref()
+            .filter(|save| save.doc_id == doc_id && save.worker.is_none())
+        else {
             return false;
         };
-        self.background_save = Some(BackgroundSave {
-            id,
-            doc_id,
-            revision,
-            path: path.to_owned(),
-            worker,
-        });
-        self.status = format!(
-            "Saving {}...",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        );
-        self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
-        true
+        if save.revision == self.doc().revision() && self.doc().id() == doc_id {
+            return true;
+        }
+        unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+        self.background_save = None;
+        if let Some(index) = self.background_save_tab(doc_id) {
+            self.tabs[index].document.cancel_save_copy();
+        }
+        false
     }
 
     /// The worker said save `id` is done.
@@ -94,11 +168,20 @@ impl App {
     /// Returns the saved document's id when it succeeded.
     pub(super) fn finish_background_save(&mut self, hwnd: HWND) -> Option<u64> {
         let save = self.background_save.take()?;
-        let result = save.worker.join().unwrap_or_else(|_| {
-            Err(io::Error::other(
-                "The save stopped unexpectedly; the file was not changed",
-            ))
-        });
+        let result = match save.worker {
+            Some(worker) => worker.join().unwrap_or_else(|_| {
+                Err(io::Error::other(
+                    "The save stopped unexpectedly; the file was not changed",
+                ))
+            }),
+            // Still copying: the rest is copied and written here.
+            None => {
+                unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+                let index = self.background_save_tab(save.doc_id)?;
+                let snapshot = self.tabs[index].document.take_save_copy()?;
+                snapshot.write()
+            }
+        };
         let index = self.tabs.iter().position(|tab| {
             tab.document.id() == save.doc_id
                 && tab

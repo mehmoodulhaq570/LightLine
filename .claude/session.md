@@ -777,7 +777,7 @@ Overall order: inline errors → snippet packs → tool extensions from PATH →
 
 ## Next work (2026-12-01)
 
-Unreleased on `main`: rough-edges passes 1–5 (#127–#132). Auto save merged as #133 (2026-12-02). Tab reordering merged as #134 (2026-12-02). Speed item 1 (Find index) built on `perf/find-index` (2026-12-02, not committed); item 2 (save copy in slices, `perf/save-slices`) next, plan approved. Release v0.14.0 when the maintainer says.
+Unreleased on `main`: rough-edges passes 1–5 (#127–#132). Auto save merged as #133 (2026-12-02). Tab reordering merged as #134 (2026-12-02). Speed item 1 (Find index) merged as #135 (2026-12-02). Item 2 (save copy in slices) built on `perf/save-slices` (2026-12-02, not committed). Release v0.14.0 when the maintainer says.
 
 1. **Rough-edges pass: done.** Language servers #130, Git #131, AI Assistant #132 (all merged 2026-12-01 to 2026-12-02).
 2. **Speed (roadmap item 1):**
@@ -857,3 +857,11 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - Tried and dropped: a `memmem` prefilter in `Matcher` (best ~25%, within the 2x wall-clock noise on this PC).
 - Measured (`find_perf.py` + `bin/base.exe` / `bin/index.exe` in this session's scratchpad; 1M lines of app.rs as .txt, hidden release, median of 3, UI-thread cycles): query `self.lsp` 1 s/key 2,393 -> 1,282 M; per-key stall 8-20 -> 1-5 M; 120 ms/key 1,326 -> 888 M; Enter 283 -> 32 M; first key `s` 398 -> 470 M (builds the list).
 - Tested: fmt, clippy, cargo test (361/187/9; new tests: narrowing, unfinished-count narrowing, ordinal); live `find_live.py` (fo/foo/Enter/Shift+Enter/food/Backspace/edit -> counts right, 0 stale px). CHANGELOG (Changed).
+
+## Speed 2: save copy in slices (2026-12-02, branch `perf/save-slices`, not committed)
+
+- `document.rs`: the copy lives in the `Document` (`save_copy: Option<SaveCopy>`, parts = copied bytes or line ranges still to copy). `start_save_copy`, `continue_save_copy(lines)`, `take_save_copy` (finishes it, returns a `SaveSnapshot` of parts), `cancel_save_copy`, `save_copy_lines_left`. `replace_raw` (so typing, undo/redo and every direct `replace`) first copies the uncopied lines an edit touches, then shifts the ranges below it; `seed` and `set_line_ending` finish the copy first. `snapshot_for_save` removed.
+- `background_save.rs`: `SAVE_COPY_TIMER` = 32 (USER_TIMER_MINIMUM, 50k lines a tick, killed when done), then the worker writes. `BackgroundSave::worker` is None while copying; `finish_background_save` copies the rest and writes on the spot. A second Ctrl+S while copying: same revision -> nothing; else the copy is dropped and the save starts over (`repeat_background_save`). Threshold `BACKGROUND_SAVE_BYTES` 4 MiB -> 1 MiB.
+- Measured (`save_perf.py` in this session's scratchpad; hidden release; one key first to skip the one-time first-key cost, which is ~89 M on a 1M-line file for any key; median of 3-5): Ctrl+S 40 MB 185 -> 10-14 M cycles, worst wait of a key typed after it 25 -> 7 ms; 2 MB 29-34 -> 5-6 M; 4 MB 37 -> 6 M. UI total ~20-30 M higher at 2 MB (the extra "Saving..." repaint).
+- Open: the ~89 M one-time cost of the first key after opening a 1M-line file (not save-related; not looked into).
+- Tested: fmt, clippy, cargo test (364/187/9; new: sliced copy == whole copy, 12 edit kinds x 3 files x 4 copy points keep the saved revision, cancel).

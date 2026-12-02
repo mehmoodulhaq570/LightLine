@@ -177,8 +177,8 @@ impl App {
         if active
             && self.doc().byte_len() >= super::background_save::BACKGROUND_SAVE_BYTES
             && self.background_save.is_none()
-            && self.start_background_save(hwnd, &path)
         {
+            self.start_background_save(hwnd, &path);
             return Ok(());
         }
         lightline::local_history::set_auto_saving(true);
