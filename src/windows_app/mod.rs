@@ -52,6 +52,7 @@ mod scroll_blit;
 mod snippet;
 mod snippet_packs;
 mod sticky;
+mod tab_drag;
 mod todo_highlight;
 use debug_console::DebugConsole;
 use hot::{Hot, hover_fill};

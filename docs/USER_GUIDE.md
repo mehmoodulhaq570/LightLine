@@ -156,6 +156,8 @@ Add cursors with `Alt+Click`, `Ctrl+Alt+Up` / `Ctrl+Alt+Down` or `Ctrl+D`. Typin
 | `Ctrl+B` | Show or hide the side panel (also the ☰ at the top of the left rail) |
 | `Ctrl+\` | Split the editor / close the split |
 | `Ctrl+1` / `Ctrl+2` | Focus the left / right pane |
+| `Ctrl+Tab` / `Ctrl+PageUp` / `Ctrl+PageDown` | Switch to the next / previous / next tab |
+| `Ctrl+Shift+PageUp` / `Ctrl+Shift+PageDown` | Move the active tab one place left / right. You can also drag a tab along the tab strip; the order is kept when LightLine restarts |
 | `` Ctrl+` `` / `` Ctrl+Shift+` `` | Show or hide the terminal / open a new terminal |
 | `Ctrl+Shift+G` | Source Control |
 | `Ctrl+Shift+D` | Run & Debug |
