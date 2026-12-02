@@ -105,12 +105,55 @@ pub struct SessionView {
     pub first_line: usize,
 }
 
+/// Unsaved text kept for recovery, as pieces that join into it: a large
+/// buffer is copied a piece at a time (`Document::start_text_copy`), and the
+/// pieces are joined only when the snapshot is written, off the UI thread.
+#[derive(Clone, Debug)]
+pub struct RecoveryText(std::sync::Arc<Vec<String>>);
+
+impl RecoveryText {
+    pub fn from_parts(parts: Vec<String>) -> Self {
+        Self(std::sync::Arc::new(parts))
+    }
+
+    /// The whole text.
+    pub fn text(&self) -> std::borrow::Cow<'_, str> {
+        match self.0.as_slice() {
+            [one] => std::borrow::Cow::Borrowed(one),
+            parts => std::borrow::Cow::Owned(parts.concat()),
+        }
+    }
+
+    /// Whether both are the same copy, not just the same text.
+    pub fn same_copy(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl From<&str> for RecoveryText {
+    fn from(text: &str) -> Self {
+        Self::from_parts(vec![text.to_owned()])
+    }
+}
+
+impl From<String> for RecoveryText {
+    fn from(text: String) -> Self {
+        Self::from_parts(vec![text])
+    }
+}
+
+impl PartialEq for RecoveryText {
+    fn eq(&self, other: &Self) -> bool {
+        self.same_copy(other) || self.text() == other.text()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionTab {
     pub path: Option<PathBuf>,
     // Shared with the tab that produced it, so an unchanged buffer isn't
     // copied again for every snapshot.
-    pub recovery: Option<std::sync::Arc<str>>,
+    pub recovery: Option<RecoveryText>,
     pub stamp: Option<(u64, u32, u64)>,
     pub views: [SessionView; 2],
 }
@@ -184,7 +227,7 @@ fn session_from_value(value: &Value) -> Session {
                     let recovery = item
                         .get("recovery")
                         .and_then(Value::as_str)
-                        .map(std::sync::Arc::from);
+                        .map(RecoveryText::from);
                     if recovery.is_none() && !path.as_ref().is_some_and(|p| p.is_file()) {
                         return None;
                     }
@@ -301,7 +344,7 @@ fn session_to_value(session: &Session) -> Value {
         "active": session.active,
         "tabs": session.tabs.iter().map(|tab| serde_json::json!({
             "path": tab.path.as_ref().map(|p| p.to_string_lossy().to_string()),
-            "recovery": tab.recovery.as_deref(),
+            "recovery": tab.recovery.as_ref().map(RecoveryText::text),
             "stamp": tab.stamp,
             "views": tab.views.iter().map(session_view_to_json).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),

@@ -80,6 +80,8 @@ pub struct Document {
     folded_ranges: BTreeSet<(usize, usize)>,
     // A background save's copy of a revision, while it's made in parts.
     save_copy: Option<SaveCopy>,
+    // A session snapshot's copy of the text, by change_serial, likewise.
+    text_copy: Option<(u64, LineCopy)>,
 }
 
 impl Default for Document {
@@ -109,6 +111,7 @@ impl Document {
             breakpoints: BTreeSet::new(),
             folded_ranges: BTreeSet::new(),
             save_copy: None,
+            text_copy: None,
         }
     }
 
@@ -161,6 +164,7 @@ impl Document {
             breakpoints: BTreeSet::new(),
             folded_ranges: BTreeSet::new(),
             save_copy: None,
+            text_copy: None,
         })
     }
 
@@ -169,6 +173,7 @@ impl Document {
     // meaningful before any real edit has happened.
     pub fn seed(&mut self, text: &str) {
         self.continue_save_copy(usize::MAX);
+        self.continue_text_copy(usize::MAX);
         self.lines = text.split('\n').map(str::to_owned).collect();
         self.crlf = None;
     }
@@ -975,14 +980,29 @@ impl Document {
     }
 
     fn replace_raw(&mut self, start: Pos, end: Pos, replacement: &str) -> Pos {
-        let Some(mut copy) = self.save_copy.take() else {
+        if self.save_copy.is_none() && self.text_copy.is_none() {
             return self.edit_lines(start, end, replacement);
-        };
-        self.save_copy_before_edit(&mut copy, start.line, end.line);
+        }
+        let mut save = self.save_copy.take();
+        let mut text = self.text_copy.take();
+        let copies = save
+            .iter_mut()
+            .map(|save| &mut save.copy)
+            .chain(text.iter_mut().map(|(_, copy)| copy));
+        for copy in copies {
+            self.copy_before_edit(copy, start.line, end.line);
+        }
         let count = self.lines.len();
         let cursor = self.edit_lines(start, end, replacement);
-        copy.shift_after(end.line, self.lines.len() as isize - count as isize);
-        self.save_copy = Some(copy);
+        let delta = self.lines.len() as isize - count as isize;
+        let copies = save
+            .iter_mut()
+            .map(|save| &mut save.copy)
+            .chain(text.iter_mut().map(|(_, copy)| copy));
+        for copy in copies {
+            copy.shift_after(end.line, delta);
+        }
+        (self.save_copy, self.text_copy) = (save, text);
         cursor
     }
 
@@ -1213,24 +1233,92 @@ impl Document {
     /// that aren't copied yet, so the copy keeps this revision's text.
     /// Replaces a copy already under way.
     pub fn start_save_copy(&mut self, path: &Path) {
-        let mut parts = Vec::new();
-        if self.bom {
-            parts.push(CopyPart::Copied(vec![0xef, 0xbb, 0xbf]));
-        }
-        parts.push(CopyPart::Lines(0, self.lines.len()));
         self.save_copy = Some(SaveCopy {
             path: path.to_owned(),
             revision: self.revision,
-            parts,
+            copy: self.new_copy(true),
         });
     }
 
-    /// Copies up to `lines` more lines of the copy under way. True once all
-    /// of it is copied, or when there is none.
+    /// Copies up to `lines` more lines of the save copy under way. True once
+    /// all of it is copied, or when there is none.
     pub fn continue_save_copy(&mut self, lines: usize) -> bool {
-        let Some(mut copy) = self.save_copy.take() else {
+        let Some(mut save) = self.save_copy.take() else {
             return true;
         };
+        self.copy_more(&mut save.copy, lines);
+        let done = save.copy.lines_left() == 0;
+        self.save_copy = Some(save);
+        done
+    }
+
+    /// Lines the save copy under way still has to copy, if there is one.
+    pub fn save_copy_lines_left(&self) -> Option<usize> {
+        self.save_copy.as_ref().map(|save| save.copy.lines_left())
+    }
+
+    /// Finishes the save copy under way, copying what is left now, and hands
+    /// it over to write.
+    pub fn take_save_copy(&mut self) -> Option<SaveSnapshot> {
+        let mut save = self.save_copy.take()?;
+        self.copy_more(&mut save.copy, usize::MAX);
+        Some(SaveSnapshot {
+            path: save.path,
+            revision: save.revision,
+            parts: save.copy.into_parts(),
+        })
+    }
+
+    /// Drops the save copy under way, if any.
+    pub fn cancel_save_copy(&mut self) {
+        self.save_copy = None;
+    }
+
+    /// Starts copying the text as it is now (lines joined by `\n`, as
+    /// `text` has it) a part at a time, like `start_save_copy`: for a session
+    /// snapshot. Replaces a text copy already under way.
+    pub fn start_text_copy(&mut self) {
+        self.text_copy = Some((self.change_serial, self.new_copy(false)));
+    }
+
+    /// Copies up to `lines` more lines of the text copy under way. True once
+    /// all of it is copied, or when there is none.
+    pub fn continue_text_copy(&mut self, lines: usize) -> bool {
+        let Some((serial, mut copy)) = self.text_copy.take() else {
+            return true;
+        };
+        self.copy_more(&mut copy, lines);
+        let done = copy.lines_left() == 0;
+        self.text_copy = Some((serial, copy));
+        done
+    }
+
+    /// The `change_serial` the text copy under way is of, if there is one.
+    pub fn text_copy_serial(&self) -> Option<u64> {
+        self.text_copy.as_ref().map(|(serial, _)| *serial)
+    }
+
+    /// Finishes the text copy under way, copying what is left now: its
+    /// `change_serial` and the pieces that join into the text.
+    pub fn take_text_copy(&mut self) -> Option<(u64, Vec<String>)> {
+        let (serial, mut copy) = self.text_copy.take()?;
+        self.copy_more(&mut copy, usize::MAX);
+        Some((serial, copy.into_parts()))
+    }
+
+    // A copy of every line, nothing copied yet: as the file has them (`file`)
+    // or as `text` has them.
+    fn new_copy(&self, file: bool) -> LineCopy {
+        let mut parts = Vec::with_capacity(2);
+        if file && self.bom {
+            parts.push(CopyPart::Copied("\u{feff}".to_owned()));
+        }
+        parts.push(CopyPart::Lines(0, self.lines.len()));
+        LineCopy { file, parts }
+    }
+
+    // Copies up to `lines` more lines of `copy`, first to last.
+    fn copy_more(&self, copy: &mut LineCopy, lines: usize) {
         let mut budget = lines;
         while budget > 0 {
             let Some(index) = copy
@@ -1245,7 +1333,7 @@ impl Document {
             };
             let upto = end.min(start.saturating_add(budget));
             budget -= upto - start;
-            let copied = CopyPart::Copied(self.copy_lines(start, upto));
+            let copied = CopyPart::Copied(self.copy_lines(start, upto, copy.file));
             if upto < end {
                 copy.parts[index] = CopyPart::Lines(upto, end);
                 copy.parts.insert(index, copied);
@@ -1253,44 +1341,11 @@ impl Document {
                 copy.parts[index] = copied;
             }
         }
-        let done = copy.lines_left() == 0;
-        self.save_copy = Some(copy);
-        done
     }
 
-    /// Lines the copy under way still has to copy, if there is one.
-    pub fn save_copy_lines_left(&self) -> Option<usize> {
-        self.save_copy.as_ref().map(SaveCopy::lines_left)
-    }
-
-    /// Finishes the copy under way, copying what is left now, and hands it
-    /// over to write.
-    pub fn take_save_copy(&mut self) -> Option<SaveSnapshot> {
-        self.continue_save_copy(usize::MAX);
-        let copy = self.save_copy.take()?;
-        let parts = copy
-            .parts
-            .into_iter()
-            .map(|part| match part {
-                CopyPart::Copied(bytes) => bytes,
-                CopyPart::Lines(..) => unreachable!("all lines were copied"),
-            })
-            .collect();
-        Some(SaveSnapshot {
-            path: copy.path,
-            revision: copy.revision,
-            parts,
-        })
-    }
-
-    /// Drops the copy under way, if any.
-    pub fn cancel_save_copy(&mut self) {
-        self.save_copy = None;
-    }
-
-    // Before an edit of lines `first..=last`: copies those of them the copy
+    // Before an edit of lines `first..=last`: copies those of them `copy`
     // hasn't copied yet, as they are now.
-    fn save_copy_before_edit(&self, copy: &mut SaveCopy, first: usize, last: usize) {
+    fn copy_before_edit(&self, copy: &mut LineCopy, first: usize, last: usize) {
         let mut index = 0;
         while index < copy.parts.len() {
             if let CopyPart::Lines(start, end) = copy.parts[index]
@@ -1302,7 +1357,7 @@ impl Document {
                 if start < from {
                     replacement.push(CopyPart::Lines(start, from));
                 }
-                replacement.push(CopyPart::Copied(self.copy_lines(from, to)));
+                replacement.push(CopyPart::Copied(self.copy_lines(from, to, copy.file)));
                 if to < end {
                     replacement.push(CopyPart::Lines(to, end));
                 }
@@ -1315,10 +1370,11 @@ impl Document {
         }
     }
 
-    // Lines `start..end` as the file has them: each with its line ending,
-    // except the document's last line.
-    fn copy_lines(&self, start: usize, end: usize) -> Vec<u8> {
+    // Lines `start..end`, each followed by its line ending except the
+    // document's last line: the file's endings (`file`), or `\n`.
+    fn copy_lines(&self, start: usize, end: usize, file: bool) -> String {
         let ending = |line: usize| match &self.crlf {
+            _ if !file => "\n",
             Some(crlf) if crlf[line] => "\r\n",
             Some(_) => "\n",
             None => self.eol,
@@ -1327,14 +1383,14 @@ impl Document {
         let size: usize = (start..end)
             .map(|line| self.lines[line].len() + if line < last { ending(line).len() } else { 0 })
             .sum();
-        let mut bytes = Vec::with_capacity(size);
+        let mut text = String::with_capacity(size);
         for line in start..end {
-            bytes.extend_from_slice(self.lines[line].as_bytes());
+            text.push_str(&self.lines[line]);
             if line < last {
-                bytes.extend_from_slice(ending(line).as_bytes());
+                text.push_str(ending(line));
             }
         }
-        bytes
+        text
     }
 
     /// Records a finished write of revision `revision` to `path`, with the
@@ -1402,13 +1458,13 @@ pub type SaveStamp = (SystemTime, u64);
 pub struct SaveSnapshot {
     pub path: PathBuf,
     pub revision: u64,
-    // The file's bytes, in order.
-    parts: Vec<Vec<u8>>,
+    // The file's contents, in order.
+    parts: Vec<String>,
 }
 
 impl SaveSnapshot {
     pub fn len(&self) -> usize {
-        self.parts.iter().map(Vec::len).sum()
+        self.parts.iter().map(String::len).sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1420,7 +1476,7 @@ impl SaveSnapshot {
     pub fn write(&self) -> io::Result<SaveStamp> {
         write_file(&self.path, |writer| {
             for part in &self.parts {
-                writer.write_all(part)?;
+                writer.write_all(part.as_bytes())?;
             }
             Ok(())
         })
@@ -1433,17 +1489,26 @@ struct SaveCopy {
     path: PathBuf,
     // The revision whose text is copied.
     revision: u64,
-    // The file in order: bytes copied, and lines still to copy (start, end),
+    copy: LineCopy,
+}
+
+// The document's lines being copied a part at a time. Edits tell it first
+// (`Document::copy_before_edit`, `shift_after`), so it keeps the text it
+// started from.
+struct LineCopy {
+    // With the file's line endings and BOM, or as `Document::text` has it.
+    file: bool,
+    // The text in order: copied, and lines still to copy (start, end),
     // numbered as the document has them now.
     parts: Vec<CopyPart>,
 }
 
 enum CopyPart {
-    Copied(Vec<u8>),
+    Copied(String),
     Lines(usize, usize),
 }
 
-impl SaveCopy {
+impl LineCopy {
     fn lines_left(&self) -> usize {
         self.parts
             .iter()
@@ -1468,6 +1533,17 @@ impl SaveCopy {
                 *end = end.saturating_add_signed(delta);
             }
         }
+    }
+
+    // The copied pieces, in order; every line must be copied.
+    fn into_parts(self) -> Vec<String> {
+        self.parts
+            .into_iter()
+            .map(|part| match part {
+                CopyPart::Copied(text) => text,
+                CopyPart::Lines(..) => unreachable!("all lines were copied"),
+            })
+            .collect()
     }
 }
 
@@ -1956,7 +2032,11 @@ mod tests {
             let (mut doc, path) = opened(&dir, n, original);
             for lines in [1, 2, 3, usize::MAX] {
                 let snapshot = sliced_copy(&mut doc, &path, lines);
-                assert_eq!(snapshot.parts.concat(), *original, "case {n}, {lines}");
+                assert_eq!(
+                    snapshot.parts.concat().as_bytes(),
+                    *original,
+                    "case {n}, {lines}"
+                );
                 assert_eq!(snapshot.revision, doc.revision());
             }
             // No copy under way: nothing to take.
@@ -2045,17 +2125,24 @@ mod tests {
                     let (mut doc, path) = opened(&dir, n, original.as_bytes());
                     doc.replace(Pos { line: 0, byte: 0 }, Pos { line: 0, byte: 0 }, "saved ");
                     let expected = file_bytes(&doc);
+                    let (expected_text, serial) = (doc.text(), doc.change_serial());
                     let revision = doc.revision();
                     doc.start_save_copy(&path);
                     doc.continue_save_copy(copied_first);
+                    // A session snapshot's copy at the same time, further on.
+                    doc.start_text_copy();
+                    doc.continue_text_copy(copied_first + 5);
                     edit(&mut doc);
                     edit(&mut doc);
                     let after = file_bytes(&doc);
                     while !doc.continue_save_copy(7) {}
                     let snapshot = doc.take_save_copy().unwrap();
+                    let (text_serial, text) = doc.take_text_copy().unwrap();
+                    assert_eq!(text_serial, serial);
+                    assert_eq!(text.concat(), expected_text, "{name}, text copy");
                     let at = format!("file {n}, {name}, {copied_first} lines copied first");
                     assert_eq!(
-                        String::from_utf8_lossy(&snapshot.parts.concat()),
+                        snapshot.parts.concat(),
                         String::from_utf8_lossy(&expected),
                         "{at}"
                     );
@@ -2076,6 +2163,8 @@ mod tests {
         assert_eq!(doc.save_copy_lines_left(), Some(2));
         doc.cancel_save_copy();
         assert_eq!(doc.save_copy_lines_left(), None);
+        assert!(doc.take_text_copy().is_none());
+        assert_eq!(doc.text_copy_serial(), None);
         assert!(doc.take_save_copy().is_none());
         // Edits after it don't copy anything.
         doc.replace(Pos::default(), Pos::default(), "x");
