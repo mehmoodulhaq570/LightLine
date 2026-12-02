@@ -285,6 +285,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.auto_save_timer(hwnd);
             0
         }
+        WM_TIMER if wparam == session::RECOVERY_COPY_TIMER => {
+            app.recovery_copy_timer();
+            0
+        }
         WM_TIMER if wparam == RECOVERY_TIMER => {
             unsafe { KillTimer(hwnd, RECOVERY_TIMER) };
             app.recovery_armed.set(false);

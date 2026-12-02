@@ -138,7 +138,7 @@ pub(super) enum WorkerMessage {
 }
 
 // A document's text as of its (id, change_serial); see Tab::recovery_text.
-pub(super) type RecoveryText = ((u64, u64), Arc<str>);
+pub(super) type RecoveryCache = ((u64, u64), workflow::RecoveryText);
 
 // Posted when a background job has sent its result (see `WorkerSender`).
 pub(super) const WORKER_EVENT_MESSAGE: u32 = WM_APP + 11;
@@ -500,7 +500,7 @@ pub(super) struct Tab {
     // Bracket depth at each line's start (bracket_colors.rs).
     pub(super) bracket_depths: RefCell<super::bracket_colors::BracketDepths>,
     // The last session snapshot of `document`'s text, by (id, change_serial).
-    pub(super) recovery_cache: RefCell<Option<RecoveryText>>,
+    pub(super) recovery_cache: RefCell<Option<RecoveryCache>>,
 }
 
 #[derive(Clone)]
@@ -618,17 +618,64 @@ impl Tab {
     // The document's text for a session snapshot. Copying a large buffer
     // takes tens of milliseconds, so it's done once per change, not once per
     // snapshot: those also follow caret moves and other tabs' edits.
-    pub(super) fn recovery_text(&self) -> Arc<str> {
+    pub(super) fn recovery_text(&self) -> workflow::RecoveryText {
         let key = (self.document.id(), self.document.change_serial());
         let mut cache = self.recovery_cache.borrow_mut();
         match &*cache {
             Some((cached, text)) if *cached == key => text.clone(),
             _ => {
-                let text: Arc<str> = self.document.text().into();
+                let text = workflow::RecoveryText::from(self.document.text());
                 *cache = Some((key, text.clone()));
                 text
             }
         }
+    }
+
+    // Whether a session snapshot keeps this tab's text: it has unsaved
+    // changes, or no file. Previews and the empty stand-in don't.
+    pub(super) fn keeps_recovery_text(&self) -> bool {
+        !self.read_only()
+            && !self.unloaded
+            && (self.document.is_dirty() || self.document.path.is_none())
+    }
+
+    // A document too large to copy at once for a snapshot: its text is
+    // copied a slice at a time first (session.rs).
+    pub(super) fn large_for_recovery(&self) -> bool {
+        self.document.line_count() > super::session::RECOVERY_COPY_LINES
+    }
+
+    // The change_serial of the text a queued snapshot would keep: a large
+    // document's last copy, even if it's older (the recovery timer copies it
+    // again, in slices), else the text now.
+    pub(super) fn snapshot_serial(&self) -> u64 {
+        if self.large_for_recovery()
+            && let Some(((id, serial), _)) = &*self.recovery_cache.borrow()
+            && *id == self.document.id()
+        {
+            return *serial;
+        }
+        self.document.change_serial()
+    }
+
+    // Whether the recovery timer should copy this tab's text in slices: a
+    // large document that changed since its last copy, or was never copied.
+    pub(super) fn needs_recovery_copy(&self) -> bool {
+        self.keeps_recovery_text()
+            && self.large_for_recovery()
+            && !matches!(&*self.recovery_cache.borrow(), Some((key, _))
+                if *key == (self.document.id(), self.document.change_serial()))
+    }
+
+    // The text a queued snapshot keeps (see `snapshot_serial`).
+    pub(super) fn snapshot_text(&self) -> workflow::RecoveryText {
+        if self.large_for_recovery()
+            && let Some(((id, _), text)) = &*self.recovery_cache.borrow()
+            && *id == self.document.id()
+        {
+            return text.clone();
+        }
+        self.recovery_text()
     }
 
     // A tab from the last session, read when first shown (see `unloaded`).
@@ -1062,6 +1109,9 @@ pub(super) struct App {
     // A RECOVERY_TIMER is pending (see arm_recovery).
     pub(super) recovery_armed: std::cell::Cell<bool>,
     pub(super) recovery_key: RefCell<Option<session::RecoveryKey>>,
+    // Documents (ids) whose text RECOVERY_COPY_TIMER is copying, in slices,
+    // before the next snapshot (session.rs).
+    pub(super) recovery_copies: Vec<u64>,
     pub(super) welcome: bool,
     // Milliseconds from the process starting to its first paint, shown on
     // the Welcome page; measured once (see paint).
@@ -1780,6 +1830,7 @@ impl App {
             directory_request_serial: 0,
             recovery_armed: std::cell::Cell::new(false),
             recovery_key: RefCell::new(None),
+            recovery_copies: Vec::new(),
             welcome: true,
             startup_ms: None,
             ai_assistant_visible: false,
@@ -4576,25 +4627,65 @@ mod split_tests {
     use super::*;
 
     #[test]
+    fn a_large_document_snapshot_uses_its_last_copy_until_copied_again() {
+        let mut tab = Tab::new(Document::new());
+        let lines = "line
+"
+        .repeat(session::RECOVERY_COPY_LINES + 1);
+        tab.document.replace(Pos::default(), Pos::default(), &lines);
+        assert!(tab.keeps_recovery_text() && tab.large_for_recovery());
+        // Never copied: the timer copies it, and a snapshot meanwhile copies
+        // it at once.
+        assert!(tab.needs_recovery_copy());
+        assert_eq!(tab.snapshot_serial(), tab.document.change_serial());
+        assert_eq!(tab.snapshot_text().text(), lines);
+        assert!(!tab.needs_recovery_copy());
+        // Typed since: snapshots keep the last copy, with its serial, until
+        // the timer copies it again.
+        let copied = tab.document.change_serial();
+        tab.document.replace(Pos::default(), Pos::default(), "new ");
+        assert!(tab.needs_recovery_copy());
+        assert_eq!(tab.snapshot_serial(), copied);
+        assert_eq!(tab.snapshot_text().text(), lines);
+        tab.document.start_text_copy();
+        while !tab.document.continue_text_copy(1000) {}
+        let (serial, parts) = tab.document.take_text_copy().unwrap();
+        *tab.recovery_cache.borrow_mut() = Some((
+            (tab.document.id(), serial),
+            workflow::RecoveryText::from_parts(parts),
+        ));
+        assert!(!tab.needs_recovery_copy());
+        assert_eq!(tab.snapshot_text().text(), format!("new {lines}"));
+        // An exact snapshot always has the text as it is now.
+        tab.document.replace(Pos::default(), Pos::default(), "x");
+        assert_eq!(tab.recovery_text().text(), format!("xnew {lines}"));
+        // A small document is copied at once, every time.
+        let mut small = Tab::new(Document::new());
+        small.document.replace(Pos::default(), Pos::default(), "a");
+        assert!(!small.large_for_recovery() && !small.needs_recovery_copy());
+        small.snapshot_text();
+        small.document.replace(Pos::default(), Pos::default(), "b");
+        assert_eq!(small.snapshot_serial(), small.document.change_serial());
+        assert_eq!(small.snapshot_text().text(), "ba");
+    }
+
+    #[test]
     fn snapshot_text_is_copied_once_per_change_and_never_reused_across_documents() {
         let mut tab = Tab::new(Document::new());
         tab.document
             .replace(Pos::default(), Pos::default(), "first");
         let text = tab.recovery_text();
-        assert_eq!(&*text, "first");
-        assert!(
-            Arc::ptr_eq(&text, &tab.recovery_text()),
-            "unchanged: shared"
-        );
+        assert_eq!(text.text(), "first");
+        assert!(text.same_copy(&tab.recovery_text()), "unchanged: shared");
         tab.document.replace(Pos::default(), Pos::default(), "x");
-        assert_eq!(&*tab.recovery_text(), "xfirst");
+        assert_eq!(tab.recovery_text().text(), "xfirst");
         // A reloaded file's new document can reach the same change_serial.
         let mut replaced = Document::new();
         replaced.replace(Pos::default(), Pos::default(), "o");
         replaced.replace(Pos::default(), Pos::default(), "t");
         assert_eq!(replaced.change_serial(), tab.document.change_serial());
         tab.document = replaced;
-        assert_eq!(&*tab.recovery_text(), "to");
+        assert_eq!(tab.recovery_text().text(), "to");
     }
 
     #[test]

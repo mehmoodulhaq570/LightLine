@@ -1,5 +1,11 @@
 use super::*;
 
+/// A document with more lines than this has its text copied for a session
+/// snapshot this many lines at a time, a slice per tick of
+/// RECOVERY_COPY_TIMER, so typing never waits for the whole copy.
+pub(super) const RECOVERY_COPY_LINES: usize = 50_000;
+pub(super) const RECOVERY_COPY_TIMER: usize = 33;
+
 type RecoveryTabKey = (Option<PathBuf>, u64, bool, bool, bool, [EditorView; 2]);
 
 #[derive(PartialEq, Eq)]
@@ -22,7 +28,11 @@ impl App {
                 .map(|tab| {
                     (
                         tab.document.path.clone(),
-                        tab.document.change_serial(),
+                        if tab.keeps_recovery_text() {
+                            tab.snapshot_serial()
+                        } else {
+                            tab.document.change_serial()
+                        },
                         tab.document.is_dirty(),
                         tab.unloaded,
                         tab.read_only(),
@@ -32,8 +42,10 @@ impl App {
                 .collect(),
         }
     }
-    // Snapshot tabs and unsaved text; previews and the empty stand-in are excluded.
-    fn capture_session(&self) -> workflow::Session {
+    // Snapshot tabs and unsaved text; previews and the empty stand-in are
+    // excluded. `exact` copies every text as it is now; otherwise a large
+    // document's last copy may be used (see `Tab::snapshot_text`).
+    fn capture_session(&self, exact: bool) -> workflow::Session {
         let to_view = |view: &EditorView| workflow::SessionView {
             cursor: (view.cursor.line, view.cursor.byte),
             anchor: view.selection_anchor.map(|pos| (pos.line, pos.byte)),
@@ -53,9 +65,13 @@ impl App {
             {
                 continue;
             }
-            let recovery =
-                (!tab.read_only() && !tab.unloaded && (tab.document.is_dirty() || path.is_none()))
-                    .then(|| tab.recovery_text());
+            let recovery = tab.keeps_recovery_text().then(|| {
+                if exact {
+                    tab.recovery_text()
+                } else {
+                    tab.snapshot_text()
+                }
+            });
             if index == self.active {
                 active = tabs.len();
             }
@@ -78,7 +94,7 @@ impl App {
     // Writes a snapshot now and waits for it, without dialogs: for the crash
     // handler, which can't show LightLine's own UI.
     pub(super) fn save_recovery_now(&self) -> Result<(), String> {
-        workflow::queue_session(self.capture_session(), true)
+        workflow::queue_session(self.capture_session(true), true)
     }
 
     // Queues a snapshot if anything it records changed; true if one was.
@@ -90,7 +106,7 @@ impl App {
         if self.recovery_key.borrow().as_ref() == Some(&key) {
             return false;
         }
-        if workflow::queue_session(self.capture_session(), false).is_ok() {
+        if workflow::queue_session(self.capture_session(false), false).is_ok() {
             *self.recovery_key.borrow_mut() = Some(key);
             return true;
         }
@@ -108,7 +124,7 @@ impl App {
     }
 
     pub(super) fn flush_session(&mut self, hwnd: HWND) -> bool {
-        match workflow::queue_session(self.capture_session(), true) {
+        match workflow::queue_session(self.capture_session(true), true) {
             Ok(()) => true,
             Err(error) => {
                 self.error(hwnd, &format!("Could not write session recovery: {error}"));
@@ -123,10 +139,57 @@ impl App {
             *self.recovery_key.borrow_mut() = None;
             unsafe { InvalidateRect(self.hwnd, null(), 0) };
         }
-        // Looked at again shortly after a write, to report it if it failed.
+        // Still copying the last tick's texts.
+        if !self.recovery_copies.is_empty() {
+            return;
+        }
+        // Large documents whose text changed since their last copy are
+        // copied in slices first; the snapshot is queued once that's done.
+        self.recovery_copies = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.needs_recovery_copy())
+            .map(|tab| tab.document.id())
+            .collect();
+        if !self.recovery_copies.is_empty() {
+            unsafe { SetTimer(self.hwnd, RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+            return;
+        }
+        self.queue_recovery();
+    }
+
+    // Queues a snapshot, and looks again shortly after a write, to report it
+    // if it failed.
+    fn queue_recovery(&mut self) {
         if self.save_session() {
             self.arm_recovery();
         }
+    }
+
+    /// RECOVERY_COPY_TIMER: copies the next slice of the first document in
+    /// `recovery_copies`; once none is left, queues the snapshot.
+    pub(super) fn recovery_copy_timer(&mut self) {
+        while let Some(&doc_id) = self.recovery_copies.first() {
+            let Some(tab) = self.tabs.iter_mut().find(|tab| tab.document.id() == doc_id) else {
+                // Closed meanwhile.
+                self.recovery_copies.remove(0);
+                continue;
+            };
+            if tab.document.text_copy_serial().is_none() {
+                tab.document.start_text_copy();
+            }
+            if !tab.document.continue_text_copy(RECOVERY_COPY_LINES) {
+                return;
+            }
+            if let Some((serial, parts)) = tab.document.take_text_copy() {
+                *tab.recovery_cache.borrow_mut() =
+                    Some(((doc_id, serial), workflow::RecoveryText::from_parts(parts)));
+            }
+            self.recovery_copies.remove(0);
+            return;
+        }
+        unsafe { KillTimer(self.hwnd, RECOVERY_COPY_TIMER) };
+        self.queue_recovery();
     }
 
     // Reopen the last session: the workspace, and a tab for every file that
@@ -193,7 +256,7 @@ impl App {
                 // Keep the original association only if disk still matches the snapshot.
                 // Otherwise recover into an untitled buffer so saving cannot overwrite an
                 // external edit or a deleted original without a Save As choice.
-                let doc = Document::recover(saved.path.as_deref(), text, saved.stamp);
+                let doc = Document::recover(saved.path.as_deref(), &text.text(), saved.stamp);
                 let views = saved.views.clone().map(|saved| {
                     let mut restored = view(&saved);
                     restored.cursor = doc.grapheme_position(restored.cursor);
