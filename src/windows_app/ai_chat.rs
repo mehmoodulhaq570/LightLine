@@ -17,8 +17,24 @@ use lightline::ai::{self, Message, Role};
 use std::cell::Cell;
 
 pub(super) const AI_EVENT_MESSAGE: u32 = WM_APP + 10;
+pub(super) const AI_REPAINT_TIMER: usize = 30;
 
 const ANSWER_FLUSH: Duration = Duration::from_millis(50);
+// Under an answer that stopped at the model's length limit.
+const CUT_OFF_NOTE: &str =
+    "The answer reached the model's length limit. Ask it to continue for the rest.";
+
+const EMPTY_ANSWER: &str = "The model finished without an answer. Try again, or pick another \
+                            model in the model menu.";
+
+// After an error at Ollama's address when nothing answered: how to start it.
+fn ollama_hint(error: &str, endpoint: &str) -> &'static str {
+    if error.starts_with(ai::NOTHING_ANSWERED) && endpoint == ai::DEFAULT_ENDPOINT {
+        " Is Ollama running? Open the Ollama app (or run: ollama serve), then try again."
+    } else {
+        ""
+    }
+}
 // Code sent along with a question: at most this much.
 pub(super) const MAX_CONTEXT_LINES: usize = 400;
 const MAX_CONTEXT_BYTES: usize = 24 * 1024;
@@ -447,6 +463,11 @@ pub(super) struct AiChat {
     next_request: u64,
     pub(super) fonts: SnippetFonts,
     pub(super) hits: RefCell<AiHits>,
+    /// How long the panel's last paint took and when it ended: a long
+    /// answer that is slow to lay out is repainted less often.
+    pub(super) paint_cost: Cell<(Duration, Option<Instant>)>,
+    // A repaint waits on AI_REPAINT_TIMER.
+    repaint_armed: bool,
     pub(super) tx: Sender<AiEvent>,
     rx: Receiver<AiEvent>,
 }
@@ -495,6 +516,8 @@ impl AiChat {
             next_request: 0,
             fonts: SnippetFonts::default(),
             hits: RefCell::default(),
+            paint_cost: Cell::new((Duration::ZERO, None)),
+            repaint_armed: false,
             tx,
             rx,
         }
@@ -758,8 +781,11 @@ impl App {
     /// Takes in what the worker threads sent (AI_EVENT_MESSAGE).
     pub(super) fn poll_ai(&mut self, hwnd: HWND) {
         let mut changed = false;
+        // Only more text of the answer arrived: only the panel changes.
+        let mut text_only = true;
         while let Ok(event) = self.ai.rx.try_recv() {
             changed = true;
+            text_only &= matches!(event, AiEvent::Text(..));
             match event {
                 AiEvent::Models(result) => self.ai_models_listed(result),
                 AiEvent::Provider(generation, result) => {
@@ -826,12 +852,24 @@ impl App {
                             entry.running = None;
                             entry.took = entry.started.map(|started| started.elapsed());
                         }
+                        // A finished answer with nothing in it would show
+                        // as a blank.
+                        let empty = self.ai.entries.last().is_some_and(|entry| {
+                            ai::visible_answer(&entry.text).0.trim().is_empty()
+                                && entry.steps.is_empty()
+                                && entry.proposals.is_empty()
+                        });
+                        let result = match result {
+                            Ok(()) if empty => Err(EMPTY_ANSWER.to_string()),
+                            other => other,
+                        };
                         let finished = result.is_ok();
                         if let (Err(mut error), Some(entry)) = (result, self.ai.entries.last_mut())
                         {
                             if error.contains("API key") {
                                 error.push_str(" Change it with AI: Choose Provider\u{2026}");
                             }
+                            error.push_str(ollama_hint(&error, &self.settings.ai_endpoint));
                             entry.error = Some(error);
                         }
                         if finished {
@@ -841,9 +879,46 @@ impl App {
                 }
             }
         }
-        if changed {
+        if changed && text_only && self.ai_assistant_visible {
+            self.repaint_answer(hwnd);
+        } else if changed {
+            self.ai_repaint_done(hwnd);
             unsafe { InvalidateRect(hwnd, null(), 0) };
         }
+    }
+
+    // Repaints the panel for more of an answer. While its paint is slow (a
+    // long answer is laid out again as it grows) it waits about three times
+    // that paint after the last one, so the UI stays free most of the time.
+    fn repaint_answer(&mut self, hwnd: HWND) {
+        if self.ai.repaint_armed {
+            return;
+        }
+        let (cost, ended) = self.ai.paint_cost.get();
+        let since = ended.map_or(Duration::MAX, |ended| ended.elapsed());
+        let wait = cost * 3;
+        if since >= wait {
+            self.invalidate_ai_panel(hwnd);
+        } else {
+            let left = (wait - since).as_millis().max(1) as u32;
+            self.ai.repaint_armed = true;
+            unsafe { SetTimer(hwnd, AI_REPAINT_TIMER, left, None) };
+        }
+    }
+
+    /// AI_REPAINT_TIMER: the held-back repaint is due.
+    pub(super) fn ai_repaint_done(&mut self, hwnd: HWND) {
+        if std::mem::take(&mut self.ai.repaint_armed) {
+            unsafe { KillTimer(hwnd, AI_REPAINT_TIMER) };
+            self.invalidate_ai_panel(hwnd);
+        }
+    }
+
+    fn invalidate_ai_panel(&self, hwnd: HWND) {
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(hwnd, &mut rect) };
+        rect.left = self.editor_right(hwnd);
+        unsafe { InvalidateRect(hwnd, &rect, 0) };
     }
 
     fn ai_current(&self, id: u64) -> bool {
@@ -858,14 +933,7 @@ impl App {
         let models = match result {
             Ok(models) => ai::chat_models(&models),
             Err(error) => {
-                // Nothing running at Ollama's address: say how to start it.
-                let hint = if error.starts_with(ai::NOTHING_ANSWERED)
-                    && self.settings.ai_endpoint == ai::DEFAULT_ENDPOINT
-                {
-                    " Is Ollama running? Open the Ollama app (or run: ollama serve), then try again."
-                } else {
-                    ""
-                };
+                let hint = ollama_hint(&error, &self.settings.ai_endpoint);
                 self.ai.problem = Some(format!("{error}{hint}"));
                 return;
             }
@@ -1339,8 +1407,15 @@ impl App {
                     flush();
                 }
             };
+            let cut_off_note = |cut_off: bool| {
+                if cut_off {
+                    let _ = tx.send(AiEvent::Note(id, CUT_OFF_NOTE.into()));
+                }
+            };
             let result = match access {
-                None => ai::stream_chat(&server, &model, &messages, &cancel, on_text),
+                None => {
+                    ai::stream_chat(&server, &model, &messages, &cancel, on_text).map(cut_off_note)
+                }
                 Some(access) => {
                     let tools = lightline::ai_tools::definitions();
                     let mut allowed = access.allowed.then_some(true);
@@ -1416,12 +1491,16 @@ impl App {
                     .map(|ended| {
                         if ended.tools_refused {
                             let _ = tx.send(AiEvent::ToolsRefused(model.clone()));
-                            let _ = tx.send(AiEvent::Note(
-                                id,
-                                "This model can't look through the project; attach files with \
-                                 @ instead."
-                                    .into(),
-                            ));
+                            let mut note = "This model can't look through the project; attach \
+                                            files with @ instead."
+                                .to_string();
+                            if ended.cut_off {
+                                note.push(' ');
+                                note.push_str(CUT_OFF_NOTE);
+                            }
+                            let _ = tx.send(AiEvent::Note(id, note));
+                        } else {
+                            cut_off_note(ended.cut_off);
                         }
                     })
                 }
