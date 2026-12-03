@@ -221,6 +221,9 @@ impl App {
         if self.ai.model_menu_open {
             self.paint_ai_model_picker(hdc, rect, header_bottom, composer.top);
         }
+        if self.ai.claude_menu.is_some() || self.claude_commands_open() {
+            self.paint_claude_menu(hdc, composer, header_bottom);
+        }
         if self.ai.history_open {
             self.paint_ai_history(hdc, rect, header_bottom);
         }
@@ -1205,7 +1208,11 @@ impl App {
         let endpoint = &self.settings.ai_endpoint;
         let remote = !ai::is_local(endpoint);
         let host = ai::host(endpoint);
-        let about = if remote {
+        let claude_code = lightline::claude_code::is_endpoint(endpoint);
+        let about = if claude_code {
+            "The assistant explains, fixes and writes code with Claude Code, the claude              program on this PC. It works in the open folder, and what it reads is sent              to Anthropic."
+                .to_string()
+        } else if remote {
             format!(
                 "The assistant explains, fixes and writes code with a model from {host}. \
                  Your questions and the code you include are sent there."
@@ -1223,9 +1230,13 @@ impl App {
             y = self.paint_wrapped(hdc, problem, area, y, line_height, self.theme.error) + s(8);
         }
         let default_endpoint = self.settings.ai_endpoint == ai::DEFAULT_ENDPOINT;
-        let key = if remote { self.ai_key_source() } else { None };
+        let key = if remote && !claude_code {
+            self.ai_key_source()
+        } else {
+            None
+        };
         // A service without a key: the button sets one first.
-        let needs_key = remote && key.is_none();
+        let needs_key = remote && !claude_code && key.is_none();
         let label = if self.ai.connecting {
             "Connecting\u{2026}".to_string()
         } else if needs_key {
@@ -1292,7 +1303,9 @@ impl App {
             }
         }
         y = button.bottom + s(12);
-        let hint = if remote {
+        let hint = if claude_code {
+            "Uses the sign-in of the claude program, so no API key is needed.".to_string()
+        } else if remote {
             let key = match key {
                 Some(ai::KeySource::Saved) => {
                     "Its API key is saved in Windows Credential Manager.".to_string()
@@ -1324,12 +1337,15 @@ impl App {
         let mut y = self.paint_ai_intro(hdc, area, "Ask about your code");
         unsafe { SelectObject(hdc, self.small_font) };
         let small = self.text_height(hdc) + s(4);
-        let model = self
-            .settings
-            .ai_model
-            .as_deref()
-            .map(ai::model_label)
-            .unwrap_or_default();
+        let model = if self.claude_code_on() {
+            format!("{} model", self.claude_model_label())
+        } else {
+            self.settings
+                .ai_model
+                .as_deref()
+                .map(ai::model_label)
+                .unwrap_or_default()
+        };
         let raw = self.settings.ai_model.as_deref().unwrap_or_default();
         let local = ai::is_local(&self.settings.ai_endpoint);
         let source = if !local {
@@ -2725,7 +2741,9 @@ impl App {
         // answer arrives).
         let row_mid = row_top + s(14);
         let mut x = input.left + s(6);
-        if enabled {
+        if enabled && self.claude_code_on() {
+            self.paint_claude_footer(hdc, input, row_mid, input.right - s(6) - s(32));
+        } else if enabled {
             let at = RECT {
                 left: x,
                 top: row_mid - s(12),

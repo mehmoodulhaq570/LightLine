@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod ai_tools;
 pub mod chat_store;
+pub mod claude_code;
 #[cfg(windows)]
 pub mod clipboard;
 pub mod color_theme;

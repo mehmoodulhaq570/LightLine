@@ -4073,6 +4073,13 @@ impl App {
         if self.tabs.is_empty() {
             return;
         }
+        if lightline::claude_code::is_endpoint(&self.settings.ai_endpoint) {
+            self.status = "Inline completion needs a model server; Claude Code works in the \
+                           AI Assistant panel"
+                .into();
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            return;
+        }
         let tab = self.active;
         let pos = self.view().cursor;
         let serial = self.doc().change_serial();

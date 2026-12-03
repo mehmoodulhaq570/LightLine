@@ -73,6 +73,16 @@ pub struct Settings {
     pub ai_include_open_file: bool,
     /// `aiKeepChats`: the AI Assistant keeps earlier chats on this PC.
     pub ai_keep_chats: bool,
+    /// `claudeCodeMode`: Claude Code's permission mode, as
+    /// `--permission-mode` names it (lightline::claude_code::MODES).
+    pub claude_code_mode: String,
+    /// `claudeCodeEffort`: `--effort`; empty for Claude Code's own choice.
+    pub claude_code_effort: String,
+    /// `claudeCodeWeb`: Claude Code may search the web and fetch pages.
+    pub claude_code_web: bool,
+    /// `claudeCodeAllowSkipQuestions`: offer the mode that runs edits and
+    /// commands without asking.
+    pub claude_code_allow_bypass: bool,
     /// The installed color-theme variant in use, by name (e.g. "Dracula");
     /// None is LightLine's own theme.
     pub color_theme: Option<String>,
@@ -132,6 +142,10 @@ impl Default for Settings {
             ai_project_access: AiProjectAccess::Ask,
             ai_include_open_file: true,
             ai_keep_chats: true,
+            claude_code_mode: "manual".into(),
+            claude_code_effort: String::new(),
+            claude_code_web: false,
+            claude_code_allow_bypass: false,
             color_theme: None,
             ai_endpoint: crate::ai::DEFAULT_ENDPOINT.to_string(),
             ai_model: None,
@@ -349,6 +363,25 @@ impl Settings {
         if let Some(keep) = value.get("aiKeepChats").and_then(|v| v.as_bool()) {
             settings.ai_keep_chats = keep;
         }
+        if let Some(mode) = value.get("claudeCodeMode").and_then(|v| v.as_str())
+            && crate::claude_code::MODES.contains(&mode)
+        {
+            settings.claude_code_mode = mode.to_string();
+        }
+        if let Some(effort) = value.get("claudeCodeEffort").and_then(|v| v.as_str())
+            && (effort.is_empty() || crate::claude_code::EFFORTS.contains(&effort))
+        {
+            settings.claude_code_effort = effort.to_string();
+        }
+        if let Some(web) = value.get("claudeCodeWeb").and_then(|v| v.as_bool()) {
+            settings.claude_code_web = web;
+        }
+        if let Some(allow) = value
+            .get("claudeCodeAllowSkipQuestions")
+            .and_then(|v| v.as_bool())
+        {
+            settings.claude_code_allow_bypass = allow;
+        }
         if let Some(access) = value
             .get("aiProjectAccess")
             .and_then(|v| v.as_str())
@@ -562,6 +595,22 @@ impl Settings {
             serde_json::Value::Bool(self.ai_keep_chats),
         );
         obj.insert(
+            "claudeCodeMode".into(),
+            serde_json::Value::String(self.claude_code_mode.clone()),
+        );
+        obj.insert(
+            "claudeCodeEffort".into(),
+            serde_json::Value::String(self.claude_code_effort.clone()),
+        );
+        obj.insert(
+            "claudeCodeWeb".into(),
+            serde_json::Value::Bool(self.claude_code_web),
+        );
+        obj.insert(
+            "claudeCodeAllowSkipQuestions".into(),
+            serde_json::Value::Bool(self.claude_code_allow_bypass),
+        );
+        obj.insert(
             "terminalDefaultProfile".into(),
             serde_json::Value::String(self.default_terminal_profile.name().to_string()),
         );
@@ -722,6 +771,10 @@ const OWN_KEYS: &[&str] = &[
     "aiProjectAccess",
     "aiIncludeOpenFile",
     "aiKeepChats",
+    "claudeCodeMode",
+    "claudeCodeEffort",
+    "claudeCodeWeb",
+    "claudeCodeAllowSkipQuestions",
     "terminalDefaultProfile",
     "terminalSymbolFont",
     "languageServers",
@@ -1016,6 +1069,33 @@ mod tests {
         };
         let loaded = Settings::parse(&s.to_json()).unwrap();
         assert!(loaded.markdown_load_remote_images);
+    }
+
+    #[test]
+    fn claude_code_choices_round_trip_and_unknown_ones_are_ignored() {
+        let s = Settings::default();
+        assert_eq!(s.claude_code_mode, "manual");
+        assert!(s.claude_code_effort.is_empty() && !s.claude_code_web);
+        let s = Settings {
+            claude_code_mode: "plan".into(),
+            claude_code_effort: "xhigh".into(),
+            claude_code_web: true,
+            claude_code_allow_bypass: true,
+            ..Settings::default()
+        };
+        let loaded = Settings::parse(&s.to_json()).unwrap();
+        assert_eq!(
+            (
+                loaded.claude_code_mode.as_str(),
+                loaded.claude_code_effort.as_str()
+            ),
+            ("plan", "xhigh")
+        );
+        assert!(loaded.claude_code_web && loaded.claude_code_allow_bypass);
+        let odd =
+            Settings::parse(r#"{"claudeCodeMode":"yolo","claudeCodeEffort":"huge"}"#).unwrap();
+        assert_eq!(odd.claude_code_mode, "manual");
+        assert!(odd.claude_code_effort.is_empty());
     }
 
     #[test]
