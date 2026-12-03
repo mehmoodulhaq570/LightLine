@@ -19,7 +19,7 @@ use std::cell::Cell;
 pub(super) const AI_EVENT_MESSAGE: u32 = WM_APP + 10;
 pub(super) const AI_REPAINT_TIMER: usize = 30;
 
-const ANSWER_FLUSH: Duration = Duration::from_millis(50);
+pub(super) const ANSWER_FLUSH: Duration = Duration::from_millis(50);
 // Under an answer that stopped at the model's length limit.
 const CUT_OFF_NOTE: &str =
     "The answer reached the model's length limit. Ask it to continue for the rest.";
@@ -76,6 +76,11 @@ pub(super) enum AiEvent {
     Chats(Vec<lightline::chat_store::ChatSummary>),
     /// An earlier chat, read; None when it couldn't be.
     ChatLoaded(Option<lightline::chat_store::StoredChat>),
+    /// Claude Code, from the program started with this generation
+    /// (claude_code_chat.rs).
+    Claude(u64, super::claude_code_chat::ClaudeNews),
+    /// The models Claude Code offers, with its names and descriptions.
+    ClaudeModels(Vec<lightline::claude_code::ModelInfo>),
 }
 
 /// The chip for what goes with the next question besides attached files.
@@ -171,7 +176,7 @@ pub(super) struct ChatEntry {
     /// The question as shown, or the answer so far.
     pub(super) text: String,
     /// What was sent to the model for a question: the text plus any code.
-    prompt: String,
+    pub(super) prompt: String,
     /// The code sent with a question, e.g. "app.rs, lines 40–82".
     pub(super) context: Option<String>,
     /// The files sent with a question, as chips.
@@ -190,7 +195,7 @@ pub(super) struct ChatEntry {
     /// folded them.
     pub(super) open_groups: Vec<usize>,
     /// When the answer was asked for, and how long it took.
-    started: Option<Instant>,
+    pub(super) started: Option<Instant>,
     pub(super) took: Option<Duration>,
     /// A muted line under the answer.
     pub(super) note: Option<String>,
@@ -288,7 +293,7 @@ impl ChatEntry {
         entry
     }
 
-    fn new(role: Role, text: String, prompt: String) -> Self {
+    pub(super) fn new(role: Role, text: String, prompt: String) -> Self {
         Self {
             role,
             text,
@@ -359,6 +364,14 @@ pub(super) struct AiHits {
     pub(super) context_close: Option<RECT>,
     /// The @ button under the message box.
     pub(super) at_button: Option<RECT>,
+    /// Claude Code's controls (claude_code_input.rs): +, the mode, the
+    /// effort, the microphone, the open menu and its rows.
+    pub(super) claude_plus: Option<RECT>,
+    pub(super) claude_mode: Option<RECT>,
+    pub(super) claude_effort: Option<RECT>,
+    pub(super) claude_mic: Option<RECT>,
+    pub(super) claude_menu: Option<RECT>,
+    pub(super) claude_rows: Vec<(RECT, super::claude_code_input::ClaudeItem)>,
     /// The empty panel's actions.
     pub(super) suggestions: Vec<(RECT, AiTask)>,
     /// The header's clock (earlier chats), the list's card, its rows (by
@@ -459,8 +472,23 @@ pub(super) struct AiChat {
     /// endpoint: reading Credential Manager on every paint would be slow.
     key_source: RefCell<Option<(String, Option<ai::KeySource>)>>,
     // The answer being received: its id and its cancel flag.
-    request: Option<(u64, Arc<AtomicBool>)>,
-    next_request: u64,
+    pub(super) request: Option<(u64, Arc<AtomicBool>)>,
+    pub(super) next_request: u64,
+    /// Claude Code's program, while a conversation with it is open, and
+    /// the conversation's folder and id, to resume it (claude_code_chat.rs).
+    pub(super) claude: Option<super::claude_code_chat::ClaudeRun>,
+    pub(super) claude_session: Option<(PathBuf, String)>,
+    pub(super) claude_generation: u64,
+    /// What Claude Code offers: its models (names, descriptions) and the
+    /// slash commands in the open folder.
+    pub(super) claude_models: Vec<lightline::claude_code::ModelInfo>,
+    pub(super) claude_commands: Vec<lightline::claude_code::CommandInfo>,
+    /// The open menu over the question box (claude_code_input.rs) and its
+    /// chosen row.
+    pub(super) claude_menu: Option<super::claude_code_input::ClaudeMenu>,
+    pub(super) claude_menu_row: usize,
+    /// The model menu shows the older models.
+    pub(super) claude_older: bool,
     pub(super) fonts: SnippetFonts,
     pub(super) hits: RefCell<AiHits>,
     /// How long the panel's last paint took and when it ended: a long
@@ -514,6 +542,14 @@ impl AiChat {
             key_source: RefCell::new(None),
             request: None,
             next_request: 0,
+            claude: None,
+            claude_session: None,
+            claude_generation: 0,
+            claude_models: Vec::new(),
+            claude_commands: Vec::new(),
+            claude_menu: None,
+            claude_menu_row: 0,
+            claude_older: false,
             fonts: SnippetFonts::default(),
             hits: RefCell::default(),
             paint_cost: Cell::new((Duration::ZERO, None)),
@@ -539,6 +575,33 @@ pub(super) const MODEL_MENU_ROWS: usize = 6;
 
 /// Models shown by the custom picker: cloud first, local second, with the
 /// active model retained even when it was not returned by the latest refresh.
+/// The models `server` offers: Claude Code's own names once its program is
+/// found and signed in, else what the server lists. Runs on a worker.
+fn list_models(server: &ai::Server, tx: &Sender<AiEvent>) -> Result<Vec<String>, String> {
+    use lightline::claude_code;
+    if !claude_code::is_endpoint(&server.endpoint) {
+        return ai::list_models(server);
+    }
+    let status = claude_code::check()?;
+    if !status.signed_in {
+        return Err(format!(
+            "Claude Code {} is installed but not signed in. Run claude in a terminal and \
+             sign in, then check again.",
+            status.version
+        ));
+    }
+    // The account's own list, with its names for the menu; its short
+    // names if that can't be read.
+    match claude_code::list_models(&status.program) {
+        Ok(models) => {
+            let values = models.iter().map(|model| model.value.clone()).collect();
+            let _ = tx.send(AiEvent::ClaudeModels(models));
+            Ok(values)
+        }
+        Err(_) => Ok(claude_code::MODELS.iter().map(|m| m.to_string()).collect()),
+    }
+}
+
 pub(super) fn model_menu_models(
     models: &[String],
     current: Option<&str>,
@@ -761,7 +824,8 @@ impl App {
         let tx = self.ai.tx.clone();
         let hwnd_value = hwnd as isize;
         std::thread::spawn(move || {
-            let _ = tx.send(AiEvent::Models(ai::list_models(&server)));
+            let models = list_models(&server, &tx);
+            let _ = tx.send(AiEvent::Models(models));
             unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
         });
         unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -773,7 +837,8 @@ impl App {
         let tx = self.ai.tx.clone();
         let hwnd_value = hwnd as isize;
         std::thread::spawn(move || {
-            let _ = tx.send(AiEvent::Provider(generation, ai::list_models(&server)));
+            let models = list_models(&server, &tx);
+            let _ = tx.send(AiEvent::Provider(generation, models));
             unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
         });
     }
@@ -793,6 +858,8 @@ impl App {
                 }
                 AiEvent::Chats(chats) => self.ai_chats_listed(chats),
                 AiEvent::ChatLoaded(chat) => self.ai_chat_loaded(hwnd, chat),
+                AiEvent::Claude(generation, news) => self.ai_claude_news(hwnd, generation, news),
+                AiEvent::ClaudeModels(models) => self.ai.claude_models = models,
                 AiEvent::Text(id, text) => {
                     if self.ai_current(id)
                         && let Some(entry) = self.ai.entries.last_mut()
@@ -1342,6 +1409,10 @@ impl App {
     // Sends `question` (its prompt already holds any code) with the
     // conversation so far, and starts receiving its answer.
     fn ai_start(&mut self, hwnd: HWND, model: String, question: ChatEntry) {
+        if lightline::claude_code::is_endpoint(&self.settings.ai_endpoint) {
+            self.ai_start_claude(hwnd, model, question);
+            return;
+        }
         let prompt = question.prompt.clone();
         // Earlier messages give the model the conversation so far.
         let mut history = Vec::new();
@@ -1516,6 +1587,7 @@ impl App {
     pub(super) fn ai_stop(&mut self, hwnd: HWND) {
         if let Some((_, cancel)) = self.ai.request.take() {
             cancel.store(true, Ordering::Relaxed);
+            self.ai_interrupt_claude_code();
             // A worker waiting on the permission card stops waiting.
             self.ai.permission = None;
             if let Some(entry) = self.ai.entries.last_mut() {
@@ -1530,6 +1602,7 @@ impl App {
 
     pub(super) fn ai_new_chat(&mut self, hwnd: HWND) {
         self.ai_stop(hwnd);
+        self.ai_end_claude_code();
         self.ai.chat_id = None;
         self.ai.history_open = false;
         if self.ai_review.is_some() {
@@ -1632,6 +1705,9 @@ impl App {
             self.ai.focused = false;
             self.ai.model_menu_open = false;
             self.toggle_ai_assistant(hwnd);
+            return;
+        }
+        if self.claude_input_click(hwnd, x, y) {
             return;
         }
         let hits = self.ai.hits.borrow().clone();
@@ -1816,6 +1892,9 @@ impl App {
     pub(super) fn ai_key(&mut self, hwnd: HWND, key: u32, ctrl: bool, shift: bool) -> bool {
         if self.ai.history_open {
             return self.ai_history_key(hwnd, key, ctrl);
+        }
+        if let Some(handled) = self.claude_input_key(hwnd, key, ctrl, shift) {
+            return handled;
         }
         if self.ai.model_menu_open {
             return match key {

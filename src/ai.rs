@@ -197,6 +197,9 @@ impl std::fmt::Debug for Server {
 
 /// The host (and port, if given) of `endpoint`, e.g. "api.openai.com".
 pub fn host(endpoint: &str) -> String {
+    if crate::claude_code::is_endpoint(endpoint) {
+        return "Claude Code".into();
+    }
     let rest = endpoint.trim();
     let rest = rest.split_once("://").map_or(rest, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Assistant: Claude Code Input Controls</title>
+<link rel="stylesheet" href="claude-code-panel.css">
+<style>
+  .inp .ft .plus { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--edge); color: var(--text); font-size: 16px; }
+  .inp .ft .eff { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; color: #f5c98a; }
+  .inp .ft .mic { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; }
+  .inp .ft .mic.on { background: #3a1420; color: var(--red); border: 1px solid #6b2a3a; }
+  .inp .ft .mode.auto2 { background: #2a1f08; color: #f5c98a; border-color: #6b5220; }
+  .menu .r .ic2 { width: 18px; text-align: center; flex: none; }
+  .menu .r .k2 { margin-left: auto; color: var(--dim); font-size: 11.5px; }
+  .menu .r.dim { color: var(--dim); }
+  .menu .r.warn { color: var(--amber); }
+  .seg { display: flex; margin: 6px 12px 8px; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; }
+  .seg span { flex: 1; text-align: center; padding: 3px 0; font-size: 12px; color: var(--muted); border-left: 1px solid var(--edge); }
+  .seg span:first-child { border-left: none; }
+  .seg span.on { background: var(--violet2); color: #fff; }
+  .tog { margin-left: auto; width: 30px; height: 16px; border-radius: 8px; background: #1d2a44; position: relative; flex: none; }
+  .tog::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .tog.on { background: #127a52; } .tog.on::after { left: 16px; background: #fff; }
+  .listen { display: flex; align-items: center; gap: 8px; padding: 7px 10px 0; color: var(--red); font-size: 12px; }
+  .bars { display: flex; gap: 2px; align-items: center; height: 14px; }
+  .bars i { width: 3px; background: var(--red); border-radius: 2px; }
+  .anno { color: var(--muted); font-size: 12.5px; margin-top: 8px; max-width: 440px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>AI Assistant: Claude Code Input Controls <span class="status">Draft 2026-12-03 · waiting for approval</span></h1>
+<p class="lead">Drafted 2026-12-03. Follows <a href="claude-code-panel-mockup.html" style="color:var(--blue)">the Claude Code panel design</a>. Everything Claude Code itself offers gets a control in the input box: a <b>+</b> menu (files, images, the web), the <b>edit mode</b>, the <b>model</b> with <b>Default</b> and <b>effort</b>, <b>/ commands</b>, and <b>voice typing</b>. Each maps to a real Claude Code option, named under each figure. Dashed green outlines mark what's new.</p>
+
+<h2>The input box</h2>
+<p>One row under the text, left to right: <b>+</b>, the edit mode, then on the right the effort, the model, the microphone and Send. Every control has a keyboard route.</p>
+<div class="frames">
+  <figure>
+    <figcaption>At rest <span>The selection rides along as a tag; click it to leave it out.</span></figcaption>
+    <div class="cc alone" style="height:240px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="inp">
+        <div class="chips"><span class="chip eye">◉ main.rs:6-8</span></div>
+        <div class="tx">Ask Claude Code… <span style="color:var(--dim)">(@ files, / commands)</span></div>
+        <div class="ft new"><span class="plus" title="Add">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic" title="Voice typing">🎙</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="anno"><b>Keys:</b> <kbd>Ctrl+Shift+A</kbd> the + menu · <kbd>Shift+Tab</kbd> next mode · <kbd>/</kbd> commands · <kbd>@</kbd> files · <kbd>Ctrl+Shift+M</kbd> voice · <kbd>Enter</kbd> send</div>
+  </figure>
+  <figure>
+    <figcaption>While Claude works <span>Send becomes Stop. Typing and Enter queue the next message.</span></figcaption>
+    <div class="cc alone" style="height:240px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Make sum safe from overflow</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"><div class="thinking"><span class="spark">✦</span>Thinking… <em>4s · Esc to stop</em></div></div>
+      <div class="inp">
+        <div class="tx">Queue another message…</div>
+        <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic">🎙</span><span class="stop">■</span></div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<h2>1 · The + menu</h2>
+<p>Everything that adds to the question. Files and images become tags above the text. The web switches let Claude Code search and read pages for this conversation.</p>
+<figure style="margin-top:12px">
+  <figcaption>Open <span>Web search and Fetch pages map to Claude Code's WebSearch and WebFetch tools: off = always refused, on = allowed without asking.</span></figcaption>
+  <div class="cc alone" style="height:470px;position:relative">
+    <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+    <div class="feed"></div>
+    <div class="menu new" style="left:10px;width:330px;bottom:84px">
+      <div class="hd">Add to the question</div>
+      <div class="r sel"><span class="ic2">⎘</span>Attach files…<span class="k2">from disk</span></div>
+      <div class="r"><span class="ic2">@</span>Mention a project file<span class="k2">@</span></div>
+      <div class="r"><span class="ic2">▣</span>Image or screenshot…<span class="k2">Ctrl+V pastes one</span></div>
+      <div class="r"><span class="ic2">⚠</span>Problems in this file<span class="k2">3</span></div>
+      <div class="r"><span class="ic2">⑂</span>Uncommitted changes<span class="k2">git diff</span></div>
+      <div class="sep"></div>
+      <div class="hd">The web</div>
+      <div class="r"><span class="ic2">⌕</span>Web search<span class="tog on"></span></div>
+      <div class="r"><span class="ic2">⇣</span>Fetch pages<span class="tog on"></span></div>
+      <div class="r"><span class="ic2">🔗</span>Read a page…<span class="k2">paste a URL</span></div>
+    </div>
+    <div class="inp">
+      <div class="tx">Ask Claude Code…</div>
+      <div class="ft"><span class="plus" style="background:var(--select)">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic">🎙</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</figure>
+
+<h2>2 · Edit modes</h2>
+<p>Claude Code's permission modes, by what they do. The chip shows the current one in its colour; <kbd>Shift+Tab</kbd> cycles the first four. Remembered per workspace.</p>
+<div class="frames">
+  <figure>
+    <figcaption>The mode menu <span>Claude Code's <code>--permission-mode</code>: manual, acceptEdits, plan, auto, and bypassPermissions.</span></figcaption>
+    <div class="cc alone" style="height:430px;position:relative">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="menu new" style="left:10px;width:390px;bottom:84px">
+        <div class="r sel"><span class="ic2" style="color:#c9b8ff">✎</span><div>Ask before edits<div class="d">Every edit and command asks you first</div></div><span class="k2">manual</span></div>
+        <div class="r"><span class="ic2" style="color:#8fe9c3">⚡</span><div>Accept edits<div class="d">Edits go in without asking; commands still ask</div></div><span class="k2">acceptEdits</span></div>
+        <div class="r"><span class="ic2" style="color:#9ad8f7">☰</span><div>Plan first<div class="d">Reads and plans, changes nothing until you approve</div></div><span class="k2">plan</span></div>
+        <div class="r"><span class="ic2" style="color:#f5c98a">◎</span><div>Auto<div class="d">Claude Code decides what's safe; asks only for risky steps</div></div><span class="k2">auto</span></div>
+        <div class="sep"></div>
+        <div class="r warn"><span class="ic2">⚠</span><div>Skip all questions<div class="d" style="color:#c9a05f">Edits and commands run without asking. Off until turned on in Settings.</div></div><span class="k2">bypass</span></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Ask Claude Code…</div>
+        <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits ▴</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic">🎙</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>How each looks <span>The chip's colour says the mode at a glance.</span></figcaption>
+    <div class="cc alone" style="height:250px;padding:12px;gap:10px;display:flex;flex-direction:column">
+      <div class="inp" style="margin:0"><div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span></div></div>
+      <div class="inp" style="margin:0"><div class="ft"><span class="plus">+</span><span class="mode auto">⚡ Accept edits</span></div></div>
+      <div class="inp" style="margin:0"><div class="ft"><span class="plus">+</span><span class="mode plan">☰ Plan first</span></div></div>
+      <div class="inp" style="margin:0"><div class="ft"><span class="plus">+</span><span class="mode auto2">◎ Auto</span></div></div>
+    </div>
+  </figure>
+</div>
+
+<h2>3 · Model and effort</h2>
+<p>The list is the one Claude Code gives for your account, with its own names and descriptions. <b>Default</b> follows Claude Code's recommendation, so it moves to a newer model by itself. Effort sits at the bottom of the same menu: how hard Claude thinks before it answers.</p>
+<figure style="margin-top:12px">
+  <figcaption>The model menu <span>Claude Code's <code>--model</code> and <code>--effort</code> (low, medium, high, xhigh, max). A change applies from the next message; the conversation carries on.</span></figcaption>
+  <div class="cc alone" style="height:560px;position:relative">
+    <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+    <div class="feed"></div>
+    <div class="menu new" style="right:10px;width:360px;bottom:84px">
+      <div class="r sel"><div><b>Default</b> <span class="d">(recommended)</span><div class="d">Opus 5.5 · Best for everyday, complex tasks</div></div><span class="k2">✓</span></div>
+      <div class="r"><div>Opus 5.5<div class="d">For complex work and everyday tasks</div></div></div>
+      <div class="r"><div>Fable 5.2<div class="d">For your toughest challenges</div></div></div>
+      <div class="r"><div>Sonnet 5.5<div class="d">Most efficient for simpler tasks</div></div></div>
+      <div class="r"><div>Haiku 5.5<div class="d">Fastest for quick answers</div></div></div>
+      <div class="r dim">▸ Older models (9)</div>
+      <div class="sep"></div>
+      <div class="hd">Effort</div>
+      <div class="seg"><span>Low</span><span>Medium</span><span class="on">High</span><span>XHigh</span><span>Max</span></div>
+      <div class="r dim" style="font-size:11.5px">Higher thinks longer and uses more of your limit.</div>
+    </div>
+    <div class="inp">
+      <div class="tx">Ask Claude Code…</div>
+      <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model" style="background:var(--select);border-radius:4px">Default ▴</span><span class="mic">🎙</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</figure>
+
+<h2>4 · Commands</h2>
+<p>Typing <kbd>/</kbd> at the start, or the <b>/</b> entry in <b>⋯</b>, lists every command Claude Code offers in this folder: its own, the project's (<code>.claude/commands</code>) and your skills, as Claude Code reports them. Type to filter.</p>
+<figure style="margin-top:12px">
+  <figcaption>The command menu <span>Grouped by where each comes from. Enter runs it; Tab puts it in the box to add text after.</span></figcaption>
+  <div class="cc alone" style="height:470px;position:relative">
+    <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+    <div class="feed"></div>
+    <div class="menu new" style="left:10px;right:10px;bottom:84px">
+      <div class="hd">Claude Code</div>
+      <div class="r sel"><b>/clear</b><span class="d">Start a new conversation</span></div>
+      <div class="r"><b>/compact</b><span class="d">Shorten the conversation to save context</span></div>
+      <div class="r"><b>/review</b><span class="d">Review the uncommitted changes</span></div>
+      <div class="r"><b>/init</b><span class="d">Write a CLAUDE.md for this project</span></div>
+      <div class="r"><b>/context</b><span class="d">What fills the context</span></div>
+      <div class="sep"></div>
+      <div class="hd">This project</div>
+      <div class="r"><b>/release</b><span class="d">.claude/commands/release.md</span></div>
+      <div class="sep"></div>
+      <div class="hd">Skills</div>
+      <div class="r"><b>/code-review</b><span class="d">Review the current diff for bugs</span></div>
+      <div class="r dim">… 24 more · type to filter</div>
+    </div>
+    <div class="inp">
+      <div class="tx typed">/<span class="caret"></span></div>
+      <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic">🎙</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</figure>
+
+<h2>5 · Voice typing</h2>
+<p>The microphone types what you say into the box. It uses <b>Windows voice typing</b>, the same as <kbd>Win+H</kbd>, so nothing new is installed and the speech is handled by Windows. Press it again, or <kbd>Esc</kbd>, to stop; nothing is sent until you press Enter.</p>
+<div class="frames">
+  <figure>
+    <figcaption>Listening <span>The words appear as you speak. The mic button turns red while it listens.</span></figcaption>
+    <div class="cc alone" style="height:240px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="inp new">
+        <div class="listen"><span class="bars"><i style="height:6px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:14px"></i><i style="height:5px"></i></span>Listening · Windows voice typing</div>
+        <div class="tx typed">add a test for the empty slice case<span class="caret"></span></div>
+        <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic on">🎙</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>When voice typing is off in Windows <span>A short line says where to turn it on: Settings › Time &amp; language › Speech.</span></figcaption>
+    <div class="cc alone" style="height:240px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="inp">
+        <div class="listen" style="color:var(--amber)">Voice typing is off in Windows. Turn it on in Settings › Time &amp; language › Speech.</div>
+        <div class="tx">Ask Claude Code…</div>
+        <div class="ft"><span class="plus">+</span><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="eff">◔ High</span><span class="model">Default ▾</span><span class="mic">🎙</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<h2>How each maps to Claude Code</h2>
+<div class="tablewrap"><table>
+  <tr><th>Control</th><th>Claude Code</th><th>How LightLine does it</th></tr>
+  <tr><td>Model, Default</td><td><code>--model</code>; the list from its <code>initialize</code> answer</td><td>Already read in M1; show its display names and descriptions, keep <b>default</b></td></tr>
+  <tr><td>Effort</td><td><code>--effort low…max</code></td><td>A change restarts the program with <code>--resume</code> before the next message</td></tr>
+  <tr><td>Edit mode</td><td><code>--permission-mode</code>, or a <code>set_permission_mode</code> request while running</td><td>Changed live, no restart</td></tr>
+  <tr><td>Web search, Fetch pages</td><td>WebSearch, WebFetch tools</td><td>Answered in the permission handler: on = allow, off = refuse</td></tr>
+  <tr><td>Images</td><td>Image blocks in the user message</td><td>Sent as base64 in the question line</td></tr>
+  <tr><td>Commands</td><td><code>commands</code> in the <code>initialize</code> answer</td><td>Read once per program start; sent as the message text</td></tr>
+  <tr><td>Voice typing</td><td>Not Claude Code</td><td>Windows voice typing into the box</td></tr>
+</table></div>
+
+<h2>Decisions for you</h2>
+<div class="tablewrap"><table>
+  <tr><th>Question</th><th>Options</th><th>Recommendation</th></tr>
+  <tr><td>Default effort</td><td>Medium · <b>High</b> · what Claude Code picks</td><td class="rec">What Claude Code picks (no <code>--effort</code>) until you choose one; then remembered.</td></tr>
+  <tr><td>"Skip all questions" mode</td><td><b>Hidden until enabled in Settings</b> · always in the menu · never</td><td class="rec">Hidden until enabled. It runs commands with no question, so it shouldn't be one click away.</td></tr>
+  <tr><td>Web search default</td><td>On · <b>Ask the first time</b> · off</td><td class="rec">Ask the first time in each conversation, like project access today.</td></tr>
+  <tr><td>Voice typing</td><td><b>Windows voice typing</b> · a speech service</td><td class="rec">Windows voice typing: nothing to install, no new network use by LightLine. Needs the question box to accept text from Windows' text services, which must be checked first.</td></tr>
+</table></div>
+
+</div>
+</body>
+</html>

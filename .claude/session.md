@@ -863,10 +863,10 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - `document.rs`: the copy lives in the `Document` (`save_copy: Option<SaveCopy>`, parts = copied bytes or line ranges still to copy). `start_save_copy`, `continue_save_copy(lines)`, `take_save_copy` (finishes it, returns a `SaveSnapshot` of parts), `cancel_save_copy`, `save_copy_lines_left`. `replace_raw` (so typing, undo/redo and every direct `replace`) first copies the uncopied lines an edit touches, then shifts the ranges below it; `seed` and `set_line_ending` finish the copy first. `snapshot_for_save` removed.
 - `background_save.rs`: `SAVE_COPY_TIMER` = 32 (USER_TIMER_MINIMUM, 50k lines a tick, killed when done), then the worker writes. `BackgroundSave::worker` is None while copying; `finish_background_save` copies the rest and writes on the spot. A second Ctrl+S while copying: same revision -> nothing; else the copy is dropped and the save starts over (`repeat_background_save`). Threshold `BACKGROUND_SAVE_BYTES` 4 MiB -> 1 MiB.
 - Measured (`save_perf.py` in this session's scratchpad; hidden release; one key first to skip the one-time first-key cost, which is ~89 M on a 1M-line file for any key; median of 3-5): Ctrl+S 40 MB 185 -> 10-14 M cycles, worst wait of a key typed after it 25 -> 7 ms; 2 MB 29-34 -> 5-6 M; 4 MB 37 -> 6 M. UI total ~20-30 M higher at 2 MB (the extra "Saving..." repaint).
-- The "~89 M first-key cost" was the session recovery snapshot, not the key: `Tab::recovery_text` joins the whole document on the UI thread once per change when RECOVERY_TIMER (5 s) fires. Measured (`recovery_probe.py`): one typed char -> ~135 M cycles 2 s later on 40 MB, 31 M on 10 MB, with no input. Fixed on `perf/recovery-slices`, see below.
+- The "~89 M first-key cost" was the session recovery snapshot, not the key: `Tab::recovery_text` joins the whole document on the UI thread once per change when RECOVERY_TIMER (5 s) fires. Measured (`recovery_probe.py`): one typed char -> ~135 M cycles 2 s later on 40 MB, 31 M on 10 MB, with no input. Fixed in #137, see below.
 - Tested: fmt, clippy, cargo test (364/187/9; new: sliced copy == whole copy, 12 edit kinds x 3 files x 4 copy points keep the saved revision, cancel).
 
-## Speed 3: recovery snapshot copy in slices (2026-12-02, branch `perf/recovery-slices`, not committed)
+## Speed 3: recovery snapshot copy in slices (2026-12-02, merged as #137 `d8ddfa9`)
 
 - `document.rs`: the slice copy is now `LineCopy` (`file`: file endings + BOM, or plain `
 ` text; parts are `String`s). Second slot `text_copy: Option<(serial, LineCopy)>`: `start_text_copy`, `continue_text_copy`, `text_copy_serial`, `take_text_copy` -> (serial, parts). `replace_raw` protects both copies.
@@ -875,3 +875,33 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - `session.rs`: `recovery_tick` lists large docs needing a copy -> `RECOVERY_COPY_TIMER` = 33 copies 50k lines a tick -> `queue_recovery`. `capture_session(exact)`: exit flush and crash save are exact (whole copy now); queued snapshots may use the last copy.
 - Measured (`recovery_probe.py`, 40 MB, hidden release, median of 3): typing a key every 100 ms for 12 s, worst key wait 75 -> 5 ms (max 89 -> 16); worst 20 ms window 39 -> 18-28 M cycles; totals about the same (1,057 -> 971 M). session.json recovery text right in every run.
 - Tested: fmt, clippy, cargo test (364/188/9; new: text copy beside the save copy under 12 edit kinds; snapshot staleness rules for a large tab).
+
+## v0.14.0 release in progress (2026-12-03, branch `docs/v0.14.0-notes`, nothing committed yet)
+
+- Maintainer said "release v0.14.0". Steps left: speed check vs v0.13.0 -> notes in CHANGELOG (rename Unreleased to `## [v0.14.0] - date`, "Released as..." line, summary paragraph + Typing/Start/Idle bullets like v0.13.0) -> notes PR -> merge on green -> `gh workflow run release.yml -f version=0.14.0 -R mehmoodulhaq570/LightLine` -> pull the Scoop commit -> check the published exe's hash + hidden smoke run.
+- Speed check: `relperf/perf.py` (copied from session 73cb2c85's `scratchpad/live`, with its `ll.py`) in this session's scratchpad (`e791d630...`). Published v0.13.0 exe (hash checked) in `scratchpad/v013/`; main's release build in `scratchpad/relperf/v014/lightline.exe`. Run: `python perf.py 5 v0.13.0=<v013 exe> v0.14.0=<v014 exe>` (~25 min).
+- The exe must be named `lightline.exe`: idle is counted with `\Thread(lightline*)`, so a renamed exe reads 0.
+- First run (3 runs) was unusable: new exe was named v014.exe (idle not counted), and Brave kept the PC at ~70% CPU, so both cost ~2x the v0.13.0 release numbers (key 12.2 M v0.13.0 vs 14.2 M v0.14.0, ranges overlap). A 5-run rerun was started; if the app was closed, it was killed: run it again when the PC is quiet.
+
+## Claude Code provider (2026-12-03, branch `feat/claude-code-provider`, nothing committed)
+
+- Design approved: `design/claude-code-panel-mockup.html` (VS Code Claude Code extension layout in LightLine's theme). Milestones: M1 connect (done), M2 panel restyle + tool lines/inline diffs/task list, M3 permissions (numbered questions in place of the input) + edits via diff + mode switch, M4 conversation list/resume after restart, / commands, queued messages, cost line.
+- No MCP bridge needed: `--permission-prompt-tool stdio` sends `control_request` `can_use_tool` on stdout; answer with `control_response` on stdin (verified live). Interrupt = `control_request` `interrupt`; it still ends with a `result` event (verified).
+- M1 code: `src/claude_code.rs` (find program, `check()` = `--version` + `auth status`, `parse_line`, `Session` in a ProcessTree, no window); `windows_app/claude_code_chat.rs` (Reader thread maps events to AiEvent Text/Running/Step/Done; turn queue; `ClaudeNews` Session/Ask/Exited); provider row index 3 `CLAUDE_CODE` in `ai_provider.rs`; endpoint setting `claude-code`, models sonnet/opus/haiku; `ai::host` gives "Claude Code"; Alt+\ says it isn't available.
+- M1 refuses every permission request (note under the answer). Session id kept in `ai.claude_session` (folder, id) for model switches; not yet stored with saved chats (M4).
+- Tested: fmt, clippy, cargo test (374/191), `cargo test --test claude_code_live -- --ignored --test-threads=1` (3 pass), hidden live UI run (driver `drive_cc.py` in this session's scratchpad): question answered, "Read notes.txt" step, 1 step · 3 s.
+- Docs: CHANGELOG Added, USER_GUIDE provider list + Claude Code bullet, README feature line + privacy.
+- Models: `claude_code::list_models` starts claude briefly and reads `models` from its `initialize` answer (no usage); `default` left out; falls back to sonnet/opus/haiku. Live test `the_account_s_models_are_listed`.
+- Suggestions for Claude Code (2026-12-03; tell the maintainer these when asked "more suggestions"). Recommended order: 1 now, 2-3 in M3, 4-5 in M2.
+  1. End the claude program after ~10 idle minutes; `--resume` on the next question (memory; was in the decisions table, not built).
+  2. Undo a whole turn: Local History copy of every file Claude changes in one answer + "Undo these changes" under it.
+  3. Reload open tabs after Claude writes to disk (Accept edits mode); file watcher must treat these writes as expected.
+  4. Model menu: show Claude Code's displayName + description from `initialize` (e.g. "Fable 5.2 · For your toughest challenges") instead of the raw value.
+  5. "Fix with Claude Code" from Fix This Error / Problems: send error, file and LSP message.
+  6. Usage line from `rate_limit_event` (e.g. weekly 59% used).
+  7. "Continue in terminal": LightLine terminal with `claude --resume <id>`.
+  8. Paste images into the question box.
+  9. Show "Uses CLAUDE.md" tag when the folder has one; offer `/init` when not.
+  10. Thinking progress from `thinking_tokens` events instead of only a timer.
+- Input controls design (draft, waiting for approval): `design/claude-code-input-design.html` (uses `design/claude-code-panel.css`): + menu (files, image, problems, git diff, web search/fetch toggles), edit modes (manual/acceptEdits/plan/auto, bypass hidden behind a setting), model menu with Default + display names + effort (--effort low..max), / command menu from initialize `commands`, voice typing via Windows voice typing.
+- Input controls BUILT (2026-12-03): `windows_app/claude_code_input.rs` (+ menu, mode chip + Shift+Tab, effort/model menu with Default + names + Older, / list from initialize `commands` (built-in fallback), mic = SendInput Win+H). Settings claudeCodeMode/Effort/Web/AllowSkipQuestions. `claude_code::Options` (model "default" omits --model), `Session::set_mode` (set_permission_mode). Live tests 5/5. Not done: Ctrl+V image paste (images go as "Look at the image <path>"), voice typing unverified with a mic, separate Fetch-pages toggle (one web switch).

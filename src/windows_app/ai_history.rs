@@ -167,6 +167,7 @@ impl App {
             return;
         };
         self.ai_stop(hwnd);
+        self.ai_end_claude_code();
         if self.ai_review.is_some() {
             self.close_diff();
         }

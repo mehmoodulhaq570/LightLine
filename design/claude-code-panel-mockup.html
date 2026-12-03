@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Assistant: Claude Code Panel</title>
+<style>
+  :root {
+    --page: #02060f; --edge-page: #182f52; --label: #9fb0cc;
+    /* LightLine's default dark theme (theme.rs::default_dark) */
+    --shell: #050a16; --editor: #070e1d; --side: #081020; --tab: #081122; --active: #111f3b;
+    --select: #1a3065; --edge: #182f52; --field: #0c1930; --line: #0e1f3d;
+    --text: #e2e8f0; --muted: #7e92b2; --dim: #4a5d7e; --blue: #5297ff; --violet: #8b5cf6; --violet2: #6d4ae0;
+    --green: #34d399; --amber: #f5b85f; --red: #f66e78; --sky: #38bdf8;
+    --mono: "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 44px 0 8px; }
+  h3 { font-size: 14px; margin: 18px 0 8px; color: var(--label); text-transform: uppercase; letter-spacing: .04em; }
+  p { max-width: 920px; }
+  p.lead { color: var(--label); margin: 0 0 18px; }
+  ul { padding-left: 20px; margin: 0; max-width: 920px; }
+  li { margin: 0 0 8px; }
+  li b { color: #fff; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #0c1730; padding: 1px 5px; border-radius: 4px; }
+  kbd { font-family: inherit; font-size: 12px; border: 1px solid var(--edge-page); border-radius: 4px; padding: 0 5px; background: #0c1730; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge-page); vertical-align: top; }
+  th { color: var(--label); font-weight: 600; }
+  .tablewrap { overflow-x: auto; max-width: 980px; }
+  .rec { color: var(--green); font-weight: 600; }
+  .status { display: inline-block; font-size: 12px; color: var(--amber); border: 1px solid #5a4520; background: #1d160a; border-radius: 4px; padding: 0 7px; margin-left: 6px; vertical-align: 3px; }
+  .frames { display: flex; flex-wrap: wrap; gap: 22px; margin-top: 12px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { font-weight: 600; margin-bottom: 6px; }
+  figcaption span { display: block; font-weight: 400; color: var(--muted); font-size: 13px; max-width: 440px; }
+  .new { outline: 1px dashed rgba(52, 211, 153, .55); outline-offset: 2px; border-radius: 6px; }
+
+  /* ---------- whole window ---------- */
+  .win { width: 1148px; height: 720px; background: var(--shell); border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; font-size: 13px; }
+  .tb { height: 35px; display: flex; align-items: center; gap: 16px; padding: 0 12px; border-bottom: 1px solid var(--edge); color: #c9d3e3; flex: none; }
+  .tb .logo { font-weight: 700; color: #fff; display: flex; align-items: center; gap: 6px; }
+  .tb .logo i { font-style: normal; font-size: 11px; background: #2a1f6b; color: #c9b8ff; border-radius: 3px; padding: 0 5px; }
+  .tb .search { margin-left: auto; margin-right: auto; width: 330px; height: 24px; border: 1px solid var(--edge); border-radius: 5px; color: var(--muted); display: flex; align-items: center; padding: 0 9px; font-size: 12px; }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .rail { width: 44px; border-right: 1px solid var(--edge); display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 10px; color: var(--muted); flex: none; }
+  .rail .on { color: var(--violet); border-left: 2px solid var(--violet); width: 100%; text-align: center; }
+  .ed { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--editor); }
+  .tabs { height: 35px; display: flex; background: var(--tab); border-bottom: 1px solid var(--edge); flex: none; }
+  .tabs div { padding: 0 14px; display: flex; align-items: center; gap: 7px; color: var(--muted); border-right: 1px solid var(--edge); }
+  .tabs .cur { background: var(--editor); color: var(--text); border-top: 2px solid var(--violet); }
+  .dbar { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--edge); background: #0a1428; font-size: 12.5px; flex: none; }
+  .dbar .p { color: var(--muted); }
+  .dbar .sp { flex: 1; }
+  .split { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .split > div { padding-top: 4px; overflow: hidden; }
+  .split > div + div { border-left: 1px solid var(--edge); }
+  .sb { height: 22px; display: flex; align-items: center; gap: 14px; padding: 0 10px; border-top: 1px solid var(--edge); color: #a6b4cc; font-size: 12px; flex: none; }
+  .sb .sp { flex: 1; }
+  .sb .cc { color: var(--violet); }
+
+  .dl { font-family: var(--mono); font-size: 12.5px; height: 20px; line-height: 20px; display: flex; white-space: pre; }
+  .dl .no { width: 40px; text-align: right; padding-right: 10px; color: var(--dim); flex: none; }
+  .dl.del { background: rgba(246, 110, 120, .12); }
+  .dl.add { background: rgba(52, 211, 153, .12); }
+  .dl.del .sg { color: var(--red); } .dl.add .sg { color: var(--green); }
+  .dl.gap { background: repeating-linear-gradient(135deg, #0a1428 0 5px, transparent 5px 10px); }
+  .sg { width: 14px; flex: none; }
+  .k { color: #c18cf6; } .f { color: #dcd282; } .t { color: #2dd4bf; } .s { color: #77dd77; } .n { color: #f8b482; } .m { color: #e06c9f; }
+
+  /* ---------- the Claude Code panel ---------- */
+  .cc { width: 420px; background: var(--side); border-left: 1px solid var(--edge); display: flex; flex-direction: column; font-size: 13px; flex: none; min-height: 0; }
+  .cc.alone { border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; height: 640px; }
+  .cch { height: 35px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--edge); flex: none; }
+  .cch .spark { color: var(--violet); }
+  .cch .conv { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-weight: 600; }
+  .cch .conv span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cch .conv em { font-style: normal; color: var(--muted); font-weight: 400; }
+  .cch .ic { margin-left: auto; display: flex; gap: 2px; color: var(--muted); }
+  .cch .ic b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 4px; font-weight: 400; }
+  .feed { flex: 1; overflow: hidden; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .you { border: 1px solid var(--edge); background: var(--field); border-radius: 6px; padding: 8px 10px; }
+  .you .ctx { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #b9c9e6; background: #0d1d3b; border: 1px solid #2b4c84; border-radius: 4px; padding: 0 6px; margin-bottom: 5px; font-family: var(--mono); }
+  .say { color: #d4dcea; line-height: 1.55; }
+  .say p { margin: 0 0 6px; }
+  .tool { display: flex; flex-direction: column; gap: 3px; }
+  .tool .hd { display: flex; align-items: baseline; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; transform: translateY(-1px); }
+  .dot.ok { background: var(--green); } .dot.run { background: var(--amber); } .dot.wait { background: var(--violet); } .dot.no { background: var(--red); }
+  .tool .nm { font-weight: 600; }
+  .tool .arg { font-family: var(--mono); font-size: 12px; color: #b9c9e6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool .res { margin-left: 16px; color: var(--muted); font-size: 12px; display: flex; gap: 6px; }
+  .tool .res::before { content: "└"; color: var(--dim); }
+  .mini { margin-left: 16px; border: 1px solid var(--edge); border-radius: 6px; overflow: hidden; background: var(--editor); }
+  .mini .mh { display: flex; align-items: center; gap: 8px; padding: 4px 9px; border-bottom: 1px solid var(--edge); font-size: 12px; color: var(--muted); }
+  .mini .mh .sp { flex: 1; }
+  .mini .mh a { color: var(--blue); text-decoration: none; }
+  .mini .dl { font-size: 11.5px; height: 18px; line-height: 18px; }
+  .mini .dl .no { width: 30px; padding-right: 6px; }
+  .out { margin-left: 16px; font-family: var(--mono); font-size: 11.5px; background: #050b17; border: 1px solid var(--edge); border-radius: 6px; padding: 6px 9px; color: #a6b4cc; white-space: pre; overflow: hidden; }
+  .todo { border: 1px solid var(--edge); border-radius: 6px; padding: 7px 10px; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+  .todo .tt { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 2px; }
+  .todo .done { color: var(--muted); text-decoration: line-through; }
+  .todo .doing { color: #fff; font-weight: 600; }
+  .todo i { font-style: normal; display: inline-block; width: 18px; }
+  .thinking { color: var(--muted); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+  .thinking .spark { color: var(--violet); }
+  .thinking em { font-style: normal; color: var(--dim); }
+
+  /* the input */
+  .inp { margin: 0 10px 10px; border: 1px solid var(--violet2); border-radius: 8px; background: var(--editor); flex: none; }
+  .inp .chips { display: flex; gap: 5px; padding: 7px 9px 0; flex-wrap: wrap; }
+  .inp .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-family: var(--mono); border: 1px solid #2b4c84; background: #0d1d3b; color: #b9c9e6; border-radius: 4px; padding: 0 6px; height: 20px; }
+  .inp .chip.eye { font-family: inherit; color: var(--muted); border-style: dashed; background: none; }
+  .inp .tx { padding: 7px 10px; min-height: 40px; color: var(--muted); }
+  .inp .tx.typed { color: var(--text); }
+  .inp .caret { display: inline-block; width: 1px; height: 15px; background: var(--text); vertical-align: -3px; }
+  .inp .ft { display: flex; align-items: center; gap: 4px; padding: 4px 6px 6px 8px; font-size: 12px; color: var(--muted); }
+  .inp .ft .mode { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; padding: 2px 7px; background: #15123a; color: #c9b8ff; border: 1px solid #3b2f86; }
+  .inp .ft .mode.auto { background: #0d2a20; color: #8fe9c3; border-color: #1d5a43; }
+  .inp .ft .mode.plan { background: #0b2233; color: #9ad8f7; border-color: #1f4f6e; }
+  .inp .ft .ib { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; }
+  .inp .ft .sp { flex: 1; }
+  .inp .ft .model { padding: 2px 6px; }
+  .inp .ft .send { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; background: var(--violet2); color: #fff; }
+  .inp .ft .stop { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; background: #2a1620; color: var(--red); border: 1px solid #5a2833; }
+
+  /* permission prompt, in place of the input */
+  .ask { margin: 0 10px 10px; border: 1px solid var(--violet2); border-radius: 8px; background: var(--editor); padding: 10px 10px 8px; flex: none; }
+  .ask .q { font-weight: 600; margin-bottom: 6px; }
+  .ask .cmd { font-family: var(--mono); font-size: 12px; background: #050b17; border: 1px solid var(--edge); border-radius: 5px; padding: 6px 9px; margin-bottom: 8px; color: #e2e8f0; }
+  .ask .why { color: var(--muted); font-size: 12px; margin: -2px 0 8px; }
+  .opt { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 5px; font-size: 12.5px; }
+  .opt.sel { background: var(--select); }
+  .opt .num { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--edge); display: grid; place-items: center; font-size: 11px; color: var(--muted); flex: none; }
+  .opt.sel .num { border-color: var(--violet); color: #fff; }
+  .opt em { font-style: normal; color: var(--dim); margin-left: auto; font-size: 11.5px; }
+  .ask .hint { color: var(--dim); font-size: 11.5px; padding: 4px 8px 0; }
+
+  /* menus */
+  .menu { position: absolute; background: var(--field); border: 1px solid #2b4c84; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.55); padding: 4px 0; font-size: 12.5px; z-index: 2; }
+  .menu .r { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+  .menu .r.sel { background: var(--select); }
+  .menu .r em { font-style: normal; margin-left: auto; color: var(--dim); font-size: 11.5px; }
+  .menu .r .d { color: var(--muted); font-size: 11.5px; }
+  .menu .sep { border-top: 1px solid var(--edge); margin: 4px 0; }
+  .menu .hd { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 4px 12px 2px; }
+  .btn { font-size: 12px; border: 1px solid var(--edge); background: #101c36; border-radius: 4px; padding: 1px 10px; }
+  .btn.g { background: #127a52; border-color: #127a52; color: #fff; }
+  .btn.p { background: var(--violet2); border-color: var(--violet2); color: #fff; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<h1>AI Assistant: Claude Code Panel <span class="status">Draft 2026-12-03 · waiting for approval</span></h1>
+<p class="lead">Drafted 2026-12-03. When <b>Claude Code</b> is the provider, the AI Assistant works the way Claude Code's VS Code extension does: one conversation at a time with a list of earlier ones, each tool call as a short line with its result, edits as small inline diffs that open in the diff view, a task list for longer jobs, and permission questions with numbered answers in place of the input. LightLine runs the <code>claude</code> program in the background with no window; you never see a terminal. Everything is drawn by LightLine in its own theme. Dashed green outlines mark what's new.</p>
+
+<h2>The whole window</h2>
+<p>Claude Code has proposed an edit and is waiting. The diff opens in the editor, as with Git review; the panel asks the question with the answers numbered, so <kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd> or <kbd>Esc</kbd> answer it from the keyboard.</p>
+<figure style="margin-top:12px">
+<div class="win">
+  <div class="tb">
+    <span class="logo"><span style="color:var(--violet)">⚡</span>LightLine <i>IDE</i></span>
+    <span>File</span><span>Edit</span><span>Selection</span><span>View</span><span>Go</span><span>Run</span><span>Terminal</span><span>Help</span>
+    <span class="search">⌕ Search files, symbols, commands…</span>
+  </div>
+  <div class="body">
+    <div class="rail"><span>☰</span><span>▤</span><span>⌕</span><span>⑂</span><span>▷</span><span>⊞</span><span class="on">✦</span></div>
+    <div class="ed">
+      <div class="tabs"><div>main.rs</div><div class="cur"><span style="color:var(--violet)">✦</span>main.rs ↔ Claude Code's edit</div></div>
+      <div class="dbar new"><span>Proposed by Claude Code ·</span><b>src/main.rs</b><span class="p">1 of 1</span><span class="sp"></span><span class="btn g">Accept</span><span class="btn">Reject</span></div>
+      <div class="split">
+        <div>
+          <div class="dl"><span class="no">1</span><span class="sg"></span><span class="k">fn</span> <span class="f">main</span>() {</div>
+          <div class="dl"><span class="no">2</span><span class="sg"></span>    <span class="k">let</span> total = <span class="f">sum</span>(&amp;[<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>]);</div>
+          <div class="dl"><span class="no">3</span><span class="sg"></span>    <span class="m">println!</span>(<span class="s">"{total}"</span>);</div>
+          <div class="dl"><span class="no">4</span><span class="sg"></span>}</div>
+          <div class="dl"><span class="no">5</span><span class="sg"></span></div>
+          <div class="dl"><span class="no">6</span><span class="sg"></span><span class="k">fn</span> <span class="f">sum</span>(values: &amp;[<span class="t">i32</span>]) -&gt; <span class="t">i32</span> {</div>
+          <div class="dl del"><span class="no">7</span><span class="sg">−</span>    values.<span class="f">iter</span>().<span class="f">sum</span>()</div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl"><span class="no">8</span><span class="sg"></span>}</div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+          <div class="dl gap"><span class="no"></span></div>
+        </div>
+        <div>
+          <div class="dl"><span class="no">1</span><span class="sg"></span><span class="k">fn</span> <span class="f">main</span>() {</div>
+          <div class="dl"><span class="no">2</span><span class="sg"></span>    <span class="k">let</span> total = <span class="f">sum</span>(&amp;[<span class="n">1</span>, <span class="n">2</span>, <span class="n">3</span>]);</div>
+          <div class="dl"><span class="no">3</span><span class="sg"></span>    <span class="m">println!</span>(<span class="s">"{total}"</span>);</div>
+          <div class="dl"><span class="no">4</span><span class="sg"></span>}</div>
+          <div class="dl"><span class="no">5</span><span class="sg"></span></div>
+          <div class="dl"><span class="no">6</span><span class="sg"></span><span class="k">fn</span> <span class="f">sum</span>(values: &amp;[<span class="t">i32</span>]) -&gt; <span class="t">i32</span> {</div>
+          <div class="dl add"><span class="no">7</span><span class="sg">+</span>    values.<span class="f">iter</span>().<span class="f">copied</span>().<span class="f">fold</span>(<span class="n">0</span>, <span class="t">i32</span>::<span class="f">saturating_add</span>)</div>
+          <div class="dl add"><span class="no">8</span><span class="sg">+</span></div>
+          <div class="dl"><span class="no">9</span><span class="sg"></span>}</div>
+          <div class="dl add"><span class="no">10</span><span class="sg">+</span></div>
+          <div class="dl add"><span class="no">11</span><span class="sg">+</span><span class="m">#[cfg(test)]</span></div>
+          <div class="dl add"><span class="no">12</span><span class="sg">+</span><span class="k">mod</span> tests {</div>
+          <div class="dl add"><span class="no">13</span><span class="sg">+</span>    <span class="m">#[test]</span></div>
+          <div class="dl add"><span class="no">14</span><span class="sg">+</span>    <span class="k">fn</span> <span class="f">empty_is_zero</span>() { <span class="m">assert_eq!</span>(super::<span class="f">sum</span>(&amp;[]), <span class="n">0</span>); }</div>
+          <div class="dl add"><span class="no">15</span><span class="sg">+</span>    <span class="m">#[test]</span></div>
+          <div class="dl add"><span class="no">16</span><span class="sg">+</span>    <span class="k">fn</span> <span class="f">saturates</span>() { <span class="m">assert_eq!</span>(super::<span class="f">sum</span>(&amp;[<span class="t">i32</span>::MAX, <span class="n">1</span>]), <span class="t">i32</span>::MAX); }</div>
+          <div class="dl add"><span class="no">17</span><span class="sg">+</span>}</div>
+        </div>
+      </div>
+    </div>
+    <div class="cc new">
+      <div class="cch">
+        <span class="spark">✦</span>
+        <span class="conv"><span>Make sum safe from overflow</span><em>▾</em></span>
+        <span class="ic"><b title="New conversation">＋</b><b title="Earlier conversations">◷</b><b>⋯</b></span>
+      </div>
+      <div class="feed">
+        <div class="you"><span class="ctx">main.rs:6-8</span><div>Make sum safe from overflow and add tests for it.</div></div>
+        <div class="say"><p>I'll look at how <code>sum</code> is used first.</p></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Read</span><span class="arg">src/main.rs</span></div><div class="res">9 lines</div></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Search</span><span class="arg">"sum(" in **/*.rs</span></div><div class="res">1 call, in main</div></div>
+        <div class="say"><p><code>iter().sum()</code> panics on overflow in debug builds and wraps in release. I'll make it saturate at <code>i32::MAX</code> and add two tests.</p></div>
+        <div class="tool">
+          <div class="hd"><span class="dot wait"></span><span class="nm">Edit</span><span class="arg">src/main.rs</span></div>
+          <div class="mini">
+            <div class="mh"><span style="color:var(--green)">+11</span><span style="color:var(--red)">−1</span><span class="sp"></span><a>Open diff</a></div>
+            <div class="dl del"><span class="no">7</span><span class="sg">−</span>    values.iter().sum()</div>
+            <div class="dl add"><span class="no">7</span><span class="sg">+</span>    values.iter().copied().fold(0, i32::satu…</div>
+            <div class="dl add"><span class="no">11</span><span class="sg">+</span>#[cfg(test)]</div>
+            <div class="dl" style="color:var(--dim)"><span class="no"></span><span class="sg"></span>  … 7 more lines</div>
+          </div>
+        </div>
+      </div>
+      <div class="ask">
+        <div class="q">Make this edit to main.rs?</div>
+        <div class="opt sel"><span class="num">1</span>Yes<em>Enter</em></div>
+        <div class="opt"><span class="num">2</span>Yes, and accept edits for the rest of this chat</div>
+        <div class="opt"><span class="num">3</span>No, and tell Claude what to do instead<em>Esc</em></div>
+      </div>
+    </div>
+  </div>
+  <div class="sb"><span>⑂ main</span><span>⊗ 0 ⚠ 0</span><span class="sp"></span><span>Ln 7, Col 5</span><span>Spaces: 4</span><span>UTF-8</span><span>Rust</span><span class="cc">✦ Claude Code: waiting for you</span></div>
+</div>
+</figure>
+
+<h2>1 · A conversation</h2>
+<p>Your message sits in a box, with the selection or file it came with as a tag. Claude's words are plain text. Each tool call is one line: a dot (green done, amber running, violet waiting for you, red refused), the tool, what it was given, and the result underneath. Clicking a Read or Search line opens the file at that place.</p>
+<div class="frames">
+  <figure>
+    <figcaption>Working through a task <span>For longer jobs Claude Code keeps a task list, and the panel shows it as it changes. "Thinking" shows while nothing has arrived yet, with the time so far.</span></figcaption>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Add a --json flag to report</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="you"><div>Add a --json flag to the report command and update its tests.</div></div>
+        <div class="todo new">
+          <div class="tt">Tasks</div>
+          <div class="done"><i>✓</i>Find where report options are parsed</div>
+          <div class="done"><i>✓</i>Add the --json flag</div>
+          <div class="doing"><i style="color:var(--amber)">●</i>Write JSON output</div>
+          <div><i style="color:var(--dim)">○</i>Update tests in report_test.rs</div>
+          <div><i style="color:var(--dim)">○</i>Run cargo test</div>
+        </div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Search</span><span class="arg">"fn report" in src</span></div><div class="res">src/report.rs:14</div></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Read</span><span class="arg">src/report.rs</span></div><div class="res">128 lines</div></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">src/cli.rs</span></div><div class="res">accepted · +4 −0</div></div>
+        <div class="thinking new"><span class="spark">✦</span>Thinking… <em>6s · Esc to stop</em></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Queue another message…</div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="stop" title="Stop">■</span></div>
+      </div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>A command and its output <span>A command asks first (part 3). Once it runs, its last lines show under it; clicking opens the whole output.</span></figcaption>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Make sum safe from overflow</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">src/main.rs</span></div><div class="res">accepted · +11 −1</div></div>
+        <div class="tool">
+          <div class="hd"><span class="dot ok"></span><span class="nm">Run</span><span class="arg">cargo test</span></div>
+          <div class="out new">running 2 tests
+test tests::empty_is_zero ... ok
+test tests::saturates ... ok
+
+test result: ok. 2 passed; 0 failed</div>
+        </div>
+        <div class="say"><p>Done. <code>sum</code> now stops at <code>i32::MAX</code> instead of overflowing, and both new tests pass.</p><p>The change is in the editor and not saved yet.</p></div>
+        <div style="color:var(--dim);font-size:11.5px" class="new">sonnet · 4 tool calls · 38s · $0.03</div>
+      </div>
+      <div class="inp">
+        <div class="chips"><span class="chip eye new">◉ main.rs:6-8</span></div>
+        <div class="tx typed">Now make it generic over<span class="caret"></span></div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="ib">@</span><span class="ib">/</span><span class="ib">⎘</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<h2>2 · The input</h2>
+<p>The selection goes with the message automatically, shown as a tag above the text; click it to leave it out. <kbd>@</kbd> attaches files with Quick Open's matching. <kbd>/</kbd> lists commands. The mode switch on the left decides what happens with edits; <kbd>Shift+Tab</kbd> cycles it. <kbd>Enter</kbd> sends, <kbd>Shift+Enter</kbd> adds a line, and while Claude works, Enter queues the message for after.</p>
+<div class="frames">
+  <figure>
+    <figcaption>The mode switch <span>Remembered per workspace. "Ask before edits" is the default.</span></figcaption>
+    <div class="cc alone" style="height:330px;position:relative">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="menu new" style="left:10px;bottom:84px;width:330px">
+        <div class="r sel"><span style="color:#c9b8ff">✎</span><div>Ask before edits<div class="d">Each edit shows as a diff; nothing changes until you accept</div></div></div>
+        <div class="r"><span style="color:#8fe9c3">⚡</span><div>Accept edits<div class="d">Edits go straight into the editor, unsaved; Ctrl+Z undoes</div></div></div>
+        <div class="r"><span style="color:#9ad8f7">☰</span><div>Plan first<div class="d">Claude reads and plans, changes nothing, then asks</div></div></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Ask Claude Code…  <span style="color:var(--dim)">(@ files, / commands)</span></div>
+        <div class="ft"><span class="mode">✎ Ask before edits ▴</span><span class="ib">@</span><span class="ib">/</span><span class="ib">⎘</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>Commands with / <span>LightLine's own actions, plus the project's custom commands that Claude Code reports.</span></figcaption>
+    <div class="cc alone" style="height:330px;position:relative">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New conversation</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed"></div>
+      <div class="menu new" style="left:10px;right:10px;bottom:84px">
+        <div class="r sel"><b>/clear</b><span class="d">Start a new conversation</span></div>
+        <div class="r"><b>/model</b><span class="d">Switch between sonnet, opus and haiku</span></div>
+        <div class="r"><b>/review</b><span class="d">Review the changes since the last commit</span></div>
+        <div class="r"><b>/init</b><span class="d">Write a CLAUDE.md for this project</span></div>
+        <div class="sep"></div>
+        <div class="hd">This project</div>
+        <div class="r"><b>/release</b><span class="d">.claude/commands/release.md</span></div>
+      </div>
+      <div class="inp">
+        <div class="tx typed">/<span class="caret"></span></div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="ib">@</span><span class="ib">/</span><span class="ib">⎘</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<h2>3 · Permission questions</h2>
+<p>When Claude Code needs a yes or no, the question takes the input's place, with numbered answers. Nothing else in the panel moves. Reading and searching inside the open folder don't ask; files that look like secrets (<code>.env*</code>, <code>*.pem</code>, <code>*.key</code>…) are always refused.</p>
+<div class="frames">
+  <figure>
+    <figcaption>Running a command <span>Answer 2 remembers this command, exactly, until the conversation ends.</span></figcaption>
+    <div class="cc alone" style="height:390px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Make sum safe from overflow</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">src/main.rs</span></div><div class="res">accepted · +11 −1</div></div>
+        <div class="tool"><div class="hd"><span class="dot wait"></span><span class="nm">Run</span><span class="arg">cargo test</span></div></div>
+      </div>
+      <div class="ask new">
+        <div class="q">Run this command?</div>
+        <div class="cmd">cargo test</div>
+        <div class="why">In aipanel-ws. Its output goes to Anthropic with the conversation.</div>
+        <div class="opt sel"><span class="num">1</span>Yes<em>Enter</em></div>
+        <div class="opt"><span class="num">2</span>Yes, and don't ask again for <code>cargo test</code> in this chat</div>
+        <div class="opt"><span class="num">3</span>No, and tell Claude what to do instead<em>Esc</em></div>
+      </div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption>Answered no <span>Answer 3 puts the cursor in the input. What you type goes back to Claude as the reason.</span></figcaption>
+    <div class="cc alone" style="height:390px">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Make sum safe from overflow</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">src/main.rs</span></div><div class="res">accepted · +11 −1</div></div>
+        <div class="tool"><div class="hd"><span class="dot no"></span><span class="nm">Run</span><span class="arg">cargo test</span></div><div class="res">you said no</div></div>
+      </div>
+      <div class="inp new">
+        <div class="tx typed">Only run the tests in main.rs: cargo test --bin aipanel<span class="caret"></span></div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="ib">@</span><span class="ib">/</span><span class="ib">⎘</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+  </figure>
+</div>
+
+<h3>What asks and what doesn't</h3>
+<div class="tablewrap"><table>
+  <tr><th>Claude Code tool</th><th>Ask before edits</th><th>Accept edits</th><th>Plan first</th></tr>
+  <tr><td><code>Read</code>, <code>Grep</code>, <code>Glob</code>, <code>LS</code></td><td colspan="3">Allowed inside the open folder; secrets refused</td></tr>
+  <tr><td><code>Edit</code>, <code>MultiEdit</code>, <code>Write</code></td><td>Diff and question</td><td>Into the editor, unsaved</td><td>Refused until you approve the plan</td></tr>
+  <tr><td><code>Bash</code></td><td colspan="2">Question, with the command in full</td><td>Refused</td></tr>
+  <tr><td><code>WebFetch</code>, <code>WebSearch</code>, MCP tools</td><td colspan="2">Question, naming the tool and its input</td><td>Question</td></tr>
+</table></div>
+
+<h2>4 · Earlier conversations</h2>
+<p>The title at the top is the conversation's; click it for the list. Each entry keeps Claude Code's session, so picking one continues where it stopped. The list is per workspace, in <code>chats\</code> as today.</p>
+<figure style="margin-top:12px">
+  <figcaption>The list <span>Newest first. Type to filter. Delete removes LightLine's copy.</span></figcaption>
+  <div class="cc alone" style="height:330px;position:relative">
+    <div class="cch"><span class="spark">✦</span><span class="conv"><span>Make sum safe from overflow</span><em>▴</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+    <div class="feed"></div>
+    <div class="menu new" style="left:8px;right:8px;top:38px">
+      <div class="r" style="color:var(--muted)">⌕ Search conversations</div>
+      <div class="sep"></div>
+      <div class="r sel">Make sum safe from overflow<em>now</em></div>
+      <div class="r">Add a --json flag to report<em>2 h</em></div>
+      <div class="r">Why does the watcher fire twice?<em>yesterday</em></div>
+      <div class="r">Explain the session restore code<em>Mon</em></div>
+    </div>
+    <div class="inp">
+      <div class="tx">Ask Claude Code…</div>
+      <div class="ft"><span class="mode">✎ Ask before edits</span><span class="ib">@</span><span class="ib">/</span><span class="ib">⎘</span><span class="sp"></span><span class="model">sonnet ▾</span><span class="send">➤</span></div>
+    </div>
+  </div>
+</figure>
+
+<h2>5 · Setting it up</h2>
+<p>Claude Code is one more row in the AI Provider card. It uses the sign-in in the <code>claude</code> program, so there's no API key. The card shows what LightLine found: <i>claude.exe 2.4.1 on PATH · signed in</i>, or what to do when it isn't installed or isn't signed in (<b>Get Claude Code ↗</b>, or <b>Open Terminal</b> with <code>claude</code> typed in to sign in).</p>
+
+<h2>Speed and privacy</h2>
+<table style="max-width:980px">
+  <tr><th>Measure</th><th>Effect</th></tr>
+  <tr><td>Startup, idle, typing</td><td>None. <code>claude</code> is looked for only when you pick the provider or send a message, and runs only while answering.</td></tr>
+  <tr><td>The program</td><td><code>claude -p --output-format stream-json --input-format stream-json</code>, kept running for the conversation so queued messages and answers to questions go straight in. No window, in the kill-on-close job; it ends with the conversation or with LightLine. A worker thread reads its events and wakes the panel; no polling.</td></tr>
+  <tr><td>Questions</td><td>Claude Code starts <code>lightline.exe --claude-bridge</code> as its permission tool, which asks the running LightLine over a named pipe.</td></tr>
+  <tr><td>Painting</td><td>The panel repaints only the lines that changed; streamed text and dots don't touch the editor.</td></tr>
+  <tr><td>Network</td><td>Claude Code talks to Anthropic with your Claude account. LightLine sends nothing itself.</td></tr>
+</table>
+
+<h2>Decisions for you</h2>
+<div class="tablewrap"><table>
+  <tr><th>Question</th><th>Options</th><th>Recommendation</th></tr>
+  <tr><td>Panel style for Claude Code</td><td><b>The layout above</b> · keep today's AI Assistant look</td><td class="rec">The layout above, only when Claude Code is the provider. Other providers keep today's panel.</td></tr>
+  <tr><td>Default edit mode</td><td><b>Ask before edits</b> · Accept edits · Plan first</td><td class="rec">Ask before edits. Nothing changes without you, as with today's AI edits.</td></tr>
+  <tr><td>Where accepted edits go</td><td><b>Into the editor, unsaved</b> · written to disk</td><td class="rec">Into the editor through <code>replace_range</code>, one undo step per edit; you save. Claude Code is told the edit was made, and LightLine saves the file before the next command so a test run sees it.</td></tr>
+  <tr><td>The process</td><td><b>One per conversation</b> · one per message with <code>--resume</code></td><td class="rec">One per conversation, ended when it's idle for 10 minutes or closed; <code>--resume</code> brings it back.</td></tr>
+</table></div>
+
+<h2>Work involved</h2>
+<ul>
+  <li><b>M1, connect:</b> <code>claude_code.rs</code> in the library (find the program, run it, parse events; unit-tested on recorded output); the provider row; the conversation feed with your messages, Claude's text and Stop.</li>
+  <li><b>M2, tool lines:</b> dots, results, task list, command output, inline mini diffs with Open diff.</li>
+  <li><b>M3, questions and edits:</b> the <code>--claude-bridge</code> permission tool; numbered questions in place of the input; edits through the diff view with Accept / Reject; the mode switch.</li>
+  <li><b>M4, the rest:</b> the conversation list, <kbd>/</kbd> commands, queued messages, the cost line, and clear messages for not installed, not signed in and offline.</li>
+  <li><b>Docs</b> for each: <code>USER_GUIDE.md</code>, README and its privacy section, <code>CHANGELOG.md</code>.</li>
+</ul>
+
+</div>
+</body>
+</html>

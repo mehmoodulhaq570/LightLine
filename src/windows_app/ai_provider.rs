@@ -10,6 +10,7 @@
 
 use super::*;
 use lightline::ai::{self, KeySource};
+use lightline::claude_code;
 
 const MAX_KEY_BYTES: usize = 1024;
 const MAX_URL_BYTES: usize = 2048;
@@ -25,7 +26,7 @@ pub(super) struct Provider {
     key_page: Option<&'static str>,
 }
 
-pub(super) const PROVIDERS: [Provider; 6] = [
+pub(super) const PROVIDERS: [Provider; 7] = [
     Provider {
         name: "Ollama",
         endpoint: ai::DEFAULT_ENDPOINT,
@@ -43,6 +44,14 @@ pub(super) const PROVIDERS: [Provider; 6] = [
         endpoint: "https://api.anthropic.com",
         note: "Cloud \u{00b7} Anthropic \u{00b7} needs an API key",
         key_page: Some("https://platform.claude.com/settings/keys"),
+    },
+    // The claude program on this PC: its own sign-in, no key
+    // (lightline::claude_code). Its "key page" is where to get it.
+    Provider {
+        name: "Claude Code",
+        endpoint: claude_code::ENDPOINT,
+        note: "On this PC \u{00b7} your Claude sign-in \u{00b7} reads, edits, runs",
+        key_page: Some(claude_code::INSTALL_PAGE),
     },
     Provider {
         name: "OpenRouter",
@@ -65,6 +74,7 @@ pub(super) const PROVIDERS: [Provider; 6] = [
 ];
 
 const OTHER: usize = PROVIDERS.len() - 1;
+const CLAUDE_CODE: usize = 3;
 const OLLAMA_DOWNLOAD: &str = "https://ollama.com/download";
 
 /// The provider `endpoint` belongs to: one of the listed services, else
@@ -146,9 +156,11 @@ impl ProviderCard {
         }
     }
 
+    // A service on the network that needs an API key. Claude Code is
+    // neither: it runs on this PC with its own sign-in.
     fn remote(&self) -> bool {
         let endpoint = self.endpoint();
-        !endpoint.is_empty() && !ai::is_local(&endpoint)
+        !endpoint.is_empty() && !ai::is_local(&endpoint) && self.choice != CLAUDE_CODE
     }
 
     fn models(&self) -> &[String] {
@@ -288,6 +300,14 @@ impl App {
         let endpoint = card.endpoint();
         card.model_open = false;
         card.message = None;
+        if card.choice == CLAUDE_CODE {
+            card.generation += 1;
+            card.check = Check::Running;
+            let generation = card.generation;
+            self.ai_check_provider(hwnd, ai::server(&endpoint), generation);
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            return;
+        }
         if endpoint.is_empty() {
             card.check = Check::Failed("Type the server's address first.".into());
             card.focus = Focus::Url;
@@ -433,6 +453,7 @@ impl App {
         }
         let models = card.models().to_vec();
         let remote = card.remote();
+        let claude_code = card.choice == CLAUDE_CODE;
         self.ai_provider = None;
         self.pending_high_surrogate = None;
         self.ai_stop(hwnd);
@@ -441,7 +462,11 @@ impl App {
         self.ai.forget_key_source();
         self.settings.ai_endpoint = endpoint;
         self.settings.ai_model = Some(model.clone());
-        let label = if remote {
+        // A running Claude Code belongs to the provider it came from.
+        self.ai_end_claude_code();
+        let label = if claude_code {
+            format!("AI Assistant: Claude Code ({model})")
+        } else if remote {
             format!("AI Assistant: {model} via {host}")
         } else {
             format!("AI Assistant: {model} on this PC")
@@ -642,8 +667,8 @@ impl App {
             }
             key_note = Some(note);
             y += s(90);
-        } else if card.choice == 0 {
-            // Ollama: "Get Ollama" in place of "Get a key".
+        } else if card.choice == 0 || card.choice == CLAUDE_CODE {
+            // Ollama and Claude Code: where to get them, in place of "Get a key".
             key_page = Some(RECT {
                 left: inner_right - s(110),
                 top: y,
@@ -1076,6 +1101,8 @@ impl App {
         if let Some(page) = layout.key_page {
             let text = if card.remote() {
                 "Get a key \u{2197}"
+            } else if card.choice == CLAUDE_CODE {
+                "Get Claude Code \u{2197}"
             } else {
                 "Get Ollama \u{2197}"
             };
@@ -1202,6 +1229,8 @@ impl App {
                         "\u{2713} Ollama is running \u{00b7} {} models installed",
                         models.len()
                     )
+                } else if card.choice == CLAUDE_CODE {
+                    "\u{2713} Claude Code is installed and signed in".to_string()
                 } else {
                     format!(
                         "\u{2713} Connected to {host} \u{00b7} {} models",
@@ -1423,8 +1452,9 @@ mod tests {
         assert_eq!(provider_for("https://api.openai.com/v1"), 1);
         assert_eq!(provider_for("https://api.anthropic.com"), 2);
         assert_eq!(provider_for("https://api.anthropic.com/v1/"), 2);
-        assert_eq!(provider_for("https://openrouter.ai/api"), 3);
-        assert_eq!(provider_for("https://api.groq.com/openai/v1"), 4);
+        assert_eq!(provider_for("claude-code"), CLAUDE_CODE);
+        assert_eq!(provider_for("https://openrouter.ai/api"), 4);
+        assert_eq!(provider_for("https://api.groq.com/openai/v1"), 5);
         assert_eq!(provider_for("http://localhost:1234/v1"), OTHER);
         assert_eq!(provider_for(""), OTHER);
     }
@@ -1434,6 +1464,10 @@ mod tests {
         for (index, provider) in PROVIDERS.iter().enumerate() {
             let remote = !provider.endpoint.is_empty() && !ai::is_local(provider.endpoint);
             assert_eq!(provider.key_page.is_some(), remote, "{}", provider.name);
+            assert_eq!(
+                index == CLAUDE_CODE,
+                claude_code::is_endpoint(provider.endpoint)
+            );
             assert_eq!(index == OTHER, provider.endpoint.is_empty());
         }
     }
