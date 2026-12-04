@@ -516,6 +516,7 @@ impl App {
                     || settings.font_family != self.settings.font_family;
                 lightline::syntax::set_parse_limit_kb(settings.parse_limit_kb);
                 lightline::local_history::set_enabled(settings.local_history);
+                lightline::ai::set_chat_effort(&settings.ai_effort);
                 if settings.language_servers != self.settings.language_servers {
                     lightline::extensions::language_servers::set_overrides(
                         settings.language_servers.clone(),
@@ -965,6 +966,9 @@ impl App {
                 }
                 WorkerMessage::Blame(generation, path, blame) => {
                     self.blame_finished(hwnd, generation, path, blame);
+                }
+                WorkerMessage::AiChanges(result, review) => {
+                    self.ai_changes_ready(hwnd, result, review);
                 }
                 // Asked after the loop: its dialog runs a message loop.
                 WorkerMessage::ReplaceTargets(cancel, targets) => {

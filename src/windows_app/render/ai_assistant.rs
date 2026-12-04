@@ -753,61 +753,52 @@ impl App {
             bottom: provider.bottom + s(30),
             ..refresh
         };
-        Self::label(
-            hdc,
-            "\u{2699}",
-            provider.left + s(10),
-            provider.top + s(5),
-            self.theme.muted,
-            provider,
+        // Each action: an icon in a fixed column, its text centred beside it.
+        let action = |rect: RECT, glyph: DebugGlyph, text: &str| {
+            let middle = (rect.top + rect.bottom) / 2;
+            self.glyph_in(
+                hdc,
+                glyph,
+                self.theme.muted,
+                RECT {
+                    left: rect.left + s(9),
+                    right: rect.left + s(29),
+                    ..rect
+                },
+                s(16),
+            );
+            let text_left = rect.left + s(38);
+            self.label_ellipsis(
+                hdc,
+                text,
+                text_left,
+                middle - self.text_height(hdc) / 2,
+                self.theme.text,
+                RECT {
+                    left: text_left,
+                    right: rect.right - s(8),
+                    ..rect
+                },
+            );
+        };
+        action(
+            refresh,
+            DebugGlyph::Refresh,
+            if self.ai.connecting {
+                "Refreshing model list\u{2026}"
+            } else {
+                "Refresh model list"
+            },
         );
-        self.label_ellipsis(
-            hdc,
+        action(
+            provider,
+            DebugGlyph::Gear,
             &format!(
                 "Change provider\u{2026} ({})",
                 ai::host(&self.settings.ai_endpoint)
             ),
-            provider.left + s(38),
-            provider.top + s(5),
-            self.theme.text,
-            provider,
         );
-        Self::label(
-            hdc,
-            "\u{21bb}",
-            refresh.left + s(10),
-            refresh.top + s(5),
-            self.theme.muted,
-            refresh,
-        );
-        Self::label(
-            hdc,
-            if self.ai.connecting {
-                "Refreshing model list..."
-            } else {
-                "Refresh model list"
-            },
-            refresh.left + s(38),
-            refresh.top + s(5),
-            self.theme.text,
-            refresh,
-        );
-        Self::label(
-            hdc,
-            "\u{23fb}",
-            turn_off.left + s(10),
-            turn_off.top + s(5),
-            self.theme.muted,
-            turn_off,
-        );
-        Self::label(
-            hdc,
-            "Turn off AI Assistant",
-            turn_off.left + s(38),
-            turn_off.top + s(5),
-            self.theme.text,
-            turn_off,
-        );
+        action(turn_off, DebugGlyph::Power, "Turn off AI Assistant");
 
         let list = RECT {
             left: menu.left + s(8),
@@ -1016,6 +1007,10 @@ impl App {
         let name = model.to_ascii_lowercase();
         let cx = (rect.left + rect.right) / 2;
         let cy = (rect.top + rect.bottom) / 2;
+        if name.starts_with("claude") {
+            self.glyph_in(hdc, DebugGlyph::Burst, ui(255, 112, 67), rect, s(20));
+            return;
+        }
         unsafe {
             if name.starts_with("qwen") {
                 // Six faceted ribbons form Qwen's purple hexagonal knot.
@@ -2737,77 +2732,11 @@ impl App {
             );
         }
 
-        // The row under the text: @, the model, and Send (Stop while an
-        // answer arrives).
+        // The row under the text: the controls (claude_code_input.rs) and
+        // Send (Stop while an answer arrives).
         let row_mid = row_top + s(14);
-        let mut x = input.left + s(6);
-        if enabled && self.claude_code_on() {
+        if enabled {
             self.paint_claude_footer(hdc, input, row_mid, input.right - s(6) - s(32));
-        } else if enabled {
-            let at = RECT {
-                left: x,
-                top: row_mid - s(12),
-                right: x + s(26),
-                bottom: row_mid + s(12),
-            };
-            self.label_mid(
-                hdc,
-                "@",
-                at.left + (s(26) - self.text_width(hdc, "@")) / 2,
-                row_mid,
-                self.theme.muted,
-                at,
-            );
-            self.ai.hits.borrow_mut().at_button = Some(at);
-            x = at.right + s(4);
-            if let Some(model) = self.settings.ai_model.as_deref() {
-                unsafe { SelectObject(hdc, self.small_font) };
-                let label = ai::model_label(model);
-                let chip = RECT {
-                    left: x,
-                    top: row_mid - s(12),
-                    right: (x + self.text_width(hdc, &label) + s(30)).min(input.right - s(48)),
-                    bottom: row_mid + s(12),
-                };
-                if chip.right - chip.left >= s(48) {
-                    if self.ai.model_menu_open {
-                        Self::rounded_fill(
-                            hdc,
-                            chip,
-                            s(4),
-                            blend(self.theme.editor_bg, self.theme.violet, 0.25),
-                        );
-                    }
-                    self.label_ellipsis(
-                        hdc,
-                        &label,
-                        chip.left + s(8),
-                        row_mid - self.text_height(hdc) / 2,
-                        blend(self.theme.muted, self.theme.text, 0.5),
-                        RECT {
-                            right: chip.right - s(20),
-                            ..chip
-                        },
-                    );
-                    self.glyph_in(
-                        hdc,
-                        if self.ai.model_menu_open {
-                            DebugGlyph::ChevronUp
-                        } else {
-                            DebugGlyph::ChevronDown
-                        },
-                        self.theme.muted,
-                        RECT {
-                            left: chip.right - s(20),
-                            right: chip.right - s(4),
-                            ..chip
-                        },
-                        s(12),
-                    );
-                    self.ai.hits.borrow_mut().model = Some(chip);
-                }
-                unsafe { SelectObject(hdc, self.ui_font) };
-            }
         }
 
         let send = RECT {

@@ -78,6 +78,9 @@ pub struct Settings {
     pub claude_code_mode: String,
     /// `claudeCodeEffort`: `--effort`; empty for Claude Code's own choice.
     pub claude_code_effort: String,
+    /// `aiEffort`: how hard Claude API models think in the chat; empty
+    /// for LightLine's own choice (medium).
+    pub ai_effort: String,
     /// `claudeCodeWeb`: Claude Code may search the web and fetch pages.
     pub claude_code_web: bool,
     /// `claudeCodeAllowSkipQuestions`: offer the mode that runs edits and
@@ -144,6 +147,7 @@ impl Default for Settings {
             ai_keep_chats: true,
             claude_code_mode: "manual".into(),
             claude_code_effort: String::new(),
+            ai_effort: String::new(),
             claude_code_web: false,
             claude_code_allow_bypass: false,
             color_theme: None,
@@ -372,6 +376,11 @@ impl Settings {
             && (effort.is_empty() || crate::claude_code::EFFORTS.contains(&effort))
         {
             settings.claude_code_effort = effort.to_string();
+        }
+        if let Some(effort) = value.get("aiEffort").and_then(|v| v.as_str())
+            && (effort.is_empty() || crate::claude_code::EFFORTS.contains(&effort))
+        {
+            settings.ai_effort = effort.to_string();
         }
         if let Some(web) = value.get("claudeCodeWeb").and_then(|v| v.as_bool()) {
             settings.claude_code_web = web;
@@ -603,6 +612,10 @@ impl Settings {
             serde_json::Value::String(self.claude_code_effort.clone()),
         );
         obj.insert(
+            "aiEffort".into(),
+            serde_json::Value::String(self.ai_effort.clone()),
+        );
+        obj.insert(
             "claudeCodeWeb".into(),
             serde_json::Value::Bool(self.claude_code_web),
         );
@@ -773,6 +786,7 @@ const OWN_KEYS: &[&str] = &[
     "aiKeepChats",
     "claudeCodeMode",
     "claudeCodeEffort",
+    "aiEffort",
     "claudeCodeWeb",
     "claudeCodeAllowSkipQuestions",
     "terminalDefaultProfile",
@@ -1096,6 +1110,18 @@ mod tests {
             Settings::parse(r#"{"claudeCodeMode":"yolo","claudeCodeEffort":"huge"}"#).unwrap();
         assert_eq!(odd.claude_code_mode, "manual");
         assert!(odd.claude_code_effort.is_empty());
+    }
+
+    #[test]
+    fn ai_effort_round_trips_and_an_unknown_one_is_ignored() {
+        assert!(Settings::default().ai_effort.is_empty());
+        let s = Settings {
+            ai_effort: "high".into(),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&s.to_json()).unwrap().ai_effort, "high");
+        let odd = Settings::parse(r#"{"aiEffort":"huge"}"#).unwrap();
+        assert!(odd.ai_effort.is_empty());
     }
 
     #[test]

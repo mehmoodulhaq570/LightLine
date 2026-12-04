@@ -17,7 +17,7 @@
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
@@ -595,6 +595,50 @@ enum Purpose {
     Inline,
 }
 
+/// The chat's effort levels for Claude's API, least first; the setting's
+/// empty value (LightLine's choice) is none of them.
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+// The `aiEffort` setting: 0 for LightLine's choice, else 1 + its index in
+// EFFORTS. Pushed in at load and on reload.
+static CHAT_EFFORT: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the effort chat answers from Claude's API use ("" for medium).
+pub fn set_chat_effort(effort: &str) {
+    let level = EFFORTS
+        .iter()
+        .position(|level| *level == effort)
+        .map_or(0, |at| at as u8 + 1);
+    CHAT_EFFORT.store(level, Ordering::Relaxed);
+}
+
+/// Whether `model` at `endpoint` takes an effort level: Claude's API and a
+/// model of its current generation.
+pub fn takes_effort(endpoint: &str, model: &str) -> bool {
+    is_anthropic(endpoint) && claude_current(model)
+}
+
+// The effort a chat answer asks `model` for: the setting, else medium.
+// xhigh came after Opus 4.6 and Sonnet 4.6, which take high instead.
+fn chat_effort(model: &str) -> &'static str {
+    effort_for(CHAT_EFFORT.load(Ordering::Relaxed), model)
+}
+
+fn effort_for(level: u8, model: &str) -> &'static str {
+    let effort = match level {
+        0 => "medium",
+        level => EFFORTS[(level as usize - 1).min(EFFORTS.len() - 1)],
+    };
+    let model = model.to_ascii_lowercase();
+    if effort == "xhigh"
+        && (model.starts_with("claude-opus-4-6") || model.starts_with("claude-sonnet-4-6"))
+    {
+        "high"
+    } else {
+        effort
+    }
+}
+
 // Claude models of the current API generation: adaptive thinking, the
 // `effort` setting and up to 128K tokens of output. Older ones take fewer
 // tokens and refuse `effort`.
@@ -677,7 +721,7 @@ fn claude_body(model: &str, messages: &[Message], purpose: Purpose) -> Value {
     }
     if current {
         let effort = match purpose {
-            Purpose::Chat => "medium",
+            Purpose::Chat => chat_effort(model),
             Purpose::Inline => "low",
         };
         body["output_config"] = json!({"effort": effort});
@@ -1647,6 +1691,20 @@ mod tests {
         assert_eq!(value["stream"], true);
         assert_eq!(value["messages"][0]["role"], "system");
         assert_eq!(value["messages"][1]["content"], "hi \"there\"");
+    }
+
+    #[test]
+    fn the_chosen_effort_is_sent_and_xhigh_falls_back_where_it_is_unknown() {
+        assert_eq!(effort_for(0, "claude-opus-5-5"), "medium");
+        assert_eq!(effort_for(5, "claude-opus-5-5"), "max");
+        assert_eq!(effort_for(4, "claude-fable-5-2"), "xhigh");
+        assert_eq!(effort_for(4, "claude-sonnet-4-6"), "high");
+        assert!(takes_effort("https://api.anthropic.com", "claude-opus-5-5"));
+        assert!(!takes_effort(
+            "https://api.anthropic.com",
+            "claude-haiku-4-5"
+        ));
+        assert!(!takes_effort("http://localhost:11434", "claude-opus-5-5"));
     }
 
     #[test]

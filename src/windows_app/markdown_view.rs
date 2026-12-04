@@ -1341,10 +1341,29 @@ impl App {
         }
     }
 
+    /// Whether tab `index` is a Markdown preview shown in one pane with its
+    /// file in the other, whichever pane has the focus.
+    pub(super) fn preview_pane_beside_source(&self, index: usize) -> bool {
+        let Some(preview) = self.tabs.get(index).and_then(|tab| tab.markdown.as_ref()) else {
+            return false;
+        };
+        if !self.split_visible {
+            return false;
+        }
+        let Some(pane) = self.pane_tabs.iter().position(|tab| *tab == index) else {
+            return false;
+        };
+        let other = self.pane_tabs[1 - pane];
+        other != index
+            && self.tabs.get(other).is_some_and(|tab| {
+                tab.markdown.is_none() && tab.document.path.as_ref() == Some(&preview.source)
+            })
+    }
+
     // Closes a preview shown beside its file and goes back to one pane
     // showing the file, where it was scrolled to. A preview is never
     // edited, so there is nothing to ask about saving.
-    fn close_markdown_preview(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn close_markdown_preview(&mut self, hwnd: HWND, index: usize) {
         // The file is in the pane the preview isn't, focused or not.
         let source_pane = usize::from(self.pane_tabs[0] == index);
         let mut source = self.pane_tabs[source_pane];

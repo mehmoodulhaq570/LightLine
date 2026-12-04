@@ -2218,6 +2218,10 @@ impl App {
             self.resize_ai_panel(hwnd, x);
             return;
         }
+        if self.ai.claude_thumb_grab.is_some() {
+            self.claude_thumb_drag(hwnd, y);
+            return;
+        }
         if self.ai.selecting {
             self.ai_drag_caret(hwnd, x, y);
             return;
