@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-04
+
+Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.14.0-windows-x86_64.zip`, `lightline-v0.14.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+
+Claude Code joins the AI Assistant, and every AI provider gets the new question box. Tabs can be dragged into a new order, files can save themselves, and large files no longer pause typing when they save or keep their recovery copy. Source Control explains more and can start a repository or publish a branch. It's as fast as v0.13.0. Measured against the published v0.13.0 exe on the same PC (x64 release builds; 200 keystrokes at the end of a 3,035-line Rust file with rust-analyzer running; three alternating runs):
+- **Typing:** 6.1 million CPU cycles of work on the window's thread per keystroke (median; range 6.06–6.13 million), against 6.1 million for v0.13.0 (range 6.00–6.10 million).
+- **Start:** a responding window in 0.039–0.072 s (median 0.058 s, nine launches), against 0.050–0.096 s for v0.13.0 (median 0.070 s); the window's thread spent a median 75 million cycles getting there, against 94 million.
+- **Idle:** no wakeups at all in the background, for both, with rust-analyzer running.
+
 #### Added
 
 - **Claude Code in the AI Assistant**: **Claude Code** is a new choice in **AI: Choose Provider**. LightLine runs the `claude` program installed on your PC in the background, with no window, and shows its answers in the AI Assistant panel. It works in the open folder and uses your own Claude sign-in, so no API key is needed. Each file it reads, search it makes and command it runs shows as a line under the answer, and clicking a Read line opens the file. The model menu lists the models Claude Code offers your account, such as Opus, Fable, Sonnet and Haiku. Follow-up questions continue the same Claude Code conversation, also after you switch models. **Esc** or Stop ends the answer in progress. Under the question box: a **+** menu (attach files, mention a file, add an image, send the file's problems or your uncommitted changes, and switch web search on or off), the edit mode (**Ask before edits**, **Accept edits**, **Plan first**, **Auto**; `Shift+Tab` cycles them), the effort (**Auto** to **Max**), the model menu with **Default** and Claude Code's own model names and descriptions, a `/` list of Claude Code's commands, and a microphone that starts Windows voice typing. In **Ask before edits**, anything Claude Code would ask permission for is refused for now and the answer says so; asking you instead comes next. Nothing runs until you choose Claude Code or ask a question, so startup and typing are unchanged.

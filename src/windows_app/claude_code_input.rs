@@ -488,9 +488,8 @@ impl App {
                     self.ai_insert(&problems_prompt(&file, &problems));
                 }
             }
-            ClaudeItem::Changes if self.claude_code_on() => {
-                self.ai_insert("Review my uncommitted changes (run git diff) and point out bugs.");
-            }
+            // Attached as a file for every provider: asking Claude Code to
+            // run `git diff` itself is refused in its Ask before edits mode.
             ClaudeItem::Changes => self.ai_attach_changes(hwnd, false),
             ClaudeItem::Web => {
                 self.settings.claude_code_web = !self.settings.claude_code_web;
@@ -525,6 +524,10 @@ impl App {
                 self.ai_clear_input();
                 if name == "clear" {
                     self.ai_new_chat(hwnd);
+                } else if name == "review" {
+                    // Claude Code's own /review reviews a pull request and,
+                    // sent as a question, ends without an answer.
+                    self.ai_attach_changes(hwnd, true);
                 } else {
                     self.ai_insert(&format!("/{name}"));
                     self.ai_send(hwnd);
