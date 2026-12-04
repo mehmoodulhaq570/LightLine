@@ -262,8 +262,9 @@ impl Reader {
                     },
                 ));
             }
-            // The provider check reads these.
-            Event::Models(_) => {}
+            // Fills the model menu after a restart too, not only after the
+            // provider check.
+            Event::Models(models) => self.send(AiEvent::ClaudeModels(models)),
             Event::Commands(commands) => self.send(AiEvent::Claude(
                 self.generation,
                 ClaudeNews::Commands(commands),

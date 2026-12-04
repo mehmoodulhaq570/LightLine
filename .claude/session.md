@@ -923,3 +923,9 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 2. Not tried live: + -> Uncommitted changes and `/review` (need a repo with a commit), Ollama (not installed here), clicking Change provider in the Claude Code menu.
 3. Later, separate change: images (paste/attach) for the API providers.
 4. Earlier list still open: Claude Code M2 (panel restyle: tool lines, inline diffs, task list), M3 (permission questions, edits via diff), M4 (resume after restart, queued messages, cost line); see "Suggestions for Claude Code" above.
+
+## Live checks and v0.14.0 (2026-12-04)
+
+- Live checks (scratchpad `drive.py`, SCENARIO=review|cc): Ollama + Uncommitted changes + /review sends the diff (the cloud model refused: no Ollama credits, shown with Retry). Claude Code: real review of the diff; model menu with real names scrolls by wheel and keys in a 480 px window.
+- Fixed while checking: Claude Code's + -> Uncommitted changes asked it to run `git diff`, which Ask before edits refuses; now the diff is attached for every provider. Claude Code's `/review` sent the literal command and got no answer; now it attaches the diff and asks for a review. The session's `initialize` models now fill the model menu (before, only the provider check did, so after a restart the menu showed sonnet/opus/haiku).
+- Released v0.14.0 from branch `release/v0.14.0`.
