@@ -88,7 +88,7 @@ impl App {
     }
 
     // The editor's text for `path` now, if it's open; else the file's.
-    fn current_text(&self, path: &Path) -> Option<String> {
+    pub(super) fn current_text(&self, path: &Path) -> Option<String> {
         if let Some(tab) = self.tabs.iter().find(|tab| {
             !tab.unloaded
                 && tab
@@ -392,6 +392,9 @@ impl App {
     /// The diff header while comparing anything: a proposal, or a Local
     /// History version.
     pub(super) fn compare_header(&self, right: i32) -> Option<CompareHeader> {
+        if let Some(header) = self.claude_review_header(right) {
+            return Some(header);
+        }
         if let Some(header) = self.ai_review_header(right) {
             return Some(header);
         }
@@ -418,7 +421,9 @@ impl App {
         let Some(&(_, _, _, action)) = header.buttons.iter().find(|(rect, ..)| inside(rect)) else {
             return false;
         };
-        if self.ai_review.is_some() {
+        if self.claude_review {
+            self.claude_review_action(hwnd, action);
+        } else if self.ai_review.is_some() {
             self.ai_review_action(hwnd, action);
         } else {
             match action {

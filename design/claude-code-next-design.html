@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Assistant: Today and Next</title>
+<link rel="stylesheet" href="claude-code-panel.css">
+<style>
+  .page { max-width: 1340px; }
+  .pair { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+  .side-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .side-label.today { color: var(--amber); }
+  .side-label.next { color: var(--green); }
+  /* A real screenshot (1400x900), cropped to the chat panel. */
+  .shot { width: 490px; height: 856px; overflow: hidden; border: 1px solid var(--edge-page); border-radius: 8px; zoom: .75; }
+  .shot img { display: block; margin: -44px 0 0 -910px; }
+  .shot.input { height: 330px; }
+  .shot.input img { margin-top: -540px; }
+  .note { color: var(--muted); font-size: 13px; max-width: 420px; margin-top: 8px; }
+  .note b { color: var(--text); }
+  .shot + .note { max-width: 367px; }
+  .cc.alone { height: 642px; }
+  .cc.short { height: 330px; }
+  .tool .res a { color: var(--sky); text-decoration: none; }
+  .mini { border: 1px solid var(--edge); border-radius: 5px; overflow: hidden; margin-top: 6px; background: var(--editor); }
+  .undo { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); }
+  .undo .btn2 { color: var(--sky); border: 1px solid #1f4f6e; border-radius: 4px; padding: 1px 8px; background: #0b2233; }
+  .queued { margin: 0 10px 6px; border: 1px dashed var(--edge); border-radius: 6px; padding: 5px 9px; font-size: 12px; color: var(--muted); display: flex; gap: 8px; }
+  .queued b { color: var(--text); font-weight: 400; }
+  .queued em { margin-left: auto; font-style: normal; color: var(--dim); }
+  .usage { font-size: 11.5px; color: var(--dim); display: flex; gap: 10px; align-items: center; }
+  .bar { width: 70px; height: 5px; border-radius: 3px; background: #13213d; overflow: hidden; display: inline-block; vertical-align: middle; }
+  .bar i { display: block; height: 100%; width: 59%; background: var(--amber); }
+  .banner { border: 1px solid var(--edge); border-radius: 6px; padding: 8px 10px; background: var(--field); font-size: 12.5px; }
+  .banner .t { font-weight: 600; margin-bottom: 2px; }
+  .banner .s { color: var(--muted); }
+  .banner .a { color: var(--sky); margin-top: 6px; display: flex; gap: 14px; }
+  .thumb { width: 34px; height: 22px; border-radius: 3px; background: linear-gradient(135deg, #1f3a6e, #5297ff 60%, #8b5cf6); display: inline-block; vertical-align: middle; }
+  .menu2 { margin: 0 10px 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--editor); font-size: 13px; overflow: hidden; }
+  .menu2 .h { color: var(--dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 12px 2px; }
+  .menu2 .r { display: flex; padding: 5px 12px; }
+  .menu2 .r em { margin-left: auto; font-style: normal; color: var(--dim); font-size: 12px; }
+  .menu2 .r.sel { background: var(--select); }
+  .files, .eol, .keys { width: 420px; border: 1px solid var(--edge-page); border-radius: 8px; background: var(--side); padding: 8px 0; font-size: 13px; }
+  .files .f { display: flex; gap: 10px; padding: 5px 12px; }
+  .files .nm { font-family: var(--mono); font-size: 12px; width: 140px; }
+  .files .k { flex: 1; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .files .t { width: 70px; text-align: right; color: var(--muted); }
+  .files .bad .t, .files .bad .k { color: var(--red); }
+  .files .ok .t, .files .ok .k { color: var(--green); }
+  .files .dim { opacity: .55; }
+  .files .arrow { color: var(--dim); font-size: 11.5px; padding: 2px 12px; }
+  .eol div { font-family: var(--mono); font-size: 12.5px; display: flex; padding: 2px 12px; white-space: pre; }
+  .eol .n { width: 24px; color: var(--dim); }
+  .eol em { margin-left: auto; font-style: normal; color: var(--dim); font-family: inherit; font-size: 11.5px; }
+  .eol .chg { background: rgba(82, 151, 255, .08); }
+  .eol em.was { color: var(--red); }
+  .keys { padding: 10px 12px; }
+  .keys .lane { position: relative; height: 26px; margin-left: 50px; }
+  .keys .lb { position: absolute; left: -50px; top: 4px; color: var(--muted); font-size: 12px; }
+  .keys i { position: absolute; top: 8px; width: 8px; height: 10px; border-radius: 2px; background: var(--blue); }
+  .keys b { position: absolute; top: 6px; width: 34px; height: 14px; border-radius: 3px; background: var(--amber); opacity: .85; }
+  .startbar { width: 420px; display: flex; gap: 2px; border: 1px solid var(--edge-page); border-radius: 8px; padding: 6px; background: var(--side); }
+  .startbar div { background: #13213d; border-radius: 4px; font-size: 11.5px; color: var(--label); padding: 10px 4px; text-align: center; }
+  .startbar .one { color: var(--text); font-size: 12.5px; }
+  .proc { border: 1px solid var(--edge-page); border-radius: 8px; background: var(--side); width: 420px; font-size: 13px; overflow: hidden; }
+  .proc .row { display: flex; padding: 7px 12px; border-top: 1px solid var(--line); gap: 10px; }
+  .proc .row:first-child { border-top: 0; color: var(--dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .proc .row span:nth-child(1) { width: 150px; font-family: var(--mono); font-size: 12px; }
+  .proc .row span:nth-child(2) { width: 90px; }
+  .proc .row span:nth-child(3) { flex: 1; color: var(--muted); }
+  .proc .gone { color: var(--dim); text-decoration: line-through; }
+  .timeline { width: 420px; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+  .timeline div { display: flex; gap: 10px; padding: 3px 0; }
+  .timeline b { width: 64px; color: var(--text); font-weight: 600; flex: none; }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>AI Assistant: Today and Next</h1>
+<p class="lead">Each section puts what LightLine does today (left, real screenshots from v0.14.0) next to the proposal (right, drawn). Green dashed outlines mark what's new. Order: 1 is small, 2–4 are the Claude Code milestones, 5 is images for the other providers, 6 is the older bugs and speed items.</p>
+
+<!-- 1 -->
+<h2>1 · Stop Claude Code when idle</h2>
+<p>Nothing on screen changes much. What changes is that the <code>claude</code> program doesn't stay in memory while you aren't using it.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="proc">
+      <div class="row"><span>Process</span><span>Memory</span><span>Since the last question</span></div>
+      <div class="row"><span>lightline.exe</span><span>~60 MB</span><span>open</span></div>
+      <div class="row"><span>claude.exe</span><span>~150 MB</span><span>still running after 3 hours</span></div>
+    </div>
+    <div class="note">Once you ask Claude Code something, its program runs until you close the chat or LightLine.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="proc new">
+      <div class="row"><span>Process</span><span>Memory</span><span>Since the last question</span></div>
+      <div class="row"><span>lightline.exe</span><span>~60 MB</span><span>open</span></div>
+      <div class="row"><span class="gone">claude.exe</span><span class="gone">0 MB</span><span>ended after 10 idle minutes</span></div>
+    </div>
+    <div class="timeline">
+      <div><b>10:00</b><span>You ask a question; Claude Code starts and answers.</span></div>
+      <div><b>10:10</b><span>No question for 10 minutes: LightLine ends the program. The chat stays as it is.</span></div>
+      <div><b>11:30</b><span>You ask a follow-up: Claude Code starts with <code>--resume</code> and carries on the same conversation. About a second more before the answer starts.</span></div>
+    </div>
+    <div class="note">Not while an answer is running, and never shown as an error. The memory stat and the <code>~</code> figures are rough.</div>
+  </div>
+</div>
+
+<!-- 2 -->
+<h2>2 · M2: Tool lines, task list and inline diffs</h2>
+<p>Today the steps fold into one summary line, and while it works the panel only says "Thinking…". The proposal keeps each step visible with its result, shows Claude Code's task list, and shows edits as small diffs.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today: while working</div>
+    <div class="shot"><img src="screens/cc-today-working.png" alt="Today, while working"></div>
+    <div class="note">One "Read calc.js" line, then "Thinking…" with no sign of what comes next.</div>
+  </div>
+  <div>
+    <div class="side-label today">Today: done</div>
+    <div class="shot"><img src="screens/cc-today-done.png" alt="Today, done"></div>
+    <div class="note">The steps fold into <b>Looked at 2 places · 1 file</b>; the result of each step isn't shown.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix the bug in calc.js</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="you"><div>Fix the bug in calc.js, then run node calc.js to check it.</div></div>
+        <div class="todo new">
+          <div class="tt">Tasks</div>
+          <div class="done"><i>✓</i>Read calc.js</div>
+          <div class="done"><i>✓</i>Fix add</div>
+          <div class="doing"><i style="color:var(--amber)">●</i>Run node calc.js</div>
+        </div>
+        <div class="tool new"><div class="hd"><span class="dot ok"></span><span class="nm">Read</span><span class="arg">calc.js</span></div><div class="res"><a href="#">4 lines</a></div></div>
+        <div class="tool new">
+          <div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">calc.js</span></div>
+          <div class="res">+1 −1</div>
+          <div class="mini">
+            <div class="dl del"><span class="no">2</span><span class="sg">−</span>    return a - b;</div>
+            <div class="dl add"><span class="no">2</span><span class="sg">+</span>    return a + b;</div>
+          </div>
+        </div>
+        <div class="tool new"><div class="hd"><span class="dot run"></span><span class="nm">Run</span><span class="arg">node calc.js</span></div><div class="res">running…</div></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Ask a follow-up…</div>
+        <div class="ft"><span class="mode">✎ Accept edits</span><span class="sp"></span><span class="model">Haiku 5.5 ▾</span><span class="stop">■</span></div>
+      </div>
+    </div>
+    <div class="note">Clicking a Read line opens the file; clicking an Edit's diff opens it in the diff view. Long lists fold after the answer, as today.</div>
+  </div>
+</div>
+
+<!-- 3 -->
+<h2>3 · M3: Permission questions, edits for review, undo</h2>
+<p>Today, in the default <b>Ask before edits</b> mode, anything that needs a yes is refused, so Claude Code can only describe a fix. The proposal asks you, shows the edit as a diff first, and lets you undo a whole answer.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="shot"><img src="screens/cc-today-refused.png" alt="Today, refused"></div>
+    <div class="note">"Claude Code asked to use Bash. LightLine can't ask you about that yet, so it was refused." The fix is only described in words.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: asking</div>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix the bug in calc.js</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="you"><div>Fix the bug in calc.js, then run node calc.js to check it.</div></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Read</span><span class="arg">calc.js</span></div><div class="res">4 lines</div></div>
+        <div class="tool"><div class="hd"><span class="dot wait"></span><span class="nm">Edit</span><span class="arg">calc.js</span></div></div>
+      </div>
+      <div class="ask new">
+        <div class="q">Change calc.js?</div>
+        <div class="mini" style="margin:0 0 8px">
+          <div class="dl del"><span class="no">2</span><span class="sg">−</span>    return a - b;</div>
+          <div class="dl add"><span class="no">2</span><span class="sg">+</span>    return a + b;</div>
+        </div>
+        <div class="opt sel"><span class="num">1</span>Yes<em>Enter</em></div>
+        <div class="opt"><span class="num">2</span>Yes, and accept edits for the rest of this chat</div>
+        <div class="opt"><span class="num">3</span>Open in the diff view</div>
+        <div class="opt"><span class="num">4</span>No, and tell Claude what to do instead<em>Esc</em></div>
+      </div>
+    </div>
+    <div class="note">A command asks the same way, with the command in full. The full table of what asks is in <code>claude-code-panel-mockup.html</code>, part 3.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: done, with undo</div>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix the bug in calc.js</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">calc.js</span></div><div class="res">you said yes · +1 −1</div></div>
+        <div class="tool">
+          <div class="hd"><span class="dot ok"></span><span class="nm">Run</span><span class="arg">node -e "…add(2,3)"</span></div>
+          <div class="out">5</div>
+        </div>
+        <div class="say"><p>Fixed: <code>add</code> now returns <code>a + b</code>, and <code>add(2, 3)</code> prints 5.</p></div>
+        <div class="undo new"><span>1 file changed</span><span class="btn2">Undo these changes</span><span class="btn2">Review</span></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Ask a follow-up…</div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="model">Haiku 5.5 ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="note"><b>Undo these changes</b> puts back every file this answer changed, from copies kept in Local History, as one step. Open tabs reload so they show the change straight away.</div>
+  </div>
+</div>
+
+<!-- 4 -->
+<h2>4 · M4: Queue, cost and usage, resume after a restart</h2>
+<p>Today you wait for an answer to end before sending the next one, the footer has steps and time only, and a restart starts Claude Code afresh.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="shot"><img src="screens/cc-today-done.png" alt="Today, footer"></div>
+    <div class="note">Footer: <b>2 steps · 10 s</b>. The cost is read from Claude Code but not shown. While it answers, Send is a Stop button.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: while answering</div>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix the bug in calc.js</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Edit</span><span class="arg">calc.js</span></div><div class="res">+1 −1</div></div>
+        <div class="tool"><div class="hd"><span class="dot run"></span><span class="nm">Run</span><span class="arg">node calc.js</span></div><div class="res">running…</div></div>
+        <div class="thinking"><span class="spark">✦</span>Thinking… <em>6s · Esc to stop</em></div>
+      </div>
+      <div class="queued new"><span>Next:</span><b>Also export add from the file</b><em>✕</em></div>
+      <div class="inp">
+        <div class="tx">Queue another message…</div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="model">Haiku 5.5 ▾</span><span class="stop">■</span></div>
+      </div>
+    </div>
+    <div class="note">Enter while it answers puts the message in a queue; it's sent when the answer ends. ✕ takes it back.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: after a restart</div>
+    <div class="cc alone">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New chat</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>⋯</b></span></div>
+      <div class="feed">
+        <div class="banner new">
+          <div class="t">Continue "Fix the bug in calc.js"?</div>
+          <div class="s">Your last Claude Code conversation in this folder, 2 hours ago.</div>
+          <div class="a"><span>Continue</span><span>Earlier chats…</span></div>
+        </div>
+        <div class="say" style="color:var(--dim)"><p>Earlier answers in that chat show here as text; Claude Code remembers the whole conversation.</p></div>
+        <div style="flex:1"></div>
+        <div class="usage new"><span>Haiku 5.5 · 3 steps · 9 s · $0.01</span><span>Week <span class="bar"><i></i></span> 59%</span></div>
+      </div>
+      <div class="inp">
+        <div class="tx">Ask about your code…</div>
+        <div class="ft"><span class="mode">✎ Ask before edits</span><span class="sp"></span><span class="model">Haiku 5.5 ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="note">The cost line goes under each answer. The weekly bar comes from Claude Code's own usage event, so it shows only when Claude Code sends one.</div>
+  </div>
+</div>
+
+<!-- 5 -->
+<h2>5 · Images for Ollama, Claude's API and OpenAI</h2>
+<p>Today only Claude Code's <b>+</b> menu has "Image or screenshot…". The proposal adds it, and <code>Ctrl+V</code> of a screenshot, for API models that can see images.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today (Ollama)</div>
+    <div class="shot input"><img src="screens/ai-plus-today.png" alt="Today, + menu"></div>
+    <div class="note">Attach files, Mention, Problems, Uncommitted changes. No image.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="cc short">
+      <div class="feed" style="padding:0"></div>
+      <div class="menu2">
+        <div class="h">Add to the question</div>
+        <div class="r">Attach files…<em>from disk</em></div>
+        <div class="r">Mention a project file<em>@</em></div>
+        <div class="r sel new">Image or screenshot…<em>Ctrl+V pastes one</em></div>
+        <div class="r">Problems in this file<em>0</em></div>
+        <div class="r">Uncommitted changes<em>git diff</em></div>
+      </div>
+      <div class="inp">
+        <div class="chips"><span class="chip new"><span class="thumb"></span> screenshot.png</span><span class="chip">calc.js</span></div>
+        <div class="tx typed">Why is this button cut off?<span class="caret"></span></div>
+        <div class="ft"><span class="mode">Ask first</span><span class="sp"></span><span class="model">llava ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="note">Shown only when the model takes images (for example Claude, GPT-4o, llava). For other models the row is hidden and a pasted image says the model can't see images.</div>
+  </div>
+</div>
+
+<!-- 6 -->
+<h2>6 · Older items: two already fixed, two to measure</h2>
+<p>Checked against the code and CHANGELOG on 2026-12-04. The symlink and line-ending bugs were fixed in v0.4.0; the session notes still listed them. Parsing cost and the startup breakdown are open.</p>
+
+<h3>6a · Saving through a symbolic link: fixed in v0.4.0</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Before v0.4.0</div>
+    <div class="files">
+      <div class="f"><span class="nm">notes.md</span><span class="k">→ D:\docs\notes.md</span><span class="t">link</span></div>
+      <div class="arrow">Ctrl+S</div>
+      <div class="f bad"><span class="nm">notes.md</span><span class="k">a plain copy</span><span class="t">link gone</span></div>
+      <div class="f dim"><span class="nm">D:\docs\notes.md</span><span class="k">not changed</span><span class="t"></span></div>
+    </div>
+  </div>
+  <div>
+    <div class="side-label next">Now (<code>document.rs::resolve_links</code>)</div>
+    <div class="files">
+      <div class="f"><span class="nm">notes.md</span><span class="k">→ D:\docs\notes.md</span><span class="t">link</span></div>
+      <div class="arrow">Ctrl+S</div>
+      <div class="f"><span class="nm">notes.md</span><span class="k">→ D:\docs\notes.md</span><span class="t">link kept</span></div>
+      <div class="f ok"><span class="nm">D:\docs\notes.md</span><span class="k">saved here</span><span class="t">✓</span></div>
+    </div>
+  </div>
+</div>
+
+<h3>6b · Mixed line endings: fixed in v0.4.0</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Before v0.4.0: edit line 2, save</div>
+    <div class="eol">
+      <div><span class="n">1</span>use std::fs;<em>CRLF</em></div>
+      <div class="chg"><span class="n">2</span>fn main() {<em class="was">LF → CRLF</em></div>
+      <div class="chg"><span class="n">3</span>    run();<em class="was">LF → CRLF</em></div>
+      <div><span class="n">4</span>}<em>CRLF</em></div>
+    </div>
+    <div class="note">Git showed every LF line as changed, not just the one you edited.</div>
+  </div>
+  <div>
+    <div class="side-label next">Now: each line keeps its ending</div>
+    <div class="eol">
+      <div><span class="n">1</span>use std::fs;<em>CRLF</em></div>
+      <div class="chg"><span class="n">2</span>fn main() { // edited<em>LF</em></div>
+      <div><span class="n">3</span>    run();<em>LF</em></div>
+      <div><span class="n">4</span>}<em>CRLF</em></div>
+    </div>
+    <div class="note">New lines take the file's more common ending.</div>
+  </div>
+</div>
+
+<h3>6c · Background syntax parsing per keystroke: to measure, then cut</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today: a parse after every key</div>
+    <div class="keys">
+      <div class="lane"><span class="lb">Keys</span><i style="left:2%"></i><i style="left:14%"></i><i style="left:26%"></i><i style="left:38%"></i><i style="left:50%"></i></div>
+      <div class="lane"><span class="lb">Parse</span><b style="left:2%"></b><b style="left:14%"></b><b style="left:26%"></b><b style="left:38%"></b><b style="left:50%"></b></div>
+    </div>
+    <div class="note">Five keys, five parses on the worker thread. Typing doesn't wait for them, but they use CPU and battery. About 6.5 ms each in a 3,000-line Rust file, measured 2026-10-10, before later changes; not measured since.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: colour the edited lines at once, parse when typing pauses</div>
+    <div class="keys new">
+      <div class="lane"><span class="lb">Keys</span><i style="left:2%"></i><i style="left:14%"></i><i style="left:26%"></i><i style="left:38%"></i><i style="left:50%"></i></div>
+      <div class="lane"><span class="lb">Parse</span><b style="left:62%"></b></div>
+    </div>
+    <div class="note">The typed line is coloured straight away from the old tree; the full parse runs once, after a short pause (around 50–100 ms). Step one is to measure today's cost; the change is made only if it's still worth it. Colours of lines far below might update a moment later.</div>
+  </div>
+</div>
+
+<h3>6d · Startup breakdown: investigation</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today: one number</div>
+    <div class="startbar"><div style="flex:1" class="one">0.058 s to a responding window (median, v0.14.0)</div></div>
+    <div class="note">Fast already. Only one part was ever measured on its own: the font fallback, moved off the first paint in v0.4.0 (59 → 31 ms to the first frame).</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed: where the time goes</div>
+    <div class="startbar new">
+      <div style="flex:1">process start</div>
+      <div style="flex:1">settings</div>
+      <div style="flex:1">theme, fonts</div>
+      <div style="flex:1">session</div>
+      <div style="flex:1">first file</div>
+      <div style="flex:1">first paint</div>
+    </div>
+    <div class="note">Equal widths here: the real sizes are what the investigation finds. Then a short note with the numbers, and only the cuts that are worth it.</div>
+  </div>
+</div>
+
+<h2>Size and order</h2>
+<div class="tablewrap"><table>
+  <tr><th>Part</th><th>Size</th><th>Depends on</th></tr>
+  <tr><td>1 · Stop when idle</td><td>Small (about half a day)</td><td>Nothing; <code>--resume</code> already works</td></tr>
+  <tr><td>3 · M3: permission questions, review, undo</td><td>Large</td><td>Nothing; the biggest gap today</td></tr>
+  <tr><td>2 · M2: tool lines, tasks, diffs</td><td>Medium</td><td>Shares the diff drawing with M3</td></tr>
+  <tr><td>4 · M4: queue, cost, resume after restart</td><td>Medium</td><td>Part 1 (session ids are kept)</td></tr>
+  <tr><td>5 · Images for API providers</td><td>Small to medium</td><td>Nothing</td></tr>
+  <tr><td>6a · Symlink save</td><td>Done (v0.4.0)</td><td>–</td></tr>
+  <tr><td>6b · Mixed line endings</td><td>Done (v0.4.0)</td><td>–</td></tr>
+  <tr><td>6c · Parsing per keystroke</td><td>Measure first; then medium</td><td>Nothing</td></tr>
+  <tr><td>6d · Startup breakdown</td><td>Small (investigation)</td><td>Nothing</td></tr>
+</table></div>
+</div>
+</body>
+</html>

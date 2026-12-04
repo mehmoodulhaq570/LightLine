@@ -21,10 +21,12 @@ impl App {
         (self.side_view == SideView::Review && self.review_file.is_some())
             || self.history_compare.is_some()
             || self.ai_review.is_some()
+            || self.claude_review
     }
 
     pub(super) fn close_diff(&mut self) {
         self.review_file = None;
+        self.claude_review = false;
         // Its hint (Restore, F7, Esc) no longer applies.
         if self.history_compare.take().is_some() || self.ai_review.take().is_some() {
             self.status.clear();

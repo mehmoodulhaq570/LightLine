@@ -13,6 +13,7 @@ mod binary_view;
 mod blame;
 mod bracket_colors;
 mod builtin_icons;
+mod claude_code_ask;
 mod claude_code_chat;
 mod claude_code_input;
 mod code_actions;

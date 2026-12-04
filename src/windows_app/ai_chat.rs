@@ -199,6 +199,10 @@ pub(super) struct ChatEntry {
     pub(super) took: Option<Duration>,
     /// A muted line under the answer.
     pub(super) note: Option<String>,
+    /// Files Claude Code changed in this answer, as they were before, for
+    /// Undo these changes; and whether that was done.
+    pub(super) claude_changes: Vec<super::claude_code_ask::ClaudeChange>,
+    pub(super) changes_undone: bool,
     /// Changes the model proposed in this answer.
     pub(super) proposals: Vec<super::ai_edits::AnswerProposal>,
     target: Option<AiTarget>,
@@ -309,6 +313,8 @@ impl ChatEntry {
             took: None,
             note: None,
             proposals: Vec::new(),
+            claude_changes: Vec::new(),
+            changes_undone: false,
             target: None,
             error: None,
             revision: 0,
@@ -335,6 +341,8 @@ pub(super) enum AiAction {
     Apply(String, usize),
     /// Ask the last question again.
     Retry,
+    /// Put back the files Claude Code changed in answer `usize`.
+    UndoChanges(usize),
 }
 
 /// Where the panel's buttons were painted, for mouse clicks.
@@ -359,7 +367,7 @@ pub(super) struct AiHits {
     /// The ✕ on each attached file's chip, by its index.
     pub(super) chip_close: Vec<(RECT, usize)>,
     /// The permission card's buttons.
-    pub(super) permission: Vec<(RECT, super::ai_project::Permission)>,
+    pub(super) permission: Vec<(RECT, super::claude_code_ask::CardButton)>,
     /// The ✕ on the chip for the selection or the open file.
     pub(super) context_close: Option<RECT>,
     /// The question box's controls (claude_code_input.rs): +, the mode, the
@@ -480,6 +488,12 @@ pub(super) struct AiChat {
     /// the conversation's folder and id, to resume it (claude_code_chat.rs).
     pub(super) claude: Option<super::claude_code_chat::ClaudeRun>,
     pub(super) claude_session: Option<(PathBuf, String)>,
+    /// Claude Code's open permission question (claude_code_ask.rs), and
+    /// what this chat allows without asking again: edits, and exact
+    /// commands.
+    pub(super) claude_ask: Option<super::claude_code_ask::ClaudeAsk>,
+    pub(super) claude_accept_chat: bool,
+    pub(super) claude_allowed: Vec<String>,
     pub(super) claude_generation: u64,
     /// What Claude Code offers: its models (names, descriptions) and the
     /// slash commands in the open folder.
@@ -552,6 +566,9 @@ impl AiChat {
             next_request: 0,
             claude: None,
             claude_session: None,
+            claude_ask: None,
+            claude_accept_chat: false,
+            claude_allowed: Vec::new(),
             claude_generation: 0,
             claude_models: Vec::new(),
             claude_commands: Vec::new(),
@@ -1598,6 +1615,7 @@ impl App {
     pub(super) fn ai_stop(&mut self, hwnd: HWND) {
         if let Some((_, cancel)) = self.ai.request.take() {
             cancel.store(true, Ordering::Relaxed);
+            self.claude_drop_ask();
             self.ai_interrupt_claude_code();
             // A worker waiting on the permission card stops waiting.
             self.ai.permission = None;
@@ -1622,6 +1640,8 @@ impl App {
         self.ai.entries.clear();
         self.ai_clear_picked();
         self.ai.chat_allowed = false;
+        self.ai.claude_accept_chat = false;
+        self.ai.claude_allowed.clear();
         self.ai.scroll.set(0);
         self.ai.follow.set(true);
         self.focus_ai_input();
@@ -1790,8 +1810,8 @@ impl App {
             hits.proposal_rows.iter().find(|(rect, ..)| inside(rect))
         {
             self.ai_review(hwnd, *entry, *file);
-        } else if let Some((_, answer)) = hits.permission.iter().find(|(rect, _)| inside(rect)) {
-            self.ai_answer_permission(hwnd, *answer);
+        } else if let Some((_, button)) = hits.permission.iter().find(|(rect, _)| inside(rect)) {
+            self.ai_card_button(hwnd, *button);
         } else if let Some((_, path, line)) = hits.steps.iter().find(|(rect, ..)| inside(rect)) {
             self.ai_open_step(hwnd, path.clone(), *line);
         } else if let Some((_, entry, first)) =
@@ -1859,6 +1879,7 @@ impl App {
                     }
                 }
                 AiAction::Retry => self.ai_retry(hwnd),
+                AiAction::UndoChanges(entry) => self.claude_undo_changes(hwnd, *entry),
             }
         } else if hits.conversation.as_ref().is_some_and(inside) {
             self.ai_chat_press(hwnd, (x, y), extend, picked);
@@ -1903,6 +1924,9 @@ impl App {
     pub(super) fn ai_key(&mut self, hwnd: HWND, key: u32, ctrl: bool, shift: bool) -> bool {
         if self.ai.history_open {
             return self.ai_history_key(hwnd, key, ctrl);
+        }
+        if !ctrl && !shift && self.claude_card_key(hwnd, key) {
+            return true;
         }
         if let Some(handled) = self.claude_input_key(hwnd, key, ctrl, shift) {
             return handled;
