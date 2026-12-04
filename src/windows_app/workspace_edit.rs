@@ -154,7 +154,7 @@ impl App {
 
     // Writes tab `index`'s file, without format-on-save or questions: one
     // that changed on disk since it was read stays unsaved, with the error.
-    fn save_tab_quietly(&mut self, index: usize) -> io::Result<()> {
+    pub(super) fn save_tab_quietly(&mut self, index: usize) -> io::Result<()> {
         let Some(path) = self.tabs[index].document.path.clone() else {
             return Ok(());
         };

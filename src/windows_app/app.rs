@@ -1140,6 +1140,8 @@ pub(super) struct App {
     pub(super) history_compare: Option<super::local_history::HistoryCompare>,
     /// A change the AI proposed, shown in the diff view (ai_edits.rs).
     pub(super) ai_review: Option<super::ai_edits::ProposalReview>,
+    /// Claude Code's open question about an edit, shown in the diff view.
+    pub(super) claude_review: bool,
     pub(super) search_input: bool,
     pub(super) project_query: String,
     pub(super) search_options: lightline::text_search::SearchOptions,
@@ -1850,6 +1852,7 @@ impl App {
             history_pick: None,
             history_compare: None,
             ai_review: None,
+            claude_review: false,
             search_input: false,
             project_query: String::new(),
             search_options: Default::default(),

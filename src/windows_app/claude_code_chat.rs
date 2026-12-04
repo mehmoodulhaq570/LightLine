@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 /// The running program.
 pub(super) struct ClaudeRun {
-    session: Session,
+    pub(super) session: Session,
     /// Bumped by every start, so a stopped program's late events are
     /// ignored.
     generation: u64,
@@ -42,14 +42,13 @@ pub(super) enum ClaudeNews {
         tool: String,
         input: Value,
     },
+    /// A file the answer changed, as it was before (for undo).
+    Changed(PathBuf, super::claude_code_ask::Before),
     /// The program ended: its error output, if it had any.
     Exited(Option<String>),
     /// The slash commands it offers in this folder.
     Commands(Vec<claude_code::CommandInfo>),
 }
-
-const REFUSED: &str = "LightLine can't show permission questions yet, so this was refused. \
-                       Don't retry it: tell the user what you would change or run instead.";
 
 /// Where a tool's path is shown from: relative to the folder when inside it.
 fn shown_path(folder: &Path, path: &str) -> String {
@@ -171,6 +170,8 @@ struct Reader {
     wrote: bool,
     needs_break: bool,
     tools: HashMap<String, (String, Value)>,
+    /// The files the running tools will change, as they are before.
+    before: HashMap<String, (PathBuf, super::claude_code_ask::Before)>,
 }
 
 impl Reader {
@@ -230,6 +231,11 @@ impl Reader {
                     let (kind, running, _) = describe(&name, &input, &self.folder);
                     self.send(AiEvent::Running(turn, kind, running));
                 }
+                // Copied now, before the tool runs, for Undo these changes.
+                if let Some(path) = claude_code::changed_file(&name, &input) {
+                    let before = super::claude_code_ask::Before::of(&path);
+                    self.before.insert(id.clone(), (path, before));
+                }
                 // Bounded by the answer: a turn's tools end with it.
                 self.tools.insert(id, (name, input));
             }
@@ -239,9 +245,18 @@ impl Reader {
                 is_error,
             } => {
                 self.flush();
+                let before = self.before.remove(&id);
                 let Some((name, input)) = self.tools.remove(&id) else {
                     return;
                 };
+                if let Some((path, before)) = before
+                    && !is_error
+                {
+                    self.send(AiEvent::Claude(
+                        self.generation,
+                        ClaudeNews::Changed(path, before),
+                    ));
+                }
                 if let Some(turn) = self.turn() {
                     let step = finished_step(&name, &input, &self.folder, &output, is_error);
                     self.send(AiEvent::Step(turn, step));
@@ -272,6 +287,7 @@ impl Reader {
             Event::TurnEnded { error, .. } => {
                 self.flush();
                 self.tools.clear();
+                self.before.clear();
                 self.needs_break = false;
                 self.wrote = false;
                 let turn = self
@@ -292,7 +308,7 @@ impl App {
     /// file's.
     // In its plain form: the program and the commands it runs may not take
     // canonicalize()'s `\\?\` one.
-    fn claude_folder(&self) -> Option<PathBuf> {
+    pub(super) fn claude_folder(&self) -> Option<PathBuf> {
         let folder = self.workspace_root.clone().or_else(|| {
             self.doc()
                 .path
@@ -341,6 +357,7 @@ impl App {
     /// Ends the program and forgets the conversation: a new chat, another
     /// provider, an earlier chat opened.
     pub(super) fn ai_end_claude_code(&mut self) {
+        self.claude_drop_ask();
         self.ai.claude = None;
         self.ai.claude_session = None;
     }
@@ -391,6 +408,7 @@ impl App {
             wrote: false,
             needs_break: false,
             tools: HashMap::new(),
+            before: HashMap::new(),
         };
         let exit_tx = self.ai.tx.clone();
         let hwnd_value = hwnd as isize;
@@ -517,21 +535,15 @@ impl App {
                     }
                     return;
                 }
-                if let Some(run) = &self.ai.claude {
-                    let _ = run.session.answer(&request_id, false, &input, REFUSED);
-                }
-                if self.ai.request.is_some()
-                    && let Some(entry) = self.ai.entries.last_mut()
-                {
-                    entry.note = Some(format!(
-                        "Claude Code asked to use {tool}. LightLine can't ask you about that \
-                         yet, so it was refused."
-                    ));
-                }
+                self.claude_ask(hwnd, request_id, tool, input);
             }
+            ClaudeNews::Changed(path, before) => self.claude_changed(path, before),
             ClaudeNews::Commands(commands) => self.ai.claude_commands = commands,
             ClaudeNews::Exited(errors) => {
                 self.ai.claude = None;
+                if self.ai.claude_ask.take().is_some() && self.claude_review {
+                    self.close_diff();
+                }
                 if let Some((id, _)) = &self.ai.request {
                     let mut message = "Claude Code stopped unexpectedly.".to_string();
                     if let Some(errors) = errors {

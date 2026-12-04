@@ -3,8 +3,9 @@ use super::super::ai_chat::{
     model_menu_models,
 };
 use super::super::ai_edits::ProposalStatus;
-use super::super::ai_project::{Permission, StepKind};
+use super::super::ai_project::StepKind;
 use super::super::ai_select::ChatText;
+use super::super::claude_code_ask::{CardButton, CodeMark};
 use super::super::markdown_view::{Join, MarkdownSnippet, SNIPPET_CODE_HEADER, selected_span};
 use super::super::*;
 use super::blend;
@@ -43,7 +44,10 @@ struct ChipSpec {
 struct PermissionLayout {
     title: String,
     lines: Vec<String>,
-    buttons: Vec<(RECT, &'static str, Permission, bool)>,
+    // Claude Code's change or command: each line and how it's marked.
+    code: Vec<(CodeMark, String)>,
+    code_row: i32,
+    buttons: Vec<(RECT, &'static str, CardButton, bool)>,
     height: i32,
 }
 
@@ -1877,6 +1881,47 @@ impl App {
                     self.ai.hits.borrow_mut().actions.push((button, action));
                     x = button.right + s(2);
                 }
+                // Files Claude Code changed in this answer: put back in one
+                // step, once.
+                if !entry.claude_changes.is_empty() {
+                    let label = if entry.changes_undone {
+                        "Changes undone"
+                    } else {
+                        "Undo these changes"
+                    };
+                    let button = RECT {
+                        left: x + s(4),
+                        top: y,
+                        right: x + s(4) + self.text_width(hdc, label) + s(12),
+                        bottom: y + row,
+                    };
+                    if entry.changes_undone {
+                        self.label_mid(
+                            hdc,
+                            label,
+                            button.left + s(6),
+                            y + row / 2,
+                            self.theme.muted,
+                            text_clip,
+                        );
+                    } else {
+                        self.panel_card(hdc, button, s(4), self.theme.edge, self.theme.editor_bg);
+                        self.label_mid(
+                            hdc,
+                            label,
+                            button.left + s(6),
+                            y + row / 2,
+                            self.theme.text,
+                            text_clip,
+                        );
+                        self.ai
+                            .hits
+                            .borrow_mut()
+                            .actions
+                            .push((button, AiAction::UndoChanges(index)));
+                    }
+                    x = button.right + s(2);
+                }
                 let meta = answer_meta(entry.steps.len(), entry.took);
                 if !meta.is_empty() {
                     unsafe { SelectObject(hdc, self.small_font) };
@@ -2110,7 +2155,16 @@ impl App {
     // the button area, wrapping only when they don't fit) and its height.
     fn ai_permission_layout(&self, hdc: HDC, width: i32) -> PermissionLayout {
         let s = |value: i32| self.scale(value);
-        let (title, text) = self.ai_permission_text();
+        let content = self.ai_card_content();
+        let (title, text) = (content.title, content.text);
+        unsafe { SelectObject(hdc, self.font) };
+        let code_row = self.text_height(hdc) + s(2);
+        let code = content.code;
+        let code_height = if code.is_empty() {
+            0
+        } else {
+            code.len() as i32 * code_row + s(14)
+        };
         unsafe { SelectObject(hdc, self.small_font) };
         let lines = self.wrap_text(hdc, &text, width - s(24));
         let small = self.text_height(hdc) + s(3);
@@ -2119,11 +2173,7 @@ impl App {
         let room = width - s(24);
         let (mut x, mut y) = (0, 0);
         let mut buttons = Vec::new();
-        for (label, answer, primary) in [
-            ("Allow in This Chat", Permission::ForChat, true),
-            ("Just Once", Permission::Once, false),
-            ("Don't Allow", Permission::Deny, false),
-        ] {
+        for (label, answer, primary) in content.buttons {
             let w = self.text_width(hdc, label) + s(20);
             if x > 0 && x + w > room {
                 x = 0;
@@ -2143,11 +2193,18 @@ impl App {
             x += w + s(6);
         }
         let buttons_height = y + s(26);
-        let height =
-            s(10) + title_height + lines.len() as i32 * small + s(10) + buttons_height + s(10);
+        let height = s(10)
+            + title_height
+            + lines.len() as i32 * small
+            + code_height
+            + s(10)
+            + buttons_height
+            + s(10);
         PermissionLayout {
             title,
             lines,
+            code,
+            code_row,
             buttons,
             height,
         }
@@ -2160,6 +2217,8 @@ impl App {
         let PermissionLayout {
             title,
             lines,
+            code,
+            code_row,
             buttons,
             height,
         } = self.ai_permission_layout(hdc, width);
@@ -2194,6 +2253,47 @@ impl App {
         for line in &lines {
             Self::label(hdc, line, inner_left, ty, self.theme.muted, text_clip);
             ty += small;
+        }
+        if !code.is_empty() {
+            // The change, or the command: in the editor's font, on the
+            // editor's background, removed lines red and added green.
+            let area = RECT {
+                left: inner_left,
+                top: ty + s(8),
+                right: card.right - s(12),
+                bottom: ty + s(8) + code.len() as i32 * code_row + s(4),
+            };
+            self.panel_card(hdc, area, s(4), self.theme.edge, self.theme.editor_bg);
+            unsafe { SelectObject(hdc, self.font) };
+            let code_clip = RECT {
+                left: area.left,
+                top: area.top.max(clip.top),
+                right: area.right - s(4),
+                bottom: area.bottom.min(clip.bottom),
+            };
+            let mut cy = area.top + s(2);
+            for (mark, line) in &code {
+                let (sign, color, tint) = match mark {
+                    CodeMark::Removed => ("\u{2212} ", self.theme.error, Some(self.theme.error)),
+                    CodeMark::Added => ("+ ", self.theme.green, Some(self.theme.green)),
+                    CodeMark::Plain => ("", self.theme.text, None),
+                    CodeMark::More => ("", self.theme.muted, None),
+                };
+                if let Some(tint) = tint {
+                    let band = RECT {
+                        left: area.left + s(1),
+                        top: cy,
+                        right: area.right - s(1),
+                        bottom: cy + code_row,
+                    };
+                    Self::fill(hdc, band, blend(self.theme.editor_bg, tint, 0.14));
+                }
+                let shown = format!("{sign}{}", line.replace('\t', "    "));
+                Self::label(hdc, &shown, area.left + s(8), cy + s(1), color, code_clip);
+                cy += code_row;
+            }
+            ty = area.bottom;
+            unsafe { SelectObject(hdc, self.small_font) };
         }
         unsafe { SelectObject(hdc, self.ui_font) };
         let button_top = ty + s(10);

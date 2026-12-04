@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+- **Claude Code asks before it edits or runs something**: in **Ask before edits**, Claude Code's questions now show as a card in its answer instead of being refused. An edit shows the change as a small diff with **Yes**, **Yes, Allow Edits in This Chat**, **Open in Diff View** and **No**; a command shows in full with **Yes**, **Yes, This Command in This Chat** and **No**. **Enter** picks the first button, **Esc** says no and **1**–**4** pick a button while the question box is empty. If the file has unsaved changes in a tab, the card says so and offers **Save and Allow**.
+- **Undo these changes**: under an answer in which Claude Code changed files, one click puts every file back as it was before that answer, and deletes files it created. Files with unsaved edits in a tab are left alone and named in the status bar. LightLine keeps up to 2 MB per file and 50 files per answer.
+
 ## [v0.14.0] - 2026-12-04
 
 Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.14.0-windows-x86_64.zip`, `lightline-v0.14.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.

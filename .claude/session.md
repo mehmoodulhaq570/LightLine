@@ -929,3 +929,15 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - Live checks (scratchpad `drive.py`, SCENARIO=review|cc): Ollama + Uncommitted changes + /review sends the diff (the cloud model refused: no Ollama credits, shown with Retry). Claude Code: real review of the diff; model menu with real names scrolls by wheel and keys in a 480 px window.
 - Fixed while checking: Claude Code's + -> Uncommitted changes asked it to run `git diff`, which Ask before edits refuses; now the diff is attached for every provider. Claude Code's `/review` sent the literal command and got no answer; now it attaches the diff and asks for a review. The session's `initialize` models now fill the model menu (before, only the provider check did, so after a restart the menu showed sonnet/opus/haiku).
 - Released v0.14.0 from branch `release/v0.14.0`.
+- Correction (2026-12-04): symlink save and mixed line endings were fixed in v0.4.0 (CHANGELOG); the old "Still open" list in the 2026-10-10 section is stale. Still open: per-key syntax parse cost (6.5 ms figure is from 2026-10-10, re-measure first) and a full startup breakdown.
+- Mockup of today vs next (idle stop, M2, M3, M4, images, older items): `design/claude-code-next-design.html`, screenshots in `design/screens/*-today.png`.
+
+## Part 6 measured (2026-12-04, release build, hidden window)
+- 6c syntax worker CPU per key, 200 keys at the end of the 3,021-line perf `main.rs` with rust-analyzer: 1.8 ms (keys 30 ms apart), 2.3 ms (150 ms apart); `.txt` file: ~0.2 ms. Was 6.5 ms on 2026-10-10. Decision: no change (a pause-before-parse wouldn't help at normal typing speed).
+- 6d startup to first finished frame, median of 9: Welcome 86 ms, 3,000-line Rust file 93 ms. Process start to run() 23-25 ms (OS loading the 20 MB exe); COM/DPI/icons/window 15 ms; App::new 1 ms; ShowWindow 11-13 ms; session restore 3 ms (Welcome) / 10 ms (Rust file); first paint 19-25 ms. Temporary marks only (scratchpad `relperf/startup.py`), reverted. No cut made.
+
+## M3: Claude Code permission questions (2026-12-04, branch feat/claude-code-permissions, not committed)
+- Done: card for edits (mini diff; Yes / Allow Edits in This Chat / Open in Diff View / No; Save and Allow when the tab is dirty), commands (Yes / This Command in This Chat / No), other tools (Yes / No); keys Enter/Esc/1-4; diff view header Allow / Don't Allow (`claude_review`); Undo these changes (copies taken on the reader thread at Event::Tool, sent on successful ToolDone). New file `src/windows_app/claude_code_ask.rs`; lib helpers `claude_code::changed_file`, `proposed_text`.
+- Live check passed (hidden, isolated APPDATA, haiku): card -> Open in Diff View -> Allow -> calc.js fixed -> Undo -> restored. Not tried live: command card, Save and Allow, No.
+- Tests, fmt, clippy pass. CHANGELOG [Unreleased] and USER_GUIDE updated.
+- Next: commit/PR when asked; then part 5 (images) on its own branch.

@@ -402,6 +402,66 @@ fn control_line(request_id: &str, subtype: &str) -> String {
     .to_string()
 }
 
+/// The tools that change a file, and the input key naming it.
+pub fn changed_file(tool: &str, input: &Value) -> Option<PathBuf> {
+    let key = match tool {
+        "Edit" | "MultiEdit" | "Write" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        _ => return None,
+    };
+    input
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The file's text after an Edit, MultiEdit or Write would run on
+/// `current` (None: the file doesn't exist yet). Line endings are compared
+/// as LF. Err says why the change doesn't fit, as Claude Code would.
+pub fn proposed_text(tool: &str, input: &Value, current: Option<&str>) -> Result<String, String> {
+    let lf = |text: &str| text.replace("\r\n", "\n");
+    let field = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(lf);
+    match tool {
+        "Write" => field(input, "content").ok_or_else(|| "no content".to_string()),
+        "Edit" | "MultiEdit" => {
+            let mut text = lf(current.ok_or_else(|| "the file doesn't exist".to_string())?);
+            let edits: Vec<&Value> = if tool == "Edit" {
+                vec![input]
+            } else {
+                input
+                    .get("edits")
+                    .and_then(Value::as_array)
+                    .map(|edits| edits.iter().collect())
+                    .unwrap_or_default()
+            };
+            if edits.is_empty() {
+                return Err("no edits".into());
+            }
+            for edit in edits {
+                let old = field(edit, "old_string").unwrap_or_default();
+                let new = field(edit, "new_string").unwrap_or_default();
+                let all = edit.get("replace_all").and_then(Value::as_bool) == Some(true);
+                if old.is_empty() {
+                    if text.is_empty() {
+                        text = new;
+                        continue;
+                    }
+                    return Err("the text to replace is empty".into());
+                }
+                match text.matches(old.as_str()).count() {
+                    0 => return Err("the text to replace isn't in the file".into()),
+                    1 => text = text.replacen(old.as_str(), &new, 1),
+                    _ if all => text = text.replace(old.as_str(), &new),
+                    _ => return Err("the text to replace is in the file more than once".into()),
+                }
+            }
+            Ok(text)
+        }
+        _ => Err(format!("{tool} doesn't change text")),
+    }
+}
+
 /// The arguments the program runs with.
 fn arguments(options: &Options) -> Vec<String> {
     let model = options.model.as_str();
@@ -812,5 +872,47 @@ mod tests {
         assert!(is_endpoint("claude-code"));
         assert!(is_endpoint(" Claude-Code "));
         assert!(!is_endpoint("https://api.anthropic.com"));
+    }
+
+    #[test]
+    fn proposed_text_follows_edit_multiedit_and_write() {
+        let edit = json!({"file_path": "C:/a.js", "old_string": "a - b", "new_string": "a + b"});
+        assert_eq!(
+            proposed_text("Edit", &edit, Some("x\r\nreturn a - b;\r\n")).unwrap(),
+            "x\nreturn a + b;\n"
+        );
+        let twice = Some("a - b; a - b");
+        assert!(proposed_text("Edit", &edit, twice).is_err());
+        let all = json!({"old_string": "a - b", "new_string": "c", "replace_all": true});
+        assert_eq!(proposed_text("Edit", &all, twice).unwrap(), "c; c");
+        assert!(proposed_text("Edit", &edit, Some("nothing")).is_err());
+        assert!(proposed_text("Edit", &edit, None).is_err());
+        let multi = json!({"edits": [
+            {"old_string": "one", "new_string": "1"},
+            {"old_string": "two", "new_string": "2"}
+        ]});
+        assert_eq!(
+            proposed_text("MultiEdit", &multi, Some("one two")).unwrap(),
+            "1 2"
+        );
+        let write = json!({"file_path": "C:/n.md", "content": "new\r\n"});
+        assert_eq!(proposed_text("Write", &write, None).unwrap(), "new\n");
+        assert!(proposed_text("Bash", &json!({}), None).is_err());
+    }
+
+    #[test]
+    fn changed_file_names_the_file_a_tool_writes() {
+        let input = json!({"file_path": "C:/a.js", "notebook_path": "C:/b.ipynb"});
+        assert_eq!(changed_file("Edit", &input), Some(PathBuf::from("C:/a.js")));
+        assert_eq!(
+            changed_file("Write", &input),
+            Some(PathBuf::from("C:/a.js"))
+        );
+        assert_eq!(
+            changed_file("NotebookEdit", &input),
+            Some(PathBuf::from("C:/b.ipynb"))
+        );
+        assert_eq!(changed_file("Read", &input), None);
+        assert_eq!(changed_file("Edit", &json!({})), None);
     }
 }
