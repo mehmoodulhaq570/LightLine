@@ -324,10 +324,16 @@ impl App {
         }
     }
 
-    /// Picks an effort ("" for Claude Code's own): used from the next
-    /// question, which restarts the program with `--resume`.
+    /// Picks an effort ("" for the provider's own choice). Claude Code uses
+    /// it from the next question, which restarts the program with
+    /// `--resume`; Claude's API from the next answer.
     pub(super) fn ai_set_claude_effort(&mut self, effort: &str) {
-        self.settings.claude_code_effort = effort.to_string();
+        if self.claude_code_on() {
+            self.settings.claude_code_effort = effort.to_string();
+        } else {
+            self.settings.ai_effort = effort.to_string();
+            lightline::ai::set_chat_effort(effort);
+        }
         let _ = self.settings.save();
     }
 

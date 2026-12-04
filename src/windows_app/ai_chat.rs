@@ -362,9 +362,7 @@ pub(super) struct AiHits {
     pub(super) permission: Vec<(RECT, super::ai_project::Permission)>,
     /// The ✕ on the chip for the selection or the open file.
     pub(super) context_close: Option<RECT>,
-    /// The @ button under the message box.
-    pub(super) at_button: Option<RECT>,
-    /// Claude Code's controls (claude_code_input.rs): +, the mode, the
+    /// The question box's controls (claude_code_input.rs): +, the mode, the
     /// effort, the microphone, the open menu and its rows.
     pub(super) claude_plus: Option<RECT>,
     pub(super) claude_mode: Option<RECT>,
@@ -372,6 +370,10 @@ pub(super) struct AiHits {
     pub(super) claude_mic: Option<RECT>,
     pub(super) claude_menu: Option<RECT>,
     pub(super) claude_rows: Vec<(RECT, super::claude_code_input::ClaudeItem)>,
+    /// The menu list's scrollbar (when it scrolls) and how far it can go.
+    pub(super) claude_track: Option<RECT>,
+    pub(super) claude_thumb: Option<RECT>,
+    pub(super) claude_scroll_max: i32,
     /// The empty panel's actions.
     pub(super) suggestions: Vec<(RECT, AiTask)>,
     /// The header's clock (earlier chats), the list's card, its rows (by
@@ -489,6 +491,12 @@ pub(super) struct AiChat {
     pub(super) claude_menu_row: usize,
     /// The model menu shows the older models.
     pub(super) claude_older: bool,
+    /// How far the menu's list is scrolled, in pixels; painting clamps it
+    /// and, when `claude_reveal` is set, scrolls the chosen row into view.
+    pub(super) claude_scroll: Cell<i32>,
+    pub(super) claude_reveal: Cell<bool>,
+    /// The list's scrollbar is held: where in the thumb it was taken.
+    pub(super) claude_thumb_grab: Option<i32>,
     pub(super) fonts: SnippetFonts,
     pub(super) hits: RefCell<AiHits>,
     /// How long the panel's last paint took and when it ended: a long
@@ -550,6 +558,9 @@ impl AiChat {
             claude_menu: None,
             claude_menu_row: 0,
             claude_older: false,
+            claude_scroll: Cell::new(0),
+            claude_reveal: Cell::new(false),
+            claude_thumb_grab: None,
             fonts: SnippetFonts::default(),
             hits: RefCell::default(),
             paint_cost: Cell::new((Duration::ZERO, None)),
@@ -1800,9 +1811,6 @@ impl App {
             let selection = self.ai_selection_label().is_some();
             self.ai.context_skipped = Some((self.doc().path.clone(), selection));
             self.focus_ai_input();
-        } else if hits.at_button.as_ref().is_some_and(inside) {
-            self.focus_ai_input();
-            self.ai_insert("@");
         } else if let Some((_, task)) = hits.suggestions.iter().find(|(rect, _)| inside(rect)) {
             self.ai_run_task(hwnd, *task);
             self.focus_ai_input();
@@ -1860,6 +1868,9 @@ impl App {
 
     /// The mouse wheel over the conversation.
     pub(super) fn ai_scroll(&mut self, hwnd: HWND, delta: i32) {
+        if self.claude_menu_scroll(hwnd, delta) {
+            return;
+        }
         if self.ai.model_menu_open {
             let models = model_menu_models(
                 &self.ai.models,

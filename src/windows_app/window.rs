@@ -603,6 +603,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             app.ai.selecting = false;
             app.ai.picking = false;
+            app.ai.claude_thumb_grab = None;
             app.terminal_resizing = false;
             // Selection itself (anchor/end) stays put so it's still visible
             // and copyable with Ctrl+Shift+C after releasing the mouse.
@@ -629,6 +630,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.ai_dragging = false;
             app.ai.selecting = false;
             app.ai.picking = false;
+            app.ai.claude_thumb_grab = None;
             app.terminal_resizing = false;
             app.terminal_selecting = false;
             app.problem_scrollbar_grab = None;

@@ -135,6 +135,9 @@ pub(super) enum DebugGlyph {
     Insert,
     // Earlier chats: a clock with an arrow going back.
     History,
+    // The AI model menu: Claude models' mark, and Turn off AI Assistant.
+    Burst,
+    Power,
 }
 
 impl DebugGlyph {
@@ -270,6 +273,49 @@ impl DebugGlyph {
             DebugGlyph::Copy => format!(
                 r#"<rect {ui} x="8.5" y="8.5" width="12" height="12" rx="2"/><path {ui} d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>"#
             ),
+            // Twelve rays of uneven length around the centre: Claude's mark.
+            // Each ray is a filled wedge, wide at the centre and narrow at
+            // the tip; lengths and angles vary a little so it looks drawn.
+            DebugGlyph::Burst => {
+                const LENGTH: [f32; 12] = [
+                    10.4, 8.6, 10.0, 9.0, 10.6, 8.4, 10.2, 8.8, 10.5, 8.5, 9.8, 9.2,
+                ];
+                const TWIST: [f32; 12] = [
+                    0.0, 0.06, -0.04, 0.05, -0.03, 0.07, 0.02, -0.06, 0.04, -0.02, 0.06, -0.05,
+                ];
+                let at = |angle: f32, radius: f32| {
+                    let (sin, cos) = angle.sin_cos();
+                    (12.0 + radius * cos, 12.0 + radius * sin)
+                };
+                let mut d = String::new();
+                for ray in 0..12 {
+                    let angle = -std::f32::consts::FRAC_PI_2
+                        + ray as f32 * std::f32::consts::PI / 6.0
+                        + TWIST[ray];
+                    // Across the ray, for its width.
+                    let (sin, cos) = (angle + std::f32::consts::FRAC_PI_2).sin_cos();
+                    let (bx, by) = at(angle, 1.6);
+                    let (tx, ty) = at(angle, LENGTH[ray]);
+                    d.push_str(&format!(
+                        "M{:.2} {:.2}L{:.2} {:.2}L{:.2} {:.2}L{:.2} {:.2}Z",
+                        bx + 0.9 * cos,
+                        by + 0.9 * sin,
+                        tx + 0.45 * cos,
+                        ty + 0.45 * sin,
+                        tx - 0.45 * cos,
+                        ty - 0.45 * sin,
+                        bx - 0.9 * cos,
+                        by - 0.9 * sin,
+                    ));
+                }
+                format!(
+                    r#"<path fill="{color}" stroke="{color}" stroke-width="0.5" stroke-linejoin="round" d="{d}"/><circle fill="{color}" cx="12" cy="12" r="1.7"/>"#
+                )
+            }
+            // A ring open at the top with a line through the gap.
+            DebugGlyph::Power => {
+                format!(r#"<path {ui} d="M7.8 6.8a7 7 0 1 0 8.4 0"/><path {ui} d="M12 3.8v7.4"/>"#)
+            }
             DebugGlyph::History => format!(
                 r#"<path {ui} d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path {ui} d="M4.3 4v4.3h4.3"/><path {ui} d="M12 8v4.3l3 1.9"/>"#
             ),
@@ -867,6 +913,8 @@ mod icon_tests {
             DebugGlyph::Copy,
             DebugGlyph::Insert,
             DebugGlyph::History,
+            DebugGlyph::Burst,
+            DebugGlyph::Power,
         ];
         for glyph in glyphs {
             let svg = glyph.svg("#aac8fa");

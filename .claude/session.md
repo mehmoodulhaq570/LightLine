@@ -1,6 +1,6 @@
 # LightLine session handoff
 
-Updated: 2026-12-02 (Asia/Karachi). The sections are in date order. **Start with "Next work (2026-12-01)": it has the planned next steps. The rough-edges pass is finished (passes 1–5, #127–#132).**
+Updated: 2026-12-03 (Asia/Karachi). **Newest: "Question box for every provider" at the end; start with its "Start here next session".** The sections are in date order. The rough-edges pass is finished (passes 1–5, #127–#132).
 Workspace: `D:\Projects\CustomIDE`
 
 ## Completed work
@@ -905,3 +905,21 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
   10. Thinking progress from `thinking_tokens` events instead of only a timer.
 - Input controls design (draft, waiting for approval): `design/claude-code-input-design.html` (uses `design/claude-code-panel.css`): + menu (files, image, problems, git diff, web search/fetch toggles), edit modes (manual/acceptEdits/plan/auto, bypass hidden behind a setting), model menu with Default + display names + effort (--effort low..max), / command menu from initialize `commands`, voice typing via Windows voice typing.
 - Input controls BUILT (2026-12-03): `windows_app/claude_code_input.rs` (+ menu, mode chip + Shift+Tab, effort/model menu with Default + names + Older, / list from initialize `commands` (built-in fallback), mic = SendInput Win+H). Settings claudeCodeMode/Effort/Web/AllowSkipQuestions. `claude_code::Options` (model "default" omits --model), `Session::set_mode` (set_permission_mode). Live tests 5/5. Not done: Ctrl+V image paste (images go as "Look at the image <path>"), voice typing unverified with a mic, separate Fetch-pages toggle (one web switch).
+
+## Question box for every provider (2026-12-03, branch `feat/ai-input-for-all`, not committed)
+
+- `claude_code_input.rs` controls now show for every provider. Non-Claude-Code: + menu without Image/Web; "Uncommitted changes" runs `git diff HEAD` on a worker (`WorkerMessage::AiChanges`) and attaches `%TEMP%\lightline-ai\uncommitted-changes.diff`; mode chip = `aiProjectAccess` (Ask first / Reads project / Chat only, Shift+Tab); effort chip only when `ai::takes_effort` (Claude API, current models), new setting `aiEffort` pushed via `ai::set_chat_effort` (xhigh -> high on Opus/Sonnet 4.6); model chip opens the old searchable model menu; `/` = LIGHTLINE_COMMANDS (clear, explain, fix, tests, comments, review). Old @ button removed.
+- Fix: closing a Markdown preview tab beside its file (`close_tab`) now closes the split like the preview button (`preview_pane_beside_source`).
+- Tested: fmt, clippy, cargo test (378/195), hidden live run (scratchpad `drive.py`, SCENARIO=ai|md) with screenshots.
+- Claude Code's model menu now ends with **Change provider…** (`ClaudeItem::Provider` -> `show_ai_provider`); before, it had no way to switch provider. Checked live (SCENARIO=cc, click at 1245,831).
+- Docs done: CHANGELOG (Added bullet + Fixed preview bullet), USER_GUIDE (row for every provider, `aiEffort`, Change provider), README AI line.
+- Gates pass: fmt, clippy, cargo test (378/195).
+- 2026-12-04: the menu's Change provider row restyled as a footer (`paint_provider_row`): divider, orange sparkle + "Claude Code", "Change provider ›" in sky on the right. Checked live (SCENARIO=cc, model chip at 1258,831).
+- 2026-12-04: API model menu: Claude models use new `DebugGlyph::Burst` (orange #FF7043, matches Material Icon Theme; filled tapered rays, own artwork) in `paint_ai_model_icon`; footer actions use SVG glyphs (Refresh, Gear, new `Power`) in a fixed column, text vertically centred. Checked live (SCENARIO=aimenu, chip at 1225,831). CHANGELOG "Tidier AI Model Menu" extended.
+- 2026-12-04: Claude Code menus scroll (`paint_claude_menu`): list part capped at `MENU_LIST_MAX` (290 px), Model menu keeps Effort + provider fixed below; `AiChat::claude_scroll`/`claude_reveal` (Cells), `claude_thumb_grab`; hits `claude_track`/`claude_thumb`/`claude_scroll_max`; wheel via `claude_menu_scroll` (from `ai_scroll`), drag via `claude_thumb_drag` (input.rs mouse move), released in window.rs LBUTTONUP/CAPTURECHANGED. Checked live in a 480 px window (driver env H, SCROLL, DELTA); a long real model list wasn't tried (test profile only has the 3 fallback models).
+
+### Start here next session
+1. Maintainer to try `cargo build --release`; then commit on `feat/ai-input-for-all` and open a PR (only when asked).
+2. Not tried live: + -> Uncommitted changes and `/review` (need a repo with a commit), Ollama (not installed here), clicking Change provider in the Claude Code menu.
+3. Later, separate change: images (paste/attach) for the API providers.
+4. Earlier list still open: Claude Code M2 (panel restyle: tool lines, inline diffs, task list), M3 (permission questions, edits via diff), M4 (resume after restart, queued messages, cost line); see "Suggestions for Claude Code" above.

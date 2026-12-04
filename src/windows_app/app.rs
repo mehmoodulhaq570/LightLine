@@ -83,6 +83,9 @@ pub(super) enum WorkerMessage {
     // A live gutter recompute: (request generation, file, marks).
     GutterComputed(u64, PathBuf, GutterDiff),
     GitWrite(GitAction, Result<(), String>),
+    // The uncommitted changes written to a file for the AI Assistant, and
+    // whether to ask for a review of them (claude_code_input.rs).
+    AiChanges(Result<PathBuf, String>, bool),
     // Explorer "Add File...": the workspace generation at request time, the
     // folder, the new file and the copy's outcome.
     FileAdded(u64, PathBuf, PathBuf, Result<(), String>),
@@ -1729,6 +1732,7 @@ impl App {
         let settings = lightline::settings::Settings::load();
         lightline::syntax::set_parse_limit_kb(settings.parse_limit_kb);
         lightline::local_history::set_enabled(settings.local_history);
+        lightline::ai::set_chat_effort(&settings.ai_effort);
         lightline::extensions::language_servers::set_overrides(settings.language_servers.clone());
         let font = Self::font_for_dpi(dpi, zoom, &settings);
         let line_height = Self::measured_line_height(font, dpi, zoom);
@@ -2984,6 +2988,13 @@ impl App {
     }
 
     pub(super) fn close_tab(&mut self, hwnd: HWND, index: usize) {
+        // A Markdown preview beside its file closes like the preview button
+        // does: the split goes too, instead of showing the file twice.
+        if self.preview_pane_beside_source(index) {
+            self.close_markdown_preview(hwnd, index);
+            self.save_session();
+            return;
+        }
         // Shown first so a save prompt names the right file. A tab whose file
         // was never read has nothing to save, and isn't read just to close.
         if !self.tabs.get(index).is_some_and(|tab| tab.unloaded) {
