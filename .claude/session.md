@@ -936,8 +936,24 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - 6c syntax worker CPU per key, 200 keys at the end of the 3,021-line perf `main.rs` with rust-analyzer: 1.8 ms (keys 30 ms apart), 2.3 ms (150 ms apart); `.txt` file: ~0.2 ms. Was 6.5 ms on 2026-10-10. Decision: no change (a pause-before-parse wouldn't help at normal typing speed).
 - 6d startup to first finished frame, median of 9: Welcome 86 ms, 3,000-line Rust file 93 ms. Process start to run() 23-25 ms (OS loading the 20 MB exe); COM/DPI/icons/window 15 ms; App::new 1 ms; ShowWindow 11-13 ms; session restore 3 ms (Welcome) / 10 ms (Rust file); first paint 19-25 ms. Temporary marks only (scratchpad `relperf/startup.py`), reverted. No cut made.
 
-## M3: Claude Code permission questions (2026-12-04, branch feat/claude-code-permissions, not committed)
+## M3: Claude Code permission questions (2026-12-04, merged as #141)
 - Done: card for edits (mini diff; Yes / Allow Edits in This Chat / Open in Diff View / No; Save and Allow when the tab is dirty), commands (Yes / This Command in This Chat / No), other tools (Yes / No); keys Enter/Esc/1-4; diff view header Allow / Don't Allow (`claude_review`); Undo these changes (copies taken on the reader thread at Event::Tool, sent on successful ToolDone). New file `src/windows_app/claude_code_ask.rs`; lib helpers `claude_code::changed_file`, `proposed_text`.
-- Live check passed (hidden, isolated APPDATA, haiku): card -> Open in Diff View -> Allow -> calc.js fixed -> Undo -> restored. Not tried live: command card, Save and Allow, No.
+- Live check passed (hidden, isolated APPDATA, haiku): card -> Open in Diff View -> Allow -> calc.js fixed -> Undo -> restored. On main after merge: command card + Esc (No) -> not run, Claude asked what to do; Save and Allow -> saved, then a second card (see Next, item 2). Read-only commands such as `git status` never ask: Claude Code allows them itself.
 - Tests, fmt, clippy pass. CHANGELOG [Unreleased] and USER_GUIDE updated.
-- Next: commit/PR when asked; then part 5 (images) on its own branch.
+
+## Next: start here (2026-12-04)
+1. **Images for Ollama, Claude's API and OpenAI (part 5)**: approved, not started. Own branch and PR.
+   - **+ -> Image or screenshot...** for every provider; Ctrl+V of a clipboard image saved as PNG in `%TEMP%\lightline-ai\` (tiny-skia).
+   - `Message` gets image parts: OpenAI `image_url` data URIs; Anthropic `image` base64 blocks; both the plain chat and `chat_with_tools`.
+   - Ollama: check vision through `/api/show` capabilities; say so if the model can't read images.
+   - Limits 4 images, 5 MB each. Thumbnail chips. Kept for follow-ups in the same chat; saved chats store only the file name.
+2. ~~Save and Allow fix~~: done 2026-12-07 on branch `fix/claude-save-and-allow` (not committed), see below.
+3. **Not approved yet**:
+   - M2: AI panel restyle (step lines, inline diffs, task list).
+   - M4: resume a chat after LightLine restarts, queue the next question while Claude Code works, cost line under each answer.
+4. **Release v0.15.0**: [Unreleased] holds the permission questions and Undo these changes. Suggested: after images (and item 2).
+
+## Save and Allow fix (2026-12-07, branch `fix/claude-save-and-allow`, not committed)
+- Was: two questions and "Can't show the change". Now, when the edit fits the tab's text: the card diffs the tab text; Save and Allow saves the tab, copies the file for Undo these changes, makes the edit in the tab (`apply_edits_to_tab`, one Ctrl+Z, smallest span via `changed_span`), saves again, and denies Claude Code's own edit with `MADE_HERE` (step line shows it done). When the edit only fits the saved file (unsaved edits in that part): the card diffs the saved file, button **Save and Ask Again**, deny with `READ_AGAIN`; Claude re-reads and asks once more (step line "Saved your edits to X first: Claude Code reads it again").
+- Live (hidden, isolated APPDATA, haiku, scratchpad `live.py` SCENARIO=dirty PRETYPE/PREKEYS): case 1 one card, right diff, file has both edits, tab clean, Undo puts back the user's saved edit; case 2 second card shows the diff with the user's edit, allowed -> `return a + b /*m*/;`.
+- fmt, clippy, tests pass (new: changed_span, step lines). CHANGELOG (Unreleased bullet updated, feature not released yet) and USER_GUIDE updated.
