@@ -23,6 +23,16 @@ const CARD_LINES: usize = 8;
 
 const SAID_NO: &str = "The user said no to this. Don't try it another way: stop and ask \
                        them what they want instead.";
+/// Claude Code is told this when LightLine made its edit in a tab with
+/// unsaved edits; the step line shows it as done, not failed.
+pub(super) const MADE_HERE: &str = "LightLine made this change itself and saved the file, \
+                                    because the user had unsaved edits in it (saved first). \
+                                    The file now has your change: don't make it again. Read \
+                                    the file before you change it again.";
+pub(super) const READ_AGAIN: &str = "Nothing was changed yet. The user had unsaved edits to this file in \
+                          the part you want to change; LightLine saved them, so the file \
+                          differs from what you read. Read it again and make your change on \
+                          its new text.";
 
 /// A file as it was before Claude Code changed it.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,16 +65,19 @@ pub(super) struct ClaudeChange {
 /// What Claude Code asks about.
 #[derive(Clone, Debug)]
 pub(super) enum AskKind {
-    /// An edit: the file, its text now and after (None when the change
-    /// doesn't fit the file as it is), and the open tab with unsaved
-    /// edits, if any.
+    /// An edit: the file, its text now and after (Err when the change
+    /// doesn't fit the file as it is), and whether a tab has unsaved edits
+    /// to it. With those, the change is shown on the tab's text when it
+    /// fits there (`fits_tab`; LightLine then makes it in the tab), else on
+    /// the saved file's.
     Change {
         path: PathBuf,
         name: String,
         before: String,
         after: Result<String, String>,
         exists: bool,
-        unsaved_tab: Option<usize>,
+        unsaved: bool,
+        fits_tab: bool,
     },
     Command(String),
     Other(String),
@@ -152,6 +165,33 @@ fn cap(mut lines: Vec<(CodeMark, String)>) -> Vec<(CodeMark, String)> {
     lines
 }
 
+/// The part of `before` that `after` replaces, as byte offsets on char
+/// boundaries: (start, end in `before`, end in `after`).
+fn changed_span(before: &str, after: &str) -> (usize, usize, usize) {
+    let mut start = before
+        .bytes()
+        .zip(after.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !before.is_char_boundary(start) {
+        start -= 1;
+    }
+    let room = before.len().min(after.len()) - start;
+    let mut tail = before
+        .bytes()
+        .rev()
+        .zip(after.bytes().rev())
+        .take(room)
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !before.is_char_boundary(before.len() - tail)
+        || !after.is_char_boundary(after.len() - tail)
+    {
+        tail -= 1;
+    }
+    (start, before.len() - tail, after.len() - tail)
+}
+
 /// A tool's input in a line, for tools the card has no own words for.
 fn summary(input: &Value) -> String {
     let text = match input {
@@ -215,13 +255,29 @@ impl App {
             return;
         }
         let kind = if let Some(path) = edit {
+            let unsaved = self.unsaved_tab(&path).is_some();
             let current = self.current_text(&path);
-            let after = claude_code::proposed_text(&tool, &input, current.as_deref());
+            let exists = current.is_some();
+            let mut before = current;
+            let mut after = claude_code::proposed_text(&tool, &input, before.as_deref());
+            let fits_tab = after.is_ok();
+            if unsaved && !fits_tab {
+                // Claude Code read the saved file: show its change there.
+                let saved = std::fs::read_to_string(&path)
+                    .ok()
+                    .map(|text| text.replace("\r\n", "\n"));
+                let on_disk = claude_code::proposed_text(&tool, &input, saved.as_deref());
+                if on_disk.is_ok() {
+                    before = saved;
+                    after = on_disk;
+                }
+            }
             AskKind::Change {
                 name: self.ai_file_name(&path),
-                unsaved_tab: self.unsaved_tab(&path),
-                exists: current.is_some(),
-                before: current.unwrap_or_default(),
+                unsaved,
+                fits_tab,
+                exists,
+                before: before.unwrap_or_default(),
                 after,
                 path,
             }
@@ -269,7 +325,8 @@ impl App {
                 before,
                 after,
                 exists,
-                unsaved_tab,
+                unsaved,
+                fits_tab,
                 ..
             } => {
                 let title = match (ask.tool.as_str(), exists) {
@@ -277,10 +334,16 @@ impl App {
                     ("Write", true) => format!("Replace {name}?"),
                     _ => format!("Change {name}?"),
                 };
-                let text = if unsaved_tab.is_some() {
+                let text = if *unsaved && *fits_tab {
                     format!(
-                        "{name} has unsaved changes. Claude Code changes the saved file, so \
-                         LightLine saves yours first."
+                        "{name} has unsaved changes. LightLine saves them, then makes this \
+                         change in the tab and saves it."
+                    )
+                } else if *unsaved {
+                    format!(
+                        "{name} has unsaved changes in the part Claude Code wants to change. \
+                         LightLine saves them, then Claude Code reads the file again and asks \
+                         once more."
                     )
                 } else {
                     "Claude Code changes the file on disk; an open tab shows it at once. Undo \
@@ -291,10 +354,10 @@ impl App {
                     Ok(after) => diff_lines(before, after),
                     Err(why) => vec![(CodeMark::More, format!("Can't show the change: {why}"))],
                 };
-                let yes = if unsaved_tab.is_some() {
-                    "Save and Allow"
-                } else {
-                    "Yes"
+                let yes = match (unsaved, fits_tab) {
+                    (false, _) => "Yes",
+                    (true, true) => "Save and Allow",
+                    (true, false) => "Save and Ask Again",
                 };
                 let mut buttons = vec![
                     (yes, claude(ClaudeChoice::Yes), true),
@@ -377,27 +440,17 @@ impl App {
             self.close_diff();
         }
         let allow = choice != ClaudeChoice::No;
+        if choice == ClaudeChoice::AcceptEdits {
+            self.ai.claude_accept_chat = true;
+        }
         if allow
-            && let AskKind::Change {
-                unsaved_tab: Some(index),
-                ref path,
-                ..
-            } = ask.kind
-            && let Some(tab) = self.tabs.get(index)
-            && tab
-                .document
-                .path
-                .as_deref()
-                .is_some_and(|open| Self::same_path(open, path))
-            && tab.document.is_dirty()
-            && let Err(error) = self.save_tab_quietly(index)
+            && let AskKind::Change { ref path, .. } = ask.kind
+            && let Some(index) = self.unsaved_tab(path)
         {
-            // Not saved: say no rather than lose either version.
+            // Claude Code read the saved file, so saving the tab would make
+            // its edit fail: the change is made here, or it reads again.
+            let message = self.claude_save_and_apply(index, path, &ask);
             if let Some(run) = &self.ai.claude {
-                let message = format!(
-                    "The user's unsaved edits to this file couldn't be saved ({error}), so \
-                     the change was refused. Tell the user."
-                );
                 let _ = run
                     .session
                     .answer(&ask.request_id, false, &ask.input, &message);
@@ -405,16 +458,11 @@ impl App {
             self.claude_card_closed(hwnd);
             return;
         }
-        match choice {
-            ClaudeChoice::AcceptEdits => self.ai.claude_accept_chat = true,
-            ClaudeChoice::CommandInChat => {
-                if let AskKind::Command(command) = &ask.kind
-                    && !self.ai.claude_allowed.contains(command)
-                {
-                    self.ai.claude_allowed.push(command.clone());
-                }
-            }
-            _ => {}
+        if choice == ClaudeChoice::CommandInChat
+            && let AskKind::Command(command) = &ask.kind
+            && !self.ai.claude_allowed.contains(command)
+        {
+            self.ai.claude_allowed.push(command.clone());
         }
         if let Some(run) = &self.ai.claude {
             let _ = run
@@ -425,6 +473,45 @@ impl App {
             self.focus_ai_input();
         }
         self.claude_card_closed(hwnd);
+    }
+
+    /// Save and Allow for a file with unsaved edits in tab `index`: saves
+    /// them, then, when Claude Code's change fits the tab's text, makes it
+    /// there (one Ctrl+Z) and saves again. Returns what Claude Code is told:
+    /// its own edit is refused either way, since the file is no longer what
+    /// it read.
+    fn claude_save_and_apply(&mut self, index: usize, path: &Path, ask: &ClaudeAsk) -> String {
+        let text = self.tabs[index].document.text();
+        let after = claude_code::proposed_text(&ask.tool, &ask.input, Some(&text));
+        if let Err(error) = self.save_tab_quietly(index) {
+            // Not saved: say no rather than lose either version.
+            return format!(
+                "The user's unsaved edits to this file couldn't be saved ({error}), so the \
+                 change was refused. Tell the user."
+            );
+        }
+        let Ok(after) = after else {
+            return READ_AGAIN.into();
+        };
+        self.claude_changed(path.to_path_buf(), Before::of(path));
+        let (start, old_end, new_end) = changed_span(&text, &after);
+        if old_end > start || new_end > start {
+            let document = &self.tabs[index].document;
+            let edit = (
+                document.pos_at(start),
+                document.pos_at(old_end),
+                after[start..new_end].to_string(),
+            );
+            self.apply_edits_to_tab(index, vec![edit]);
+            if let Err(error) = self.save_tab_quietly(index) {
+                return format!(
+                    "LightLine made your change in the user's open tab but couldn't save it \
+                     ({error}). Don't make it again; tell the user to save the file."
+                );
+            }
+        }
+        self.refresh(self.hwnd);
+        MADE_HERE.into()
     }
 
     // The card is answered: the answer goes on.
@@ -651,6 +738,18 @@ mod tests {
         let lines = diff_lines(&before, "");
         assert_eq!(lines.len(), CARD_LINES);
         assert_eq!(lines.last().unwrap().0, CodeMark::More);
+    }
+
+    #[test]
+    fn changed_span_is_the_smallest_replacement() {
+        assert_eq!(changed_span("abc", "aXc"), (1, 2, 2));
+        assert_eq!(changed_span("abc", "abc"), (3, 3, 3));
+        assert_eq!(changed_span("ab", "abab"), (2, 2, 4));
+        assert_eq!(changed_span("x\ny\n", "x\n"), (2, 4, 2));
+        // é and è share their first byte: the span starts at the char.
+        assert_eq!(changed_span("aé", "aè"), (1, 3, 3));
+        // Same last byte, different chars: the span ends after them.
+        assert_eq!(changed_span("\u{e9}", "\u{1e9}"), (0, 2, 2));
     }
 
     #[test]

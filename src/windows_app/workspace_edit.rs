@@ -15,7 +15,7 @@ pub(super) struct Applied {
 }
 
 /// Edits as positions in a document, last first.
-type Resolved = Vec<(Pos, Pos, String)>;
+pub(super) type Resolved = Vec<(Pos, Pos, String)>;
 
 /// One file's changes: a language server's edits, or Replace All's.
 pub(super) enum Edits {
@@ -183,7 +183,7 @@ impl App {
 
     // Applies resolved edits (last first) to tab `index` as one undo step,
     // keeping each view's caret and selection on their code.
-    fn apply_edits_to_tab(&mut self, index: usize, resolved: Resolved) {
+    pub(super) fn apply_edits_to_tab(&mut self, index: usize, resolved: Resolved) {
         let active = self.active;
         // replace_range edits the active tab.
         self.active = index;

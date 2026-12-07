@@ -123,8 +123,16 @@ fn describe(name: &str, input: &Value, folder: &Path) -> (StepKind, String, Stri
 
 /// The step once the tool is done.
 fn finished_step(name: &str, input: &Value, folder: &Path, output: &str, error: bool) -> AiStep {
+    use super::claude_code_ask::{MADE_HERE, READ_AGAIN};
     let (kind, _, mut summary) = describe(name, input, folder);
-    if error {
+    // Save and Allow: LightLine made the edit, or saved the tab first so
+    // Claude Code reads the file again; its own edit was refused.
+    let read_again = error && output.contains(READ_AGAIN);
+    let error = error && !output.contains(MADE_HERE) && !read_again;
+    if read_again {
+        let path = summary.trim_start_matches("Changed ");
+        summary = format!("Saved your edits to {path} first: Claude Code reads it again");
+    } else if error {
         let reason = output.lines().next().unwrap_or_default().trim();
         summary = if reason.is_empty() {
             format!("{summary} (failed)")
@@ -604,6 +612,17 @@ mod tests {
         assert!(failed.error);
         assert_eq!(failed.summary, "Ran cargo test: error: no Cargo.toml");
         assert_eq!(failed.opened, None);
+        // An edit LightLine made itself (Save and Allow) is done, not failed.
+        let edit = json!({"file_path": "C:\\p\\src\\a.rs", "old_string": "a", "new_string": "b"});
+        let output = super::super::claude_code_ask::MADE_HERE;
+        assert!(!finished_step("Edit", &edit, folder, output, true).error);
+        let output = super::super::claude_code_ask::READ_AGAIN;
+        let step = finished_step("Edit", &edit, folder, output, true);
+        assert!(!step.error);
+        assert_eq!(
+            step.summary,
+            "Saved your edits to C:\\p\\src\\a.rs first: Claude Code reads it again"
+        );
     }
 
     #[test]
