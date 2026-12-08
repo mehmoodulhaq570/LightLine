@@ -146,9 +146,9 @@ pub fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     for (y, out) in pixmap.data_mut().chunks_exact_mut(width * 4).enumerate() {
         let source = if bottom_up { rows - 1 - y } else { y };
         let row = &pixels[source * stride..];
-        for (x, pixel) in out.chunks_exact_mut(4).enumerate() {
+        for (x, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let at = x * step;
-            pixel.copy_from_slice(&[row[at + 2], row[at + 1], row[at], 255]);
+            *pixel = [row[at + 2], row[at + 1], row[at], 255];
         }
     }
     pixmap.encode_png().ok()
