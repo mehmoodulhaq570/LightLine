@@ -502,6 +502,8 @@ impl App {
                 path: attached.path.clone(),
                 label: if attached.secret {
                     format!("{} \u{00b7} looks like secrets", attached.name)
+                } else if attached.image {
+                    format!("{} \u{00b7} picture", attached.name)
                 } else {
                     attached.name.clone()
                 },

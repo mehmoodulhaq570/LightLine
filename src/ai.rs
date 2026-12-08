@@ -17,6 +17,7 @@
 
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
@@ -52,10 +53,75 @@ impl Role {
     }
 }
 
+/// Limits for the pictures that go with one question.
+pub const MAX_IMAGES: usize = 4;
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+
+/// A picture sent with a question: the file's own bytes (PNG, JPEG, GIF or
+/// WebP), shared so a follow-up doesn't copy them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub media_type: &'static str,
+    pub data: Arc<Vec<u8>>,
+}
+
+impl Image {
+    /// Takes the type from the bytes' start, not the file name. None when
+    /// they aren't a picture the models read.
+    pub fn from_bytes(data: Vec<u8>) -> Option<Self> {
+        let media_type = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "image/png"
+        } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "image/jpeg"
+        } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+            "image/gif"
+        } else if data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+            "image/webp"
+        } else {
+            return None;
+        };
+        Some(Self {
+            media_type,
+            data: Arc::new(data),
+        })
+    }
+
+    // OpenAI's part: the picture inline, as a data URI.
+    fn openai_part(&self) -> Value {
+        let url = format!("data:{};base64,{}", self.media_type, base64(&self.data));
+        json!({"type": "image_url", "image_url": {"url": url}})
+    }
+
+    // Claude's part.
+    fn claude_part(&self) -> Value {
+        json!({"type": "image", "source": {
+            "type": "base64", "media_type": self.media_type, "data": base64(&self.data)}})
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let group = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if index <= chunk.len() {
+                out.push(TABLE[(group >> shift) as usize & 63] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub role: Role,
     pub content: String,
+    pub images: Vec<Image>,
 }
 
 impl Message {
@@ -63,7 +129,13 @@ impl Message {
         Self {
             role,
             content: content.into(),
+            images: Vec::new(),
         }
+    }
+
+    pub fn with_images(mut self, images: Vec<Image>) -> Self {
+        self.images = images;
+        self
     }
 }
 
@@ -443,6 +515,49 @@ pub fn list_models(server: &Server) -> Result<Vec<String>, String> {
     parse_models(&body)
 }
 
+/// Whether `model` can read pictures, when the server says so. Ollama lists
+/// "vision" among a model's capabilities (`/api/show`); Claude reads them;
+/// other servers don't say, so None: the picture is sent and the server
+/// answers with its own error if it can't use it.
+pub fn model_reads_images(server: &Server, model: &str) -> Option<bool> {
+    if server.claude {
+        return Some(true);
+    }
+    let base = server.endpoint.trim().trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base);
+    let request = ureq::post(&format!("{base}/api/show"))
+        .config()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_global(Some(LIST_TIMEOUT))
+        .http_status_as_error(false)
+        .build()
+        .header("Content-Type", "application/json");
+    let mut response = server
+        .authorize(request)
+        .send(json!({"model": model}).to_string())
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(4 * 1024 * 1024)
+        .read_to_string()
+        .ok()?;
+    vision_from_show(&body)
+}
+
+fn vision_from_show(body: &str) -> Option<bool> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let capabilities = value.get("capabilities")?.as_array()?;
+    Some(
+        capabilities
+            .iter()
+            .any(|capability| capability.as_str() == Some("vision")),
+    )
+}
+
 fn parse_models(body: &str) -> Result<Vec<String>, String> {
     let value: Value = serde_json::from_str(body)
         .map_err(|_| "The server's model list isn't valid JSON".to_string())?;
@@ -577,7 +692,14 @@ pub fn pick_model(models: &[String], remote: bool) -> Option<String> {
 fn openai_body(model: &str, messages: &[Message]) -> Value {
     let messages: Vec<Value> = messages
         .iter()
-        .map(|message| json!({"role": message.role.as_str(), "content": message.content}))
+        .map(|message| {
+            if message.images.is_empty() {
+                return json!({"role": message.role.as_str(), "content": message.content});
+            }
+            let mut parts = vec![json!({"type": "text", "text": message.content})];
+            parts.extend(message.images.iter().map(Image::openai_part));
+            json!({"role": message.role.as_str(), "content": parts})
+        })
         .collect();
     json!({"model": model, "messages": messages, "stream": true})
 }
@@ -688,26 +810,45 @@ fn claude_body(model: &str, messages: &[Message], purpose: Purpose) -> Value {
         .filter(|message| message.role == Role::System && !message.content.trim().is_empty())
         .map(|message| message.content.as_str())
         .collect();
-    let mut turns: Vec<(Role, String)> = Vec::new();
+    let mut turns: Vec<(Role, String, Vec<Image>)> = Vec::new();
     for message in messages {
-        if message.role == Role::System || message.content.trim().is_empty() {
+        if message.role == Role::System
+            || (message.content.trim().is_empty() && message.images.is_empty())
+        {
             continue;
         }
         match turns.last_mut() {
-            Some((role, text)) if *role == message.role => {
-                text.push_str("\n\n");
+            Some((role, text, images)) if *role == message.role => {
+                if !text.is_empty() && !message.content.is_empty() {
+                    text.push_str("\n\n");
+                }
                 text.push_str(&message.content);
+                images.extend(message.images.iter().cloned());
             }
-            _ => turns.push((message.role, message.content.clone())),
+            _ => turns.push((
+                message.role,
+                message.content.clone(),
+                message.images.clone(),
+            )),
         }
     }
     let first_user = turns
         .iter()
-        .position(|(role, _)| *role == Role::User)
+        .position(|(role, ..)| *role == Role::User)
         .unwrap_or(turns.len());
     let turns: Vec<Value> = turns[first_user..]
         .iter()
-        .map(|(role, text)| json!({"role": role.as_str(), "content": text}))
+        .map(|(role, text, images)| {
+            if images.is_empty() {
+                return json!({"role": role.as_str(), "content": text});
+            }
+            // Claude reads pictures best before the words about them.
+            let mut parts: Vec<Value> = images.iter().map(Image::claude_part).collect();
+            if !text.trim().is_empty() {
+                parts.push(json!({"type": "text", "text": text}));
+            }
+            json!({"role": role.as_str(), "content": parts})
+        })
         .collect();
     let current = claude_current(model);
     let mut body = json!({
@@ -1691,6 +1832,97 @@ mod tests {
         assert_eq!(value["stream"], true);
         assert_eq!(value["messages"][0]["role"], "system");
         assert_eq!(value["messages"][1]["content"], "hi \"there\"");
+    }
+
+    #[test]
+    fn base64_pads_like_the_standard_says() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foob"), "Zm9vYg==");
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_first_bytes() {
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        assert_eq!(Image::from_bytes(png).unwrap().media_type, "image/png");
+        let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0];
+        assert_eq!(Image::from_bytes(jpeg).unwrap().media_type, "image/jpeg");
+        assert_eq!(
+            Image::from_bytes(b"GIF89a....".to_vec())
+                .unwrap()
+                .media_type,
+            "image/gif"
+        );
+        assert_eq!(
+            Image::from_bytes(b"RIFF\0\0\0\0WEBPVP8 ".to_vec())
+                .unwrap()
+                .media_type,
+            "image/webp"
+        );
+        assert!(Image::from_bytes(b"just text".to_vec()).is_none());
+    }
+
+    #[test]
+    fn pictures_go_out_in_each_services_own_shape() {
+        let image = Image::from_bytes(b"\x89PNG\r\n\x1a\nabc".to_vec()).unwrap();
+        let messages = [
+            Message::new(Role::User, "what is this?").with_images(vec![image.clone()]),
+            Message::new(Role::Assistant, "a test"),
+            Message::new(Role::User, "and now?"),
+        ];
+        let openai: Value = serde_json::from_str(&request_body("m", &messages)).unwrap();
+        let parts = &openai["messages"][0]["content"];
+        assert_eq!(parts[0], json!({"type": "text", "text": "what is this?"}));
+        assert_eq!(parts[1]["type"], "image_url");
+        assert!(
+            parts[1]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,iVBORw0KGgphYmM")
+        );
+        // A message without pictures stays a plain string.
+        assert_eq!(openai["messages"][2]["content"], "and now?");
+
+        let claude: Value = serde_json::from_str(&claude_request_body(
+            "claude-opus-5-5",
+            &messages,
+            Purpose::Chat,
+        ))
+        .unwrap();
+        let parts = &claude["messages"][0]["content"];
+        assert_eq!(parts[0]["type"], "image");
+        assert_eq!(parts[0]["source"]["media_type"], "image/png");
+        assert_eq!(parts[0]["source"]["data"], "iVBORw0KGgphYmM=");
+        assert_eq!(parts[1], json!({"type": "text", "text": "what is this?"}));
+        assert_eq!(claude["messages"][2]["content"], "and now?");
+    }
+
+    #[test]
+    fn ollama_says_whether_a_model_reads_pictures() {
+        assert_eq!(
+            vision_from_show(r#"{"capabilities":["completion","vision"]}"#),
+            Some(true)
+        );
+        assert_eq!(
+            vision_from_show(r#"{"capabilities":["completion","tools"]}"#),
+            Some(false)
+        );
+        // An older Ollama or another server doesn't say.
+        assert_eq!(vision_from_show(r#"{"details":{}}"#), None);
+        assert_eq!(vision_from_show("not json"), None);
+    }
+
+    #[test]
+    fn a_picture_alone_is_still_a_message_for_claude() {
+        let image = Image::from_bytes(b"GIF89a....".to_vec()).unwrap();
+        let body = claude_body(
+            "claude-opus-5-5",
+            &[Message::new(Role::User, "").with_images(vec![image])],
+            Purpose::Chat,
+        );
+        assert_eq!(body["messages"][0]["content"].as_array().unwrap().len(), 1);
     }
 
     #[test]

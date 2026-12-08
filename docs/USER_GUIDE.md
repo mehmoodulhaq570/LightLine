@@ -371,7 +371,8 @@ The AI Assistant (the sparkle in the left rail) chats about your code with a mod
 
 Answers appear as they're written. **Esc** stops one, and **+** at the top starts a new chat; the header shows the chat's first question. The row under the question box is the same for every provider:
 
-- **+** (`Ctrl+Shift+A`): attach files, mention a project file (`@`), send the current file's problems, or attach your uncommitted changes (`git diff HEAD`, as *uncommitted-changes.diff*).
+- **+** (`Ctrl+Shift+A`): attach files, mention a project file (`@`), add a picture, send the current file's problems, or attach your uncommitted changes (`git diff HEAD`, as *uncommitted-changes.diff*).
+- **Pictures**: **+ > Image or screenshot...** picks a PNG, JPEG, GIF or WebP file. **Ctrl+V** in the question box attaches a picture from the clipboard when it holds no text, such as a Win+Shift+S screenshot. A question carries up to 4 pictures of up to 5 MB each, and later questions in the chat keep seeing them. The model has to read pictures: with Ollama, pick one with vision (for example llava, gemma3 or qwen2.5vl); LightLine says so if it can't. A pasted picture is stored in `%TEMP%\lightline-ai` and removed after a day. Saved chats keep only the picture's chip.
 - **Project access** (`Shift+Tab` cycles it): **Ask first** (once per chat, before the model searches and reads files), **Reads project** (without asking) or **Chat only** (only your question and the files you attach). It is the `aiProjectAccess` setting. Edits the model proposes still go through review.
 - **Effort**, for current Claude models on Claude's API: **Auto** (medium), **Low**, **Medium**, **High**, **XHigh** or **Max** (`aiEffort`; **Left**/**Right** while its menu is open). It applies from the next answer.
 - **The model's name** (Claude's models by their names, such as *Claude Opus 5.5*) opens the model menu, to switch models, change provider or turn the assistant off.
