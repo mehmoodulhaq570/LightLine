@@ -1,17 +1,17 @@
 {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "description": "A fast, lightweight code editor for Windows, written in Rust.",
     "homepage": "https://github.com/mehmoodulhaq570/LightLine",
     "license": "MIT",
     "notes": "LightLine keeps its settings in %APPDATA%\\LightLine. It isn't code-signed yet.",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mehmoodulhaq570/LightLine/releases/download/v0.14.0/lightline-v0.14.0-windows-x86_64.zip",
-            "hash": "77721bd0bbc4d4f88961f70ad34a11632cdd5283177c749f2782ea3c0fb65c8d"
+            "url": "https://github.com/mehmoodulhaq570/LightLine/releases/download/v0.15.0/lightline-v0.15.0-windows-x86_64.zip",
+            "hash": "725c1a257bf96d788081146885d54faf91eb163b1319683e7c614a38bf2a36fa"
         },
         "arm64": {
-            "url": "https://github.com/mehmoodulhaq570/LightLine/releases/download/v0.14.0/lightline-v0.14.0-windows-arm64.zip",
-            "hash": "e51d03069e48e9f6ea6069dbe24cea406d11694732bd474ae070a369ec515e12"
+            "url": "https://github.com/mehmoodulhaq570/LightLine/releases/download/v0.15.0/lightline-v0.15.0-windows-arm64.zip",
+            "hash": "feba76925bea8f6d7626a1838eab47ba1afbbc94d367f9241df73b0d407f5e08"
         }
     },
     "bin": "lightline.exe",
