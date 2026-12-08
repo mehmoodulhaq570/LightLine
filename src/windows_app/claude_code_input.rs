@@ -245,14 +245,12 @@ impl App {
                     row(ClaudeItem::Header, "Add to the question", ""),
                     row(ClaudeItem::AttachFiles, "Attach files\u{2026}", "from disk"),
                     row(ClaudeItem::Mention, "Mention a project file", "@"),
-                ];
-                if claude {
-                    rows.push(row(
+                    row(
                         ClaudeItem::Image,
                         "Image or screenshot\u{2026}",
-                        "a picture file",
-                    ));
-                }
+                        "a picture file, or Ctrl+V",
+                    ),
+                ];
                 rows.push(row(
                     ClaudeItem::Problems,
                     "Problems in this file",
@@ -464,8 +462,7 @@ impl App {
                 self.ai.claude_menu = None;
                 let filter = "Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0All files\0*.*\0";
                 for path in open_files(hwnd, filter) {
-                    // Claude Code reads the picture itself.
-                    self.ai_insert(&format!("Look at the image {}\n", display_path(&path)));
+                    self.ai_attach(hwnd, path);
                 }
             }
             ClaudeItem::Problems => {

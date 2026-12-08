@@ -25,6 +25,8 @@ pub(super) struct Attachment {
     /// Its path within the workspace, as shown on its chip.
     pub(super) name: String,
     pub(super) secret: bool,
+    /// A picture: sent as an image, not as text.
+    pub(super) image: bool,
 }
 
 /// A file's chip on a question that was sent: what it says, e.g.
@@ -45,6 +47,54 @@ pub(super) struct SentFile {
     pub(super) text: String,
     pub(super) language: String,
     pub(super) cut: bool,
+    /// The picture, for a picture file that was read.
+    pub(super) image: Option<ai::Image>,
+}
+
+/// Picture files a question can carry.
+pub(super) fn is_picture_path(path: &Path) -> bool {
+    path.extension()
+        .map(|extension| extension.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|extension| {
+            matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+        })
+}
+
+// A picture file as sent: its chip says how big it is, or why it was left out.
+fn sent_image(path: &Path, name: &str) -> SentFile {
+    let short = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_string());
+    let image = std::fs::read(path)
+        .ok()
+        .filter(|bytes| bytes.len() <= ai::MAX_IMAGE_BYTES)
+        .and_then(ai::Image::from_bytes);
+    let (label, warn) = match &image {
+        Some(image) => (
+            format!(
+                "{short} \u{00b7} picture, {} KB",
+                thousands(image.data.len().div_ceil(1024))
+            ),
+            false,
+        ),
+        None => (
+            format!("{short} \u{00b7} left out (not a picture, or over 5 MB)"),
+            true,
+        ),
+    };
+    SentFile {
+        chip: Chip {
+            path: path.to_path_buf(),
+            label,
+            warn,
+        },
+        name: name.to_string(),
+        text: String::new(),
+        language: String::new(),
+        cut: false,
+        image,
+    }
 }
 
 pub(super) use lightline::ai_tools::looks_secret;
@@ -127,6 +177,7 @@ fn sent_file(
             text: String::new(),
             language,
             cut: true,
+            image: None,
         };
     }
     *budget -= clipped.len();
@@ -155,6 +206,7 @@ fn sent_file(
         text: clipped,
         language,
         cut,
+        image: None,
     }
 }
 
@@ -212,7 +264,14 @@ impl App {
     /// Adds `path` to the next question. A folder, a binary file or one
     /// already attached is refused with a word in the status bar.
     pub(super) fn ai_attach(&mut self, hwnd: HWND, path: PathBuf) {
-        let name = self.ai_file_name(&path);
+        let picture = is_picture_path(&path);
+        let name = if picture {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            self.ai_file_name(&path)
+        };
         if path.is_dir() {
             self.status = format!("{name} is a folder; attach the files in it");
         } else if self
@@ -224,11 +283,33 @@ impl App {
             self.status = format!("{name} is already attached");
         } else if self.ai.attachments.len() >= 20 {
             self.status = "A question can carry 20 files at most".into();
+        } else if picture {
+            let pictures = self.ai.attachments.iter().filter(|a| a.image).count();
+            let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+            if pictures >= ai::MAX_IMAGES {
+                self.status = format!("A question can carry {} pictures at most", ai::MAX_IMAGES);
+            } else if size == 0 {
+                self.status = format!("{name} couldn't be read");
+            } else if size > ai::MAX_IMAGE_BYTES as u64 {
+                self.status = format!("{name} is over 5 MB, too big to send");
+            } else {
+                self.ai.attachments.push(Attachment {
+                    path,
+                    name,
+                    secret: false,
+                    image: true,
+                });
+            }
         } else if !self.ai_attachable(&path) {
             self.status = format!("{name} isn't text, so it can't go with a question");
         } else {
             let secret = looks_secret(&path);
-            self.ai.attachments.push(Attachment { path, name, secret });
+            self.ai.attachments.push(Attachment {
+                path,
+                name,
+                secret,
+                image: false,
+            });
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
@@ -249,6 +330,48 @@ impl App {
         std::fs::File::open(path)
             .and_then(|file| file.take(8192).read_to_end(&mut start))
             .is_ok_and(|_| !is_binary(&start))
+    }
+
+    /// Ctrl+V with a picture on the clipboard: saved as a PNG in
+    /// `%TEMP%\\lightline-ai` and attached like a picture file.
+    pub(super) fn ai_paste_image(&mut self, hwnd: HWND) {
+        let png = match clipboard::paste_image(hwnd) {
+            Ok(Some(png)) => png,
+            _ => return,
+        };
+        if png.len() > ai::MAX_IMAGE_BYTES {
+            self.status = "The picture on the clipboard is over 5 MB, too big to send".into();
+            return;
+        }
+        let dir = std::env::temp_dir().join("lightline-ai");
+        if std::fs::create_dir_all(&dir).is_err() {
+            self.status = "Couldn't save the picture from the clipboard".into();
+            return;
+        }
+        // Pictures from earlier days aren't needed any more.
+        let day = Duration::from_secs(24 * 60 * 60);
+        if let Ok(files) = std::fs::read_dir(&dir) {
+            for file in files.flatten() {
+                let old = file
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age > day);
+                if old {
+                    let _ = std::fs::remove_file(file.path());
+                }
+            }
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_millis());
+        let path = dir.join(format!("pasted-{stamp}.png"));
+        if std::fs::write(&path, png).is_err() {
+            self.status = "Couldn't save the picture from the clipboard".into();
+            return;
+        }
+        self.ai_attach(hwnd, path);
     }
 
     /// "Add to AI Chat" from a menu: opens the panel and attaches `path`.
@@ -385,6 +508,9 @@ impl App {
         let files = attachments
             .iter()
             .map(|attached| {
+                if attached.image {
+                    return sent_image(&attached.path, &attached.name);
+                }
                 let (text, lines) = self.ai_read_attachment(&attached.path);
                 sent_file(
                     &attached.path,
@@ -562,5 +688,36 @@ mod tests {
         assert_eq!(thousands(400), "400");
         assert_eq!(thousands(1320), "1,320");
         assert_eq!(thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn only_pictures_the_models_read_count_as_pictures() {
+        assert!(is_picture_path(Path::new("shot.PNG")));
+        assert!(is_picture_path(Path::new("a/b.jpeg")));
+        assert!(is_picture_path(Path::new("c.webp")));
+        assert!(!is_picture_path(Path::new("icon.bmp")));
+        assert!(!is_picture_path(Path::new("notes.txt")));
+        assert!(!is_picture_path(Path::new("png")));
+    }
+
+    #[test]
+    fn a_picture_file_is_sent_as_a_picture_and_a_fake_one_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("lightline-attach-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.png");
+        std::fs::write(&good, b"\x89PNG\r\n\x1a\nabc").unwrap();
+        let sent = sent_image(&good, "good.png");
+        assert_eq!(sent.image.unwrap().media_type, "image/png");
+        assert_eq!(sent.chip.label, "good.png \u{00b7} picture, 1 KB");
+        assert!(!sent.chip.warn);
+        assert!(sent.text.is_empty());
+
+        let fake = dir.join("fake.png");
+        std::fs::write(&fake, b"this is text").unwrap();
+        let sent = sent_image(&fake, "fake.png");
+        assert!(sent.image.is_none());
+        assert!(sent.chip.warn);
+        assert!(sent.chip.label.contains("left out"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

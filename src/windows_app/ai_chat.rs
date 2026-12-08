@@ -40,6 +40,8 @@ pub(super) const MAX_CONTEXT_LINES: usize = 400;
 const MAX_CONTEXT_BYTES: usize = 24 * 1024;
 // Earlier messages sent along for context, newest first, up to this size.
 const MAX_HISTORY_BYTES: usize = 48 * 1024;
+// Pictures from earlier questions that go along with a follow-up, at most.
+const MAX_HISTORY_IMAGES: usize = 8;
 pub(super) const MAX_INPUT_BYTES: usize = 16 * 1024;
 // Lines around an error sent with "Explain" and "Fix" (the fix replaces
 // exactly these lines, so it gets fewer).
@@ -181,6 +183,9 @@ pub(super) struct ChatEntry {
     pub(super) context: Option<String>,
     /// The files sent with a question, as chips.
     pub(super) chips: Vec<super::ai_attach::Chip>,
+    /// The pictures sent with a question; kept for the follow-ups. A kept
+    /// chat holds only their chips.
+    pub(super) images: Vec<ai::Image>,
     /// An answer's look through the project: one line per tool call, each
     /// placed where it came in the text.
     pub(super) steps: Vec<super::ai_project::AiStep>,
@@ -304,6 +309,7 @@ impl ChatEntry {
             prompt,
             context: None,
             chips: Vec::new(),
+            images: Vec::new(),
             steps: Vec::new(),
             asking: false,
             running: None,
@@ -1192,6 +1198,7 @@ impl App {
                     path,
                     name,
                     secret: false,
+                    image: false,
                 });
                 true
             }
@@ -1401,7 +1408,22 @@ impl App {
             ));
         }
 
+        // Claude Code reads a picture from its file; the other providers get
+        // the picture itself.
+        let claude = self.claude_code_on();
+        for file in files.iter().filter(|file| file.image.is_some() && claude) {
+            prompt.push_str(&format!(
+                "\n\nLook at the image {}",
+                display_path(&file.chip.path)
+            ));
+        }
+        let images: Vec<ai::Image> = files
+            .iter()
+            .filter(|_| !claude)
+            .filter_map(|file| file.image.clone())
+            .collect();
         let mut question = ChatEntry::new(Role::User, shown, prompt);
+        question.images = images;
         if let Some(context) = context {
             question.context = Some(context.label);
             question.target = context.target;
@@ -1445,6 +1467,8 @@ impl App {
         // Earlier messages give the model the conversation so far.
         let mut history = Vec::new();
         let mut budget = MAX_HISTORY_BYTES;
+        // This question's pictures come first; earlier ones fill what's left.
+        let mut pictures_left = MAX_HISTORY_IMAGES.saturating_sub(question.images.len());
         for entry in self.ai.entries.iter().rev() {
             let content = match entry.role {
                 Role::Assistant => ai::visible_answer(&entry.text).0,
@@ -1457,7 +1481,13 @@ impl App {
                 break;
             }
             budget -= content.len();
-            history.push(Message::new(entry.role, content));
+            // Earlier pictures go along while there's room for them.
+            let mut images = Vec::new();
+            if entry.role == Role::User && entry.images.len() <= pictures_left {
+                pictures_left -= entry.images.len();
+                images = entry.images.clone();
+            }
+            history.push(Message::new(entry.role, content).with_images(images));
         }
         history.reverse();
         let mut messages = vec![Message::new(Role::System, SYSTEM_PROMPT)];
@@ -1466,7 +1496,9 @@ impl App {
             messages.push(Message::new(Role::System, access.instructions));
         }
         messages.extend(history);
-        messages.push(Message::new(Role::User, prompt));
+        let has_images = !question.images.is_empty()
+            || messages.iter().any(|message| !message.images.is_empty());
+        messages.push(Message::new(Role::User, prompt).with_images(question.images.clone()));
 
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
@@ -1487,6 +1519,18 @@ impl App {
             let wake = move || unsafe {
                 PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0);
             };
+            // A model that can't read pictures says so before anything is sent.
+            if has_images && ai::model_reads_images(&server, &model) == Some(false) {
+                let _ = tx.send(AiEvent::Done(
+                    id,
+                    Err(format!(
+                        "{model} can't read pictures. Pick a model that can (such as \
+                         llava, gemma3 or qwen2.5vl), or take the picture off the question."
+                    )),
+                ));
+                wake();
+                return;
+            }
             let pending = RefCell::new(String::new());
             let flushed = Cell::new(Instant::now());
             // What's held goes out now: before a step's line, and at the end.
@@ -1988,8 +2032,10 @@ impl App {
                 true
             }
             0x56 if ctrl => {
-                if let Ok(Some(text)) = clipboard::paste(hwnd) {
-                    self.ai_type(hwnd, &text.replace("\r\n", "\n"));
+                match clipboard::paste(hwnd) {
+                    Ok(Some(text)) => self.ai_type(hwnd, &text.replace("\r\n", "\n")),
+                    // No text: a copied picture is attached instead.
+                    _ => self.ai_paste_image(hwnd),
                 }
                 true
             }
