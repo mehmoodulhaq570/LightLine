@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.15.0] - 2026-12-08
+
+Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.15.0-windows-x86_64.zip`, `lightline-v0.15.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+
+You can send pictures to the AI Assistant, and Claude Code asks before it edits files or runs commands. Nothing in this release touches typing, scrolling or startup.
+
 #### Added
 - **Pictures in the AI chat**: send a screenshot or an image file with your question to any provider. Press **Ctrl+V** with a picture on the clipboard (a screenshot from Win+Shift+S, or a copied image), or choose **+ > Image or screenshot...**. The picture shows as a chip above the box, with a **x** to take it off. PNG, JPEG, GIF and WebP work, up to 4 pictures of 5 MB each per question. Follow-up questions in the same chat keep seeing the pictures. With Ollama, LightLine asks the server whether the model can read pictures and says so if it can't, instead of sending them. Claude Code is told the picture's file, as before. A pasted picture is saved as a PNG in `%TEMP%\lightline-ai` and removed after a day. A saved chat keeps only the picture's chip, so a restored chat can't show the model the picture again.
 - **Claude Code asks before it edits or runs something**: in **Ask before edits**, Claude Code's questions now show as a card in its answer instead of being refused. An edit shows the change as a small diff with **Yes**, **Yes, Allow Edits in This Chat**, **Open in Diff View** and **No**; a command shows in full with **Yes**, **Yes, This Command in This Chat** and **No**. **Enter** picks the first button, **Esc** says no and **1**–**4** pick a button while the question box is empty. If the file has unsaved changes in a tab, the card shows the change on your text and offers **Save and Allow**: LightLine saves your changes, makes Claude Code's change in the tab and saves again, so you're asked once. If your unsaved changes are in the part Claude Code wants to change, it offers **Save and Ask Again**, and Claude Code asks once more with the saved text.
