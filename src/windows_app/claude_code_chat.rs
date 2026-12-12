@@ -37,6 +37,15 @@ fn idle_ms() -> u32 {
     CLAUDE_IDLE_MS
 }
 
+/// How many questions can wait while Claude Code answers.
+const MAX_QUEUED: usize = 5;
+
+// Debug builds take LIGHTLINE_CLAUDE_BILLED=1 to show costs on a
+// subscription, so live checks can see the cost line.
+fn billed_override() -> bool {
+    cfg!(debug_assertions) && std::env::var("LIGHTLINE_CLAUDE_BILLED").is_ok_and(|v| v == "1")
+}
+
 const RESUME_LOST: &str = "Started a new Claude Code conversation: the earlier one wasn't found.";
 
 /// The running program.
@@ -73,6 +82,10 @@ pub(super) enum ClaudeNews {
     Commands(Vec<claude_code::CommandInfo>),
     /// The conversation to resume is gone; the program is ending.
     ResumeLost,
+    /// What answer `.0` cost, in US dollars (only when it's paid for).
+    Cost(u64, f64),
+    /// How much of the subscription's limits is used: session, week.
+    Usage(Option<f64>, Option<f64>),
 }
 
 /// Where a tool's path is shown from: relative to the folder when inside it.
@@ -205,6 +218,10 @@ struct Reader {
     tools: HashMap<String, (String, Value)>,
     /// The files the running tools will change, as they are before.
     before: HashMap<String, (PathBuf, super::claude_code_ask::Before)>,
+    /// Whether answers cost money (an API key), and the program's total
+    /// cost so far: each answer's cost is the difference.
+    billed: bool,
+    total_cost: f64,
 }
 
 impl Reader {
@@ -238,9 +255,18 @@ impl Reader {
 
     fn event(&mut self, event: Event) {
         match event {
-            Event::Started { session_id, .. } => self.send(AiEvent::Claude(
+            Event::Started {
+                session_id, billed, ..
+            } => {
+                self.billed = billed || billed_override();
+                self.send(AiEvent::Claude(
+                    self.generation,
+                    ClaudeNews::Session(session_id),
+                ));
+            }
+            Event::Usage { session, week } => self.send(AiEvent::Claude(
                 self.generation,
-                ClaudeNews::Session(session_id),
+                ClaudeNews::Usage(session, week),
             )),
             Event::Text(words) => {
                 if std::mem::take(&mut self.needs_break) {
@@ -321,7 +347,7 @@ impl Reader {
                 self.pending.clear();
                 self.send(AiEvent::Claude(self.generation, ClaudeNews::ResumeLost));
             }
-            Event::TurnEnded { error, .. } => {
+            Event::TurnEnded { error, cost_usd } => {
                 self.flush();
                 self.tools.clear();
                 self.before.clear();
@@ -332,7 +358,20 @@ impl Reader {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .pop_front();
+                let cost = cost_usd.map(|total| {
+                    let cost = (total - self.total_cost).max(0.0);
+                    self.total_cost = total;
+                    cost
+                });
                 if let Some(turn) = turn {
+                    if self.billed
+                        && let Some(cost) = cost
+                    {
+                        self.send(AiEvent::Claude(
+                            self.generation,
+                            ClaudeNews::Cost(turn, cost),
+                        ));
+                    }
                     self.send(AiEvent::Done(turn, error.map_or(Ok(()), Err)));
                 }
             }
@@ -394,6 +433,7 @@ impl App {
     /// Ends the program and forgets the conversation: a new chat, another
     /// provider, an earlier chat opened.
     pub(super) fn ai_end_claude_code(&mut self) {
+        self.claude_unqueue();
         self.claude_drop_ask();
         self.ai.claude = None;
         self.ai.claude_session = None;
@@ -446,6 +486,8 @@ impl App {
             needs_break: false,
             tools: HashMap::new(),
             before: HashMap::new(),
+            billed: false,
+            total_cost: 0.0,
         };
         let exit_tx = self.ai.tx.clone();
         let hwnd_value = hwnd as isize;
@@ -532,6 +574,45 @@ impl App {
             unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// Whether a question asked now can wait for the answer being
+    /// received: with Claude Code, up to MAX_QUEUED of them.
+    pub(super) fn claude_can_queue(&self) -> bool {
+        self.claude_code_on() && self.ai.claude_queued.len() < MAX_QUEUED
+    }
+
+    /// An answer ended: the first queued question goes to Claude Code.
+    pub(super) fn claude_send_queued(&mut self, hwnd: HWND) {
+        if self.ai.busy() || !self.claude_code_on() {
+            return;
+        }
+        let (Some(model), Some(question)) = (
+            self.settings.ai_model.clone(),
+            self.ai.claude_queued.pop_front(),
+        ) else {
+            return;
+        };
+        self.ai_start_claude(hwnd, model, question);
+        // It couldn't be sent (its error shows): the rest go back in the box.
+        if !self.ai.busy() {
+            self.claude_unqueue();
+        }
+    }
+
+    /// The queued questions go back into the box, unsent: after Stop, a new
+    /// chat or another provider.
+    pub(super) fn claude_unqueue(&mut self) {
+        if self.ai.claude_queued.is_empty() {
+            return;
+        }
+        let mut texts: Vec<String> = self.ai.claude_queued.drain(..).map(|q| q.text).collect();
+        if !self.ai.input.trim().is_empty() {
+            texts.push(std::mem::take(&mut self.ai.input));
+        }
+        self.ai.input = texts.join("\n\n");
+        self.ai.caret = self.ai.input.len();
+        self.ai.anchor = None;
     }
 
     /// After an answer: stops the program once it has been idle for
@@ -642,6 +723,14 @@ impl App {
             ClaudeNews::Changed(path, before) => self.claude_changed(path, before),
             ClaudeNews::Commands(commands) => self.ai.claude_commands = commands,
             ClaudeNews::ResumeLost => self.claude_resume_lost(hwnd),
+            ClaudeNews::Cost(turn, cost) => {
+                if self.ai_current(turn)
+                    && let Some(entry) = self.ai.entries.last_mut()
+                {
+                    entry.cost = Some(cost);
+                }
+            }
+            ClaudeNews::Usage(session, week) => self.ai.claude_usage = Some((session, week)),
             ClaudeNews::Exited(errors) => {
                 self.ai.claude = None;
                 if self.ai.claude_ask.take().is_some() && self.claude_review {

@@ -205,6 +205,9 @@ pub(super) struct ChatEntry {
     /// When the answer was asked for, and how long it took.
     pub(super) started: Option<Instant>,
     pub(super) took: Option<Duration>,
+    /// What the answer cost in US dollars, when it's paid for (Claude Code
+    /// on an API key).
+    pub(super) cost: Option<f64>,
     /// A muted line under the answer.
     pub(super) note: Option<String>,
     /// Files Claude Code changed in this answer, as they were before, for
@@ -259,6 +262,7 @@ impl ChatEntry {
             model: self.model.clone(),
             error: self.error.clone(),
             took_ms: self.took.map(|took| took.as_millis() as u64),
+            cost_usd: self.cost,
         }
     }
 
@@ -302,6 +306,7 @@ impl ChatEntry {
         entry.model = stored.model.clone();
         entry.error = stored.error.clone();
         entry.took = stored.took_ms.map(Duration::from_millis);
+        entry.cost = stored.cost_usd;
         entry
     }
 
@@ -320,6 +325,7 @@ impl ChatEntry {
             open_groups: Vec::new(),
             started: None,
             took: None,
+            cost: None,
             note: None,
             proposals: Vec::new(),
             claude_changes: Vec::new(),
@@ -371,6 +377,8 @@ pub(super) struct AiHits {
     /// The "Continue …?" card's buttons.
     pub(super) offer_continue: Option<RECT>,
     pub(super) offer_history: Option<RECT>,
+    /// The ✕ on each queued question's row, by its place in the queue.
+    pub(super) queued_close: Vec<(RECT, usize)>,
     pub(super) composer: Option<RECT>,
     pub(super) send: Option<RECT>,
     pub(super) actions: Vec<(RECT, AiAction)>,
@@ -504,6 +512,12 @@ pub(super) struct AiChat {
     /// the chat folder looked at (once per folder).
     pub(super) claude_offer: Option<lightline::chat_store::ChatSummary>,
     pub(super) claude_offer_for: Option<PathBuf>,
+    /// Questions asked while Claude Code was answering: each is sent when
+    /// the answer before it ends (the "Next:" rows above the box).
+    pub(super) claude_queued: std::collections::VecDeque<ChatEntry>,
+    /// How much of the Claude subscription's limits is used (0 to 1): the
+    /// five-hour session and the week, from Claude Code's last report.
+    pub(super) claude_usage: Option<(Option<f64>, Option<f64>)>,
     /// Claude Code's open permission question (claude_code_ask.rs), and
     /// what this chat allows without asking again: edits, and exact
     /// commands.
@@ -584,6 +598,8 @@ impl AiChat {
             claude_session: None,
             claude_offer: None,
             claude_offer_for: None,
+            claude_queued: std::collections::VecDeque::new(),
+            claude_usage: None,
             claude_ask: None,
             claude_accept_chat: false,
             claude_allowed: Vec::new(),
@@ -994,6 +1010,7 @@ impl App {
                             self.ai_keep_chat();
                         }
                         self.claude_idle_arm(hwnd);
+                        self.claude_send_queued(hwnd);
                     }
                 }
             }
@@ -1040,7 +1057,7 @@ impl App {
         unsafe { InvalidateRect(hwnd, &rect, 0) };
     }
 
-    fn ai_current(&self, id: u64) -> bool {
+    pub(super) fn ai_current(&self, id: u64) -> bool {
         self.ai
             .request
             .as_ref()
@@ -1199,7 +1216,7 @@ impl App {
     /// Sends the typed message, with the selected code.
     pub(super) fn ai_send(&mut self, hwnd: HWND) {
         let question = self.ai.input.trim().to_string();
-        if question.is_empty() || self.ai.busy() {
+        if question.is_empty() || (self.ai.busy() && !self.claude_can_queue()) {
             return;
         }
         // What the chip above the text offers: the selection, or the open
@@ -1402,7 +1419,8 @@ impl App {
         let Some(model) = self.settings.ai_model.clone() else {
             return;
         };
-        if self.ai.busy() {
+        let queue = self.ai.busy();
+        if queue && !self.claude_can_queue() {
             return;
         }
         let mut prompt = match &context {
@@ -1447,7 +1465,12 @@ impl App {
             question.target = context.target;
         }
         question.chips = files.into_iter().map(|file| file.chip).collect();
-        self.ai_start(hwnd, model, question);
+        if queue {
+            self.ai.claude_queued.push_back(question);
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+        } else {
+            self.ai_start(hwnd, model, question);
+        }
     }
 
     /// Asks the last question again: its answer goes, and a new one comes.
@@ -1688,6 +1711,7 @@ impl App {
                 entry.took = entry.started.map(|started| started.elapsed());
             }
             self.claude_idle_arm(hwnd);
+            self.claude_unqueue();
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
@@ -1903,6 +1927,9 @@ impl App {
             self.focus_ai_input();
         } else if hits.new_chat.as_ref().is_some_and(inside) {
             self.ai_new_chat(hwnd);
+        } else if let Some((_, index)) = hits.queued_close.iter().find(|(rect, _)| inside(rect)) {
+            self.ai.claude_queued.remove(*index);
+            self.focus_ai_input();
         } else if hits.offer_continue.as_ref().is_some_and(inside) {
             if let Some(offer) = self.ai.claude_offer.take() {
                 self.ai_open_chat(hwnd, offer.id);

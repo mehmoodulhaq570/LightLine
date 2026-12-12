@@ -75,6 +75,9 @@ pub struct StoredEntry {
     pub error: Option<String>,
     /// How long the answer took, in milliseconds.
     pub took_ms: Option<u64>,
+    /// What the answer cost, in US dollars, when it was paid for (Claude
+    /// Code on an API key).
+    pub cost_usd: Option<f64>,
 }
 
 /// A whole chat.
@@ -308,6 +311,7 @@ fn chat_to_value(chat: &StoredChat) -> Value {
             "model": entry.model,
             "error": entry.error,
             "tookMs": entry.took_ms,
+            "costUsd": entry.cost_usd,
         })).collect::<Vec<_>>(),
     })
 }
@@ -389,6 +393,7 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
                         .and_then(Value::as_str)
                         .map(str::to_string),
                     took_ms: item.get("tookMs").and_then(Value::as_u64),
+                    cost_usd: item.get("costUsd").and_then(Value::as_f64),
                 })
                 .collect()
         })
@@ -450,6 +455,7 @@ mod tests {
                     }],
                     model: "claude-opus-5-5".into(),
                     took_ms: Some(1400),
+                    cost_usd: Some(0.0042),
                     ..Default::default()
                 },
             ],

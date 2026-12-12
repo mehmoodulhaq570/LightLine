@@ -28,6 +28,8 @@ const AI_PROMISES: [&str; 3] = [
 
 // Most lines the message box grows to before its text scrolls.
 const COMPOSER_LINES: usize = 8;
+/// A queued question's row above the message box.
+const QUEUED_ROW: i32 = 32;
 
 // An attached file's chip: its icon (from the path), what it says, and
 // whether it's amber.
@@ -97,7 +99,7 @@ fn answer_parts(answer: &str, skip: usize, at: &[usize]) -> Vec<AnswerPart> {
 }
 
 // "3 steps · 14 s" under a finished answer.
-fn answer_meta(steps: usize, took: Option<Duration>) -> String {
+fn answer_meta(steps: usize, took: Option<Duration>, cost: Option<f64>) -> String {
     let mut parts = Vec::new();
     match steps {
         0 => {}
@@ -111,6 +113,34 @@ fn answer_meta(steps: usize, took: Option<Duration>) -> String {
         } else {
             format!("{} min {} s", seconds / 60, seconds % 60)
         });
+    }
+    if let Some(cost) = cost {
+        parts.push(cost_label(cost));
+    }
+    parts.join(" \u{00b7} ")
+}
+
+// An answer's cost: cents for most, a tenth of a cent for small ones.
+fn cost_label(cost: f64) -> String {
+    if cost < 0.0005 {
+        "<$0.001".into()
+    } else if cost < 0.1 {
+        format!("${cost:.3}")
+    } else {
+        format!("${cost:.2}")
+    }
+}
+
+// How much of the Claude subscription is used, for the last answer's row:
+// "Session 67% · Week 55%".
+fn usage_label(session: Option<f64>, week: Option<f64>) -> String {
+    let percent = |used: f64| (used * 100.0).round().clamp(0.0, 100.0) as u32;
+    let mut parts = Vec::new();
+    if let Some(used) = session {
+        parts.push(format!("Session {}%", percent(used)));
+    }
+    if let Some(used) = week {
+        parts.push(format!("Week {}%", percent(used)));
     }
     parts.join(" \u{00b7} ")
 }
@@ -208,7 +238,9 @@ impl App {
             top: content.bottom - self.ai_composer_height(chips_height, shown, line_height),
             ..content
         };
-        let conversation_bottom = composer.top - s(10);
+        let queued_top = composer.top - self.ai_queued_height();
+        self.paint_ai_queued(hdc, queued_top, composer);
+        let conversation_bottom = queued_top - s(10);
         self.paint_ai_conversation(
             hdc,
             RECT {
@@ -231,6 +263,56 @@ impl App {
         if self.ai.history_open {
             self.paint_ai_history(hdc, rect, header_bottom);
         }
+    }
+
+    // The "Next:" rows of questions waiting for Claude Code's answer.
+    fn ai_queued_height(&self) -> i32 {
+        let count = self.ai.claude_queued.len() as i32;
+        if count == 0 {
+            0
+        } else {
+            count * self.scale(QUEUED_ROW) + self.scale(6)
+        }
+    }
+
+    fn paint_ai_queued(&self, hdc: HDC, top: i32, composer: RECT) {
+        let s = |value: i32| self.scale(value);
+        unsafe { SelectObject(hdc, self.ui_font) };
+        let mut hits = Vec::new();
+        for (index, question) in self.ai.claude_queued.iter().enumerate() {
+            let row = RECT {
+                left: composer.left,
+                top: top + index as i32 * s(QUEUED_ROW),
+                right: composer.right,
+                bottom: top + (index as i32 + 1) * s(QUEUED_ROW) - s(4),
+            };
+            self.panel_card(hdc, row, s(6), self.theme.edge, self.theme.editor_bg);
+            let mid = (row.top + row.bottom) / 2;
+            let close = RECT {
+                left: row.right - s(26),
+                right: row.right - s(4),
+                ..row
+            };
+            let label = "Next:";
+            self.label_mid(hdc, label, row.left + s(10), mid, self.theme.muted, row);
+            let text_left = row.left + s(16) + self.text_width(hdc, label);
+            let first_line = question.text.lines().next().unwrap_or_default();
+            self.label_ellipsis(
+                hdc,
+                first_line,
+                text_left,
+                mid - self.text_height(hdc) / 2,
+                self.theme.text,
+                RECT {
+                    left: text_left,
+                    right: close.left - s(4),
+                    ..row
+                },
+            );
+            self.glyph_in(hdc, DebugGlyph::Close, self.theme.muted, close, s(10));
+            hits.push((close, index));
+        }
+        self.ai.hits.borrow_mut().queued_close = hits;
     }
 
     // The list of earlier chats under the header: a filter line, then the
@@ -2025,9 +2107,9 @@ impl App {
                     }
                     x = button.right + s(2);
                 }
-                let meta = answer_meta(entry.steps.len(), entry.took);
+                let meta = answer_meta(entry.steps.len(), entry.took, entry.cost);
+                unsafe { SelectObject(hdc, self.small_font) };
                 if !meta.is_empty() {
-                    unsafe { SelectObject(hdc, self.small_font) };
                     self.label_mid(
                         hdc,
                         &meta,
@@ -2036,8 +2118,21 @@ impl App {
                         self.theme.muted,
                         text_clip,
                     );
-                    unsafe { SelectObject(hdc, self.ui_font) };
+                    x += s(6) + self.text_width(hdc, &meta);
                 }
+                // The last answer's row also says how much of the Claude
+                // subscription is used, at its right, when there's room.
+                if last
+                    && self.claude_code_on()
+                    && let Some((session, week)) = self.ai.claude_usage
+                {
+                    let usage = usage_label(session, week);
+                    let left = text_clip.right - self.text_width(hdc, &usage);
+                    if !usage.is_empty() && left > x + s(16) {
+                        self.label_mid(hdc, &usage, left, y + row / 2, self.theme.muted, text_clip);
+                    }
+                }
+                unsafe { SelectObject(hdc, self.ui_font) };
             }
             y += row;
         }
@@ -2843,6 +2938,8 @@ impl App {
         if !enabled || self.ai.input.is_empty() {
             let placeholder = if !enabled {
                 "Connect a model to start chatting"
+            } else if self.ai.busy() && self.claude_code_on() {
+                "Queue another message\u{2026}"
             } else if self.ai.entries.is_empty() {
                 "Ask about your code\u{2026} (@ for files)"
             } else {
@@ -3467,14 +3564,38 @@ mod tests {
     #[test]
     fn a_finished_answer_says_its_steps_and_time() {
         assert_eq!(
-            answer_meta(3, Some(Duration::from_millis(14_200))),
+            answer_meta(3, Some(Duration::from_millis(14_200)), None),
             "3 steps \u{00b7} 14 s"
         );
         assert_eq!(
-            answer_meta(1, Some(Duration::from_millis(300))),
+            answer_meta(1, Some(Duration::from_millis(300)), None),
             "1 step \u{00b7} 1 s"
         );
-        assert_eq!(answer_meta(0, Some(Duration::from_secs(75))), "1 min 15 s");
-        assert_eq!(answer_meta(0, None), "");
+        assert_eq!(
+            answer_meta(0, Some(Duration::from_secs(75)), None),
+            "1 min 15 s"
+        );
+        assert_eq!(answer_meta(0, None, None), "");
+    }
+
+    #[test]
+    fn a_paid_answer_says_what_it_cost() {
+        assert_eq!(
+            answer_meta(3, Some(Duration::from_secs(9)), Some(0.0123)),
+            "3 steps \u{00b7} 9 s \u{00b7} $0.012"
+        );
+        assert_eq!(cost_label(0.0001), "<$0.001");
+        assert_eq!(cost_label(0.004), "$0.004");
+        assert_eq!(cost_label(1.234), "$1.23");
+    }
+
+    #[test]
+    fn usage_reads_as_percentages() {
+        assert_eq!(
+            usage_label(Some(0.67), Some(0.554)),
+            "Session 67% \u{00b7} Week 55%"
+        );
+        assert_eq!(usage_label(None, Some(0.2)), "Week 20%");
+        assert_eq!(usage_label(None, None), "");
     }
 }

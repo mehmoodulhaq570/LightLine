@@ -165,8 +165,20 @@ fn parse_signed_in(text: &str) -> bool {
 /// Something the program reported.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// The session started or resumed: its id, for `--resume`.
-    Started { session_id: String, model: String },
+    /// The session started or resumed: its id, for `--resume`. `billed`
+    /// when it runs on an API key, so its cost is money spent; with a
+    /// Claude subscription (`apiKeySource` "none") it isn't.
+    Started {
+        session_id: String,
+        model: String,
+        billed: bool,
+    },
+    /// How much of the subscription's limits is used, from 0 to 1: the
+    /// current five-hour session and the week.
+    Usage {
+        session: Option<f64>,
+        week: Option<f64>,
+    },
     /// More of the answer's words.
     Text(String),
     /// A block of the answer ended: whatever text is held can go out.
@@ -197,7 +209,8 @@ pub enum Event {
     /// `--resume` named a conversation Claude Code no longer has; the
     /// program ends without answering.
     ResumeLost,
-    /// The turn ended: `error` when it failed.
+    /// The turn ended: `error` when it failed. `cost_usd` adds up every
+    /// turn since the program started.
     TurnEnded {
         error: Option<String>,
         cost_usd: Option<f64>,
@@ -219,10 +232,22 @@ pub fn parse_line(line: &str) -> Vec<Event> {
     };
     match value.get("type").and_then(Value::as_str) {
         Some("system") if value.get("subtype").and_then(Value::as_str) == Some("init") => {
+            let source = text(&value, "apiKeySource");
             vec![Event::Started {
                 session_id: text(&value, "session_id"),
                 model: text(&value, "model"),
+                billed: !source.is_empty() && source != "none",
             }]
+        }
+        Some("rate_limit_event") => {
+            let windows = &value["rate_limit_info"]["unifiedWindows"];
+            let used = |window: &str| windows[window]["utilization"].as_f64();
+            let (session, week) = (used("five_hour"), used("seven_day"));
+            if session.is_none() && week.is_none() {
+                Vec::new()
+            } else {
+                vec![Event::Usage { session, week }]
+            }
         }
         Some("stream_event") => {
             let event = &value["event"];
@@ -680,9 +705,40 @@ mod tests {
             parse_line(INIT),
             vec![Event::Started {
                 session_id: "8063-96e1".into(),
-                model: "claude-haiku-5-5".into()
+                model: "claude-haiku-5-5".into(),
+                billed: false,
             }]
         );
+    }
+
+    #[test]
+    fn an_api_key_makes_the_cost_money_spent() {
+        let with_key = INIT.replace(
+            r#""permissionMode""#,
+            r#""apiKeySource":"ANTHROPIC_API_KEY","permissionMode""#,
+        );
+        let subscription = INIT.replace(
+            r#""permissionMode""#,
+            r#""apiKeySource":"none","permissionMode""#,
+        );
+        let billed =
+            |line: &str| matches!(parse_line(line)[..], [Event::Started { billed, .. }] if billed);
+        assert!(billed(&with_key));
+        assert!(!billed(&subscription));
+    }
+
+    #[test]
+    fn usage_comes_from_the_rate_limit_event() {
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.67,"status":"allowed"},"seven_day":{"utilization":0.55,"status":"allowed"}}}}"#;
+        assert_eq!(
+            parse_line(line),
+            vec![Event::Usage {
+                session: Some(0.67),
+                week: Some(0.55)
+            }]
+        );
+        let none = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}"#;
+        assert!(parse_line(none).is_empty());
     }
 
     #[test]
