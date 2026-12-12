@@ -132,18 +132,17 @@ fn cost_label(cost: f64) -> String {
 }
 
 // How much of the Claude subscription is used, for the last answer's row:
-// "Session 67% · Week 55%".
-fn usage_label(session: Option<f64>, week: Option<f64>) -> String {
+// each limit's name and percentage, drawn as "Session ▬ 67%  Week ▬ 55%".
+fn usage_items(session: Option<f64>, week: Option<f64>) -> Vec<(&'static str, u32)> {
     let percent = |used: f64| (used * 100.0).round().clamp(0.0, 100.0) as u32;
-    let mut parts = Vec::new();
-    if let Some(used) = session {
-        parts.push(format!("Session {}%", percent(used)));
-    }
-    if let Some(used) = week {
-        parts.push(format!("Week {}%", percent(used)));
-    }
-    parts.join(" \u{00b7} ")
+    [("Session", session), ("Week", week)]
+        .into_iter()
+        .filter_map(|(name, used)| Some((name, percent(used?))))
+        .collect()
 }
+
+/// A usage bar's width and height, and the gaps around it.
+const USAGE_BAR: (i32, i32) = (40, 5);
 
 // A step's icon.
 fn step_glyph(kind: StepKind, error: bool) -> DebugGlyph {
@@ -262,6 +261,70 @@ impl App {
         }
         if self.ai.history_open {
             self.paint_ai_history(hdc, rect, header_bottom);
+        }
+    }
+
+    // The usage of the Claude subscription's limits, right-aligned in
+    // `clip` at `mid`, each as its name, a bar and its percentage; nothing
+    // when it doesn't fit right of `min_left`. The bar turns amber from 80%
+    // and red from 95%.
+    fn paint_claude_usage(
+        &self,
+        hdc: HDC,
+        items: &[(&str, u32)],
+        min_left: i32,
+        mid: i32,
+        clip: RECT,
+    ) {
+        let s = |value: i32| self.scale(value);
+        let (bar_width, bar_height) = (s(USAGE_BAR.0), s(USAGE_BAR.1).max(2));
+        let laid: Vec<(&str, String, i32)> = items
+            .iter()
+            .map(|(name, percent)| {
+                let text = format!("{percent}%");
+                let width = self.text_width(hdc, name)
+                    + s(6)
+                    + bar_width
+                    + s(6)
+                    + self.text_width(hdc, &text);
+                (*name, text, width)
+            })
+            .collect();
+        let total: i32 = laid.iter().map(|(.., width)| width).sum::<i32>()
+            + s(14) * (laid.len() as i32 - 1).max(0);
+        let mut x = clip.right - total;
+        if laid.is_empty() || x < min_left {
+            return;
+        }
+        for ((name, text, width), (_, percent)) in laid.iter().zip(items) {
+            self.label_mid(hdc, name, x, mid, self.theme.muted, clip);
+            let bar_left = x + self.text_width(hdc, name) + s(6);
+            let track = RECT {
+                left: bar_left,
+                top: mid - bar_height / 2,
+                right: bar_left + bar_width,
+                bottom: mid - bar_height / 2 + bar_height,
+            };
+            Self::rounded_fill(hdc, track, bar_height, self.theme.edge);
+            let filled = bar_width * (*percent).min(100) as i32 / 100;
+            if filled > 0 {
+                let color = match percent {
+                    95.. => self.theme.error,
+                    80.. => self.theme.warning,
+                    _ => self.theme.violet,
+                };
+                Self::rounded_fill(
+                    hdc,
+                    RECT {
+                        right: track.left + filled.max(bar_height),
+                        ..track
+                    },
+                    bar_height,
+                    color,
+                );
+            }
+            self.label_mid(hdc, text, track.right + s(6), mid, self.theme.muted, clip);
+            x += width + s(14);
         }
     }
 
@@ -2126,11 +2189,13 @@ impl App {
                     && self.claude_code_on()
                     && let Some((session, week)) = self.ai.claude_usage
                 {
-                    let usage = usage_label(session, week);
-                    let left = text_clip.right - self.text_width(hdc, &usage);
-                    if !usage.is_empty() && left > x + s(16) {
-                        self.label_mid(hdc, &usage, left, y + row / 2, self.theme.muted, text_clip);
-                    }
+                    self.paint_claude_usage(
+                        hdc,
+                        &usage_items(session, week),
+                        x + s(16),
+                        y + row / 2,
+                        text_clip,
+                    );
                 }
                 unsafe { SelectObject(hdc, self.ui_font) };
             }
@@ -3592,10 +3657,11 @@ mod tests {
     #[test]
     fn usage_reads_as_percentages() {
         assert_eq!(
-            usage_label(Some(0.67), Some(0.554)),
-            "Session 67% \u{00b7} Week 55%"
+            usage_items(Some(0.67), Some(0.554)),
+            [("Session", 67), ("Week", 55)]
         );
-        assert_eq!(usage_label(None, Some(0.2)), "Week 20%");
-        assert_eq!(usage_label(None, None), "");
+        assert_eq!(usage_items(None, Some(0.2)), [("Week", 20)]);
+        assert_eq!(usage_items(Some(1.3), None), [("Session", 100)]);
+        assert!(usage_items(None, None).is_empty());
     }
 }
