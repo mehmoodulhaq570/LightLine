@@ -211,6 +211,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.ai_repaint_done(hwnd);
             0
         }
+        WM_TIMER if wparam == claude_code_chat::CLAUDE_IDLE_TIMER => {
+            app.claude_idle_done(hwnd);
+            0
+        }
         WM_TIMER if wparam == ai_composer::AI_COPIED_TIMER => {
             app.ai_copied_done(hwnd);
             0

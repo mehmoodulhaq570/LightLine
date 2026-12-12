@@ -2762,6 +2762,7 @@ impl App {
         let opening = self.welcome || !self.ai_assistant_visible;
         if opening && self.ai_ready() {
             self.focus_ai_input();
+            self.claude_offer_check(hwnd);
         } else {
             self.ai.focused = false;
         }

@@ -5,7 +5,10 @@
 //!
 //! The program starts on the first question and stays for the next ones.
 //! A new chat, another provider or another folder ends it; another model
-//! starts it again with `--resume`, so the conversation carries on.
+//! starts it again with `--resume`, so the conversation carries on. So does
+//! the next question after the program was stopped for being idle
+//! (CLAUDE_IDLE_TIMER), or after a kept chat was opened again: the session
+//! id is kept with the chat (chat_store).
 
 use super::ai_chat::{ANSWER_FLUSH, AiEvent, ChatEntry};
 use super::ai_project::{AiStep, StepKind};
@@ -15,6 +18,26 @@ use lightline::claude_code::{self, Event, Options, Session};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
+
+/// One-shot: the program has been idle this long since its last answer,
+/// so it's stopped; the conversation stays, for `--resume`.
+pub(super) const CLAUDE_IDLE_TIMER: usize = 34;
+const CLAUDE_IDLE_MS: u32 = 10 * 60 * 1000;
+
+// Debug builds take LIGHTLINE_CLAUDE_IDLE_MS, so live checks needn't wait
+// ten minutes.
+fn idle_ms() -> u32 {
+    if cfg!(debug_assertions)
+        && let Some(ms) = std::env::var("LIGHTLINE_CLAUDE_IDLE_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+    {
+        return ms;
+    }
+    CLAUDE_IDLE_MS
+}
+
+const RESUME_LOST: &str = "Started a new Claude Code conversation: the earlier one wasn't found.";
 
 /// The running program.
 pub(super) struct ClaudeRun {
@@ -48,6 +71,8 @@ pub(super) enum ClaudeNews {
     Exited(Option<String>),
     /// The slash commands it offers in this folder.
     Commands(Vec<claude_code::CommandInfo>),
+    /// The conversation to resume is gone; the program is ending.
+    ResumeLost,
 }
 
 /// Where a tool's path is shown from: relative to the folder when inside it.
@@ -292,6 +317,10 @@ impl Reader {
                 self.generation,
                 ClaudeNews::Commands(commands),
             )),
+            Event::ResumeLost => {
+                self.pending.clear();
+                self.send(AiEvent::Claude(self.generation, ClaudeNews::ResumeLost));
+            }
             Event::TurnEnded { error, .. } => {
                 self.flush();
                 self.tools.clear();
@@ -473,6 +502,7 @@ impl App {
             self.claude_not_sent(hwnd, question, error);
             return;
         }
+        unsafe { KillTimer(hwnd, CLAUDE_IDLE_TIMER) };
         let prompt = question.prompt.clone();
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
@@ -502,6 +532,70 @@ impl App {
             unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// After an answer: stops the program once it has been idle for
+    /// CLAUDE_IDLE_MS (one-shot; a question in between disarms it).
+    pub(super) fn claude_idle_arm(&self, hwnd: HWND) {
+        if self.ai.claude.is_some() {
+            unsafe { SetTimer(hwnd, CLAUDE_IDLE_TIMER, idle_ms(), None) };
+        }
+    }
+
+    /// CLAUDE_IDLE_TIMER: ends the idle program, keeping the conversation:
+    /// the next question starts it again with `--resume`.
+    pub(super) fn claude_idle_done(&mut self, hwnd: HWND) {
+        unsafe { KillTimer(hwnd, CLAUDE_IDLE_TIMER) };
+        if self.ai.request.is_none() && self.ai.claude_ask.is_none() {
+            self.ai.claude = None;
+        }
+    }
+
+    // `--resume` named a conversation Claude Code no longer has (cleaned
+    // up, or another PC's): the question goes to a new one, with a note.
+    fn claude_resume_lost(&mut self, hwnd: HWND) {
+        let Some(run) = self.ai.claude.take() else {
+            return;
+        };
+        self.ai.claude_session = None;
+        let Some((id, _)) = self.ai.request.clone() else {
+            return;
+        };
+        let prompt = self
+            .ai
+            .entries
+            .iter()
+            .rev()
+            .find(|entry| entry.role == Role::User)
+            .map(|entry| entry.prompt.clone())
+            .unwrap_or_default();
+        let sent =
+            self.claude_start(hwnd, &run.model, &run.folder)
+                .and_then(|()| {
+                    let Some(fresh) = &self.ai.claude else {
+                        return Err("Claude Code didn't start.".to_string());
+                    };
+                    fresh
+                        .turns
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push_back(id);
+                    fresh.session.ask(&prompt).map_err(|error| {
+                        format!("Couldn't send the question to Claude Code: {error}")
+                    })
+                });
+        match sent {
+            Ok(()) => {
+                if let Some(entry) = self.ai.entries.last_mut() {
+                    entry.note = Some(RESUME_LOST.into());
+                }
+            }
+            Err(error) => {
+                self.ai.claude = None;
+                let _ = self.ai.tx.send(AiEvent::Done(id, Err(error)));
+                unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
+            }
+        }
     }
 
     /// AiEvent::Claude: what the program reported besides the answer.
@@ -547,6 +641,7 @@ impl App {
             }
             ClaudeNews::Changed(path, before) => self.claude_changed(path, before),
             ClaudeNews::Commands(commands) => self.ai.claude_commands = commands,
+            ClaudeNews::ResumeLost => self.claude_resume_lost(hwnd),
             ClaudeNews::Exited(errors) => {
                 self.ai.claude = None;
                 if self.ai.claude_ask.take().is_some() && self.claude_review {

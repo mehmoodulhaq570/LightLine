@@ -1365,6 +1365,11 @@ impl App {
         };
         y = self.paint_wrapped(hdc, &source, area, y, small, self.theme.muted);
         unsafe { SelectObject(hdc, self.ui_font) };
+        if self.claude_code_on()
+            && let Some(offer) = &self.ai.claude_offer
+        {
+            y = self.paint_claude_offer(hdc, area, y + s(12), offer);
+        }
 
         y += s(12);
         let row = s(32);
@@ -1426,6 +1431,102 @@ impl App {
             self.theme.muted,
         );
         unsafe { SelectObject(hdc, self.ui_font) };
+    }
+
+    // The empty panel's card that continues the last Claude Code chat here
+    // (design/claude-code-next-design.html, part 4); returns the y below.
+    fn paint_claude_offer(
+        &self,
+        hdc: HDC,
+        area: RECT,
+        top: i32,
+        offer: &lightline::chat_store::ChatSummary,
+    ) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let pad = s(12);
+        let inner = RECT {
+            left: area.left + pad,
+            right: area.right - pad,
+            ..area
+        };
+        let line = self.text_height(hdc);
+        let now = super::super::ai_history::now_ms();
+        let about = format!(
+            "Your last Claude Code conversation in this folder, {}.",
+            super::super::ai_history::chat_ago(offer.updated, now)
+        );
+        unsafe { SelectObject(hdc, self.small_font) };
+        let small = self.text_height(hdc) + s(4);
+        let about_lines = self.wrap_text(hdc, &about, inner.right - inner.left);
+        unsafe { SelectObject(hdc, self.ui_font) };
+        let buttons_height = s(28);
+        let card = RECT {
+            left: area.left,
+            top,
+            right: area.right,
+            bottom: top
+                + pad
+                + line
+                + s(4)
+                + small * about_lines.len() as i32
+                + s(10)
+                + buttons_height
+                + pad,
+        };
+        if card.bottom > area.bottom {
+            return top;
+        }
+        self.panel_card(hdc, card, s(8), self.theme.violet, self.theme.sidebar_bg);
+        let mut y = card.top + pad;
+        let title = format!("Continue \u{201c}{}\u{201d}?", offer.title);
+        self.label_ellipsis(hdc, &title, inner.left, y, self.theme.text, inner);
+        y += line + s(4);
+        unsafe { SelectObject(hdc, self.small_font) };
+        for text in &about_lines {
+            Self::label(hdc, text, inner.left, y, self.theme.muted, inner);
+            y += small;
+        }
+        unsafe { SelectObject(hdc, self.ui_font) };
+        y += s(10);
+
+        let label = "Continue";
+        let button = RECT {
+            left: inner.left,
+            top: y,
+            right: (inner.left + self.text_width(hdc, label) + s(28)).min(inner.right),
+            bottom: y + buttons_height,
+        };
+        let fill = self.theme.violet;
+        Self::rounded_fill(hdc, button, s(6), fill);
+        self.label_mid(
+            hdc,
+            label,
+            button.left + s(14),
+            (button.top + button.bottom) / 2,
+            label_on(fill, 255, 255, 255),
+            button,
+        );
+        let other = "Earlier chats\u{2026}";
+        let history = RECT {
+            left: button.right + s(8),
+            right: button.right + s(8) + self.text_width(hdc, other) + s(28),
+            ..button
+        };
+        let mut hits = self.ai.hits.borrow_mut();
+        hits.offer_continue = Some(button);
+        if history.right <= inner.right {
+            self.panel_card(hdc, history, s(6), self.theme.edge, self.theme.editor_bg);
+            self.label_mid(
+                hdc,
+                other,
+                history.left + s(14),
+                (history.top + history.bottom) / 2,
+                self.theme.text,
+                history,
+            );
+            hits.offer_history = Some(history);
+        }
+        card.bottom
     }
 
     fn paint_ai_conversation(&self, hdc: HDC, area: RECT) {

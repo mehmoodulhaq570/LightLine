@@ -31,6 +31,8 @@ pub struct ChatSummary {
     pub title: String,
     /// When it last changed, in milliseconds since 1970.
     pub updated: u64,
+    /// It was a Claude Code conversation that can be continued.
+    pub claude: bool,
 }
 
 /// A step of an answer, as kept.
@@ -82,6 +84,9 @@ pub struct StoredChat {
     pub title: String,
     pub updated: u64,
     pub entries: Vec<StoredEntry>,
+    /// Claude Code's conversation, for `--resume`: the folder it ran in
+    /// and its session id.
+    pub claude_session: Option<(PathBuf, String)>,
 }
 
 /// The folder for `workspace`'s chats (or for chats with no folder open),
@@ -161,6 +166,7 @@ pub fn list(dir: &Path) -> Vec<ChatSummary> {
                             .unwrap_or("Chat")
                             .to_string(),
                         updated: item.get("updated").and_then(Value::as_u64).unwrap_or(0),
+                        claude: item.get("claude").and_then(Value::as_bool).unwrap_or(false),
                     })
                 })
                 .collect()
@@ -213,6 +219,7 @@ pub fn save(dir: &Path, chat: &StoredChat) -> io::Result<()> {
             id: chat.id.clone(),
             title: chat.title.clone(),
             updated: chat.updated,
+            claude: chat.claude_session.is_some(),
         },
     );
     chats.sort_by_key(|chat| std::cmp::Reverse(chat.updated));
@@ -257,6 +264,7 @@ fn write_index(dir: &Path, chats: &[ChatSummary]) -> io::Result<()> {
             "id": chat.id,
             "title": chat.title,
             "updated": chat.updated,
+            "claude": chat.claude,
         })).collect::<Vec<_>>(),
     });
     let text = serde_json::to_string_pretty(&value).map_err(io::Error::other)?;
@@ -276,6 +284,10 @@ fn chat_to_value(chat: &StoredChat) -> Value {
         "format": 1,
         "title": chat.title,
         "updated": chat.updated,
+        "claudeSession": chat.claude_session.as_ref().map(|(folder, id)| json!({
+            "folder": folder.to_string_lossy(),
+            "id": id,
+        })),
         "entries": chat.entries.iter().map(|entry| json!({
             "role": entry.role,
             "text": entry.text,
@@ -390,6 +402,11 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
             .to_string(),
         updated: value.get("updated").and_then(Value::as_u64).unwrap_or(0),
         entries,
+        claude_session: value.get("claudeSession").and_then(|session| {
+            let folder = session.get("folder")?.as_str().filter(|f| !f.is_empty())?;
+            let id = session.get("id")?.as_str().filter(|id| !id.is_empty())?;
+            Some((PathBuf::from(folder), id.to_string()))
+        }),
     }
 }
 
@@ -436,6 +453,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            claude_session: None,
         }
     }
 
@@ -459,6 +477,43 @@ mod tests {
         delete(&dir, "100").unwrap();
         assert_eq!(list(&dir).len(), 1);
         assert_eq!(load(&dir, "100"), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_claude_code_conversation_is_kept_for_resume() {
+        let dir = folder("claude");
+        let mut claude = chat(100, "Fix calc.js");
+        claude.claude_session = Some((PathBuf::from("D:\\ws"), "8063-96e1".into()));
+        save(&dir, &claude).unwrap();
+        save(&dir, &chat(200, "Plain")).unwrap();
+        assert_eq!(load(&dir, "100"), Some(claude));
+        let claude_flags: Vec<_> = list(&dir)
+            .iter()
+            .map(|c| (c.id.clone(), c.claude))
+            .collect();
+        assert_eq!(claude_flags, [("200".into(), false), ("100".into(), true)]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn chats_kept_before_claude_sessions_still_load() {
+        let dir = folder("old-format");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("index.json"),
+            r#"{"format":1,"chats":[{"id":"7","title":"Old","updated":7}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("7.json"),
+            r#"{"format":1,"title":"Old","updated":7,"entries":[{"role":"user","text":"hi"}]}"#,
+        )
+        .unwrap();
+        assert!(!list(&dir)[0].claude);
+        let old = load(&dir, "7").unwrap();
+        assert_eq!(old.claude_session, None);
+        assert_eq!(old.entries.len(), 1);
         fs::remove_dir_all(&dir).unwrap();
     }
 

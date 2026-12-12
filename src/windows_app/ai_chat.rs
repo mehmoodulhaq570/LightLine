@@ -78,6 +78,9 @@ pub(super) enum AiEvent {
     Chats(Vec<lightline::chat_store::ChatSummary>),
     /// An earlier chat, read; None when it couldn't be.
     ChatLoaded(Option<lightline::chat_store::StoredChat>),
+    /// The newest Claude Code chat in this chat folder that can be
+    /// continued, looked for when the panel opened (ai_history.rs).
+    ClaudeOffer(PathBuf, Option<lightline::chat_store::ChatSummary>),
     /// Claude Code, from the program started with this generation
     /// (claude_code_chat.rs).
     Claude(u64, super::claude_code_chat::ClaudeNews),
@@ -365,6 +368,9 @@ pub(super) struct AiHits {
     pub(super) model_provider: Option<RECT>,
     pub(super) provider: Option<RECT>,
     pub(super) new_chat: Option<RECT>,
+    /// The "Continue …?" card's buttons.
+    pub(super) offer_continue: Option<RECT>,
+    pub(super) offer_history: Option<RECT>,
     pub(super) composer: Option<RECT>,
     pub(super) send: Option<RECT>,
     pub(super) actions: Vec<(RECT, AiAction)>,
@@ -494,6 +500,10 @@ pub(super) struct AiChat {
     /// the conversation's folder and id, to resume it (claude_code_chat.rs).
     pub(super) claude: Option<super::claude_code_chat::ClaudeRun>,
     pub(super) claude_session: Option<(PathBuf, String)>,
+    /// The empty panel's "Continue …?" card: the last Claude Code chat in
+    /// the chat folder looked at (once per folder).
+    pub(super) claude_offer: Option<lightline::chat_store::ChatSummary>,
+    pub(super) claude_offer_for: Option<PathBuf>,
     /// Claude Code's open permission question (claude_code_ask.rs), and
     /// what this chat allows without asking again: edits, and exact
     /// commands.
@@ -572,6 +582,8 @@ impl AiChat {
             next_request: 0,
             claude: None,
             claude_session: None,
+            claude_offer: None,
+            claude_offer_for: None,
             claude_ask: None,
             claude_accept_chat: false,
             claude_allowed: Vec::new(),
@@ -892,6 +904,11 @@ impl App {
                 }
                 AiEvent::Chats(chats) => self.ai_chats_listed(chats),
                 AiEvent::ChatLoaded(chat) => self.ai_chat_loaded(hwnd, chat),
+                AiEvent::ClaudeOffer(dir, chat) => {
+                    if self.ai.claude_offer_for.as_ref() == Some(&dir) {
+                        self.ai.claude_offer = chat;
+                    }
+                }
                 AiEvent::Claude(generation, news) => self.ai_claude_news(hwnd, generation, news),
                 AiEvent::ClaudeModels(models) => self.ai.claude_models = models,
                 AiEvent::Text(id, text) => {
@@ -976,6 +993,7 @@ impl App {
                         if finished {
                             self.ai_keep_chat();
                         }
+                        self.claude_idle_arm(hwnd);
                     }
                 }
             }
@@ -1669,6 +1687,7 @@ impl App {
                 entry.running = None;
                 entry.took = entry.started.map(|started| started.elapsed());
             }
+            self.claude_idle_arm(hwnd);
         }
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
@@ -1677,6 +1696,7 @@ impl App {
         self.ai_stop(hwnd);
         self.ai_end_claude_code();
         self.ai.chat_id = None;
+        self.ai.claude_offer = None;
         self.ai.history_open = false;
         if self.ai_review.is_some() {
             self.close_diff();
@@ -1883,6 +1903,12 @@ impl App {
             self.focus_ai_input();
         } else if hits.new_chat.as_ref().is_some_and(inside) {
             self.ai_new_chat(hwnd);
+        } else if hits.offer_continue.as_ref().is_some_and(inside) {
+            if let Some(offer) = self.ai.claude_offer.take() {
+                self.ai_open_chat(hwnd, offer.id);
+            }
+        } else if hits.offer_history.as_ref().is_some_and(inside) {
+            self.ai_toggle_history(hwnd);
         } else if let Some(chip) = hits.model.filter(inside) {
             self.ai_model_menu(hwnd, chip.left, chip.bottom);
         } else if hits.connect.as_ref().is_some_and(inside) {

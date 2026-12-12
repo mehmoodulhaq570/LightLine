@@ -194,6 +194,9 @@ pub enum Event {
     Models(Vec<ModelInfo>),
     /// The slash commands Claude Code offers here, from the same answer.
     Commands(Vec<CommandInfo>),
+    /// `--resume` named a conversation Claude Code no longer has; the
+    /// program ends without answering.
+    ResumeLost,
     /// The turn ended: `error` when it failed.
     TurnEnded {
         error: Option<String>,
@@ -294,6 +297,11 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 events.push(Event::Commands(commands));
             }
             events
+        }
+        Some("result")
+            if value["startup_failure_reason"].as_str() == Some("resume_target_not_found") =>
+        {
+            vec![Event::ResumeLost]
         }
         Some("result") => {
             let failed = value["is_error"].as_bool().unwrap_or(false)
@@ -739,6 +747,13 @@ mod tests {
             reply["response"]["response"]["updatedInput"]["new_string"],
             "b"
         );
+    }
+
+    #[test]
+    fn a_lost_conversation_is_told_apart_from_a_failed_turn() {
+        // What Claude Code 2.1 prints for `--resume` with an unknown id.
+        let lost = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"1111","total_cost_usd":0,"errors":["No conversation found with session ID: 1111"],"startup_failure_reason":"resume_target_not_found"}"#;
+        assert_eq!(parse_line(lost), vec![Event::ResumeLost]);
     }
 
     #[test]

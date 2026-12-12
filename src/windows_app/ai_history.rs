@@ -42,7 +42,26 @@ pub(super) fn chat_when(updated: u64, now: u64) -> (&'static str, String) {
     }
 }
 
-fn now_ms() -> u64 {
+/// How long ago a chat was, for the "Continue …?" card: "just now",
+/// "5 minutes ago", "2 hours ago", "yesterday", "3 days ago".
+pub(super) fn chat_ago(updated: u64, now: u64) -> String {
+    let minutes = now.saturating_sub(updated) / 60_000;
+    let (count, unit) = match minutes {
+        0 => return "just now".into(),
+        1..=59 => (minutes, "minute"),
+        60..=1439 => (minutes / 60, "hour"),
+        1440..=2879 => return "yesterday".into(),
+        _ => (minutes / 1440, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
+}
+
+/// Claude Code keeps a conversation for 30 days (its cleanupPeriodDays
+/// default): an older one isn't offered.
+const OFFER_MAX_AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+
+pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
@@ -83,6 +102,7 @@ impl App {
             title,
             updated: now,
             entries: self.ai.entries.iter().map(ChatEntry::to_stored).collect(),
+            claude_session: self.ai.claude_session.clone(),
         };
         std::thread::spawn(move || {
             let _ = chat_store::save(&dir, &chat);
@@ -137,15 +157,54 @@ impl App {
             .collect()
     }
 
+    /// The panel opened: with Claude Code and nothing asked yet, looks (on
+    /// a thread, once per chat folder) for the last Claude Code chat here,
+    /// for the "Continue …?" card.
+    pub(super) fn claude_offer_check(&mut self, hwnd: HWND) {
+        if !self.claude_code_on() || !self.settings.ai_keep_chats || !self.ai.entries.is_empty() {
+            return;
+        }
+        let Some(dir) = self.ai_chats_dir() else {
+            return;
+        };
+        if self.ai.claude_offer_for.as_ref() == Some(&dir) {
+            return;
+        }
+        self.ai.claude_offer_for = Some(dir.clone());
+        self.ai.claude_offer = None;
+        let tx = self.ai.tx.clone();
+        let hwnd_value = hwnd as isize;
+        std::thread::spawn(move || {
+            let now = now_ms();
+            let offer = chat_store::list(&dir)
+                .into_iter()
+                .find(|chat| chat.claude)
+                .filter(|chat| now.saturating_sub(chat.updated) < OFFER_MAX_AGE_MS);
+            if offer.is_none() {
+                return;
+            }
+            let _ = tx.send(super::ai_chat::AiEvent::ClaudeOffer(dir, offer));
+            unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
+        });
+    }
+
     // Opens row `row` of the filtered list: the chat is read on a thread.
     fn ai_open_history_row(&mut self, hwnd: HWND, row: usize) {
         let Some(&index) = self.ai_history_matches().get(row) else {
             return;
         };
-        let (Some(dir), Some(chat)) = (self.ai_chats_dir(), self.ai.history.get(index)) else {
+        let Some(chat) = self.ai.history.get(index) else {
             return;
         };
         let id = chat.id.clone();
+        self.ai_open_chat(hwnd, id);
+    }
+
+    /// Opens kept chat `id` of this workspace: read on a thread.
+    pub(super) fn ai_open_chat(&mut self, hwnd: HWND, id: String) {
+        let Some(dir) = self.ai_chats_dir() else {
+            return;
+        };
         self.ai.history_open = false;
         let tx = self.ai.tx.clone();
         let hwnd_value = hwnd as isize;
@@ -160,7 +219,8 @@ impl App {
 
     /// An earlier chat, read: it replaces the one showing, which stops
     /// first. It goes on from where it ended, asking again before the model
-    /// looks through the project.
+    /// looks through the project; with Claude Code, in the same
+    /// conversation (`--resume`).
     pub(super) fn ai_chat_loaded(&mut self, hwnd: HWND, chat: Option<StoredChat>) {
         let Some(chat) = chat else {
             self.status = "That chat couldn't be read".into();
@@ -168,6 +228,8 @@ impl App {
         };
         self.ai_stop(hwnd);
         self.ai_end_claude_code();
+        self.ai.claude_session = chat.claude_session.clone();
+        self.ai.claude_offer = None;
         if self.ai_review.is_some() {
             self.close_diff();
         }
@@ -320,5 +382,19 @@ mod tests {
         assert_eq!(when.len(), 3, "a weekday: {when}");
         let (_, when) = chat_when(now - 40 * 86_400_000, now);
         assert!(when.contains(' '), "a date: {when}");
+    }
+
+    #[test]
+    fn the_continue_card_says_how_long_ago_in_words() {
+        let now = 100 * 86_400_000;
+        let ago = |minutes: u64| chat_ago(now - minutes * 60_000, now);
+        assert_eq!(ago(0), "just now");
+        assert_eq!(ago(1), "1 minute ago");
+        assert_eq!(ago(45), "45 minutes ago");
+        assert_eq!(ago(130), "2 hours ago");
+        assert_eq!(ago(1500), "yesterday");
+        assert_eq!(ago(3 * 1440), "3 days ago");
+        // A clock that went back reads as now.
+        assert_eq!(chat_ago(now + 5, now), "just now");
     }
 }

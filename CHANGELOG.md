@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Continue a Claude Code chat after a restart**: kept chats now remember their Claude Code conversation. Opening one from the clock list continues it, and after LightLine restarts the empty AI panel offers **Continue "…"?** for the last Claude Code chat in the folder. If Claude Code no longer has that conversation, the question goes to a new one and a note under the answer says so.
+
+#### Changed
+
+- **Claude Code stops when idle**: after 10 minutes without a question, LightLine stops the `claude` program so it no longer uses memory. The next question starts it again in the same conversation. It's a single timer, not a repeating one, so an idle LightLine still doesn't wake up.
+
 ## [v0.15.0] - 2026-12-08
 
 Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.15.0-windows-x86_64.zip`, `lightline-v0.15.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
