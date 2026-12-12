@@ -136,6 +136,8 @@ Quick Open and **Search** (`Ctrl+Shift+F`) leave out what Git ignores: the patte
 | `Alt+Click` | Add a cursor there, or remove one (see [Multiple cursors](#multiple-cursors)) |
 | `Ctrl+Alt+Up` / `Ctrl+Alt+Down` | Add a cursor on the line above / below |
 | `Ctrl+D` | Select the word at the cursor; again, add the next match of the selection |
+| `Shift+Alt`+drag, or middle-button drag | Select a column (box) of text: a cursor and selection on every line it crosses (see [Multiple cursors](#multiple-cursors)) |
+| `Ctrl+Shift+Alt+Arrows` / `+PageUp` / `+PageDown` | Grow or shrink the column selection by a line, a column or a page |
 | `Shift+Alt+F` | Format the document |
 | `Alt+Z` | Toggle word wrap for this file (on by default for Markdown) |
 | `Ctrl+/` | Comment out the caret's line or the selected lines, or uncomment them (also **Toggle Line Comment** in the Command Palette), with the marker the file's language uses: `// `, `# `, `-- `, or `<!-- -->` around the lines |
@@ -147,7 +149,9 @@ Quick Open and **Search** (`Ctrl+Shift+F`) leave out what Git ignores: the patte
 
 #### Multiple cursors
 
-Add cursors with `Alt+Click`, `Ctrl+Alt+Up` / `Ctrl+Alt+Down` or `Ctrl+D`. Typing, `Enter`, `Tab`, `Backspace`, `Delete` (with `Ctrl` for whole words), the arrow keys, `Home` and `End` (with `Shift` to select) then act at every cursor, and one `Ctrl+Z` undoes an edit at all of them. `Ctrl+C` copies each cursor's selection on its own line; pasting as many lines as there are cursors puts one line at each, otherwise the whole text goes at every cursor. `Esc` or a click goes back to one cursor; so does any other edit, such as formatting or undo.
+Add cursors with `Alt+Click`, `Ctrl+Alt+Up` / `Ctrl+Alt+Down` or `Ctrl+D`. Typing, `Enter`, `Tab`, `Backspace`, `Delete` (with `Ctrl` for whole words), the arrow keys, `Home` and `End` (with `Shift` to select) then act at every cursor, and one `Ctrl+Z` undoes an edit at all of them. `Ctrl+C` copies each cursor's selection on its own line; pasting as many lines as there are cursors puts one line at each, otherwise the whole text goes at every cursor. `Esc` or a click goes back to one cursor; so does any other edit, such as formatting or undo. The status bar shows how many selections there are.
+
+**Column selection.** Hold `Shift+Alt` and drag, or drag with the middle mouse button, to select a rectangle: every line it crosses gets a cursor that selects the part of the line inside it. A line that ends before the rectangle starts gets a cursor at its end, so typing still adds to it. With word wrap on, the rectangle follows the rows on screen. `Ctrl+Shift+Alt` with the arrows, `PageUp` or `PageDown` grows or shrinks it from the keyboard, starting from the cursor. **Selection → Column Selection Mode** (also in the Command Palette) makes a plain drag and `Shift`+arrows select a column until you turn it off; the status bar shows **Column** while it's on. A column selection stops at 10,000 lines.
 
 ### Layout
 

@@ -537,11 +537,37 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_LBUTTONDOWN => {
+            // Alt held for Alt+Click or Shift+Alt+drag isn't a tap on Alt.
+            app.menu_alt_interrupted();
             app.mouse_click(
                 hwnd,
                 (lparam as u32 & 0xffff) as i16 as i32,
                 ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
                 unsafe { GetKeyState(VK_SHIFT as i32) } < 0,
+            );
+            0
+        }
+        WM_MBUTTONDOWN => {
+            app.menu_alt_interrupted();
+            app.middle_press(
+                hwnd,
+                (lparam as u32 & 0xffff) as i16 as i32,
+                ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
+            );
+            0
+        }
+        WM_MBUTTONUP => {
+            if std::mem::take(&mut app.column_dragging) {
+                unsafe { ReleaseCapture() };
+            }
+            0
+        }
+        // A column drag with the middle button holds MK_MBUTTON, not MK_LBUTTON.
+        WM_MOUSEMOVE if app.column_dragging && wparam & 0x0011 != 0 => {
+            app.mouse_drag(
+                hwnd,
+                (lparam as u32 & 0xffff) as i16 as i32,
+                ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             );
             0
         }
@@ -598,6 +624,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 app.set_scrollbar_hover(hwnd, over);
             }
             app.dragging = false;
+            app.column_dragging = false;
             app.divider_dragging = false;
             app.end_tab_drag();
             app.sidebar_dragging = false;
@@ -628,6 +655,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 || app.terminal_resizing
                 || app.terminal_selecting;
             app.dragging = false;
+            app.column_dragging = false;
             app.divider_dragging = false;
             app.end_tab_drag();
             app.sidebar_dragging = false;

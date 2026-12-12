@@ -55,7 +55,7 @@ impl App {
 
     // Sets the carets, `carets[main]` the main one. Carets on the same
     // place, or with overlapping selections, become one.
-    fn set_carets(&mut self, carets: Vec<Caret>, main: usize) {
+    pub(super) fn set_carets(&mut self, carets: Vec<Caret>, main: usize) {
         let main_caret = carets[main];
         let mut sorted = carets;
         sorted.sort_by_key(|caret| range_of(*caret).0);

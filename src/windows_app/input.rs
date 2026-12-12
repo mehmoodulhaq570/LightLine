@@ -615,6 +615,9 @@ impl App {
         if ctrl && self.panel_focus && is_editor_ctrl_key(key, shift) {
             return true;
         }
+        if !self.panel_focus && self.column_key(hwnd, key, ctrl, shift, alt) {
+            return true;
+        }
         if !self.panel_focus && self.multi_cursor_key(hwnd, key, ctrl, shift) {
             return true;
         }
@@ -2144,9 +2147,16 @@ impl App {
             }
             return;
         }
+        let alt = unsafe { GetKeyState(VK_MENU as i32) } < 0;
+        // Shift+Alt, or any press in Column Selection Mode, starts a column
+        // selection (column_select.rs).
+        if !self.tab().read_only() && ((alt && extend) || (self.column_mode && !alt)) {
+            self.start_column_drag(hwnd, x, y, extend && !alt);
+            return;
+        }
         let pos = self.position_at(hwnd, x, y);
         // Alt+Click adds a caret there (multiple cursors).
-        if unsafe { GetKeyState(VK_MENU as i32) } < 0 && !self.tab().read_only() {
+        if alt && !self.tab().read_only() {
             self.panel_focus = false;
             self.terminal_focus = false;
             self.search_input = false;
@@ -2183,6 +2193,10 @@ impl App {
     }
 
     pub(super) fn mouse_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
+        if self.column_dragging {
+            self.column_drag(hwnd, x, y);
+            return;
+        }
         if self.tab_drag.is_some() {
             self.tab_drag_move(hwnd, x);
             return;

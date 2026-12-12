@@ -104,6 +104,10 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("View: Toggle Word Wrap (Alt+Z)", 38),
     ("File: Toggle Auto Save", super::auto_save::TOGGLE_AUTO_SAVE),
     (
+        "Selection: Column Selection Mode",
+        super::column_select::TOGGLE_COLUMN_MODE,
+    ),
+    (
         "View: Move Editor Left (Ctrl+Shift+PageUp)",
         super::tab_drag::MOVE_EDITOR_LEFT,
     ),
@@ -364,6 +368,7 @@ impl App {
             51 => self.start_rename(hwnd),
             74 => self.restart_language_server(hwnd),
             super::auto_save::TOGGLE_AUTO_SAVE => self.toggle_auto_save(hwnd),
+            super::column_select::TOGGLE_COLUMN_MODE => self.toggle_column_mode(hwnd),
             super::tab_drag::MOVE_EDITOR_LEFT => self.move_active_tab(hwnd, false),
             super::tab_drag::MOVE_EDITOR_RIGHT => self.move_active_tab(hwnd, true),
             52 => self.request_code_actions(hwnd),

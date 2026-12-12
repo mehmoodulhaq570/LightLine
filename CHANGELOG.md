@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- **Column (box) selection**: hold **Shift+Alt** and drag, or drag with the middle mouse button, to select a rectangle of text. Each line it crosses gets its own cursor and selection, so typing, Delete, copy and paste work on the whole column. **Ctrl+Shift+Alt** with the arrows or Page Up/Down grows or shrinks it from the keyboard. Lines that end before the rectangle get a cursor at their end. **Selection → Column Selection Mode** makes a plain drag and Shift+arrows do the same until you turn it off. The status bar now says how many selections there are (**6 selections**) whenever there's more than one cursor. A column stops at 10,000 lines.
+
 - **Continue a Claude Code chat after a restart**: kept chats now remember their Claude Code conversation. Opening one from the clock list continues it, and after LightLine restarts the empty AI panel offers **Continue "…"?** for the last Claude Code chat in the folder. If Claude Code no longer has that conversation, the question goes to a new one and a note under the answer says so.
 
 #### Changed

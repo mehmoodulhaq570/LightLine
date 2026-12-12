@@ -132,8 +132,17 @@ impl App {
         let from_file = self
             .editorconfig_for(self.active)
             .is_some_and(|rules| rules.sets_indent());
+        // "Column" in Column Selection Mode, and how many selections there
+        // are when there's more than one caret.
+        let carets = 1 + self.view().extra.len();
         let position = format!(
-            "Ln {}, Col {}    ",
+            "{}{}Ln {}, Col {}    ",
+            if self.column_mode { "Column    " } else { "" },
+            if carets > 1 {
+                format!("{carets} selections    ")
+            } else {
+                String::new()
+            },
             self.view().cursor.line + 1,
             self.doc().line(self.view().cursor.line)[..self.view().cursor.byte]
                 .chars()

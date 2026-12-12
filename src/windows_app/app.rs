@@ -1048,6 +1048,11 @@ pub(super) struct App {
     pub(super) settings_query: String,
     pub(super) settings_search_active: bool,
     pub(super) dragging: bool,
+    /// A column selection is being dragged (column_select.rs), the box it
+    /// made last, and whether Column Selection Mode is on.
+    pub(super) column_dragging: bool,
+    pub(super) column_box: Option<super::column_select::ColumnBox>,
+    pub(super) column_mode: bool,
     pub(super) find_mode: bool,
     pub(super) find_query: String,
     // Match Case, Whole Word and Regex for the find box (search_options.rs).
@@ -1793,6 +1798,9 @@ impl App {
             settings_query: String::new(),
             settings_search_active: false,
             dragging: false,
+            column_dragging: false,
+            column_box: None,
+            column_mode: false,
             find_mode: false,
             find_query: String::new(),
             find_options: Default::default(),

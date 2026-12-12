@@ -234,6 +234,13 @@ const SELECTION: &[Entry] = &[
         ED,
     ),
     Item("Add Next Occurrence", 'N', "Ctrl+D", ctrl(0x44), ED),
+    Item(
+        "Column Selection Mode",
+        'M',
+        "",
+        Action::Command(super::column_select::TOGGLE_COLUMN_MODE),
+        ED,
+    ),
 ];
 
 const VIEW: &[Entry] = &[

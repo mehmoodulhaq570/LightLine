@@ -18,6 +18,7 @@ mod claude_code_chat;
 mod claude_code_input;
 mod code_actions;
 mod codelens;
+mod column_select;
 mod comment;
 mod crash;
 mod debug_panel;

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LightLine Column Selection</title>
+<style>
+  :root {
+    --page: #02060f; --edge-page: #182f52; --label: #9fb0cc;
+    /* LightLine's default dark theme (theme.rs default_dark) */
+    --rail: #070d1b; --side: #081020; --editor: #070e1d; --active: #111f3b; --select: #1a3065;
+    --edge: #182f52; --text: #e2e8f0; --muted: #7e92b2; --blue: #5297ff; --violet: #8b5cf6;
+    --green: #34d399; --amber: #f5b85f; --red: #f66e78; --orange: #f59150;
+    --sel: #264f78; --caret: #e2e8f0; --cur-line: #0d1830;
+    --kw: #c792ea; --str: #9ece6a; --num: #ff9e64; --fn: #7aa2f7; --punct: #89a4c7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 40px 0 10px; }
+  p.lead { color: var(--label); max-width: 900px; margin: 0 0 18px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+  .toolbar button { font: inherit; font-size: 13px; color: var(--text); background: #111f3b; border: 1px solid var(--edge-page); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: #1a3065; border-color: var(--blue); }
+  .caption { color: var(--label); max-width: 860px; margin: 0 0 10px; min-height: 42px; }
+  .frame { width: 860px; max-width: 100%; height: 525px; overflow: hidden; border: 1px solid var(--edge-page); border-radius: 8px; position: relative; background: #000; }
+  table { border-collapse: collapse; width: 100%; max-width: 900px; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge-page); vertical-align: top; }
+  th { color: var(--label); font-weight: 600; }
+  ul.plain, ol.plain { max-width: 900px; padding-left: 20px; }
+  ul.plain li, ol.plain li { margin: 0 0 8px; }
+  code, kbd { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; background: #0c1730; padding: 1px 5px; border-radius: 4px; }
+  b { color: #fff; }
+
+  /* ---------- The mock: LightLine logical pixels, shown at 125% ---------- */
+  .mock { position: absolute; left: 0; top: 0; width: 688px; height: 420px; transform: scale(1.25); transform-origin: 0 0;
+          display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 35px 35px 1fr 22px;
+          font-size: 13px; line-height: 22px; background: var(--editor); user-select: none; cursor: default; }
+  .mock svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .title { grid-column: 1 / -1; background: var(--rail); border-bottom: 1px solid var(--edge); display: flex; align-items: center; gap: 2px; padding-left: 12px; }
+  .title .logo { width: 18px; height: 18px; border-radius: 4px; background: var(--violet); margin-right: 10px; }
+  .title .m { padding: 0 9px; height: 26px; line-height: 26px; border-radius: 4px; color: var(--text); }
+  .title .m.open { background: var(--active); }
+  .rail { grid-row: 2 / 4; background: var(--rail); border-right: 1px solid var(--edge); }
+  .tabs { background: var(--rail); border-bottom: 1px solid var(--edge); display: flex; }
+  .tab { padding: 0 14px; display: flex; align-items: center; gap: 8px; background: var(--editor); border-top: 1px solid var(--violet); border-right: 1px solid var(--edge); }
+  .code { position: relative; overflow: hidden; font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; }
+  .ln { position: absolute; left: 0; width: 44px; text-align: right; color: #3d5478; }
+  .ln.cur { color: var(--text); }
+  .tx { position: absolute; left: 60px; white-space: pre; }
+  .rowbg { position: absolute; left: 0; right: 0; height: 22px; background: var(--cur-line); }
+  .selbox { position: absolute; height: 22px; background: var(--sel); }
+  .caret { position: absolute; width: 2px; height: 18px; margin-top: 2px; background: var(--caret); }
+  .caret.extra { background: #b9c6dc; }
+  .k { color: var(--kw); } .s { color: var(--str); } .n { color: var(--num); } .f { color: var(--fn); } .p { color: var(--punct); }
+  .ptr { position: absolute; width: 14px; height: 20px; }
+  .status { grid-column: 1 / -1; border-top: 1px solid var(--edge); display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 0 12px; font-size: 12px; }
+  .status .new { color: #fff; background: #2a1f5c; padding: 0 6px; border-radius: 3px; line-height: 18px; }
+  .menu { position: absolute; top: 31px; left: 248px; width: 300px; background: #0b1426; border: 1px solid var(--edge); border-radius: 6px; padding: 4px 0; box-shadow: 0 8px 24px #0008; z-index: 5; }
+  .menu .mi { height: 26px; display: flex; align-items: center; padding: 0 12px 0 28px; position: relative; }
+  .menu .mi span { flex: 1; } .menu .mi i { font-style: normal; color: var(--muted); font-size: 12px; }
+  .menu .mi.hov { background: var(--select); }
+  .menu .mi.on::before { content: "✓"; position: absolute; left: 10px; color: var(--violet); }
+  .menu .mi .tag { flex: none; font-size: 10px; color: #c4b5fd; background: #2a1f5c; border-radius: 3px; padding: 0 5px; margin-left: 6px; line-height: 16px; }
+  .menu hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Column (box) selection</h1>
+  <p class="lead">Select a rectangle of text: every line it crosses gets its own cursor and selection, so typing, Delete, copy and paste work on the whole column at once. It's built on the multiple cursors LightLine already has (each extra cursor already keeps its own selection), so the editing part already works. What's new is how you make the rectangle. The mock below is drawn at 125%, like the other designs, in LightLine's dark theme.</p>
+
+  <div class="toolbar" role="group" aria-label="State">
+    <button data-state="drag" aria-pressed="true">Shift+Alt+drag</button>
+    <button data-state="short" aria-pressed="false">Over short lines</button>
+    <button data-state="keys" aria-pressed="false">Keyboard</button>
+    <button data-state="typed" aria-pressed="false">…then type</button>
+    <button data-state="menu" aria-pressed="false">Selection menu</button>
+  </div>
+  <p class="caption" id="caption"></p>
+  <div class="frame"><div class="mock" id="mock"></div></div>
+
+  <h2>How it works</h2>
+  <ol class="plain">
+    <li><b>Mouse:</b> <kbd>Shift+Alt</kbd>+drag, or drag with the <b>middle mouse button</b>, as in VS Code. Where you press is one corner and the pointer is the other. The rectangle is measured in screen columns, so tabs and wide characters line up the way they look. The rectangle can extend past the end of a line, as in VS Code.</li>
+    <li><b>Keyboard:</b> <kbd>Ctrl+Shift+Alt</kbd> with the arrows grows or shrinks the rectangle by a line or a column, and with <kbd>PageUp</kbd>/<kbd>PageDown</kbd> by a page. (<kbd>Ctrl+Alt+Up/Down</kbd> stays Add Cursor Above/Below.)</li>
+    <li><b>Lines that end before the rectangle starts</b> get a cursor at their end with nothing selected, so typing still adds to them. Lines that end inside it get a shorter selection.</li>
+    <li><b>Then everything multi-cursor does already works:</b> typing replaces each line's part; <kbd>Backspace</kbd>/<kbd>Delete</kbd>; <kbd>Home</kbd>/<kbd>End</kbd> and arrows move every cursor; <kbd>Ctrl+C</kbd> copies one line per cursor; pasting the same number of lines puts one on each; one <kbd>Ctrl+Z</kbd> undoes it. <kbd>Esc</kbd> or a click goes back to one cursor.</li>
+    <li><b>The status bar shows the count</b> (<b>6 selections</b>) whenever there's more than one cursor. Today it doesn't say how many there are, for any kind of multi-cursor.</li>
+    <li><b>Selection → Column Selection Mode</b> (menu and Command Palette) turns plain drag and <kbd>Shift</kbd>+arrows into column selection until it's turned off, as in VS Code. The status bar shows <b>Column</b> while it's on.</li>
+  </ol>
+
+  <h2>Speed</h2>
+  <ul class="plain">
+    <li><b>Dragging stays on the fast paint path.</b> A mouse move only does work when the line or column under the pointer changes. Then it rebuilds the cursors and redraws only the lines that entered or left the rectangle, through <code>paint_code_area_only</code>. No timer and no worker. The drag scrolls the editor at the edge the same way a normal drag does.</li>
+    <li><b>The number of lines is capped at 10,000.</b> Dragging past that stops at 10,000 cursors and the status bar says so. Each cursor costs one edit when you type, so this keeps typing time predictable in very large files.</li>
+    <li><b>Nothing changes when the feature isn't used:</b> no new state is read at startup, and a single cursor takes the same path as today.</li>
+  </ul>
+
+  <h2>Plan</h2>
+  <table>
+    <tr><th>Step</th><th>Where</th><th>What</th></tr>
+    <tr><td>1</td><td><code>multi_cursor.rs</code></td><td><code>column_select(anchor, head)</code>: anchor and head as (line, screen column). For each line it turns the screen columns into character positions (tabs, wide characters) and builds a <code>Caret { cursor, anchor }</code>. The first line's caret is the main <code>cursor</code>; the rest go in <code>extra</code>. Capped at 10,000 lines.</td></tr>
+    <tr><td>2</td><td><code>input.rs</code></td><td>Shift+Alt and middle-button press start a column drag (<code>column_drag: Option&lt;(line, col)&gt;</code> on the view); mouse move calls <code>column_select</code> when the cell changes and invalidates the changed rows; button up ends it. <kbd>Ctrl+Shift+Alt</kbd>+arrows/PageUp/PageDown extend from the stored anchor. <code>window.rs</code>'s <code>routed</code> list needs the Alt chords.</td></tr>
+    <tr><td>3</td><td><code>menu_bar.rs</code>, <code>panels.rs</code></td><td><b>Column Selection Mode</b> in the Selection menu and <code>QUICK_COMMANDS</code> (new id). With it on, plain drag and Shift+arrows go through the same code.</td></tr>
+    <tr><td>4</td><td><code>render/editor.rs</code></td><td>Status bar: <b>N selections</b> when there are extra cursors; <b>Column</b> while the mode is on.</td></tr>
+    <tr><td>5</td><td>tests, docs</td><td>Unit tests for screen column ↔ character (tabs, emoji, CJK, short lines, upward and leftward drags, the cap). Live check: drag in a hidden window, type, undo, and run the <code>WM_APP+97</code> repaint check. USER_GUIDE shortcuts and the Multiple cursors section; CHANGELOG under Added.</td></tr>
+  </table>
+
+  <h2>Open questions</h2>
+  <ul class="plain">
+    <li><b>Word wrap on:</b> I'd make the rectangle follow screen rows, as VS Code does. The simpler option is to use whole lines and ignore wrapping, but then the rectangle wouldn't match what you see. Screen rows cost a little more code in step 1.</li>
+    <li><b>Middle-button drag:</b> include it (VS Code does), or keep only Shift+Alt?</li>
+  </ul>
+</div>
+
+<script>
+const CODE = [
+  [['k','const '],['','RUNNERS'],['p',': &[(&'],['k','str'],['p',', &'],['k','str'],['p',', &'],['k','str'],['p',')] = &[']],
+  [['p','    ('],['s','"python"'],['p',',     '],['s','"py"'],['p',',   '],['s','"python"'],['p','),']],
+  [['p','    ('],['s','"javascript"'],['p',', '],['s','"js"'],['p',',   '],['s','"node"'],['p','),']],
+  [['p','    ('],['s','"typescript"'],['p',', '],['s','"ts"'],['p',',   '],['s','"tsx"'],['p','),']],
+  [['p','    ('],['s','"go"'],['p',',         '],['s','"go"'],['p',',   '],['s','"go run"'],['p','),']],
+  [['p','    ('],['s','"rust"'],['p',',       '],['s','"rs"'],['p',',   '],['s','"cargo run"'],['p','),']],
+  [['p','    ('],['s','"c"'],['p',',          '],['s','"c"'],['p',',    '],['s','"gcc"'],['p','),']],
+  [['p','];']],
+  [],
+  [['k','fn '],['f','main'],['p','() {']],
+  [['k','    let '],['','a = '],['n','1'],['p',';']],
+  [['k','    let '],['','bb = '],['n','2'],['p',';']],
+  [['k','    let '],['','ccc = '],['n','3'],['p',';']],
+  [['p','}']],
+];
+const TYPED = { 10: [['k','    let '],['k','mut '],['','a = '],['n','1'],['p',';']],
+                11: [['k','    let '],['k','mut '],['','bb = '],['n','2'],['p',';']],
+                12: [['k','    let '],['k','mut '],['','ccc = '],['n','3'],['p',';']] };
+const len = (parts) => parts.reduce((n, [, t]) => n + t.length, 0);
+const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// Each state: rows (0-based lines), left/right columns, caret column, menu.
+const STATES = {
+  drag: { lines: [1, 6], cols: [19, 24], head: 6, ptr: true, status: '6 selections',
+    text: 'Shift+Alt+drag from the first "py" down to the last "c": each line gets its own selection and cursor. The pointer\'s corner is the main cursor; it can go past the end of a line.' },
+  short: { lines: [8, 12], cols: [14, 17], head: 12, ptr: true, status: '5 selections',
+    text: 'Lines that end before the rectangle starts (9, 10 and 11) get a cursor at their end and nothing selected. Lines 12 and 13 end inside it, so their selections are shorter.' },
+  keys: { lines: [10, 12], cols: [8, 8], head: 12, status: '3 selections',
+    text: 'Ctrl+Shift+Alt+Down twice from "let |a": a zero-width column of three cursors. Ctrl+Shift+Alt+Right would widen it a column at a time.' },
+  typed: { lines: [10, 12], cols: [12, 12], head: 12, typed: true, status: '3 selections',
+    text: 'Typing "mut " at the three cursors. Each keystroke is one undo step at all three, as typing is with one cursor; Esc returns to one cursor.' },
+  menu: { lines: [1, 6], cols: [19, 24], head: 6, menu: true, status: '6 selections', column: true,
+    text: 'Selection menu with the new Column Selection Mode. While it\'s on, a plain drag or Shift+arrows selects a column, and the status bar says Column.' },
+};
+
+function render(name) {
+  const st = STATES[name];
+  document.getElementById('caption').textContent = st.text;
+  const CH = 7.15; // Cascadia Code 13 px advance, logical pixels
+  let code = '';
+  CODE.forEach((parts0, i) => {
+    const parts = st.typed && TYPED[i] ? TYPED[i] : parts0;
+    const y = 4 + i * 22;
+    const inBox = i >= st.lines[0] && i <= st.lines[1];
+    if (i === st.head) code += `<div class="rowbg" style="top:${y}px"></div>`;
+    if (inBox) {
+      const n = len(parts);
+      const from = Math.min(st.cols[0], n), to = Math.min(st.cols[1], n);
+      if (to > from) code += `<div class="selbox" style="top:${y}px;left:${60 + from * CH}px;width:${(to - from) * CH}px"></div>`;
+      const at = Math.min(st.cols[1], n);
+      code += `<div class="caret${i === st.head ? '' : ' extra'}" style="top:${y}px;left:${59 + at * CH}px"></div>`;
+    }
+    code += `<div class="ln${i === st.head ? ' cur' : ''}" style="top:${y}px">${i + 1}</div>`;
+    code += `<div class="tx" style="top:${y}px">${parts.map(([c, t]) => c ? `<span class="${c}">${esc(t)}</span>` : esc(t)).join('')}</div>`;
+  });
+  if (st.ptr) {
+    const y = 4 + st.lines[1] * 22 + 6, x = 60 + st.cols[1] * CH + 2;
+    code += `<svg class="ptr" viewBox="0 0 14 20" style="left:${x}px;top:${y}px;width:14px;height:20px"><path d="M1 1v15l4-4 3 7 2.5-1-3-7h5.5z" fill="#fff" stroke="#000" stroke-width="1"/></svg>`;
+  }
+  const headLen = len(st.typed && TYPED[st.head] ? TYPED[st.head] : CODE[st.head]);
+  const col = Math.min(st.cols[1], headLen) + 1;
+  let menu = '';
+  if (st.menu) {
+    menu = `<div class="menu">` +
+      `<div class="mi"><span>Select All</span><i>Ctrl+A</i></div><hr>` +
+      `<div class="mi"><span>Add Cursor Above</span><i>Ctrl+Alt+Up</i></div>` +
+      `<div class="mi"><span>Add Cursor Below</span><i>Ctrl+Alt+Down</i></div>` +
+      `<div class="mi"><span>Add Next Occurrence</span><i>Ctrl+D</i></div>` +
+      `<div class="mi hov on"><span>Column Selection Mode</span><b class="tag">NEW</b></div><hr>` +
+      `<div class="mi"><span>Command Palette...</span><i>Ctrl+Shift+P</i></div></div>`;
+  }
+  const menus = ['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Terminal', 'Help']
+    .map((m) => `<span class="m${st.menu && m === 'Selection' ? ' open' : ''}">${m}</span>`).join('');
+  document.getElementById('mock').innerHTML =
+    `<div class="title"><span class="logo"></span>${menus}</div>${menu}` +
+    `<div class="rail"></div>` +
+    `<div class="tabs"><div class="tab"><span style="color:var(--orange);font-weight:700;font-size:10px">RS</span>runners.rs</div></div>` +
+    `<div class="code">${code}</div>` +
+    `<div class="status">${st.column ? '<span class="new">Column</span>' : ''}<span class="new">${st.status}</span>` +
+    `<span>Ln ${st.head + 1}, Col ${col}</span><span>Spaces: 4</span><span>UTF-8</span><span>Rust</span></div>`;
+}
+
+document.querySelectorAll('[data-state]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-state]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  render(b.dataset.state);
+}));
+render('drag');
+</script>
+</body>
+</html>
