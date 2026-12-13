@@ -229,33 +229,7 @@ impl App {
                 let collapsed = self.extension_sections_collapsed[section.slot()];
                 self.chevron(hdc, rect.left + s(12), middle, !collapsed);
                 let title = section.title();
-                let title_left = rect.left + s(22);
-                self.label_mid(
-                    hdc,
-                    title,
-                    title_left,
-                    middle,
-                    blend(self.theme.muted, self.theme.text, 0.35),
-                    clip,
-                );
-                let count_text = count.to_string();
-                let count_width = self.text_width(hdc, &count_text);
-                let pill_left = title_left + self.text_width(hdc, title) + s(6);
-                let pill = RECT {
-                    left: pill_left,
-                    top: middle - s(8),
-                    right: pill_left + (count_width + s(10)).max(s(18)),
-                    bottom: middle + s(8),
-                };
-                Self::rounded_fill(hdc, pill, s(16), self.theme.edge);
-                self.label_mid(
-                    hdc,
-                    &count_text,
-                    (pill.left + pill.right - count_width) / 2,
-                    middle,
-                    self.theme.text,
-                    pill,
-                );
+                self.paint_section_heading(hdc, rect, title, *count, clip);
                 if *updates > 0 {
                     // "2 updates · Update all", in blue, ending where
                     // `update_all_link` says the link is.

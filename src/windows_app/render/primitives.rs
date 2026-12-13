@@ -33,6 +33,59 @@ impl App {
         size.cy
     }
 
+    /// A side panel's section heading after its chevron: the title in
+    /// small semibold capitals, lightly spaced, and a count badge. Returns
+    /// where the badge ends.
+    pub(in crate::windows_app) fn paint_section_heading(
+        &self,
+        hdc: HDC,
+        rect: RECT,
+        title: &str,
+        count: usize,
+        clip: RECT,
+    ) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let middle = (rect.top + rect.bottom) / 2;
+        let title_left = rect.left + s(22);
+        unsafe {
+            let old = SelectObject(hdc, self.heading_font);
+            // About 0.05em between letters, as small capitals want.
+            let spacing = s(5) / 6;
+            let previous = SetTextCharacterExtra(hdc, spacing);
+            self.label_mid(
+                hdc,
+                title,
+                title_left,
+                middle,
+                super::blend(self.theme.muted, self.theme.text, 0.5),
+                clip,
+            );
+            let title_width = self.text_width(hdc, title);
+            SetTextCharacterExtra(hdc, previous);
+            let count_text = count.to_string();
+            let count_width = self.text_width(hdc, &count_text);
+            let height = s(16);
+            let pill_left = title_left + title_width + s(6);
+            let pill = RECT {
+                left: pill_left,
+                top: middle - height / 2,
+                right: pill_left + (count_width + s(10)).max(height),
+                bottom: middle - height / 2 + height,
+            };
+            Self::rounded_fill(hdc, pill, height, self.theme.edge);
+            self.label_mid(
+                hdc,
+                &count_text,
+                (pill.left + pill.right - count_width) / 2,
+                middle,
+                super::blend(self.theme.text, self.theme.muted, 0.15),
+                pill,
+            );
+            SelectObject(hdc, old);
+            pill.right
+        }
+    }
+
     // Draws `text` vertically centered on `center_y` rather than top-aligned.
     pub(in crate::windows_app) fn label_mid(
         &self,

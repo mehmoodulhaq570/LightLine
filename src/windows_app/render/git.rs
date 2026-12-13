@@ -532,34 +532,7 @@ impl App {
         let middle = (rect.top + rect.bottom) / 2;
         let collapsed = self.git_section_collapsed(section);
         self.chevron(hdc, rect.left + self.scale(12), middle, !collapsed);
-        let title_left = rect.left + self.scale(22);
-        self.label_mid(
-            hdc,
-            title,
-            title_left,
-            middle,
-            blend(self.theme.muted, self.theme.text, 0.35),
-            clip,
-        );
-        let count_text = count.to_string();
-        let count_width = self.text_width(hdc, &count_text);
-        let pill_left = title_left + self.text_width(hdc, title) + self.scale(6);
-        let pill_height = self.scale(16);
-        let pill = RECT {
-            left: pill_left,
-            top: middle - pill_height / 2,
-            right: pill_left + (count_width + self.scale(10)).max(self.scale(18)),
-            bottom: middle - pill_height / 2 + pill_height,
-        };
-        Self::rounded_fill(hdc, pill, pill_height, self.theme.edge);
-        self.label_mid(
-            hdc,
-            &count_text,
-            (pill.left + pill.right - count_width) / 2,
-            middle,
-            self.theme.text,
-            pill,
-        );
+        self.paint_section_heading(hdc, rect, title, count, clip);
         // History's file button stays lit while it shows one file.
         let one_file = section == GitSection::History && self.git_history_query.path.is_some();
         if hot || one_file {
