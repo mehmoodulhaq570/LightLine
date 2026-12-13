@@ -129,6 +129,19 @@ jobs:
             throw "Release tag $tag already exists."
           }
 
+      # Cargo.toml's version is bumped with each release's notes, so the
+      # source at the tag says what it is; stop before building if not.
+      - name: Verify Cargo.toml has the release version
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.release-request.outputs.version }}
+        run: |
+          $line = Select-String -Path Cargo.toml -Pattern '^version = "(.*)"$' | Select-Object -First 1
+          $cargo = $line.Matches[0].Groups[1].Value
+          if ($cargo -ne $env:VERSION) {
+            throw "Cargo.toml says version $cargo, but this release is $env:VERSION. Set version = `"$env:VERSION`" in Cargo.toml (and run cargo check to update Cargo.lock) in the release notes PR."
+          }
+
       # Formatting is the same on every architecture, so it's checked once.
       - name: Check formatting
         if: matrix.arch == 'x86_64'

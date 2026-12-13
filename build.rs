@@ -55,7 +55,8 @@ fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"));
     let output = out_dir.join("lightline.res");
-    // The release workflow sets LIGHTLINE_VERSION because Cargo.toml's version is not bumped per release.
+    // Cargo.toml's version is bumped with each release (the release workflow
+    // checks it); LIGHTLINE_VERSION, which the workflow also sets, wins.
     let version = env::var("LIGHTLINE_VERSION")
         .ok()
         .filter(|value| !value.is_empty())
