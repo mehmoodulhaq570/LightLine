@@ -33,6 +33,13 @@ enum MoreAction {
     GitStageAll,
     GitUnstageAll,
     GitDiscardAll,
+    // History (git_history.rs).
+    GitOpenCommit,
+    GitCopyHash,
+    GitCopyMessage,
+    GitOpenFileChange,
+    GitOpenFile,
+    GitCopyPath,
     // Run & Debug.
     DebugStart,
     DebugSelect,
@@ -66,6 +73,10 @@ pub(super) enum GitMenu {
     Header,
     /// The ▾ beside the commit button.
     Commit,
+    /// Right-click on History's commit row `n` (in `git_rows`).
+    History(usize),
+    /// Right-click on row `n`, a file under an opened commit.
+    HistoryFile(usize),
 }
 
 /// What the menu hangs from: a pane's "..." button, or a Source Control
@@ -132,6 +143,20 @@ impl App {
                     MoreAction::DebugPython,
                 ];
             }
+            Some(MenuAnchor::Git(GitMenu::History(_), _)) => {
+                return vec![
+                    MoreAction::GitOpenCommit,
+                    MoreAction::GitCopyHash,
+                    MoreAction::GitCopyMessage,
+                ];
+            }
+            Some(MenuAnchor::Git(GitMenu::HistoryFile(_), _)) => {
+                return vec![
+                    MoreAction::GitOpenFileChange,
+                    MoreAction::GitOpenFile,
+                    MoreAction::GitCopyPath,
+                ];
+            }
             Some(MenuAnchor::Git(GitMenu::Commit, _)) => {
                 return vec![
                     MoreAction::GitCommit,
@@ -178,6 +203,12 @@ impl App {
             MoreAction::GitStageAll => ("Stage All Changes", ""),
             MoreAction::GitUnstageAll => ("Unstage All Changes", ""),
             MoreAction::GitDiscardAll => ("Discard All Changes", ""),
+            MoreAction::GitOpenCommit => ("Open Changes", ""),
+            MoreAction::GitCopyHash => ("Copy Commit Hash", ""),
+            MoreAction::GitCopyMessage => ("Copy Commit Message", ""),
+            MoreAction::GitOpenFileChange => ("Open Changes", ""),
+            MoreAction::GitOpenFile => ("Open File", ""),
+            MoreAction::GitCopyPath => ("Copy Path", ""),
             MoreAction::ExtensionsShowInstalled => ("Show Installed", ""),
             MoreAction::ExtensionsShowRecommended => ("Show Recommended", ""),
             MoreAction::ExtensionsCheckUpdates => ("Check for Updates", ""),
@@ -282,7 +313,15 @@ impl App {
         unsafe { GetClientRect(hwnd, &mut client) };
         let width = s(WIDTH).min(client.right - s(16));
         // Right-aligned under the button, kept inside the window.
-        let left = (button.right - width).clamp(s(8), (client.right - width - s(8)).max(s(8)));
+        // A right-click's menu starts at the pointer; a button's hangs from
+        // its right edge.
+        let from = match menu.anchor {
+            MenuAnchor::Git(GitMenu::History(_) | GitMenu::HistoryFile(_), _) => {
+                button.left + width
+            }
+            _ => button.right,
+        };
+        let left = (from - width).clamp(s(8), (client.right - width - s(8)).max(s(8)));
         let top = button.bottom + s(2);
         let rows: Vec<(MoreAction, RECT)> = actions
             .into_iter()
@@ -410,6 +449,18 @@ impl App {
             MoreAction::GitStageAll => self.git_stage_all(hwnd),
             MoreAction::GitUnstageAll => self.git_unstage_all(hwnd),
             MoreAction::GitDiscardAll => self.git_discard_all(hwnd),
+            MoreAction::GitOpenCommit
+            | MoreAction::GitCopyHash
+            | MoreAction::GitCopyMessage
+            | MoreAction::GitOpenFileChange
+            | MoreAction::GitOpenFile
+            | MoreAction::GitCopyPath => {
+                if let MenuAnchor::Git(GitMenu::History(row) | GitMenu::HistoryFile(row), _) =
+                    anchor
+                {
+                    self.git_history_action(hwnd, row, action);
+                }
+            }
             MoreAction::ExtensionsShowInstalled => {
                 self.show_extensions_section(hwnd, ExtensionsSection::Installed)
             }
@@ -491,4 +542,87 @@ fn tick(on: bool) -> &'static str {
 
 fn contains(rect: RECT, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
+}
+
+impl App {
+    /// A History menu's item, for row `row` of `git_rows`.
+    fn git_history_action(&mut self, hwnd: HWND, row: usize, action: MoreAction) {
+        match (self.git_rows().into_iter().nth(row), action) {
+            (Some(git::GitRow::Commit { entry, .. }), MoreAction::GitOpenCommit) => {
+                if self.git_open_commit.as_deref() != Some(entry.oid.as_str()) {
+                    self.git_toggle_commit(hwnd, entry.oid);
+                }
+            }
+            (Some(git::GitRow::Commit { entry, .. }), MoreAction::GitCopyHash) => {
+                self.git_copy_commit(hwnd, &entry.oid, false)
+            }
+            (Some(git::GitRow::Commit { entry, .. }), MoreAction::GitCopyMessage) => {
+                self.git_copy_commit(hwnd, &entry.oid, true)
+            }
+            (Some(git::GitRow::CommitFile { oid, file }), MoreAction::GitOpenFileChange) => {
+                self.git_open_commit_file(hwnd, oid, file.path)
+            }
+            (Some(git::GitRow::CommitFile { file, .. }), MoreAction::GitOpenFile) => {
+                if let Some(root) = self.git_root.clone().or(self.workspace_root.clone()) {
+                    let path = root.join(&file.path);
+                    if path.exists() {
+                        self.panel_focus = false;
+                        self.open(hwnd, Some(path));
+                    } else {
+                        self.status =
+                            format!("{} isn't in the folder now", display_path(&file.path));
+                    }
+                }
+            }
+            (Some(git::GitRow::CommitFile { file, .. }), MoreAction::GitCopyPath) => {
+                let text = file.path.to_string_lossy().replace('\\', "/");
+                self.status = match lightline::clipboard::copy(hwnd, &text) {
+                    Ok(()) => format!("Copied {text}"),
+                    Err(error) => format!("Could not copy: {error}"),
+                };
+            }
+            _ => {}
+        }
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    /// Right-click in the Source Control panel: a History row's menu.
+    /// True when it was on one.
+    pub(super) fn git_right_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+        if self.side_view != SideView::Review
+            || !self.explorer_visible
+            || x < self.scale(RAIL)
+            || x >= self.sidebar_right()
+        {
+            return false;
+        }
+        let panel_y = y - self.side_origin();
+        let git::GitHit::Row(row) =
+            self.git_hit(x, panel_y, self.scale(RAIL), self.sidebar_right())
+        else {
+            return false;
+        };
+        let menu = match self.git_rows().into_iter().nth(row) {
+            Some(git::GitRow::Commit { entry, .. }) => {
+                // Copy Commit Message wants the whole message.
+                self.request_commit_details(&entry.oid);
+                GitMenu::History(row)
+            }
+            Some(git::GitRow::CommitFile { .. }) => GitMenu::HistoryFile(row),
+            _ => return false,
+        };
+        self.panel_selected = row;
+        self.more_menu = None;
+        self.toggle_git_menu(
+            hwnd,
+            menu,
+            RECT {
+                left: x,
+                top: y,
+                right: x,
+                bottom: y,
+            },
+        );
+        true
+    }
 }

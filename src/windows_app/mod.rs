@@ -28,6 +28,7 @@ mod extensions_panel;
 mod file_dialog;
 mod find_widget;
 mod git;
+mod git_history;
 mod goto_line;
 mod hscroll;
 mod image_view;

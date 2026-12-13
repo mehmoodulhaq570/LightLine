@@ -351,6 +351,7 @@ impl App {
         self.paint_hover_card(hdc, window, editor_bottom);
         self.paint_completion(hdc, window, editor_bottom);
         self.paint_editor_context_menu(hdc, hwnd);
+        self.paint_git_card(hdc, hwnd);
         self.paint_more_menu(hdc, hwnd);
         self.paint_hot_tip(hdc, hwnd);
         self.paint_menu_bar(hdc, hwnd);
@@ -1676,6 +1677,7 @@ impl App {
             self.paint_hover_card(hdc, rect, editor_bottom);
             self.paint_completion(hdc, rect, editor_bottom);
             self.paint_editor_context_menu(hdc, hwnd);
+            self.paint_git_card(hdc, hwnd);
             self.paint_more_menu(hdc, hwnd);
             self.paint_run_choice_list(hwnd, hdc);
             self.paint_run_configurations(hwnd, hdc);

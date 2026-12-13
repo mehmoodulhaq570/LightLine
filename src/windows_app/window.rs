@@ -203,6 +203,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.advance_syntax(hwnd);
             0
         }
+        WM_TIMER if wparam == git_history::GIT_CARD_TIMER => {
+            app.git_card_timer(hwnd);
+            0
+        }
         WM_TIMER if wparam == minimap::MINIMAP_TIMER => {
             app.minimap_timer(hwnd);
             0
@@ -451,6 +455,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_KEYDOWN => {
             let key = wparam as u32;
             app.menu_alt_interrupted();
+            // The commit card would be drawn over by the editor's fast paint.
+            app.hide_git_card(hwnd);
             if app.key(hwnd, key) {
                 // The editor inserts newlines and tabs from WM_CHAR. When a
                 // handler consumed Enter or Tab instead (running a palette
@@ -927,7 +933,9 @@ fn warm_font_fallback() {
         let face = wide("Segoe UI");
         let font = CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
         let old = SelectObject(dc, font);
-        let text: Vec<u16> = "\u{2502}\u{2442}\u{2713}\u{25be}".encode_utf16().collect();
+        let text: Vec<u16> = "\u{2502}\u{2442}\u{2713}\u{25be}\u{2601}"
+            .encode_utf16()
+            .collect();
         ExtTextOutW(
             dc,
             0,

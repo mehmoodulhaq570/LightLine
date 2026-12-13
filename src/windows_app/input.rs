@@ -518,7 +518,8 @@ impl App {
                         self.diff_first = target;
                     }
                 }
-                0x53 => {
+                // S stages or unstages the reviewed file; not a commit's.
+                0x53 if self.review_commit.is_none() => {
                     if let Some(path) = self.review_file.clone() {
                         if self.review_staged {
                             self.git_write(hwnd, GitAction::Unstage(vec![path.clone()]));
@@ -1867,6 +1868,7 @@ impl App {
                             GitHit::Toggle(index) => self.git_toggle_row(hwnd, index),
                             GitHit::Discard(index) => self.git_discard_row(hwnd, index),
                             GitHit::Open(index) => self.git_open_row(hwnd, index),
+                            GitHit::FileHistory => self.git_toggle_file_history(hwnd),
                             GitHit::Row(index) => {
                                 self.panel_selected = index;
                                 self.panel_focus = false;
@@ -2367,6 +2369,9 @@ impl App {
             }
         }
 
+        if self.git_right_click(hwnd, x, y) {
+            return;
+        }
         if self.editor_context_menu(hwnd, x, y) {
             return;
         }

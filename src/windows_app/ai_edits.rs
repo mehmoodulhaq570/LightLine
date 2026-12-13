@@ -398,6 +398,14 @@ impl App {
         if let Some(header) = self.ai_review_header(right) {
             return Some(header);
         }
+        // A commit's change to a file, opened from History.
+        if let Some((before, after)) = self.commit_diff_labels() {
+            return Some(CompareHeader {
+                before,
+                after,
+                buttons: self.header_buttons(right, &[("Close", 64, false, CompareAction::Close)]),
+            });
+        }
         let (before, after) = self.history_labels()?;
         Some(CompareHeader {
             before,

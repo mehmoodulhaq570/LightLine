@@ -465,6 +465,11 @@ pub struct RepoState {
     pub git_dir: Option<PathBuf>,
     /// The repository's remotes by name (`origin`...); empty when it has none.
     pub remotes: Vec<String>,
+    /// Short hashes of the commits on HEAD that its upstream doesn't have.
+    pub outgoing: Vec<String>,
+    /// Commits on the upstream that HEAD doesn't have yet (up to 50), newest
+    /// first. Known only after a fetch: LightLine never fetches by itself.
+    pub incoming: Vec<CommitEntry>,
 }
 
 impl RepoState {
@@ -1280,7 +1285,28 @@ pub fn repo_root(path: &Path) -> Option<PathBuf> {
 /// Branch, sync state, changed files and recent commits. Paths in `changes`
 /// are relative to `state.root`, which can sit above `root` when a subfolder
 /// was opened as the workspace.
-pub fn repo_state(root: &Path) -> Result<RepoState, String> {
+/// What History lists: how many commits, and only those touching `path`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryQuery {
+    pub limit: usize,
+    pub path: Option<PathBuf>,
+}
+
+impl Default for HistoryQuery {
+    fn default() -> Self {
+        Self {
+            limit: HISTORY_PAGE,
+            path: None,
+        }
+    }
+}
+
+/// How many commits History shows at first, and adds with Load more.
+pub const HISTORY_PAGE: usize = 30;
+/// The most commits Load more reaches.
+pub const HISTORY_MAX: usize = 1_000;
+
+pub fn repo_state(root: &Path, history: &HistoryQuery) -> Result<RepoState, String> {
     let text = git_output(
         root,
         &[
@@ -1293,7 +1319,28 @@ pub fn repo_state(root: &Path) -> Result<RepoState, String> {
     )?;
     let mut state = parse_porcelain_v2(&text);
     state.root = repo_root(root).unwrap_or_else(|| root.to_path_buf());
-    state.history = log(root, 30).unwrap_or_default();
+    state.history = log_query(root, history).unwrap_or_default();
+    if state.upstream.is_some() {
+        if state.ahead > 0 {
+            state.outgoing = git_output(root, &["log", "--format=%h", "@{u}..HEAD"])
+                .map(|text| text.lines().map(str::to_owned).collect())
+                .unwrap_or_default();
+        }
+        if state.behind > 0 && history.path.is_none() {
+            state.incoming = git_output(
+                root,
+                &[
+                    "log",
+                    "--max-count=50",
+                    "--decorate=full",
+                    LOG_FORMAT,
+                    "HEAD..@{u}",
+                ],
+            )
+            .map(|text| parse_log(&text))
+            .unwrap_or_default();
+        }
+    }
     state.git_dir = git_output(root, &["rev-parse", "--absolute-git-dir"])
         .ok()
         .and_then(|text| text.lines().next().map(PathBuf::from));
@@ -1474,26 +1521,42 @@ pub enum RemoteAction {
     Fetch,
 }
 
+/// `git log`'s format for History: hash, author, time, parents, labels
+/// (with `--decorate=full`) and subject, which comes last as it may hold
+/// anything.
+const LOG_FORMAT: &str = "--pretty=format:%h\u{1f}%an\u{1f}%ct\u{1f}%P\u{1f}%D\u{1f}%s";
+
 /// Short history, newest first.
 pub fn log(root: &Path, limit: usize) -> Result<Vec<CommitEntry>, String> {
-    let text = git_output(
-        root,
-        &[
-            "log",
-            &format!("--max-count={limit}"),
-            "--pretty=format:%h\u{1f}%an\u{1f}%ct\u{1f}%s",
-        ],
-    )?;
-    Ok(parse_log(&text))
+    log_query(root, &HistoryQuery { limit, path: None })
 }
 
-/// Parse `%h<US>%an<US>%ct<US>%s` records, one per line. A time that isn't
-/// a number reads as 0, which `short_age` shows as no age at all.
+/// History as `query` asks: the branch's last commits, or a file's
+/// (following renames).
+pub fn log_query(root: &Path, query: &HistoryQuery) -> Result<Vec<CommitEntry>, String> {
+    let limit = format!("--max-count={}", query.limit.min(HISTORY_MAX));
+    let mut command = git_command(root, &["log", &limit, "--decorate=full", LOG_FORMAT]);
+    if let Some(path) = &query.path {
+        command.args(["--follow", "--"]).arg(path);
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("Could not start Git: {error}"))?;
+    if !output.status.success() {
+        return Err("Could not read the history.".into());
+    }
+    Ok(parse_log(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// Parse `LOG_FORMAT` records, one per line. A time that isn't a number
+/// reads as 0, which `short_age` shows as no age at all.
 pub fn parse_log(text: &str) -> Vec<CommitEntry> {
     text.lines()
         .filter_map(|line| {
-            let mut fields = line.split('\u{1f}');
-            let (oid, author, time, subject) = (
+            let mut fields = line.splitn(6, '\u{1f}');
+            let (oid, author, time, parents, refs, subject) = (
+                fields.next()?,
+                fields.next()?,
                 fields.next()?,
                 fields.next()?,
                 fields.next()?,
@@ -1504,9 +1567,229 @@ pub fn parse_log(text: &str) -> Vec<CommitEntry> {
                 author: author.to_owned(),
                 time: time.trim().parse().unwrap_or(0),
                 subject: subject.to_owned(),
+                merge: parents.split_whitespace().count() > 1,
+                refs: parse_refs(refs),
             })
         })
         .collect()
+}
+
+/// A branch or tag pointing at a commit, as History labels it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitRef {
+    pub name: String,
+    pub kind: RefKind,
+    /// A local branch whose remote-tracking branch (`origin/<name>`) points
+    /// at the same commit: one label, with a cloud mark.
+    pub synced: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefKind {
+    /// The checked-out branch.
+    Head,
+    Local,
+    Remote,
+    Tag,
+}
+
+/// The labels in `%D` with `--decorate=full`: `HEAD -> refs/heads/main,
+/// refs/remotes/origin/main, tag: refs/tags/v1`. A local branch and its
+/// remote twin become one label; `origin/HEAD` and a bare `HEAD` are left out.
+pub fn parse_refs(text: &str) -> Vec<GitRef> {
+    let mut refs: Vec<GitRef> = Vec::new();
+    let mut remotes: Vec<String> = Vec::new();
+    for part in text
+        .split(", ")
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        if let Some(name) = part.strip_prefix("HEAD -> refs/heads/") {
+            refs.push(GitRef {
+                name: name.to_owned(),
+                kind: RefKind::Head,
+                synced: false,
+            });
+        } else if let Some(name) = part.strip_prefix("refs/heads/") {
+            refs.push(GitRef {
+                name: name.to_owned(),
+                kind: RefKind::Local,
+                synced: false,
+            });
+        } else if let Some(name) = part.strip_prefix("tag: refs/tags/") {
+            refs.push(GitRef {
+                name: name.to_owned(),
+                kind: RefKind::Tag,
+                synced: false,
+            });
+        } else if let Some(name) = part.strip_prefix("refs/remotes/")
+            && !name.ends_with("/HEAD")
+        {
+            remotes.push(name.to_owned());
+        }
+    }
+    for remote in remotes {
+        let twin = remote.split_once('/').and_then(|(_, branch)| {
+            refs.iter_mut().find(|git_ref| {
+                matches!(git_ref.kind, RefKind::Head | RefKind::Local) && git_ref.name == branch
+            })
+        });
+        match twin {
+            Some(local) => local.synced = true,
+            None => refs.push(GitRef {
+                name: remote,
+                kind: RefKind::Remote,
+                synced: false,
+            }),
+        }
+    }
+    // The checked-out branch first, then other branches, remotes, tags.
+    refs.sort_by_key(|git_ref| git_ref.kind as u8);
+    refs
+}
+
+/// A file a commit changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitFile {
+    /// The path after the commit (for a rename, the new one).
+    pub path: PathBuf,
+    /// `M`, `A`, `D`, `R` (renamed), `C` (copied), `T` (type changed).
+    pub status: char,
+    /// Lines added and removed; None for a binary file.
+    pub added: Option<usize>,
+    pub removed: Option<usize>,
+}
+
+/// The most files listed under an opened commit.
+pub const COMMIT_FILES_SHOWN: usize = 500;
+
+/// The files `oid` changed against its first parent, and how many there
+/// are in all (only the first `COMMIT_FILES_SHOWN` are returned).
+pub fn commit_files(root: &Path, oid: &str) -> Result<(Vec<CommitFile>, usize), String> {
+    let show = |what: &str| {
+        git_output(
+            root,
+            &[
+                "-c",
+                "core.quotepath=off",
+                "show",
+                "-m",
+                "--first-parent",
+                "--format=",
+                what,
+                oid,
+            ],
+        )
+    };
+    let statuses = show("--name-status")?;
+    let counts = show("--numstat")?;
+    Ok(parse_commit_files(&statuses, &counts))
+}
+
+/// `--name-status` and `--numstat` of one commit: the same files in the
+/// same order.
+pub fn parse_commit_files(statuses: &str, counts: &str) -> (Vec<CommitFile>, usize) {
+    let mut counts = counts.lines().filter(|line| !line.trim().is_empty());
+    let mut files = Vec::new();
+    let mut total = 0;
+    for line in statuses.lines().filter(|line| !line.trim().is_empty()) {
+        let mut fields = line.split('\t');
+        let Some(status) = fields.next().and_then(|code| code.chars().next()) else {
+            continue;
+        };
+        // A rename or copy lists the old path, then the new.
+        let Some(path) = fields.next_back() else {
+            continue;
+        };
+        let (added, removed) = counts
+            .next()
+            .map(|line| {
+                let mut numbers = line.split('\t').map(|value| value.parse::<usize>().ok());
+                (numbers.next().flatten(), numbers.next().flatten())
+            })
+            .unwrap_or((None, None));
+        total += 1;
+        if files.len() < COMMIT_FILES_SHOWN {
+            files.push(CommitFile {
+                path: PathBuf::from(path),
+                status,
+                added,
+                removed,
+            });
+        }
+    }
+    (files, total)
+}
+
+/// What the hover card shows about a commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommitDetails {
+    pub author: String,
+    pub time: i64,
+    /// The whole message, subject and body.
+    pub message: String,
+    /// "8 files changed, 324 insertions(+), 22 deletions(-)", or empty.
+    pub stat: String,
+}
+
+pub fn commit_details(root: &Path, oid: &str) -> Result<CommitDetails, String> {
+    let text = git_output(
+        root,
+        &[
+            "show",
+            "-s",
+            "--shortstat",
+            "-m",
+            "--first-parent",
+            "--format=%an%x1f%ct%x1f%B%x1e",
+            oid,
+        ],
+    )?;
+    Ok(parse_commit_details(&text))
+}
+
+/// `%an<US>%ct<US>%B<RS>`, then `--shortstat`'s line.
+pub fn parse_commit_details(text: &str) -> CommitDetails {
+    let (head, stat) = text.split_once('\u{1e}').unwrap_or((text, ""));
+    let mut fields = head.splitn(3, '\u{1f}');
+    CommitDetails {
+        author: fields.next().unwrap_or_default().trim().to_owned(),
+        time: fields
+            .next()
+            .and_then(|time| time.trim().parse().ok())
+            .unwrap_or(0),
+        message: fields.next().unwrap_or_default().trim().to_owned(),
+        stat: stat
+            .lines()
+            .map(str::trim)
+            .find(|line| line.contains("changed"))
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
+/// What `oid` changed in `path`, against its first parent.
+pub fn commit_diff(root: &Path, oid: &str, path: &Path) -> Result<Vec<DiffRow>, String> {
+    let output = git_command(
+        root,
+        &[
+            "show",
+            "-m",
+            "--first-parent",
+            "--no-ext-diff",
+            "--format=",
+            "--unified=2",
+            oid,
+            "--",
+        ],
+    )
+    .arg(path)
+    .output()
+    .map_err(|error| format!("Could not start Git: {error}"))?;
+    if !output.status.success() {
+        return Err("Could not read the commit's change.".into());
+    }
+    Ok(parse_diff(&String::from_utf8_lossy(&output.stdout)))
 }
 
 /// How long ago `time` was, in one short unit: "now", "5m", "9h", "3d",
@@ -1535,6 +1818,10 @@ pub struct CommitEntry {
     /// Committer time, seconds since the Unix epoch (0 when unknown).
     pub time: i64,
     pub subject: String,
+    /// More than one parent.
+    pub merge: bool,
+    /// Branches and tags pointing at it.
+    pub refs: Vec<GitRef>,
 }
 
 pub fn git_diff(root: &Path, path: &Path, scope: DiffScope) -> Result<Vec<DiffRow>, String> {
@@ -2733,7 +3020,7 @@ mod tests {
         );
         fs::write(root.join("a.txt"), "after\n").unwrap();
         fs::write(root.join("new.txt"), "new file\n").unwrap();
-        let state = repo_state(&root).unwrap();
+        let state = repo_state(&root, &HistoryQuery::default()).unwrap();
         let changes = &state.changes;
         assert_eq!(state.branch.as_deref(), Some("master"));
         assert!(
@@ -2842,9 +3129,11 @@ mod tests {
     #[test]
     fn parses_commit_log_records() {
         let rows = parse_log(
-            "aaaa\u{1f}Ada\u{1f}1757660000\u{1f}Add terminal\n\
-                              bbbb\u{1f}Ada\u{1f}Sep 13\u{1f}Fix: a bug, then another",
+            "aaaa\u{1f}Ada\u{1f}1757660000\u{1f}p1\u{1f}\u{1f}Add terminal\n\
+                              bbbb\u{1f}Ada\u{1f}Sep 13\u{1f}p1 p2\u{1f}tag: refs/tags/v1\u{1f}Fix: a bug, then another",
         );
+        assert!(!rows[0].merge && rows[1].merge);
+        assert_eq!(rows[1].refs[0].kind, RefKind::Tag);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].oid, "aaaa");
         assert_eq!(rows[0].author, "Ada");
@@ -3108,10 +3397,65 @@ mod tests {
     #[test]
     fn parse_log_skips_malformed_and_empty_oid_lines() {
         let rows = parse_log(
-            "aaaa\u{1f}Ada\u{1f}Sep 12\u{1f}ok\nnot a record\n\u{1f}Ada\u{1f}Sep 12\u{1f}no oid\n",
+            "aaaa\u{1f}Ada\u{1f}Sep 12\u{1f}\u{1f}\u{1f}ok\nnot a record\n\u{1f}Ada\u{1f}Sep 12\u{1f}\u{1f}\u{1f}no oid\n",
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].oid, "aaaa");
+    }
+
+    #[test]
+    fn parse_refs_joins_a_branch_and_its_remote() {
+        let refs = parse_refs(
+            "HEAD -> refs/heads/feat/x, refs/remotes/origin/feat/x, refs/remotes/origin/main, \
+             tag: refs/tags/v1.0, refs/heads/main, refs/remotes/origin/HEAD, refs/remotes/upstream/dev",
+        );
+        let names: Vec<(&str, RefKind, bool)> = refs
+            .iter()
+            .map(|r| (r.name.as_str(), r.kind, r.synced))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("feat/x", RefKind::Head, true),
+                ("main", RefKind::Local, true),
+                ("upstream/dev", RefKind::Remote, false),
+                ("v1.0", RefKind::Tag, false),
+            ]
+        );
+        assert!(parse_refs("").is_empty());
+        // Detached: a bare HEAD isn't a label.
+        assert!(parse_refs("HEAD").is_empty());
+    }
+
+    #[test]
+    fn parse_commit_files_pairs_statuses_with_counts() {
+        let (files, total) = parse_commit_files(
+            "M\tsrc/a.rs\nA\tnew file.md\nR087\told.rs\tsrc/new.rs\nD\tgone.png\n",
+            "92\t3\tsrc/a.rs\n3\t0\tnew file.md\n1\t1\t{old.rs => src/new.rs}\n-\t-\tgone.png\n",
+        );
+        assert_eq!(total, 4);
+        assert_eq!(files[0].path, PathBuf::from("src/a.rs"));
+        assert_eq!((files[0].added, files[0].removed), (Some(92), Some(3)));
+        assert_eq!(files[1].path, PathBuf::from("new file.md"));
+        assert_eq!(files[2].status, 'R');
+        assert_eq!(files[2].path, PathBuf::from("src/new.rs"));
+        // Binary: no line counts.
+        assert_eq!((files[3].status, files[3].added), ('D', None));
+        assert_eq!(parse_commit_files("", ""), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn parse_commit_details_splits_message_and_stat() {
+        let details = parse_commit_details(
+            "Ada\u{1f}1757660000\u{1f}fix: a thing\n\nWhy it was wrong.\n\u{1e}\n\n 2 files changed, 5 insertions(+), 1 deletion(-)\n",
+        );
+        assert_eq!(details.author, "Ada");
+        assert_eq!(details.time, 1_757_660_000);
+        assert_eq!(details.message, "fix: a thing\n\nWhy it was wrong.");
+        assert_eq!(
+            details.stat,
+            "2 files changed, 5 insertions(+), 1 deletion(-)"
+        );
     }
 
     #[test]

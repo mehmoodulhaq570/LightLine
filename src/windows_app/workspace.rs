@@ -96,6 +96,7 @@ impl App {
         // resolved top level, which can sit above the folder just opened.
         self.git_root = None;
         self.history.clear();
+        self.reset_git_history();
         self.git_ahead = 0;
         self.git_behind = 0;
         self.git_conflicted = false;
@@ -181,6 +182,7 @@ impl App {
         self.review_loading = false;
         self.git_root = None;
         self.history.clear();
+        self.reset_git_history();
         self.git_ahead = 0;
         self.git_behind = 0;
         self.git_conflicted = false;

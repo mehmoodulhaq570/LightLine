@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LightLine Source Control History</title>
+<style>
+  :root {
+    --page: #02060f; --edge-page: #182f52; --label: #9fb0cc;
+    /* LightLine's default dark theme (theme.rs default_dark) */
+    --rail: #070d1b; --side: #081020; --editor: #070e1d; --active: #111f3b; --select: #1a3065;
+    --edge: #182f52; --text: #e2e8f0; --muted: #7e92b2; --blue: #5297ff; --violet: #8b5cf6;
+    --green: #34d399; --amber: #f5b85f; --red: #f66e78; --orange: #f59150;
+    --ready: #4f46d2; --ready-edge: #6c5cf6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 40px 0 10px; }
+  p.lead { color: var(--label); max-width: 920px; margin: 0 0 18px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+  .toolbar button { font: inherit; font-size: 13px; color: var(--text); background: #111f3b; border: 1px solid var(--edge-page); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: #1a3065; border-color: var(--blue); }
+  .caption { color: var(--label); max-width: 1100px; margin: 0 0 14px; min-height: 42px; }
+  .pair { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .pair figure { margin: 0; }
+  .pair figcaption { margin: 0 0 8px; font-weight: 600; }
+  .pair figcaption span { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  .shot { width: 397px; height: 997px; border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; }
+  .shot img { display: block; width: 397px; height: 997px; }
+  .frame { width: 700px; max-width: 100%; height: 997px; overflow: hidden; border: 1px solid var(--edge-page); border-radius: 8px; position: relative; background: #000; }
+  table { border-collapse: collapse; width: 100%; max-width: 980px; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge-page); vertical-align: top; }
+  th { color: var(--label); font-weight: 600; }
+  ul.plain, ol.plain { max-width: 980px; padding-left: 20px; }
+  ul.plain li, ol.plain li { margin: 0 0 8px; }
+  code, kbd { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; background: #0c1730; padding: 1px 5px; border-radius: 4px; }
+  b { color: #fff; }
+
+  /* ---------- The mock: logical pixels, shown at 125% like the screenshot ---------- */
+  .mock { position: absolute; left: 0; top: 0; width: 560px; height: 798px; transform: scale(1.25); transform-origin: 0 0;
+          display: grid; grid-template-columns: 48px 285px 1fr; grid-template-rows: 1fr 22px;
+          font-size: 13px; line-height: 22px; color: var(--text); background: var(--editor); cursor: default; user-select: none; }
+  .mock svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+  .rail { background: var(--rail); border-right: 1px solid var(--edge); }
+  .side { background: var(--side); border-right: 1px solid var(--edge); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .ed { background: var(--editor); position: relative; }
+  .status { grid-column: 1 / -1; border-top: 1px solid var(--edge); display: flex; align-items: center; gap: 14px; padding: 0 10px; font-size: 12px; }
+  .head { height: 35px; flex: none; display: flex; align-items: center; padding: 0 8px 0 20px; }
+  .head .t { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--label); flex: 1; }
+  .ib { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: var(--muted); flex: none; }
+  .ib.on { color: var(--text); background: var(--select); }
+  .box { margin: 0 12px; height: 30px; flex: none; border: 1px solid var(--edge); background: var(--active); border-radius: 4px; padding: 0 8px; display: flex; align-items: center; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .btnrow { margin: 8px 12px 0; height: 28px; flex: none; display: flex; border-radius: 4px; overflow: hidden; border: 1px solid var(--edge); background: var(--active); color: var(--muted); }
+  .btnrow .main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .btnrow .drop { width: 28px; display: grid; place-items: center; border-left: 1px solid var(--edge); }
+  .branch { margin: 6px 8px 4px 12px; height: 26px; flex: none; display: flex; align-items: center; gap: 6px; }
+  .branch .name { flex: 1; }
+  .list { flex: 1; min-height: 0; overflow: hidden; position: relative; border-top: 1px solid var(--edge); padding-top: 2px; }
+  .sec { height: 22px; display: flex; align-items: center; padding: 0 6px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--label); }
+  .sec .t { margin-left: 2px; white-space: nowrap; }
+  .sec .t em { font-style: normal; font-weight: 400; letter-spacing: 0; color: var(--text); text-transform: none; }
+  .pill { margin-left: 6px; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--edge); color: var(--text); font-size: 11px; line-height: 16px; text-align: center; letter-spacing: 0; }
+  .sp { flex: 1; }
+  .row { height: 22px; display: flex; align-items: center; padding: 0 8px 0 20px; gap: 6px; white-space: nowrap; }
+  .fi { width: 16px; height: 16px; flex: none; border-radius: 3px; display: grid; place-items: center; font-size: 8px; font-weight: 700; line-height: 1; color: #0a0f1c; background: var(--c); }
+  .row .n { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+  .row .d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+  .row .k { width: 14px; text-align: center; font-weight: 600; font-size: 12px; color: var(--amber); }
+  .row .plus { color: var(--green); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .row .minus { color: var(--red); font-size: 11.5px; font-variant-numeric: tabular-nums; width: 26px; text-align: right; }
+  .row.sub { padding-left: 50px; }
+  .row.sel { background: var(--select); }
+  .row.meta { padding-left: 50px; color: var(--muted); font-size: 12px; }
+
+  .crow { height: 22px; display: flex; align-items: center; padding: 0 8px 0 0; white-space: nowrap; position: relative; }
+  .crow.hov { background: var(--active); }
+  .crow.sel { background: var(--select); }
+  .lane { width: 30px; height: 22px; position: relative; flex: none; }
+  .lane::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: #2a4570; }
+  .crow.first .lane::before { top: 11px; }
+  .crow.open .lane::before, .crow.incoming .lane::before { background: none; border-left: 1px dashed #4a6ea3; }
+  .lane i { position: absolute; left: 15px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .crow.head .lane i { left: 14px; top: 7px; width: 9px; height: 9px; background: var(--side); border: 2px solid var(--violet); }
+  .crow.out .lane i { background: var(--side); border: 1.5px solid var(--blue); }
+  .crow.incoming .lane i { background: var(--side); border: 1.5px dashed var(--green); }
+  .chev { width: 14px; flex: none; color: var(--muted); margin-left: -4px; }
+  .chev svg { width: 12px; height: 12px; }
+  .ref { flex: none; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px; margin-right: 4px; display: flex; align-items: center; gap: 3px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .ref svg { width: 11px; height: 11px; }
+  .ref.headref { background: #2a1f5c; color: #c4b5fd; }
+  .ref.local { border: 1px solid #3b5a8c; color: #a9c5f5; line-height: 14px; }
+  .ref.remote { border: 1px solid #2c4a6e; color: var(--muted); line-height: 14px; }
+  .ref.tag { background: #3a2c12; color: var(--amber); }
+  .crow .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .crow .w { flex: none; color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .crow .arrow { flex: none; font-size: 11px; margin-left: 6px; }
+  .divider { height: 22px; display: flex; align-items: center; gap: 6px; padding-left: 30px; font-size: 11px; color: var(--muted); }
+  .divider::after { content: ""; flex: 1; border-top: 1px solid var(--edge); margin-right: 8px; }
+  .more { height: 22px; padding-left: 30px; color: var(--blue); font-size: 12px; display: flex; align-items: center; }
+
+  .card { position: absolute; z-index: 5; width: 330px; background: #0b1426; border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 8px 24px #000a; padding: 10px 12px; font-size: 12.5px; line-height: 18px; }
+  .card .who { color: var(--muted); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .card .av { width: 18px; height: 18px; border-radius: 50%; background: #3b5a8c; color: #fff; font-size: 10px; display: grid; place-items: center; }
+  .card .subj { font-weight: 600; margin-bottom: 6px; }
+  .card .body { color: #c3cfe2; white-space: pre-wrap; margin-bottom: 8px; }
+  .card .stat { color: var(--muted); border-top: 1px solid var(--edge); padding-top: 6px; display: flex; gap: 10px; align-items: center; }
+  .card .stat code { font-size: 11.5px; padding: 0 4px; }
+  .card .stat .lnk { color: var(--blue); }
+  .menu { position: absolute; z-index: 6; width: 230px; background: #0b1426; border: 1px solid var(--edge); border-radius: 6px; padding: 4px 0; box-shadow: 0 8px 24px #000a; }
+  .menu .mi { height: 24px; display: flex; align-items: center; padding: 0 12px 0 14px; }
+  .menu .mi.hov { background: var(--select); }
+  .menu .mi span { flex: 1; } .menu .mi i { font-style: normal; color: var(--muted); font-size: 11.5px; }
+  .menu hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
+  .diffhint { position: absolute; left: 12px; top: 12px; right: 12px; color: var(--muted); font-size: 12px; line-height: 17px; }
+  .diffhint .hdr { color: var(--text); background: var(--active); border: 1px solid var(--edge); border-radius: 4px; padding: 4px 8px; margin-bottom: 8px; }
+  .diffhint pre { margin: 0; font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; line-height: 18px; }
+  .add { background: #0f3326; color: #b8f0d6; display: block; } .del { background: #3a1520; color: #f7c2c7; display: block; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Source Control History: what it could do</h1>
+  <p class="lead">Today History is a list of the last 30 commit subjects with their age. Clicking one only shows its hash in the status bar, so you can't see what a commit changed without leaving LightLine. The proposal keeps the same one-line rows and makes each commit something you can open: see its files, open any file's change in the diff view LightLine already has, read the full message, and copy the hash. Everything is read from Git only when you ask, on the worker that already runs <code>git log</code>. The mock is drawn at the screenshot's 125% scale with the current branch's real commits.</p>
+
+  <div class="toolbar" role="group" aria-label="State">
+    <button data-state="list" aria-pressed="true">1 · Branches and tags</button>
+    <button data-state="open" aria-pressed="false">2 · Open a commit</button>
+    <button data-state="hover" aria-pressed="false">3 · Hover</button>
+    <button data-state="menu" aria-pressed="false">4 · Right-click</button>
+    <button data-state="sync" aria-pressed="false">5 · To push / to pull</button>
+    <button data-state="file" aria-pressed="false">6 · This file's history</button>
+  </div>
+  <p class="caption" id="caption"></p>
+
+  <div class="pair">
+    <figure>
+      <figcaption>Today<span>Your screenshot, 125% display</span></figcaption>
+      <div class="shot"><img src="screens/scm-history-current.png" alt="LightLine's Source Control History today"></div>
+    </figure>
+    <figure>
+      <figcaption>Proposed<span>Same scale; the editor area on the right shows what opens</span></figcaption>
+      <div class="frame"><div class="mock" id="mock"></div></div>
+    </figure>
+  </div>
+
+  <h2>What changes</h2>
+  <ol class="plain">
+    <li><b>Branch and tag labels.</b> The commit each branch points at gets a label: the current branch filled violet, other local branches outlined, remote branches dimmed (<code>origin/main</code>), tags amber. When a branch and its remote point at the same commit they share one label with a small cloud mark. They come from <code>%D</code> in the same <code>git log</code> call.</li>
+    <li><b>Click a commit to open it.</b> The row expands (▸ turns ▾) and lists its files with the same icons and status letters as Changes, plus <span style="color:var(--green)">+added</span> <span style="color:var(--red)">−removed</span> line counts. Click again, or <kbd>←</kbd>, to collapse. One commit is open at a time.</li>
+    <li><b>Click a file in it to see its change</b> in the diff view, the same one used by Git review and Local History: the file before the commit on the left and after on the right. The header names the commit. It's read-only, and <kbd>Esc</kbd> closes it (<code>showing_diff()</code> / <code>close_diff()</code>).</li>
+    <li><b>Hover a commit</b> for a card with the author, the date and time, the full message, the hash, and how many files and lines changed. <b>Copy hash</b> is on the card.</li>
+    <li><b>Right-click</b> for Open Changes, Copy Commit Hash, Copy Commit Message and, for a file, Open File at This Commit and Compare with Current File. Nothing in the first version changes the repository.</li>
+    <li><b>To push and to pull.</b> Commits your branch has and its remote doesn't get a hollow dot and <span style="color:var(--blue)">↑</span>. After you press Fetch, commits waiting on the remote show above the line in green with <span style="color:var(--green)">↓</span>, so you can read them before you pull. LightLine never fetches on its own.</li>
+    <li><b>This file's history.</b> A header button switches History to the commits that touched the file you're editing (<code>git log --follow</code>), and back. The title names the file.</li>
+    <li><b>Load more.</b> The last row is <b>Load 50 more</b>, instead of stopping at 30.</li>
+  </ol>
+
+  <h2>Speed</h2>
+  <ul class="plain">
+    <li><b>Opening the panel costs the same as today.</b> The <code>git log</code> already on the worker asks for two more fields (<code>%P</code> parents, <code>%D</code> labels) in the same call. Nothing new runs at startup.</li>
+    <li><b>Each extra read happens only after you act, on the worker</b>, with a generation so a stale answer is dropped. The commit's files come from <code>git show --numstat</code> on the first click. The hover card's message comes from <code>git log -1 --format=%B</code>, after the same short delay the editor hover uses. A diff runs <code>git show oid^:path</code> and <code>oid:path</code>. Answers are kept for the last 32 commits, so going back to one is instant.</li>
+    <li><b>Bounded:</b> Load more adds 50 at a time, up to 1,000 commits. A commit lists up to 500 files, then "and N more". Diffs keep the existing size limits.</li>
+    <li><b>Paint:</b> rows stay one line (22 px). Hover redraws two rows and the card; no timers, so idle stays at 0 wakeups.</li>
+  </ul>
+
+  <h2>Plan</h2>
+  <table>
+    <tr><th>Part</th><th>What</th><th>Where</th></tr>
+    <tr><td><b>1</b></td><td>Labels (<code>%D</code>), open a commit (files with +/−), open a file's change in the diff view, hover card, right-click menu (copy and open only), Load more.</td><td><code>workflow.rs</code> (log fields, <code>commit_files</code>, <code>file_at</code>), <code>git.rs</code> (<code>GitRow::CommitFile</code>, expand state, worker messages, cache), <code>render/git.rs</code>, <code>local_history.rs</code>/diff view (a third compare mode via <code>compare_header</code>), <code>hot.rs</code> for the card</td></tr>
+    <tr><td><b>2</b></td><td>To push / to pull markers (<code>@{u}..HEAD</code>, <code>HEAD..@{u}</code> after Fetch), this file's history, graph lines for merge commits (from <code>%P</code>; this repo squash-merges, so most history stays one line).</td><td>same files</td></tr>
+    <tr><td><b>Later</b></td><td>Actions that change the repository, each with a confirmation: Create Branch Here, Revert Commit, Check Out. Search commits by text or author.</td><td>needs its own design</td></tr>
+  </table>
+  <p style="color:var(--label);max-width:980px">Each part: unit tests for the new log parsing (labels, numstat, renames, binary files shown as "binary"), a live check in a hidden window against this mock, idle and paint checks, CHANGELOG under Added, USER_GUIDE's Source Control section.</p>
+
+  <h2>Open questions</h2>
+  <ul class="plain">
+    <li><b>Where a commit's files show:</b> inline under the commit (as drawn), or in a separate list that replaces History until you go back? Inline keeps the context; I'd go with that.</li>
+    <li><b>Author on the row:</b> today and in the mock it's only on the hover card. Showing it on the row leaves less room for the subject.</li>
+  </ul>
+</div>
+
+<script>
+const I = {
+  check: '<path d="M3 8.5l3.2 3L13 4.5"/>',
+  refresh: '<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5v3h-3"/>',
+  more: '<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>',
+  down: '<path d="M4 6l4 4 4-4"/>',
+  right: '<path d="M6 4l4 4-4 4"/>',
+  caret: '<path d="M5 6.5l3 3 3-3"/>',
+  branch: '<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><path d="M5 5v6M11 6.5c0 3-6 2.3-6 4.5"/>',
+  pull: '<path d="M8 3v9M4.5 8.5L8 12l3.5-3.5"/>',
+  push: '<path d="M8 13V4M4.5 7.5L8 4l3.5 3.5"/>',
+  fetch: '<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>',
+  file: '<path d="M9 2.5H4.5v11h7V5z"/><path d="M9 2.5V5h2.5"/><path d="M6.5 8.5h3M6.5 10.5h3"/>',
+  cloud: '<path d="M4.5 12.5a3 3 0 0 1-.3-6A4 4 0 0 1 12 6.8a2.9 2.9 0 0 1-.4 5.7z"/>',
+  tag: '<path d="M2.5 2.5h5l6 6-5 5-6-6z"/><circle cx="5.3" cy="5.3" r=".8"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M3 10.5V3h7.5"/>',
+  error: '<circle cx="8" cy="8" r="5.5"/><path d="M6 6l4 4M10 6l-4 4"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.3v.2"/>',
+};
+const svg = (n) => `<svg viewBox="0 0 16 16" aria-hidden="true">${I[n]}</svg>`;
+const ib = (n, t, cls = '') => `<span class="ib ${cls}" title="${t}">${svg(n)}</span>`;
+const ICON = { rs: ['#f59150', 'RS'], md: ['#5297ff', 'M↓'] };
+
+// The first 14 are this branch's real commits (git log, 2026-12-13); the rest
+// follow the subjects in the screenshot.
+const LOG = [
+  ['2f13be8', 'feat(ai): Claude subscription usage as bars under the last answer', '10m', [['headref', 'feat/claude-code-queue', 'cloud']]],
+  ['f110700', 'feat(ai): queue questions while Claude Code answers; cost and usage lines', '10m', []],
+  ['868b4ce', 'feat(ai): Claude Code stops when idle and resumes after a restart (#145)', '10m', [['remote', 'origin/main']]],
+  ['4025676', 'chore(scoop): update LightLine to 0.15.0', '4d', [['local', 'main']]],
+  ['4d9c94d', 'chore(release): v0.15.0 notes (#144)', '4d', [['tag', 'v0.15.0', 'tag']]],
+  ['dc20532', 'feat(ai): pictures in the AI chat for every provider (#143)', '4d', []],
+  ['dba8cc5', "fix(ai): Save and Allow asks Claude Code's question once (#142)", '5d', []],
+  ['db76dae', 'feat(ai): Claude Code asks before edits and commands; Undo these changes (#141)', '8d', []],
+  ['fc0497a', 'chore(scoop): update LightLine to 0.14.0', '8d', []],
+  ['5c9431b', 'fix(ai): uncommitted changes and /review in Claude Code; v0.14.0 notes (#140)', '8d', [['tag', 'v0.14.0', 'tag']]],
+  ['93a9050', 'feat(ai): question box controls for every provider; scrolling Claude Code menus (#139)', '8d', []],
+  ['73794ea', 'feat(ai): Claude Code as an AI Assistant provider (#138)', '9d', []],
+  ['d8ddfa9', "perf(session): copy a large file's recovery text in slices (#137)", '10d', []],
+  ['c58d241', "perf(save): copy a large file's text in slices, not all at once (#136)", '10d', []],
+  ['a41c2e0', "perf(find): reuse the last count while typing (#135)", '10d', []],
+  ['9be01d7', 'feat(tabs): drag tabs to reorder; middle-click closes (#134)', '10d', []],
+  ['e1f0c55', 'feat(files): auto save after a delay (#133)', '10d', []],
+  ['77ab310', 'Updated session notes', '10d', []],
+  ['3c90d1e', 'fix(ai): plain service errors, answers that keep scrolling (#132)', '10d', []],
+  ['5d21aa4', 'fix(git): list conflicted files, plain errors (#131)', '11d', []],
+  ['b06e1f9', "fix(lsp): show the language server's start error (#130)", '11d', []],
+  ['0c7d3a2', 'fix(ai): select and copy chat text (#129)', '11d', []],
+  ['61e98b4', "fix(run): keep a program's output after it exits (#128)", '11d', []],
+  ['8f4b2c1', 'feat(ai): attach files with @ (#127)', '12d', []],
+  ['2ad7e90', 'feat(ai): project access for the AI Assistant (#126)', '12d', []],
+  ['4be5c37', 'feat(extensions): language server recipes (#125)', '13d', []],
+  ['c0f19a6', 'chore(scoop): update LightLine to 0.13.0', '13d', []],
+];
+// f110700's real numstat.
+const FILES = [
+  ['claude_code_chat.rs', 'src/windows_app', 92, 3, 'rs'],
+  ['ai_assistant.rs', 'src/windows_app/render', 130, 9, 'rs'],
+  ['claude_code.rs', 'src', 60, 4, 'rs'],
+  ['ai_chat.rs', 'src/windows_app', 31, 4, 'rs'],
+  ['chat_store.rs', 'src', 6, 0, 'rs'],
+  ['CHANGELOG.md', '', 3, 0, 'md'],
+  ['USER_GUIDE.md', 'docs', 1, 1, 'md'],
+  ['session.md', '.claude', 1, 1, 'md'],
+];
+const FILE_LOG = [0, 1, 2, 5, 7, 10, 11, 21, 23, 24];
+
+const STATES = {
+  list: 'Each branch and tag shows where it points. The current branch and its remote are on the same commit, so they share one label with a cloud mark. origin/main is one commit behind; main and the v0.15.0 tag are further down. Clicking a row opens it (next tab).',
+  open: 'Clicking "queue questions…" opens it: author and time, then its 8 files with + and − line counts. Clicking claude_code_chat.rs opens that file\'s change in the diff view on the right. Clicking the commit again closes it.',
+  hover: 'Hovering a commit for a moment shows its full message, author, date, hash and size. Copy hash is on the card. The text is read once from Git and kept.',
+  menu: 'Right-click a commit. Nothing on this menu changes the repository. A file inside an opened commit has its own menu: Open Changes, Open File at This Commit, Compare with Current File.',
+  sync: 'After a Fetch: 3 commits are waiting on origin (green, dashed, ↓) and 2 local ones haven\'t been pushed (hollow, ↑). The button above already says Pull 3 commits. LightLine never fetches without you pressing Fetch.',
+  file: 'The file button in the History header (lit) shows only the commits that touched ai_chat.rs, the file open in the editor. Press it again for the whole branch.',
+};
+
+function crow(c, i, opts = {}) {
+  const [hash, subject, when, refs] = c;
+  const cls = ['crow', i === 0 && !opts.noFirst ? 'first head' : '', opts.cls || ''].join(' ');
+  const labels = refs.map(([kind, name, icon]) => `<span class="ref ${kind}">${icon === 'tag' ? svg('tag') : ''}${name}${icon === 'cloud' ? svg('cloud') : ''}</span>`).join('');
+  const chev = opts.chev ? `<span class="chev">${svg(opts.chev)}</span>` : '';
+  const arrow = opts.arrow || '';
+  return `<div class="${cls}"><span class="lane"><i></i></span>${chev}${labels}<span class="s">${subject}</span>${arrow}<span class="w">${when}</span></div>`;
+}
+
+function fileRow([name, dir, plus, minus, ext], sel) {
+  const [c, label] = ICON[ext];
+  return `<div class="row sub${sel ? ' sel' : ''}"><span class="fi" style="--c:${c}">${label}</span><span class="n">${name}</span><span class="d">${dir}</span>` +
+    `<span class="plus">+${plus}</span><span class="minus">−${minus}</span><span class="k">M</span></div>`;
+}
+
+function render(state) {
+  document.getElementById('caption').textContent = STATES[state];
+  const behind = state === 'sync';
+  let hist = '';
+  let count = 30;
+  let title = 'HISTORY';
+  if (state === 'file') {
+    title = 'HISTORY · <em>ai_chat.rs</em>';
+    count = FILE_LOG.length;
+    hist = FILE_LOG.map((n, i) => crow([LOG[n][0], LOG[n][1], LOG[n][2], []], i)).join('');
+  } else if (state === 'sync') {
+    const incoming = [
+      ['c4e1a90', 'fix(git): keep the branch row when a fetch fails', 'now', [['remote', 'origin/feat/claude-code-queue', 'cloud']]],
+      ['7d02b3f', 'test(ai): usage bar colours at 80% and 95%', '2m', []],
+      ['e95f3a1', 'docs: Claude Code queue in the user guide', '5m', []],
+    ];
+    hist += `<div class="divider" style="color:var(--green)">↓ 3 to pull from origin</div>`;
+    hist += incoming.map((c, i) => crow(c, i, { noFirst: true, cls: (i === 0 ? 'first ' : '') + 'incoming', arrow: '<span class="arrow" style="color:var(--green)">↓</span>' })).join('');
+    hist += `<div class="divider">your branch</div>`;
+    const mine = LOG.slice(0, 22).map((c, i) => i === 0 ? [c[0], c[1], c[2], [['headref', 'feat/claude-code-queue']]] : c);
+    hist += mine.map((c, i) => crow(c, i, i < 2 ? { cls: 'out', arrow: '<span class="arrow" style="color:var(--blue)">↑</span>' } : {})).join('');
+  } else {
+    LOG.forEach((c, i) => {
+      if (state === 'open' && i === 1) {
+        hist += crow(c, i, { cls: 'sel', chev: 'down' });
+        hist += `<div class="row meta">Mehmood-Ul-Haq · 13 Dec, 03:42 · 8 files</div>`;
+        hist += FILES.map((f, j) => fileRow(f, j === 0)).join('');
+      } else {
+        const opts = {};
+        if (state === 'hover' && i === 1) opts.cls = 'hov';
+        if (state === 'menu' && i === 2) opts.cls = 'sel';
+        hist += crow(c, i, opts);
+      }
+    });
+    hist += `<div class="more">Load 50 more</div>`;
+  }
+
+  const fileToggle = ib('file', "Show this file's history", state === 'file' ? 'on' : '');
+  let list = `<div class="sec"><span class="chev">${svg('down')}</span><span class="t">CHANGES</span><span class="pill">2</span></div>` +
+    `<div class="row"><span class="fi" style="--c:#5297ff">M↓</span><span class="n">session-history.md</span><span class="d">.claude</span><span class="k">M</span></div>` +
+    `<div class="row"><span class="fi" style="--c:#5297ff">M↓</span><span class="n">session.md</span><span class="d">.claude</span><span class="k">M</span></div>` +
+    `<div class="sec"><span class="chev">${svg('down')}</span><span class="t">${title}</span><span class="pill">${count}</span><span class="sp"></span>${fileToggle}${ib('refresh', 'Refresh')}</div>` + hist;
+
+  let editor = '';
+  if (state === 'open') {
+    editor = `<div class="diffhint"><div class="hdr">claude_code_chat.rs · f110700 queue questions…</div><pre>` +
+      `<span class="del">-        self.send_question(hwnd, text);</span>` +
+      `<span class="add">+        if self.claude_busy() {</span>` +
+      `<span class="add">+            self.queue_question(hwnd, text);</span>` +
+      `<span class="add">+            return;</span>` +
+      `<span class="add">+        }</span>` +
+      `<span class="add">+        self.send_question(hwnd, text);</span>` +
+      `</pre><p style="margin-top:10px">The existing diff view, read-only: before the commit on the left, after on the right (drawn here as one column). Esc closes it.</p></div>`;
+  }
+  if (state === 'hover') {
+    editor = `<div class="card" style="left:-90px;top:226px"><div class="who"><span class="av">MH</span>Mehmood-Ul-Haq · 13 Dec 2026, 03:42 · 10 minutes ago</div>` +
+      `<div class="subj">feat(ai): queue questions while Claude Code answers; cost and usage lines</div>` +
+      `<div class="body">- Enter while Claude Code answers queues the question (up to 5) in a "Next:" row above the box; it's sent when the answer before it ends.\n- Each answer shows its cost when Claude Code runs on an API key.\n- With a Claude subscription, the last answer's row shows session and weekly usage.</div>` +
+      `<div class="stat"><code>f110700</code><span class="lnk" style="display:flex;gap:3px;align-items:center">${svg('copy')}Copy hash</span><span class="sp"></span>8 files <span style="color:var(--green)">+324</span> <span style="color:var(--red)">−22</span></div></div>`;
+  }
+  if (state === 'menu') {
+    editor = `<div class="menu" style="left:-120px;top:248px">` +
+      `<div class="mi hov"><span>Open Changes</span></div><hr>` +
+      `<div class="mi"><span>Copy Commit Hash</span><i>868b4ce</i></div>` +
+      `<div class="mi"><span>Copy Commit Message</span></div></div>`;
+  }
+
+  const button = behind
+    ? `<div class="btnrow" style="background:var(--ready);border-color:var(--ready-edge);color:#fff"><span class="main">${svg('pull')}Pull 3 commits</span><span class="drop" style="border-left-color:var(--ready-edge)">${svg('caret')}</span></div>`
+    : `<div class="btnrow"><span class="main">${svg('check')}Commit</span><span class="drop">${svg('caret')}</span></div>`;
+  document.getElementById('mock').innerHTML =
+    `<div class="rail"></div>` +
+    `<div class="side"><div class="head"><span class="t">SOURCE CONTROL</span>${ib('check', 'Commit')}${ib('refresh', 'Refresh')}${ib('more', 'More')}</div>` +
+    `<div class="box">Message (Enter to commit on "feat/cl…</div>${button}` +
+    `<div class="branch"><span style="color:var(--blue)">${svg('branch')}</span><span class="name">feat/claude-code-queue</span>` +
+    `${ib('pull', 'Pull')}${ib('push', 'Push')}${ib('fetch', 'Fetch')}</div>` +
+    `<div class="list">${list}</div></div>` +
+    `<div class="ed">${editor}</div>` +
+    `<div class="status"><span style="display:flex;gap:4px;align-items:center">${svg('branch')}feat/claude-code-queue${behind ? ' ↓3 ↑2' : ''}</span>` +
+    `<span style="display:flex;gap:4px;align-items:center;color:var(--red)">${svg('error')}<span style="color:var(--text)">0</span></span>` +
+    `<span style="display:flex;gap:4px;align-items:center;color:var(--amber)">${svg('warn')}<span style="color:var(--text)">0</span></span></div>`;
+}
+
+document.querySelectorAll('[data-state]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-state]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  render(b.dataset.state);
+}));
+render('list');
+</script>
+</body>
+</html>

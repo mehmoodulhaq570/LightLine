@@ -26,6 +26,7 @@ impl App {
 
     pub(super) fn close_diff(&mut self) {
         self.review_file = None;
+        self.review_commit = None;
         self.claude_review = false;
         // Its hint (Restore, F7, Esc) no longer applies.
         if self.history_compare.take().is_some() || self.ai_review.take().is_some() {
@@ -196,14 +197,14 @@ impl App {
     }
 }
 
-fn history_now_ms() -> u64 {
+pub(super) fn history_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// "Today 14:32", "Yesterday 09:05" or "3 Oct 2026 18:40", in local time.
-fn when_saved(saved_ms: u64, now_ms: u64) -> String {
+pub(super) fn when_saved(saved_ms: u64, now_ms: u64) -> String {
     let (saved, now) = (local_minutes(saved_ms), local_minutes(now_ms));
     let (saved_day, now_day) = (saved.div_euclid(1440), now.div_euclid(1440));
     let time = format!(

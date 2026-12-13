@@ -897,6 +897,7 @@ impl App {
         };
         self.review_staged = staged;
         self.review_file = Some(path.clone());
+        self.review_commit = None;
         self.diff_rows.clear();
         self.diff_first = 0;
         self.status = format!("Reviewing {}", path.display());
@@ -994,6 +995,8 @@ impl App {
                                     self.workspace_branch = None;
                                     self.changes.clear();
                                     self.history.clear();
+                                    self.git_outgoing.clear();
+                                    self.git_incoming.clear();
                                     self.git_remotes.clear();
                                     self.git_upstream = None;
                                     self.refresh(hwnd);
@@ -1017,12 +1020,29 @@ impl App {
                 }
                 WorkerMessage::Diff(root, path, result)
                     if self.git_root.as_ref() == Some(&root)
-                        && self.review_file.as_ref() == Some(&path) =>
+                        && self.review_file.as_ref() == Some(&path)
+                        && self.review_commit.is_none() =>
                 {
                     match result {
                         Ok(rows) => self.diff_rows = rows,
                         Err(error) => self.status = error,
                     }
+                }
+                WorkerMessage::CommitDiff(root, oid, path, result)
+                    if self.git_root.as_ref() == Some(&root)
+                        && self.review_file.as_ref() == Some(&path)
+                        && self.review_commit.as_ref() == Some(&oid) =>
+                {
+                    match result {
+                        Ok(rows) => self.diff_rows = rows,
+                        Err(error) => self.status = error,
+                    }
+                }
+                WorkerMessage::CommitFiles(root, oid, result) => {
+                    self.commit_files_arrived(hwnd, root, oid, result);
+                }
+                WorkerMessage::CommitDetails(root, oid, result) => {
+                    self.commit_details_arrived(hwnd, root, oid, result);
                 }
                 // Prettier's own detect-only flow (see toggle_extension) --
                 // unrelated to the Zed registry.

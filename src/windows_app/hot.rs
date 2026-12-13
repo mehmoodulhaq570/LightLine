@@ -399,6 +399,7 @@ impl App {
         self.hot = hot;
         self.invalidate_hot(hwnd);
         self.start_hot_fade(hwnd);
+        self.git_card_follow_hot(hwnd);
         if hot.is_some() && track {
             // To hear when the mouse leaves the window, which would leave
             // the button lit.
@@ -423,6 +424,7 @@ impl App {
         if self.hot.is_some() {
             self.invalidate_hot(hwnd);
             self.hot = None;
+            self.git_card_follow_hot(hwnd);
         }
     }
 

@@ -512,6 +512,8 @@ impl App {
                     "The proposal makes no change to the file as it is now."
                 } else if self.history_compare.is_some() {
                     "This version is the same as the file now."
+                } else if self.review_commit.is_some() {
+                    "This commit made no text change to this file."
                 } else if self.review_staged {
                     "Nothing staged in this file."
                 } else {

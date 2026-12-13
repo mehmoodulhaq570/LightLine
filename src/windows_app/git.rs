@@ -35,7 +35,25 @@ pub(super) enum GitRow {
         change: Change,
         staged: bool,
     },
-    Commit(CommitEntry),
+    /// A commit; `incoming` when it's on the upstream and not here yet.
+    Commit {
+        entry: CommitEntry,
+        incoming: bool,
+    },
+    /// A line under an opened commit: who and when, or how many more files.
+    CommitInfo(String),
+    /// A file an opened commit changed.
+    CommitFile {
+        oid: String,
+        file: workflow::CommitFile,
+    },
+    /// "↓ 3 to pull from origin" above the incoming commits, and "your
+    /// branch" under them.
+    Divider {
+        text: String,
+        incoming: bool,
+    },
+    LoadMore,
     Clean,
     Note(&'static str),
 }
@@ -74,14 +92,21 @@ impl GitRow {
         match self {
             Self::Header { .. } => ROW_HEADER,
             Self::Change { .. } | Self::Note(_) => ROW_CHANGE,
-            Self::Commit(_) => ROW_COMMIT,
+            Self::Commit { .. }
+            | Self::CommitInfo(_)
+            | Self::CommitFile { .. }
+            | Self::Divider { .. }
+            | Self::LoadMore => ROW_COMMIT,
             Self::Clean => ROW_CLEAN,
         }
     }
 
     /// Whether Up/Down and Enter act on this row.
     fn selectable(&self) -> bool {
-        matches!(self, Self::Change { .. } | Self::Commit(_))
+        matches!(
+            self,
+            Self::Change { .. } | Self::Commit { .. } | Self::CommitFile { .. } | Self::LoadMore
+        )
     }
 }
 
@@ -134,6 +159,8 @@ pub(super) enum GitHit {
     Toggle(usize),
     Discard(usize),
     Open(usize),
+    /// History's file button: one file's commits, or all.
+    FileHistory,
     Nothing,
 }
 
@@ -222,8 +249,9 @@ impl App {
         let workspace_generation = self.workspace_generation;
         self.review_loading = true;
         let tx = self.worker_tx.clone();
+        let query = self.git_history_query.clone();
         std::thread::spawn(move || {
-            let result = workflow::repo_state(&root);
+            let result = workflow::repo_state(&root, &query);
             tx.send(WorkerMessage::Repo(
                 generation,
                 workspace_generation,
@@ -291,6 +319,8 @@ impl App {
         self.git_upstream = state.upstream;
         self.git_detached = state.branch.is_none() && state.detached.is_some();
         self.history = state.history;
+        self.git_outgoing = state.outgoing;
+        self.git_incoming = state.incoming;
         self.changes = state.changes;
         self.forget_git_hot_row(hwnd);
         // Keep the selection inside the list after a refresh shrinks it, and
@@ -375,17 +405,86 @@ impl App {
                 }));
             }
         }
-        if !self.history.is_empty() {
+        if !self.history.is_empty() || self.git_history_query.path.is_some() {
             rows.push(GitRow::Header {
                 title: "HISTORY",
                 count: self.history.len(),
                 section: GitSection::History,
             });
             if !self.git_history_collapsed {
-                rows.extend(self.history.iter().cloned().map(GitRow::Commit));
+                self.push_history_rows(&mut rows);
             }
         }
         rows
+    }
+
+    // History's rows: commits waiting on the upstream (after a fetch), the
+    // branch's commits, an opened commit's files, and Load more.
+    fn push_history_rows(&self, rows: &mut Vec<GitRow>) {
+        let incoming = !self.git_incoming.is_empty() && self.git_history_query.path.is_none();
+        if incoming {
+            let remote = self
+                .git_upstream
+                .as_deref()
+                .and_then(|upstream| upstream.split('/').next())
+                .unwrap_or("the remote");
+            rows.push(GitRow::Divider {
+                text: format!("\u{2193} {} to pull from {remote}", self.git_incoming.len()),
+                incoming: true,
+            });
+            for entry in &self.git_incoming {
+                self.push_commit_rows(rows, entry, true);
+            }
+            rows.push(GitRow::Divider {
+                text: "your branch".into(),
+                incoming: false,
+            });
+        }
+        if self.history.is_empty() {
+            rows.push(GitRow::Note("No commits touch this file."));
+        }
+        for entry in &self.history {
+            self.push_commit_rows(rows, entry, false);
+        }
+        if self.git_history_has_more() {
+            rows.push(GitRow::LoadMore);
+        }
+    }
+
+    fn push_commit_rows(&self, rows: &mut Vec<GitRow>, entry: &CommitEntry, incoming: bool) {
+        rows.push(GitRow::Commit {
+            entry: entry.clone(),
+            incoming,
+        });
+        if self.git_open_commit.as_deref() != Some(entry.oid.as_str()) {
+            return;
+        }
+        match self.git_commits.files(&entry.oid) {
+            None => rows.push(GitRow::Note("Reading the commit...")),
+            Some(Err(error)) => rows.push(GitRow::CommitInfo(error.clone())),
+            Some(Ok((files, total))) => {
+                let count = match total {
+                    1 => "1 file".to_owned(),
+                    total => format!("{total} files"),
+                };
+                let when = git_history::commit_when(entry.time);
+                rows.push(GitRow::CommitInfo(if when.is_empty() {
+                    format!("{}  \u{b7}  {count}", entry.author)
+                } else {
+                    format!("{}  \u{b7}  {when}  \u{b7}  {count}", entry.author)
+                }));
+                rows.extend(files.iter().map(|file| GitRow::CommitFile {
+                    oid: entry.oid.clone(),
+                    file: file.clone(),
+                }));
+                if *total > files.len() {
+                    rows.push(GitRow::CommitInfo(format!(
+                        "and {} more",
+                        total - files.len()
+                    )));
+                }
+            }
+        }
     }
 
     pub(super) fn git_layout(&self, left: i32, right: i32) -> GitLayout {
@@ -509,6 +608,7 @@ impl App {
                 (GitHit::StageAll, DebugGlyph::Plus, at(0)),
                 (GitHit::DiscardAll, DebugGlyph::Discard, at(1)),
             ],
+            GitSection::History => vec![(GitHit::FileHistory, DebugGlyph::OpenFile, at(0))],
             _ => Vec::new(),
         }
     }
@@ -576,8 +676,12 @@ impl App {
                 .into_iter()
                 .find(|(_, _, button)| contains(button, x, y))
                 .map_or(GitHit::ToggleSection(*section), |(hit, _, _)| hit),
-            GitRow::Commit(_) => GitHit::Row(index),
-            GitRow::Clean | GitRow::Note(_) => GitHit::Nothing,
+            GitRow::Commit { .. } | GitRow::CommitFile { .. } | GitRow::LoadMore => {
+                GitHit::Row(index)
+            }
+            GitRow::Clean | GitRow::Note(_) | GitRow::CommitInfo(_) | GitRow::Divider { .. } => {
+                GitHit::Nothing
+            }
         }
     }
 
@@ -595,7 +699,15 @@ impl App {
         self.git_rows_on_screen(&rows, left, right, layout.list_top)
             .into_iter()
             .find(|(_, rect)| y >= rect.top && y < rect.bottom)
-            .filter(|(index, _)| !matches!(rows[*index], GitRow::Clean | GitRow::Note(_)))
+            .filter(|(index, _)| {
+                !matches!(
+                    rows[*index],
+                    GitRow::Clean
+                        | GitRow::Note(_)
+                        | GitRow::CommitInfo(_)
+                        | GitRow::Divider { .. }
+                )
+            })
             .map(|(index, _)| GitHot::Row(index))
     }
 
@@ -820,10 +932,11 @@ impl App {
             Some(GitRow::Change { change, staged }) => {
                 self.show_diff(hwnd, change.path, staged);
             }
-            Some(GitRow::Commit(entry)) => {
-                self.status = format!("{}  ·  {}", entry.oid, entry.subject);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+            Some(GitRow::Commit { entry, .. }) => self.git_toggle_commit(hwnd, entry.oid),
+            Some(GitRow::CommitFile { oid, file }) => {
+                self.git_open_commit_file(hwnd, oid, file.path)
             }
+            Some(GitRow::LoadMore) => self.git_load_more(),
             _ => {}
         }
     }

@@ -61,7 +61,7 @@ Arrow movement, Backspace and Delete treat combining characters and joined emoji
 - **Conflicts**: files with merge conflicts are listed with **!**. Commit is refused until they are resolved, and staging a file that still has conflict markers asks first.
 - **··· in the header**: Commit, Refresh, Pull, Push, Fetch, Stage All Changes, Unstage All Changes and Discard All Changes, which asks first.
 - **Files**: each changed file shows its name, its folder, and a letter for the change: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **!** in conflict. Click a file to see its diff. Point at it (or select it with the keyboard) for **Open File**, **Discard Changes** and **Stage** or **Unstage**. Pointing at a section's title shows **Stage All**, **Unstage All** or **Discard All**.
-- **History**: the latest commits, newest first, with their age; point at one to see its hash.
+- **History**: the latest commits, newest first, with their age and their branch and tag labels. Click a commit to list the files it changed (lines added and removed); click a file to see the change in the diff view (Esc closes it). Point at a commit for a card with its author, date, whole message and size. Right-click a commit for **Open Changes**, **Copy Commit Hash** and **Copy Commit Message**, or a file for **Open Changes**, **Open File** and **Copy Path**. **Load 50 more** at the end goes back up to 1,000 commits. Commits not pushed yet show ↑. After a fetch, the commits waiting to be pulled are listed first, in green with ↓. The file button in the HISTORY header shows only the commits that changed the file you're editing, and follows you as you switch tabs; click it again for the whole branch.
 
 ### Merge conflicts
 

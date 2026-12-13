@@ -74,6 +74,14 @@ pub(super) enum WorkerMessage {
     // because refreshes fire on activation, save and every completed action.
     Repo(u64, u64, Result<RepoState, String>),
     Diff(PathBuf, PathBuf, Result<Vec<DiffRow>, String>),
+    // History (git_history.rs): root, commit, and what Git said.
+    CommitFiles(
+        PathBuf,
+        String,
+        Result<(Vec<workflow::CommitFile>, usize), String>,
+    ),
+    CommitDetails(PathBuf, String, Result<workflow::CommitDetails, String>),
+    CommitDiff(PathBuf, String, PathBuf, Result<Vec<DiffRow>, String>),
     GutterDiff(
         PathBuf,
         PathBuf,
@@ -1193,6 +1201,9 @@ pub(super) struct App {
     pub(super) changes: Vec<Change>,
     pub(super) review_loading: bool,
     pub(super) review_file: Option<PathBuf>,
+    /// The commit whose change to `review_file` the diff view shows, when
+    /// it was opened from History.
+    pub(super) review_commit: Option<String>,
     // True while the open diff shows the staged side of a file.
     pub(super) review_staged: bool,
     // Repository top level, which sits above workspace_root when a subfolder
@@ -1224,6 +1235,15 @@ pub(super) struct App {
     pub(super) git_staged_collapsed: bool,
     pub(super) git_changes_collapsed: bool,
     pub(super) git_history_collapsed: bool,
+    /// What History lists (how many, which file) and what it knows
+    /// (git_history.rs): the opened commit, the commits it was asked about,
+    /// the commit whose card shows, and what's to push and to pull.
+    pub(super) git_history_query: workflow::HistoryQuery,
+    pub(super) git_open_commit: Option<String>,
+    pub(super) git_commits: super::git_history::CommitCache,
+    pub(super) git_card: Option<String>,
+    pub(super) git_outgoing: Vec<String>,
+    pub(super) git_incoming: Vec<CommitEntry>,
     pub(super) commit_message: String,
     pub(super) commit_focus: bool,
     // Set when Commit staged everything first, so the commit follows the stage
@@ -1902,6 +1922,7 @@ impl App {
             changes: Vec::new(),
             review_loading: false,
             review_file: None,
+            review_commit: None,
             review_staged: false,
             git_root: None,
             git_busy: false,
@@ -1921,6 +1942,12 @@ impl App {
             git_staged_collapsed: false,
             git_changes_collapsed: false,
             git_history_collapsed: false,
+            git_history_query: workflow::HistoryQuery::default(),
+            git_open_commit: None,
+            git_commits: Default::default(),
+            git_card: None,
+            git_outgoing: Vec::new(),
+            git_incoming: Vec::new(),
             commit_message: String::new(),
             commit_focus: false,
             commit_after_stage: false,
@@ -2981,6 +3008,7 @@ impl App {
             self.panel_focus = false;
             self.set_active_index(index);
             self.show_active_tab(hwnd);
+            self.git_history_follow_tab();
         }
     }
 
