@@ -4,17 +4,18 @@ Updated 2026-12-13 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Where things stand
 
-- `main` is at `742d130`. Merged 2026-12-13: #146 (Claude Code queue and cost line), #147 (column selection, palette id 78), #148 (fuller History: `windows_app/git_history.rs`, `workflow.rs` `HistoryQuery`/`commit_files`/`commit_details`/`commit_diff`, timer 35 = card delay). All re-checked live on `main`. Not released: [Unreleased] holds them.
+- `main` is at `ea8c6d3` (v0.16.0 released 2026-12-13, Scoop commit pulled). In v0.16.0: #146 (Claude Code queue and cost line), #147 (column selection, palette id 78), #148 (fuller History: `windows_app/git_history.rs`, `workflow.rs` `HistoryQuery`/`commit_files`/`commit_details`/`commit_diff`, timer 35 = card delay). [Unreleased] is empty.
 - Unchecked: Claude Code's dollar cost with a real API key (no `ANTHROPIC_API_KEY` on this PC).
 - Merging PRs: squash with explicit `--subject`/`--body` (no maintainer co-author). CI uses Rust 1.98, so its clippy can be stricter than the local 1.97.
 - Releasing is allowed when the maintainer says so (notes PR, merge on green CI, `gh workflow run release.yml -f version=X.Y.Z`).
 - The live driver for History is `scm.py` in the session scratchpad (`SCENARIO=remote` with `mkrepo.sh` makes a repo 4 ahead, 3 behind).
 
+- 2026-12-13: Source Control layout (`design/scm-panel-layout-design.html`): tags as release lines (`GitRow::Release`), branch chips at the right, dimmed `feat(x):` prefixes (`conventional_prefix`), 2 px graph line, branch card with one `GitButton::Sync` (Pull/Push/Publish via `git_sync_action`; the Fetch glyph and the three arrow buttons are gone), "Commit N files". Live driver: `scm.py` + `mkrepo.sh` in session 389784035419's scratchpad (adds SW_SHOWNOACTIVATE and NOACTIVATE/TOOLWINDOW).
+
 ## Next (start here)
 
-1. v0.16.0 released 2026-12-13 (notes PR, then release workflow). Pull `main` for the Scoop manifest commit.
-2. **Loose ends from v0.15.0**: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code; `debug::tests::debugpy_session_*` fail on clean `main` (panic at `debug.rs:1077`).
-3. **Not approved yet**:
+1. **Loose ends from v0.15.0**: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code; `debug::tests::debugpy_session_*` fail on clean `main` (panic at `debug.rs:1077`).
+2. **Not approved yet**:
    - Claude Code M2: AI panel restyle (step lines, inline diffs, task list).
    - Other Claude Code ideas (2026-12-03 list): end the idle `claude` program after ~10 min and `--resume`; Fix with Claude Code from Problems; usage line from `rate_limit_event`; Continue in terminal (`claude --resume <id>`); "Uses CLAUDE.md" tag / offer `/init`; thinking progress from `thinking_tokens`. Mockup of today vs next: `design/claude-code-next-design.html`.
    - Pictures: thumbnails on the chips (left out on purpose: a GDI draw and decode on every composer paint); keeping pictures in saved chats (they store only the chip).

@@ -107,11 +107,10 @@ pub(super) enum DebugGlyph {
     Plus,
     Minus,
     Discard,
-    // Source Control: commit, push, pull, fetch, open the changed file.
+    // Source Control: commit, push, pull, open the changed file.
     Check,
     ArrowUp,
     ArrowDown,
-    Fetch,
     OpenFile,
     // The Extensions search box's filter.
     Filter,
@@ -138,6 +137,8 @@ pub(super) enum DebugGlyph {
     // The AI model menu: Claude models' mark, and Turn off AI Assistant.
     Burst,
     Power,
+    // Source Control History: a tag's release line.
+    Diamond,
 }
 
 impl DebugGlyph {
@@ -231,10 +232,6 @@ impl DebugGlyph {
             DebugGlyph::ArrowDown => {
                 format!(r#"<path {ui} d="M12 5v13.5"/><path {ui} d="M6.5 13 12 18.5l5.5-5.5"/>"#)
             }
-            // Down onto a shelf: bring the remote's commits in, nothing merged.
-            DebugGlyph::Fetch => format!(
-                r#"<path {ui} d="M12 4v11"/><path {ui} d="M7.5 10.5 12 15l4.5-4.5"/><path {ui} d="M5 19.5h14"/>"#
-            ),
             DebugGlyph::Trash => format!(
                 r#"<path {ui} d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l.9 13h9.2l.9-13"/><path {ui} d="M10.25 10.5v5.5M13.75 10.5v5.5"/>"#
             ),
@@ -366,6 +363,9 @@ impl DebugGlyph {
             // Ellipse, so small breakpoint/diagnostic dots stay smooth.
             DebugGlyph::GutterDot => {
                 format!(r#"<circle fill="{color}" cx="12" cy="12" r="8.75"/>"#)
+            }
+            DebugGlyph::Diamond => {
+                format!(r#"<path fill="{color}" d="M12 2.5 21.5 12 12 21.5 2.5 12z"/>"#)
             }
             // The line execution is paused on, pointing into the code.
             DebugGlyph::ExecutionArrow => format!(
@@ -895,7 +895,6 @@ mod icon_tests {
             DebugGlyph::Check,
             DebugGlyph::ArrowUp,
             DebugGlyph::ArrowDown,
-            DebugGlyph::Fetch,
             DebugGlyph::OpenFile,
             DebugGlyph::Filter,
             DebugGlyph::Trash,
@@ -915,6 +914,7 @@ mod icon_tests {
             DebugGlyph::History,
             DebugGlyph::Burst,
             DebugGlyph::Power,
+            DebugGlyph::Diamond,
         ];
         for glyph in glyphs {
             let svg = glyph.svg("#aac8fa");

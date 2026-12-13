@@ -181,6 +181,9 @@ impl App {
                         );
                     }
                 }
+                GitRow::Release { name, time } => {
+                    self.paint_git_release(hdc, rect, name, *time, now, clip)
+                }
                 GitRow::LoadMore => {
                     if selected || hot {
                         Self::fill(
@@ -398,7 +401,14 @@ impl App {
         let commits = |count: usize| if count == 1 { "commit" } else { "commits" };
         let (glyph, label) = match primary {
             GitPrimary::Busy => (None, "Working...".to_owned()),
-            GitPrimary::Commit { .. } => (Some(DebugGlyph::Check), "Commit".to_owned()),
+            GitPrimary::Commit { .. } => (
+                Some(DebugGlyph::Check),
+                match self.git_commit_file_count() {
+                    0 => "Commit".to_owned(),
+                    1 => "Commit 1 file".to_owned(),
+                    count => format!("Commit {count} files"),
+                },
+            ),
             GitPrimary::Push(count) => (
                 Some(DebugGlyph::ArrowUp),
                 format!("Push {count} {}", commits(count)),
@@ -427,25 +437,35 @@ impl App {
         self.glyph_in(hdc, DebugGlyph::ChevronDown, color, layout.drop, size);
     }
 
+    /// The branch card: the branch, `→ upstream`, then at the right either
+    /// its state ("Up to date", "conflicts"...) or ↓/↑ counts and one button.
     fn paint_git_branch(&self, hdc: HDC, layout: &GitLayout, clip: RECT) {
         let rect = layout.branch;
+        self.panel_card(
+            hdc,
+            rect,
+            self.scale(4),
+            self.theme.edge,
+            blend(self.theme.sidebar_bg, self.theme.active_bg, 0.5),
+        );
         let middle = (rect.top + rect.bottom) / 2;
         let size = self.scale(16);
+        let icon_left = rect.left + self.scale(8);
         self.icons.draw_glyph(
             hdc,
             DebugGlyph::Branch,
             self.theme.blue,
-            rect.left,
+            icon_left,
             middle - size / 2,
             size,
         );
-        let text_right = layout.sync[0].left - self.scale(6);
-        let name_left = rect.left + size + self.scale(6);
-        let limit = RECT {
-            right: text_right,
-            ..clip
-        };
+        let name_left = icon_left + size + self.scale(6);
+        let top = middle - self.text_height(hdc) / 2;
         let Some(branch) = self.workspace_branch.as_deref() else {
+            let limit = RECT {
+                right: rect.right - self.scale(8),
+                ..clip
+            };
             self.label_mid(
                 hdc,
                 if self.git_absent == Some(super::super::git::GitAbsent::NoGit) {
@@ -460,58 +480,83 @@ impl App {
             );
             return;
         };
-        let name_width = self.text_width(hdc, branch);
-        self.label_ellipsis(
-            hdc,
-            branch,
-            name_left,
-            middle - self.text_height(hdc) / 2,
-            self.theme.text,
-            limit,
-        );
-        let commits = |count: usize| if count == 1 { "commit" } else { "commits" };
-        // What Push and Pull can do from here; the counts are on the
-        // buttons at the right.
-        let (state, color) = if self.git_conflicted {
-            ("conflicts".to_owned(), self.theme.error)
-        } else if self.git_detached {
-            ("detached".to_owned(), self.theme.muted)
-        } else if self.git_remotes.is_empty() {
-            ("no remote".to_owned(), self.theme.muted)
-        } else if self.git_upstream.is_none() {
-            ("not published".to_owned(), self.theme.blue)
-        } else if self.git_ahead > 0 && self.git_behind > 0 {
-            ("diverged".to_owned(), self.theme.warning)
-        } else if self.git_ahead > 0 {
-            (
-                format!("{} {} to push", self.git_ahead, commits(self.git_ahead)),
-                self.theme.blue,
-            )
-        } else if self.git_behind > 0 {
-            (
-                format!("{} {} to pull", self.git_behind, commits(self.git_behind)),
-                self.theme.blue,
-            )
-        } else {
-            ("up to date".to_owned(), self.theme.muted)
-        };
-        let state_left = name_left + name_width + self.scale(8);
-        if state_left < text_right - self.scale(16) {
-            self.label_ellipsis(
+
+        // The right end first, so the names know how much room is left.
+        let mut right_edge = rect.right - self.scale(8);
+        let sync = self.git_sync_action();
+        if let Some((_, label)) = sync {
+            let button = layout.sync;
+            let hot = self.hot == Some(Hot::Git(GitHot::Button(GitButton::Sync)));
+            let fill = ui(READY_FILL.0, READY_FILL.1, READY_FILL.2);
+            let fill = if hot {
+                self.hot_color(fill, blend(fill, self.theme.text, 0.12))
+            } else {
+                fill
+            };
+            Self::rounded_fill(hdc, button, self.scale(3), fill);
+            let width = self.text_width(hdc, label);
+            self.label_mid(
                 hdc,
-                &state,
-                state_left,
-                middle - self.text_height(hdc) / 2,
-                color,
-                limit,
+                label,
+                (button.left + button.right - width) / 2,
+                middle,
+                self.theme.text,
+                button,
             );
+            right_edge = button.left - self.scale(6);
+            // ↓ behind and ↑ ahead, right to left.
+            let arrow = self.scale(12);
+            for (count, glyph, color) in [
+                (self.git_ahead, DebugGlyph::ArrowUp, self.theme.warning),
+                (self.git_behind, DebugGlyph::ArrowDown, self.theme.blue),
+            ] {
+                if count == 0 {
+                    continue;
+                }
+                let text = count.to_string();
+                let text_left = right_edge - self.text_width(hdc, &text);
+                self.label_mid(hdc, &text, text_left, middle, color, clip);
+                let glyph_left = text_left - arrow - self.scale(1);
+                self.icons
+                    .draw_glyph(hdc, glyph, color, glyph_left, middle - arrow / 2, arrow);
+                right_edge = glyph_left - self.scale(6);
+            }
+        } else {
+            let (glyph, state, color) = if self.git_conflicted {
+                (None, "conflicts", self.theme.error)
+            } else if self.git_detached {
+                (None, "detached", self.theme.muted)
+            } else if self.git_remotes.is_empty() {
+                (None, "no remote", self.theme.muted)
+            } else {
+                (Some(DebugGlyph::Check), "Up to date", self.theme.green)
+            };
+            let text_left = right_edge - self.text_width(hdc, state);
+            self.label_mid(hdc, state, text_left, middle, color, clip);
+            right_edge = text_left - self.scale(4);
+            if let Some(glyph) = glyph {
+                let check = self.scale(13);
+                right_edge -= check;
+                self.icons
+                    .draw_glyph(hdc, glyph, color, right_edge, middle - check / 2, check);
+            }
+            right_edge -= self.scale(8);
         }
-        for (button, glyph, count) in [
-            (GitButton::Pull, DebugGlyph::ArrowDown, self.git_behind),
-            (GitButton::Push, DebugGlyph::ArrowUp, self.git_ahead),
-            (GitButton::Fetch, DebugGlyph::Fetch, 0),
-        ] {
-            self.paint_git_icon_button(hdc, layout.button(button), button, glyph, count);
+
+        let limit = RECT {
+            right: right_edge,
+            ..clip
+        };
+        let name_width = self.text_width(hdc, branch);
+        self.label_ellipsis(hdc, branch, name_left, top, self.theme.text, limit);
+        let upstream = match self.git_upstream.as_deref() {
+            Some(upstream) => format!("\u{2192} {upstream}"),
+            None if sync.is_some() => "not published".to_owned(),
+            None => String::new(),
+        };
+        let upstream_left = name_left + name_width + self.scale(6);
+        if !upstream.is_empty() && upstream_left < right_edge - self.scale(16) {
+            self.label_ellipsis(hdc, &upstream, upstream_left, top, self.theme.muted, limit);
         }
     }
 
@@ -725,18 +770,20 @@ impl App {
         }
         let middle = (rect.top + rect.bottom) / 2;
         // The graph: one line through every commit and a dot on each. The
-        // newest gets a violet ring; one not pushed yet, a hollow dot; one
-        // waiting on the remote, a green one; a merge, a ring round its dot.
+        // newest gets a violet ring; one not pushed yet, a hollow amber dot;
+        // one waiting on the remote, a hollow green one; a merge, a ring
+        // round its dot.
         let lane = rect.left + self.scale(ROW_INDENT);
+        let width = self.scale(2);
         Self::fill(
             hdc,
             RECT {
-                left: lane,
+                left: lane - width / 2,
                 top: if look.newest { middle } else { rect.top },
-                right: lane + 1,
+                right: lane - width / 2 + width,
                 bottom: rect.bottom,
             },
-            blend(self.theme.edge, self.theme.muted, 0.3),
+            self.git_lane_color(),
         );
         let dot = |size: i32, color: u32| {
             let size = self.scale(size);
@@ -749,21 +796,25 @@ impl App {
                 size,
             );
         };
+        let plain = blend(self.theme.blue, self.theme.muted, 0.45);
         if look.newest {
+            dot(13, background);
             dot(11, self.theme.violet);
             dot(6, background);
         } else if look.incoming {
             dot(9, self.theme.green);
             dot(5, background);
         } else if look.outgoing {
-            dot(9, self.theme.blue);
+            dot(9, self.theme.warning);
             dot(5, background);
         } else if entry.merge {
-            dot(11, self.theme.blue);
+            dot(11, plain);
             dot(7, background);
-            dot(5, self.theme.blue);
+            dot(5, plain);
+        } else if selected {
+            dot(8, self.theme.text);
         } else {
-            dot(8, self.theme.blue);
+            dot(8, plain);
         }
 
         let mut x = rect.left + self.scale(30);
@@ -771,86 +822,73 @@ impl App {
             self.chevron(hdc, x + self.scale(2), middle, true);
             x += self.scale(12);
         }
-        // Its age at the right, after ↑ or ↓; its hash instead under the mouse.
+        // Its age at the right; its hash instead under the mouse.
         let side = if hot {
             entry.oid.clone()
         } else {
             workflow::short_age(entry.time, now)
         };
         let side_width = self.text_width(hdc, &side);
-        let mut side_left = rect.right - self.scale(8) - side_width;
-        self.label_mid(hdc, &side, side_left, middle, self.theme.muted, clip);
-        let arrow = if look.incoming {
-            Some(("\u{2193}", self.theme.green))
-        } else if look.outgoing {
-            Some(("\u{2191}", self.theme.blue))
+        let side_left = rect.right - self.scale(8) - side_width;
+        let side_color = if selected {
+            self.theme.text
         } else {
-            None
+            self.theme.muted
         };
-        if let Some((arrow, color)) = arrow {
-            side_left -= self.text_width(hdc, arrow) + self.scale(6);
-            self.label_mid(hdc, arrow, side_left, middle, color, clip);
-        }
-        let text_right = side_left - self.scale(8);
-        // Branch and tag labels, the checked-out branch first.
-        for git_ref in &entry.refs {
-            let (fill, ink, outline) = match git_ref.kind {
-                workflow::RefKind::Head => (
-                    Some(blend(self.theme.sidebar_bg, self.theme.violet, 0.28)),
-                    blend(self.theme.violet, self.theme.text, 0.5),
-                    None,
-                ),
+        self.label_mid(hdc, &side, side_left, middle, side_color, clip);
+        let mut text_right = side_left - self.scale(8);
+        // Branch labels as small chips before the age, right to left, each
+        // at most 78 px. Tags are the release line above the row, and the
+        // checked-out branch is named on the branch card.
+        let height = self.scale(16);
+        for git_ref in entry.refs.iter().filter(|git_ref| {
+            matches!(
+                git_ref.kind,
+                workflow::RefKind::Local | workflow::RefKind::Remote
+            )
+        }) {
+            let (ink, edge, fill) = match git_ref.kind {
                 workflow::RefKind::Local => (
-                    None,
                     blend(self.theme.blue, self.theme.text, 0.45),
-                    Some(blend(self.theme.sidebar_bg, self.theme.blue, 0.45)),
+                    blend(self.theme.sidebar_bg, self.theme.blue, 0.45),
+                    blend(background, self.theme.blue, 0.12),
                 ),
-                workflow::RefKind::Remote => (
-                    None,
+                _ => (
                     self.theme.muted,
-                    Some(blend(self.theme.sidebar_bg, self.theme.muted, 0.35)),
-                ),
-                workflow::RefKind::Tag => (
-                    Some(blend(self.theme.sidebar_bg, self.theme.warning, 0.22)),
-                    self.theme.warning,
-                    None,
+                    blend(self.theme.sidebar_bg, self.theme.muted, 0.35),
+                    background,
                 ),
             };
-            let cloud = git_ref.synced;
-            let mark = if cloud { self.scale(13) } else { 0 };
-            let width = self.text_width(hdc, &git_ref.name) + self.scale(12) + mark;
-            let height = self.scale(16);
-            let pill = RECT {
-                left: x,
-                top: middle - height / 2,
-                right: (x + width).min(x + self.scale(130)),
-                bottom: middle - height / 2 + height,
-            };
+            let mark = if git_ref.synced { self.scale(13) } else { 0 };
+            let width =
+                (self.text_width(hdc, &git_ref.name) + self.scale(10) + mark).min(self.scale(78));
             // Keep room for some of the subject.
-            if pill.right > text_right - self.scale(40) {
+            if text_right - width < x + self.scale(60) {
                 break;
             }
-            if let Some(edge) = outline {
-                Self::rounded_fill(hdc, pill, height, edge);
-                Self::rounded_fill(
-                    hdc,
-                    RECT {
-                        left: pill.left + 1,
-                        top: pill.top + 1,
-                        right: pill.right - 1,
-                        bottom: pill.bottom - 1,
-                    },
-                    height - 2,
-                    background,
-                );
-            }
-            if let Some(fill) = fill {
-                Self::rounded_fill(hdc, pill, height, fill);
-            }
+            let pill = RECT {
+                left: text_right - width,
+                top: middle - height / 2,
+                right: text_right,
+                bottom: middle - height / 2 + height,
+            };
+            let radius = self.scale(3);
+            Self::rounded_fill(hdc, pill, radius, edge);
+            Self::rounded_fill(
+                hdc,
+                RECT {
+                    left: pill.left + 1,
+                    top: pill.top + 1,
+                    right: pill.right - 1,
+                    bottom: pill.bottom - 1,
+                },
+                radius,
+                fill,
+            );
             self.label_ellipsis(
                 hdc,
                 &git_ref.name,
-                pill.left + self.scale(6),
+                pill.left + self.scale(5),
                 middle - self.text_height(hdc) / 2,
                 ink,
                 RECT {
@@ -858,7 +896,7 @@ impl App {
                     ..pill
                 },
             );
-            if cloud {
+            if git_ref.synced {
                 self.label_mid(
                     hdc,
                     "\u{2601}",
@@ -868,37 +906,107 @@ impl App {
                     pill,
                 );
             }
-            x = pill.right + self.scale(4);
+            text_right = pill.left - self.scale(6);
         }
+        // "feat(ai):" dimmed, so the eye lands on what changed.
+        let limit = RECT {
+            right: text_right,
+            ..rect
+        };
+        let top = middle - self.text_height(hdc) / 2;
+        let ink = if look.incoming {
+            blend(self.theme.text, self.theme.green, 0.25)
+        } else {
+            self.theme.text
+        };
+        let mut subject_left = x + self.scale(2);
+        let mut subject = entry.subject.as_str();
+        if let Some(split) = conventional_prefix(subject) {
+            let (prefix, rest) = subject.split_at(split);
+            let dim = if selected {
+                blend(self.theme.text, background, 0.4)
+            } else {
+                blend(self.theme.muted, background, 0.3)
+            };
+            self.label_ellipsis(hdc, prefix, subject_left, top, dim, limit);
+            subject_left += self.text_width(hdc, prefix);
+            subject = rest;
+        }
+        if subject_left < text_right {
+            self.label_ellipsis(hdc, subject, subject_left, top, ink, limit);
+        }
+    }
+
+    fn git_lane_color(&self) -> u32 {
+        blend(self.theme.edge, self.theme.muted, 0.45)
+    }
+
+    /// A tag's line above its commit: a hollow diamond on the graph, the
+    /// tag's name, a rule, and the commit's age.
+    fn paint_git_release(&self, hdc: HDC, rect: RECT, name: &str, time: i64, now: i64, clip: RECT) {
+        self.paint_git_lane(hdc, rect, false);
+        let middle = (rect.top + rect.bottom) / 2;
+        let lane = rect.left + self.scale(ROW_INDENT);
+        for (size, color) in [(12, self.theme.warning), (8, self.theme.sidebar_bg)] {
+            let size = self.scale(size);
+            self.icons.draw_glyph(
+                hdc,
+                DebugGlyph::Diamond,
+                color,
+                lane - size / 2,
+                middle - size / 2,
+                size,
+            );
+        }
+        let text_left = rect.left + self.scale(32);
+        let age = match workflow::short_age(time, now) {
+            _ if time <= 0 => String::new(),
+            age if age.chars().all(|c| c.is_alphabetic()) => age,
+            age => format!("{age} ago"),
+        };
+        let age_left = rect.right - self.scale(8) - self.text_width(hdc, &age);
+        let faded = blend(self.theme.warning, self.theme.sidebar_bg, 0.35);
+        self.label_mid(hdc, &age, age_left, middle, faded, clip);
         self.label_ellipsis(
             hdc,
-            &entry.subject,
-            x + self.scale(2),
+            name,
+            text_left,
             middle - self.text_height(hdc) / 2,
-            if look.incoming {
-                blend(self.theme.text, self.theme.green, 0.25)
-            } else {
-                self.theme.text
-            },
+            self.theme.warning,
             RECT {
-                right: text_right,
+                right: age_left - self.scale(8),
                 ..rect
             },
         );
+        let line_left = text_left + self.text_width(hdc, name) + self.scale(8);
+        let line_right = age_left - self.scale(8);
+        if line_left < line_right {
+            Self::fill(
+                hdc,
+                RECT {
+                    left: line_left,
+                    top: middle,
+                    right: line_right,
+                    bottom: middle + 1,
+                },
+                blend(self.theme.sidebar_bg, self.theme.warning, 0.18),
+            );
+        }
     }
 
     /// The lane's line through a row under an opened commit.
     fn paint_git_lane(&self, hdc: HDC, rect: RECT, _end: bool) {
         let lane = rect.left + self.scale(ROW_INDENT);
+        let width = self.scale(2);
         Self::fill(
             hdc,
             RECT {
-                left: lane,
+                left: lane - width / 2,
                 top: rect.top,
-                right: lane + 1,
+                right: lane - width / 2 + width,
                 bottom: rect.bottom,
             },
-            blend(self.theme.edge, self.theme.muted, 0.3),
+            self.git_lane_color(),
         );
     }
 
@@ -1073,5 +1181,34 @@ impl App {
 
     fn git_visible_rows_from_height(&self, height: i32) -> usize {
         (height / self.scale(EXPLORER_ROW).max(1)).max(1) as usize
+    }
+}
+
+/// Where a Conventional Commits prefix ("feat(ai): ", "fix!: ") ends, space
+/// included, when the subject starts with one.
+fn conventional_prefix(subject: &str) -> Option<usize> {
+    let colon = subject.find(": ")?;
+    let head = &subject[..colon];
+    let kind = head.split('(').next()?.trim_end_matches('!');
+    let scope_ok = match head.find('(') {
+        Some(open) => head.trim_end_matches('!').ends_with(')') && open > 0,
+        None => true,
+    };
+    let word = !kind.is_empty() && kind.len() <= 12 && kind.chars().all(|c| c.is_ascii_lowercase());
+    (word && scope_ok && !head.contains(' ')).then_some(colon + 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::conventional_prefix;
+
+    #[test]
+    fn finds_conventional_prefixes() {
+        assert_eq!(conventional_prefix("feat(ai): queue questions"), Some(10));
+        assert_eq!(conventional_prefix("fix: a bug"), Some(5));
+        assert_eq!(conventional_prefix("feat!: breaking"), Some(7));
+        assert_eq!(conventional_prefix("Updated session notes"), None);
+        assert_eq!(conventional_prefix("Merge branch 'x': y"), None);
+        assert_eq!(conventional_prefix("WIP: stuff"), None);
     }
 }

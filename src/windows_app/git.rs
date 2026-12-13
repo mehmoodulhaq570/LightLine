@@ -9,9 +9,10 @@ const COMMIT_HEIGHT: i32 = 30;
 const COMMIT_BUTTON_HEIGHT: i32 = 28;
 // The ▾ at the commit button's right end.
 const DROP_WIDTH: i32 = 28;
-// The branch, with Pull, Push and Fetch as icon buttons at its right.
-const BRANCH_HEIGHT: i32 = 26;
-const SYNC_BUTTON: i32 = 24;
+// The branch card: the branch, its upstream, and its state or one button
+// (Pull, Push or Publish) at the right (design/scm-panel-layout-design.html).
+const BRANCH_HEIGHT: i32 = 28;
+const SYNC_BUTTON: i32 = 58;
 // Every list row is one 22 px line, like the Explorer's.
 pub(super) const ROW_HEADER: i32 = EXPLORER_ROW;
 pub(super) const ROW_CHANGE: i32 = EXPLORER_ROW;
@@ -52,6 +53,11 @@ pub(super) enum GitRow {
     Divider {
         text: String,
         incoming: bool,
+    },
+    /// A tag, as a line above the commit it names: what went into a release.
+    Release {
+        name: String,
+        time: i64,
     },
     LoadMore,
     Clean,
@@ -96,6 +102,7 @@ impl GitRow {
             | Self::CommitInfo(_)
             | Self::CommitFile { .. }
             | Self::Divider { .. }
+            | Self::Release { .. }
             | Self::LoadMore => ROW_COMMIT,
             Self::Clean => ROW_CLEAN,
         }
@@ -111,7 +118,7 @@ impl GitRow {
 }
 
 /// The panel's buttons outside the list: three in the header, the commit
-/// button and its ▾, and three on the branch row.
+/// button and its ▾, and the branch card's Pull, Push or Publish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GitButton {
     Commit,
@@ -119,9 +126,8 @@ pub(super) enum GitButton {
     More,
     Primary,
     Drop,
-    Pull,
-    Push,
-    Fetch,
+    /// The branch card's one action, when there's one: see `git_sync_action`.
+    Sync,
 }
 
 /// What the mouse is over in the panel, for hover: a button, or a row of
@@ -169,12 +175,12 @@ pub(super) struct GitLayout {
     /// The commit button without its ▾, and the ▾.
     pub primary: RECT,
     pub drop: RECT,
-    /// The branch row; Pull, Push and Fetch sit at its right.
+    /// The branch card; its state or Sync button sits at its right.
     pub branch: RECT,
     /// Commit, Refresh and More in the header.
     pub header: [RECT; 3],
-    /// Pull, Push and Fetch.
-    pub sync: [RECT; 3],
+    /// Pull, Push or Publish; empty when there's nothing to sync.
+    pub sync: RECT,
     /// The line between the branch row and the list.
     pub divider: i32,
     pub list_top: i32,
@@ -198,37 +204,23 @@ impl GitLayout {
             GitButton::More => self.header[2],
             GitButton::Primary => self.primary,
             GitButton::Drop => self.drop,
-            GitButton::Pull => self.sync[0],
-            GitButton::Push => self.sync[1],
-            GitButton::Fetch => self.sync[2],
+            GitButton::Sync => self.sync,
         }
     }
 
-    const BUTTONS: [GitButton; 8] = [
+    const BUTTONS: [GitButton; 6] = [
         GitButton::Commit,
         GitButton::Refresh,
         GitButton::More,
         GitButton::Primary,
         GitButton::Drop,
-        GitButton::Pull,
-        GitButton::Push,
-        GitButton::Fetch,
+        GitButton::Sync,
     ];
 
     fn button_at(&self, x: i32, y: i32) -> Option<GitButton> {
         Self::BUTTONS
             .into_iter()
             .find(|button| contains(&self.button(*button), x, y))
-    }
-}
-
-/// How many digits a count adds to a sync button's width.
-fn count_digits(count: usize) -> i32 {
-    match count {
-        0 => 0,
-        1..=9 => 1,
-        10..=99 => 2,
-        _ => 3,
     }
 }
 
@@ -452,6 +444,14 @@ impl App {
     }
 
     fn push_commit_rows(&self, rows: &mut Vec<GitRow>, entry: &CommitEntry, incoming: bool) {
+        for git_ref in &entry.refs {
+            if git_ref.kind == workflow::RefKind::Tag {
+                rows.push(GitRow::Release {
+                    name: git_ref.name.clone(),
+                    time: entry.time,
+                });
+            }
+        }
         rows.push(GitRow::Commit {
             entry: entry.clone(),
             incoming,
@@ -494,7 +494,7 @@ impl App {
         let top = s(COMMIT_TOP);
         let button_top = top + s(COMMIT_HEIGHT) + s(8);
         let button_bottom = button_top + s(COMMIT_BUTTON_HEIGHT);
-        let branch_top = button_bottom + s(6);
+        let branch_top = button_bottom + s(8);
         let branch_bottom = branch_top + s(BRANCH_HEIGHT);
         // Header buttons, centred on the header's visible part (its top
         // SIDE_SHIFT is hidden), at the Run & Debug panel's spacing.
@@ -504,19 +504,17 @@ impl App {
             right: right - s(offset) + s(22),
             bottom: s(40),
         });
-        // Fetch, Push, Pull from the right; a count widens its button.
-        let mut edge = right - s(8);
-        let mut sync = [RECT::default(); 3];
-        for (index, count) in [(2, 0), (1, self.git_ahead), (0, self.git_behind)] {
-            let width = s(SYNC_BUTTON) + s(7) * count_digits(count);
-            sync[index] = RECT {
-                left: edge - width,
-                top: branch_top + s(2),
-                right: edge,
-                bottom: branch_bottom - s(2),
-            };
-            edge -= width + s(2);
-        }
+        // The card's one button, inside its right edge.
+        let sync = if self.git_sync_action().is_some() {
+            RECT {
+                left: box_right - s(3) - s(SYNC_BUTTON),
+                top: branch_top + s(3),
+                right: box_right - s(3),
+                bottom: branch_bottom - s(3),
+            }
+        } else {
+            RECT::default()
+        };
         GitLayout {
             commit_box: RECT {
                 left: box_left,
@@ -539,13 +537,13 @@ impl App {
             branch: RECT {
                 left: box_left,
                 top: branch_top,
-                right: right - s(8),
+                right: box_right,
                 bottom: branch_bottom,
             },
             header,
             sync,
-            divider: branch_bottom + s(4),
-            list_top: branch_bottom + s(7),
+            divider: branch_bottom + s(6),
+            list_top: branch_bottom + s(9),
         }
     }
 
@@ -679,9 +677,11 @@ impl App {
             GitRow::Commit { .. } | GitRow::CommitFile { .. } | GitRow::LoadMore => {
                 GitHit::Row(index)
             }
-            GitRow::Clean | GitRow::Note(_) | GitRow::CommitInfo(_) | GitRow::Divider { .. } => {
-                GitHit::Nothing
-            }
+            GitRow::Clean
+            | GitRow::Note(_)
+            | GitRow::CommitInfo(_)
+            | GitRow::Divider { .. }
+            | GitRow::Release { .. } => GitHit::Nothing,
         }
     }
 
@@ -706,6 +706,7 @@ impl App {
                         | GitRow::Note(_)
                         | GitRow::CommitInfo(_)
                         | GitRow::Divider { .. }
+                        | GitRow::Release { .. }
                 )
             })
             .map(|(index, _)| GitHot::Row(index))
@@ -743,15 +744,53 @@ impl App {
         }
     }
 
+    /// What the branch card's button does: Publish a branch with no
+    /// upstream, Pull when behind (first, as a push would be refused), Push
+    /// when ahead. None when up to date or there's nothing to sync with.
+    pub(super) fn git_sync_action(&self) -> Option<(workflow::RemoteAction, &'static str)> {
+        use workflow::RemoteAction;
+        if self.workspace_branch.is_none()
+            || self.git_absent.is_some()
+            || self.git_conflicted
+            || self.git_detached
+            || self.git_remotes.is_empty()
+        {
+            None
+        } else if self.git_upstream.is_none() {
+            Some((RemoteAction::Push, "Publish"))
+        } else if self.git_behind > 0 {
+            Some((RemoteAction::Pull, "Pull"))
+        } else if self.git_ahead > 0 {
+            Some((RemoteAction::Push, "Push"))
+        } else {
+            None
+        }
+    }
+
+    /// How many files a commit would take now: the staged ones, or every
+    /// change when nothing is staged (Commit offers to stage them all).
+    pub(super) fn git_commit_file_count(&self) -> usize {
+        let staged = self
+            .changes
+            .iter()
+            .filter(|change| change.staged && !change.unmerged)
+            .count();
+        if staged > 0 {
+            staged
+        } else {
+            self.changes.len()
+        }
+    }
+
     pub(super) fn git_primary(&self) -> GitPrimary {
         if self.git_busy {
             GitPrimary::Busy
         } else if self.git_absent == Some(GitAbsent::NotRepository) {
             GitPrimary::Initialize
         } else if !self.commit_message.trim().is_empty() || !self.changes.is_empty() {
-            GitPrimary::Commit {
-                ready: !self.commit_message.trim().is_empty(),
-            }
+            // Lit whenever there's something to commit; without a message,
+            // pressing it puts the caret in the message box.
+            GitPrimary::Commit { ready: true }
         } else if self.git_behind > 0 {
             GitPrimary::Pull(self.git_behind)
         } else if self.git_ahead > 0 {
@@ -773,9 +812,11 @@ impl App {
                 GitPrimary::Pull(_) => self.git_remote(hwnd, workflow::RemoteAction::Pull),
                 GitPrimary::Initialize => self.git_initialize(hwnd),
             },
-            GitButton::Pull => self.git_remote(hwnd, workflow::RemoteAction::Pull),
-            GitButton::Push => self.git_remote(hwnd, workflow::RemoteAction::Push),
-            GitButton::Fetch => self.git_remote(hwnd, workflow::RemoteAction::Fetch),
+            GitButton::Sync => {
+                if let Some((action, _)) = self.git_sync_action() {
+                    self.git_remote(hwnd, action);
+                }
+            }
             GitButton::More | GitButton::Drop => {
                 let menu = if button == GitButton::More {
                     GitMenu::Header
