@@ -4,7 +4,7 @@ Updated 2026-12-13 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Where things stand
 
-- `main` is at `ea8c6d3` (v0.16.0 released 2026-12-13, Scoop commit pulled). In v0.16.0: #146 (Claude Code queue and cost line), #147 (column selection, palette id 78), #148 (fuller History: `windows_app/git_history.rs`, `workflow.rs` `HistoryQuery`/`commit_files`/`commit_details`/`commit_diff`, timer 35 = card delay). [Unreleased] is empty.
+- v0.17.0 released 2026-12-13: #150 History layout, #151 branch pills and commit card, #152 section headings (`paint_section_heading`, `heading_font`), #153 Cargo.toml follows the release version (release.yml checks it; bump it in the notes PR). Pull `main` after the release for the Scoop commit.
 - Unchecked: Claude Code's dollar cost with a real API key (no `ANTHROPIC_API_KEY` on this PC).
 - Merging PRs: squash with explicit `--subject`/`--body` (no maintainer co-author). CI uses Rust 1.98, so its clippy can be stricter than the local 1.97.
 - Releasing is allowed when the maintainer says so (notes PR, merge on green CI, `gh workflow run release.yml -f version=X.Y.Z`).

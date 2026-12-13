@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.0] - 2026-12-13
+
+Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.17.0-windows-x86_64.zip`, `lightline-v0.17.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+
 #### Changed
 
 - **A cleaner Source Control History.** Tags are now a line above their commit (◇ v0.16.0, 3h ago), so a tag no longer pushes the commit's subject out of view and you can see what went into each release. Branch labels moved to the right, before the age, as soft pills with a branch icon; a long name keeps its last part (`v0.14.0-notes`), and a branch that matches the remote shows a small cloud. The branch you're on is no longer repeated there. Commit types such as `feat(ai):` are dimmed so the rest of the subject stands out, and the graph is one clear line through the commits, with hollow amber dots for commits not pushed yet.
