@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.16.0] - 2026-12-13
+
+Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.16.0-windows-x86_64.zip`, `lightline-v0.16.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+
+Column selection, a fuller Source Control History, and Claude Code chats that continue after a restart, queue questions and show cost and usage.
+
 #### Added
 
 - **Column (box) selection**: hold **Shift+Alt** and drag, or drag with the middle mouse button, to select a rectangle of text. Each line it crosses gets its own cursor and selection, so typing, Delete, copy and paste work on the whole column. **Ctrl+Shift+Alt** with the arrows or Page Up/Down grows or shrinks it from the keyboard. Lines that end before the rectangle get a cursor at their end. **Selection → Column Selection Mode** makes a plain drag and Shift+arrows do the same until you turn it off. The status bar now says how many selections there are (**6 selections**) whenever there's more than one cursor. A column stops at 10,000 lines.
