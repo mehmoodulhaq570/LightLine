@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
-- **A cleaner Source Control panel.** Tags are now a line above their commit in History (◇ v0.16.0, 3h ago), so a tag no longer pushes the commit's subject out of view and you can see what went into each release. Branch labels moved to the right, before the age, and the branch you're on is no longer repeated there. Commit types such as `feat(ai):` are dimmed so the rest of the subject stands out, and the graph is one clear line through the commits, with hollow amber dots for commits not pushed yet. The branch row is now a card: the branch, the remote branch it follows, then **Up to date** or ↓/↑ counts with one **Pull**, **Push** or **Publish** button, instead of three look-alike arrow buttons (Fetch is in the **···** menu). The Commit button is lit when there's something to commit and says how much: **Commit 3 files**.
+- **A cleaner Source Control History.** Tags are now a line above their commit (◇ v0.16.0, 3h ago), so a tag no longer pushes the commit's subject out of view and you can see what went into each release. Branch labels moved to the right, before the age, as soft pills with a branch icon; a long name keeps its last part (`v0.14.0-notes`), and a branch that matches the remote shows a small cloud. The branch you're on is no longer repeated there. Commit types such as `feat(ai):` are dimmed so the rest of the subject stands out, and the graph is one clear line through the commits, with hollow amber dots for commits not pushed yet.
+- **A clearer commit card.** Pointing at a commit shows a card with a badge of the author's initials, how long ago and when, the subject in bold and wrapped instead of cut off, the message wrapped to the card, the commit's branches and tags, and a footer with the hash, the files changed, lines added and removed, and a small bar of added against removed.
 
 ## [v0.16.0] - 2026-12-13
 

@@ -13,8 +13,127 @@ pub(super) const GIT_CARD_TIMER: usize = 35;
 const CARD_DELAY_MS: u32 = 450;
 /// How many commits' files and details are kept.
 const CACHED_COMMITS: usize = 32;
-const CARD_WIDTH: i32 = 380;
-const CARD_LINES: usize = 12;
+const CARD_WIDTH: i32 = 360;
+const CARD_SUBJECT_LINES: usize = 3;
+const CARD_BODY_LINES: usize = 6;
+// The card's measures (design/scm-refs-card-design.html), in logical px.
+pub(super) const CARD_PAD: i32 = 12;
+pub(super) const CARD_TOP: i32 = 10;
+pub(super) const CARD_HEADER: i32 = 30;
+pub(super) const CARD_SUBJECT_LINE: i32 = 19;
+pub(super) const CARD_BODY_LINE: i32 = 17;
+pub(super) const CARD_PILL: i32 = 18;
+pub(super) const CARD_FOOTER: i32 = 30;
+pub(super) const CARD_HINT: i32 = 20;
+
+/// A commit's hover card, laid out: wrapped text and what goes in its
+/// footer.
+pub(super) struct GitCard {
+    pub rect: RECT,
+    pub author: String,
+    pub when: String,
+    pub subject: Vec<String>,
+    pub body: Vec<String>,
+    pub refs: Vec<lightline::workflow::GitRef>,
+    pub hash: String,
+    /// Files changed, lines added, lines removed.
+    pub stat: Option<(usize, usize, usize)>,
+}
+
+impl GitCard {
+    /// Its height; painting walks down the same steps.
+    pub(super) fn height(&self, s: impl Fn(i32) -> i32) -> i32 {
+        let mut height = s(CARD_TOP + CARD_HEADER + 4);
+        height += s(CARD_SUBJECT_LINE) * self.subject.len().max(1) as i32;
+        if !self.body.is_empty() {
+            height += s(6) + s(CARD_BODY_LINE) * self.body.len() as i32;
+        }
+        if !self.refs.is_empty() {
+            height += s(8) + s(CARD_PILL);
+        }
+        height + s(10) + s(CARD_FOOTER) + s(CARD_HINT)
+    }
+}
+
+/// "4 hours ago", for the card; empty when the time is unknown.
+fn long_age(time: i64, now: i64) -> String {
+    if time <= 0 {
+        return String::new();
+    }
+    let seconds = (now - time).max(0);
+    let (count, unit) = match seconds {
+        s if s < 60 => return "just now".into(),
+        s if s < 3_600 => (s / 60, "minute"),
+        s if s < 86_400 => (s / 3_600, "hour"),
+        s if s < 14 * 86_400 => (s / 86_400, "day"),
+        s if s < 60 * 86_400 => (s / (7 * 86_400), "week"),
+        s if s < 365 * 86_400 => (s / (30 * 86_400), "month"),
+        s => (s / (365 * 86_400), "year"),
+    };
+    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+}
+
+/// "20 files changed, 1879 insertions(+), 83 deletions(-)" as numbers.
+fn parse_stat(stat: &str) -> Option<(usize, usize, usize)> {
+    if stat.trim().is_empty() {
+        return None;
+    }
+    let mut counts = (0, 0, 0);
+    for part in stat.split(',') {
+        let mut words = part.split_whitespace();
+        let Some(Ok(count)) = words.next().map(str::parse::<usize>) else {
+            continue;
+        };
+        match words.next() {
+            Some(word) if word.starts_with("file") => counts.0 = count,
+            Some(word) if word.starts_with("insertion") => counts.1 = count,
+            Some(word) if word.starts_with("deletion") => counts.2 = count,
+            _ => {}
+        }
+    }
+    Some(counts)
+}
+
+/// A message body as paragraphs: hard-wrapped lines joined back together,
+/// blank lines and list items kept as breaks, surrounding blank lines gone.
+fn reflow<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let mut out = String::new();
+    let mut blank = false;
+    for line in lines {
+        let line = line.trim_end();
+        // Trailers say who, which the card's header already does.
+        if line.starts_with("Co-authored-by:") || line.starts_with("Signed-off-by:") {
+            continue;
+        }
+        if line.trim().is_empty() {
+            blank = !out.is_empty();
+            continue;
+        }
+        let item = line.trim_start().starts_with(['-', '*']);
+        if out.is_empty() {
+        } else if blank {
+            out.push_str("\n\n");
+        } else if item {
+            out.push('\n');
+        } else {
+            out.push(' ');
+        }
+        out.push_str(line.trim_start_matches(' '));
+        blank = false;
+    }
+    out
+}
+
+/// At most `max` lines, the last ending in "…" when some were left out.
+fn clamp_lines(mut lines: Vec<String>, max: usize) -> Vec<String> {
+    if lines.len() > max {
+        lines.truncate(max);
+        if let Some(last) = lines.last_mut() {
+            last.push('\u{2026}');
+        }
+    }
+    lines
+}
 
 type FilesResult = Result<(Vec<CommitFile>, usize), String>;
 
@@ -313,14 +432,14 @@ impl App {
     }
 
     fn invalidate_git_card(&self, hwnd: HWND) {
-        if let Some((card, _)) = self.git_card_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd, &card, 0) };
+        if let Some(card) = self.git_card_layout(hwnd) {
+            unsafe { InvalidateRect(hwnd, &card.rect, 0) };
         }
     }
 
-    /// The card's rectangle in the window, beside the commit's row, and
-    /// its lines with their colors.
-    pub(super) fn git_card_layout(&self, hwnd: HWND) -> Option<(RECT, Vec<(String, u32)>)> {
+    /// The card beside the commit's row, in the window's coordinates, with
+    /// its text already wrapped to its width.
+    pub(super) fn git_card_layout(&self, hwnd: HWND) -> Option<GitCard> {
         let oid = self.git_card.as_ref()?;
         let rows = self.git_rows();
         let (index, entry) = rows.iter().enumerate().find_map(|(index, row)| match row {
@@ -329,61 +448,96 @@ impl App {
         })?;
         let row = self.git_hot_rect(git::GitHot::Row(index))?;
         let s = |value: i32| self.scale(value);
-        let mut lines: Vec<(String, u32)> = Vec::new();
-        match self.git_commits.details(oid) {
-            Some(Ok(details)) => {
-                lines.push((
-                    format!("{}  ·  {}", details.author, commit_when(details.time)),
-                    self.theme.muted,
-                ));
-                let mut message = details.message.lines();
-                if let Some(subject) = message.next() {
-                    lines.push((subject.to_owned(), self.theme.text));
-                }
-                let body: Vec<&str> = message.skip_while(|line| line.trim().is_empty()).collect();
-                let shown = body.len().min(CARD_LINES);
-                lines.extend(
-                    body[..shown]
-                        .iter()
-                        .map(|line| ((*line).to_owned(), self.theme.text)),
-                );
-                if body.len() > shown {
-                    lines.push(("…".into(), self.theme.muted));
-                }
-                let stat = if details.stat.is_empty() {
-                    oid.clone()
-                } else {
-                    format!("{oid}  ·  {}", details.stat)
-                };
-                lines.push((stat, self.theme.muted));
-            }
-            Some(Err(error)) => lines.push((error.clone(), self.theme.muted)),
-            None => {
-                lines.push((entry.author.clone(), self.theme.muted));
-                lines.push((entry.subject.clone(), self.theme.text));
-                lines.push((oid.clone(), self.theme.muted));
-            }
-        }
-        let height = s(16) + s(18) * lines.len() as i32;
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client) };
         let left = self.sidebar_right() + s(6);
         let width = s(CARD_WIDTH).min(client.right - left - s(8));
-        if width < s(160) {
+        if width < s(200) {
             return None;
         }
+        let inner = width - s(2 * CARD_PAD);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as i64);
+
+        let (author, time, message, stat, note) = match self.git_commits.details(oid) {
+            Some(Ok(details)) => (
+                details.author.clone(),
+                details.time,
+                details.message.clone(),
+                parse_stat(&details.stat),
+                None,
+            ),
+            Some(Err(error)) => (
+                entry.author.clone(),
+                entry.time,
+                entry.subject.clone(),
+                None,
+                Some(error.clone()),
+            ),
+            None => (
+                entry.author.clone(),
+                entry.time,
+                entry.subject.clone(),
+                None,
+                None,
+            ),
+        };
+        let mut lines = message.lines();
+        let subject_text = lines.next().unwrap_or_default().to_owned();
+        let body_text = reflow(lines);
+
+        // Wrap with the fonts the card is drawn in.
+        let (subject, body) = unsafe {
+            let hdc = GetDC(hwnd);
+            let old = SelectObject(hdc, self.semibold_font);
+            let subject = clamp_lines(self.wrapped(hdc, &subject_text, inner), CARD_SUBJECT_LINES);
+            SelectObject(hdc, self.small_font);
+            let body = match &note {
+                Some(error) => self.wrapped(hdc, error, inner),
+                None => clamp_lines(self.wrapped(hdc, &body_text, inner), CARD_BODY_LINES),
+            };
+            SelectObject(hdc, old);
+            ReleaseDC(hwnd, hdc);
+            (subject, body)
+        };
+        let when = match (long_age(time, now), commit_when(time)) {
+            (age, date) if age.is_empty() => date,
+            (age, date) if date.is_empty() => age,
+            (age, date) => format!("{age}  \u{b7}  {date}"),
+        };
+        let mut card = GitCard {
+            rect: RECT::default(),
+            author,
+            when,
+            subject,
+            body,
+            refs: entry.refs.clone(),
+            hash: oid.clone(),
+            stat,
+        };
+        let height = card.height(|value| self.scale(value));
         let top = (row.top + self.side_origin() - s(4))
             .min(client.bottom - s(STATUS) - height - s(4))
             .max(s(4));
-        Some((
-            RECT {
-                left,
-                top,
-                right: left + width,
-                bottom: top + height,
-            },
-            lines,
-        ))
+        card.rect = RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        Some(card)
+    }
+
+    /// `text` wrapped to `width` in the font selected into `hdc`.
+    fn wrapped(&self, hdc: HDC, text: &str, width: i32) -> Vec<String> {
+        if text.trim().is_empty() {
+            return Vec::new();
+        }
+        self.wrap_lines(hdc, text, width)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect()
     }
 
     /// Copies the commit's hash, or its message (the whole message once
@@ -428,6 +582,35 @@ mod tests {
         remember(&mut list, "c5".into(), 0);
         assert_eq!(list.len(), CACHED_COMMITS);
         assert_eq!(list.last().unwrap().0, "c5");
+    }
+
+    #[test]
+    fn stats_and_ages_read_plainly() {
+        assert_eq!(
+            parse_stat("20 files changed, 1879 insertions(+), 83 deletions(-)"),
+            Some((20, 1879, 83))
+        );
+        assert_eq!(
+            parse_stat("1 file changed, 2 deletions(-)"),
+            Some((1, 0, 2))
+        );
+        assert_eq!(parse_stat(""), None);
+        assert_eq!(long_age(1_000, 1_030), "just now");
+        assert_eq!(long_age(1_000, 1_000 + 3 * 3_600), "3 hours ago");
+        assert_eq!(long_age(1_000, 1_000 + 86_400), "1 day ago");
+    }
+
+    #[test]
+    fn bodies_are_reflowed_into_paragraphs() {
+        let body = "\nFirst line\nwraps here.\n\n- one\n- two\n\nLast.\n";
+        assert_eq!(
+            reflow(body.lines()),
+            "First line wraps here.\n\n- one\n- two\n\nLast."
+        );
+        assert_eq!(
+            clamp_lines(vec!["a".into(), "b".into(), "c".into()], 2),
+            vec!["a".to_owned(), "b\u{2026}".to_owned()]
+        );
     }
 
     #[test]

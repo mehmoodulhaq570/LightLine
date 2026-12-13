@@ -10,9 +10,11 @@ Updated 2026-12-13 (Asia/Karachi). Keep this file short. Finished work goes in `
 - Releasing is allowed when the maintainer says so (notes PR, merge on green CI, `gh workflow run release.yml -f version=X.Y.Z`).
 - The live driver for History is `scm.py` in the session scratchpad (`SCENARIO=remote` with `mkrepo.sh` makes a repo 4 ahead, 3 behind).
 
-- 2026-12-13: Source Control layout (`design/scm-panel-layout-design.html`): tags as release lines (`GitRow::Release`), branch chips at the right, dimmed `feat(x):` prefixes (`conventional_prefix`), 2 px graph line, branch card with one `GitButton::Sync` (Pull/Push/Publish via `git_sync_action`; the Fetch glyph and the three arrow buttons are gone), "Commit N files". Live driver: `scm.py` + `mkrepo.sh` in session 389784035419's scratchpad (adds SW_SHOWNOACTIVATE and NOACTIVATE/TOOLWINDOW).
+- 2026-12-13: Source Control layout (`design/scm-panel-layout-design.html`): tags as release lines (`GitRow::Release`), branch chips at the right, dimmed `feat(x):` prefixes (`conventional_prefix`), 2 px graph line, (its branch card and "Commit N files" were reverted in #151). Live driver: `scm.py` + `mkrepo.sh` in session 389784035419's scratchpad (adds SW_SHOWNOACTIVATE and NOACTIVATE/TOOLWINDOW).
 
 ## Next (start here)
+
+0. Done 2026-12-13 (#151): branch row and Commit button back to v0.16.0 (the #150 card and `GitButton::Sync` are gone); branch pills (`paint_git_ref_pill`, `ref_name_parts`); new commit card (`GitCard` in git_history.rs, `paint_git_card`; `semibold_font` and `DebugGlyph::Cloud` added). Design: `design/scm-refs-card-design.html`.
 
 1. **Loose ends from v0.15.0**: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code; `debug::tests::debugpy_session_*` fail on clean `main` (panic at `debug.rs:1077`).
 2. **Not approved yet**:

@@ -275,12 +275,9 @@ impl App {
                 GitButton::Refresh => "Refresh",
                 GitButton::More => "More actions",
                 GitButton::Drop => "Commit, push, pull or fetch",
-                GitButton::Sync => match self.git_sync_action() {
-                    Some((_, "Publish")) => "Publish the branch to the remote",
-                    Some((workflow::RemoteAction::Pull, _)) => "Pull the incoming commits",
-                    Some(_) => "Push your commits",
-                    None => return None,
-                },
+                GitButton::Pull => "Pull",
+                GitButton::Push => "Push",
+                GitButton::Fetch => "Fetch",
                 GitButton::Primary => return None,
             },
             Hot::Debug(DebugHot::Button(button)) => match button {

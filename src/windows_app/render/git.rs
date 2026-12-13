@@ -401,14 +401,7 @@ impl App {
         let commits = |count: usize| if count == 1 { "commit" } else { "commits" };
         let (glyph, label) = match primary {
             GitPrimary::Busy => (None, "Working...".to_owned()),
-            GitPrimary::Commit { .. } => (
-                Some(DebugGlyph::Check),
-                match self.git_commit_file_count() {
-                    0 => "Commit".to_owned(),
-                    1 => "Commit 1 file".to_owned(),
-                    count => format!("Commit {count} files"),
-                },
-            ),
+            GitPrimary::Commit { .. } => (Some(DebugGlyph::Check), "Commit".to_owned()),
             GitPrimary::Push(count) => (
                 Some(DebugGlyph::ArrowUp),
                 format!("Push {count} {}", commits(count)),
@@ -437,35 +430,25 @@ impl App {
         self.glyph_in(hdc, DebugGlyph::ChevronDown, color, layout.drop, size);
     }
 
-    /// The branch card: the branch, `→ upstream`, then at the right either
-    /// its state ("Up to date", "conflicts"...) or ↓/↑ counts and one button.
     fn paint_git_branch(&self, hdc: HDC, layout: &GitLayout, clip: RECT) {
         let rect = layout.branch;
-        self.panel_card(
-            hdc,
-            rect,
-            self.scale(4),
-            self.theme.edge,
-            blend(self.theme.sidebar_bg, self.theme.active_bg, 0.5),
-        );
         let middle = (rect.top + rect.bottom) / 2;
         let size = self.scale(16);
-        let icon_left = rect.left + self.scale(8);
         self.icons.draw_glyph(
             hdc,
             DebugGlyph::Branch,
             self.theme.blue,
-            icon_left,
+            rect.left,
             middle - size / 2,
             size,
         );
-        let name_left = icon_left + size + self.scale(6);
-        let top = middle - self.text_height(hdc) / 2;
+        let text_right = layout.sync[0].left - self.scale(6);
+        let name_left = rect.left + size + self.scale(6);
+        let limit = RECT {
+            right: text_right,
+            ..clip
+        };
         let Some(branch) = self.workspace_branch.as_deref() else {
-            let limit = RECT {
-                right: rect.right - self.scale(8),
-                ..clip
-            };
             self.label_mid(
                 hdc,
                 if self.git_absent == Some(super::super::git::GitAbsent::NoGit) {
@@ -480,83 +463,58 @@ impl App {
             );
             return;
         };
-
-        // The right end first, so the names know how much room is left.
-        let mut right_edge = rect.right - self.scale(8);
-        let sync = self.git_sync_action();
-        if let Some((_, label)) = sync {
-            let button = layout.sync;
-            let hot = self.hot == Some(Hot::Git(GitHot::Button(GitButton::Sync)));
-            let fill = ui(READY_FILL.0, READY_FILL.1, READY_FILL.2);
-            let fill = if hot {
-                self.hot_color(fill, blend(fill, self.theme.text, 0.12))
-            } else {
-                fill
-            };
-            Self::rounded_fill(hdc, button, self.scale(3), fill);
-            let width = self.text_width(hdc, label);
-            self.label_mid(
-                hdc,
-                label,
-                (button.left + button.right - width) / 2,
-                middle,
-                self.theme.text,
-                button,
-            );
-            right_edge = button.left - self.scale(6);
-            // ↓ behind and ↑ ahead, right to left.
-            let arrow = self.scale(12);
-            for (count, glyph, color) in [
-                (self.git_ahead, DebugGlyph::ArrowUp, self.theme.warning),
-                (self.git_behind, DebugGlyph::ArrowDown, self.theme.blue),
-            ] {
-                if count == 0 {
-                    continue;
-                }
-                let text = count.to_string();
-                let text_left = right_edge - self.text_width(hdc, &text);
-                self.label_mid(hdc, &text, text_left, middle, color, clip);
-                let glyph_left = text_left - arrow - self.scale(1);
-                self.icons
-                    .draw_glyph(hdc, glyph, color, glyph_left, middle - arrow / 2, arrow);
-                right_edge = glyph_left - self.scale(6);
-            }
-        } else {
-            let (glyph, state, color) = if self.git_conflicted {
-                (None, "conflicts", self.theme.error)
-            } else if self.git_detached {
-                (None, "detached", self.theme.muted)
-            } else if self.git_remotes.is_empty() {
-                (None, "no remote", self.theme.muted)
-            } else {
-                (Some(DebugGlyph::Check), "Up to date", self.theme.green)
-            };
-            let text_left = right_edge - self.text_width(hdc, state);
-            self.label_mid(hdc, state, text_left, middle, color, clip);
-            right_edge = text_left - self.scale(4);
-            if let Some(glyph) = glyph {
-                let check = self.scale(13);
-                right_edge -= check;
-                self.icons
-                    .draw_glyph(hdc, glyph, color, right_edge, middle - check / 2, check);
-            }
-            right_edge -= self.scale(8);
-        }
-
-        let limit = RECT {
-            right: right_edge,
-            ..clip
-        };
         let name_width = self.text_width(hdc, branch);
-        self.label_ellipsis(hdc, branch, name_left, top, self.theme.text, limit);
-        let upstream = match self.git_upstream.as_deref() {
-            Some(upstream) => format!("\u{2192} {upstream}"),
-            None if sync.is_some() => "not published".to_owned(),
-            None => String::new(),
+        self.label_ellipsis(
+            hdc,
+            branch,
+            name_left,
+            middle - self.text_height(hdc) / 2,
+            self.theme.text,
+            limit,
+        );
+        let commits = |count: usize| if count == 1 { "commit" } else { "commits" };
+        // What Push and Pull can do from here; the counts are on the
+        // buttons at the right.
+        let (state, color) = if self.git_conflicted {
+            ("conflicts".to_owned(), self.theme.error)
+        } else if self.git_detached {
+            ("detached".to_owned(), self.theme.muted)
+        } else if self.git_remotes.is_empty() {
+            ("no remote".to_owned(), self.theme.muted)
+        } else if self.git_upstream.is_none() {
+            ("not published".to_owned(), self.theme.blue)
+        } else if self.git_ahead > 0 && self.git_behind > 0 {
+            ("diverged".to_owned(), self.theme.warning)
+        } else if self.git_ahead > 0 {
+            (
+                format!("{} {} to push", self.git_ahead, commits(self.git_ahead)),
+                self.theme.blue,
+            )
+        } else if self.git_behind > 0 {
+            (
+                format!("{} {} to pull", self.git_behind, commits(self.git_behind)),
+                self.theme.blue,
+            )
+        } else {
+            ("up to date".to_owned(), self.theme.muted)
         };
-        let upstream_left = name_left + name_width + self.scale(6);
-        if !upstream.is_empty() && upstream_left < right_edge - self.scale(16) {
-            self.label_ellipsis(hdc, &upstream, upstream_left, top, self.theme.muted, limit);
+        let state_left = name_left + name_width + self.scale(8);
+        if state_left < text_right - self.scale(16) {
+            self.label_ellipsis(
+                hdc,
+                &state,
+                state_left,
+                middle - self.text_height(hdc) / 2,
+                color,
+                limit,
+            );
+        }
+        for (button, glyph, count) in [
+            (GitButton::Pull, DebugGlyph::ArrowDown, self.git_behind),
+            (GitButton::Push, DebugGlyph::ArrowUp, self.git_ahead),
+            (GitButton::Fetch, DebugGlyph::Fetch, 0),
+        ] {
+            self.paint_git_icon_button(hdc, layout.button(button), button, glyph, count);
         }
     }
 
@@ -837,77 +795,27 @@ impl App {
         };
         self.label_mid(hdc, &side, side_left, middle, side_color, clip);
         let mut text_right = side_left - self.scale(8);
-        // Branch labels as small chips before the age, right to left, each
-        // at most 78 px. Tags are the release line above the row, and the
-        // checked-out branch is named on the branch card.
-        let height = self.scale(16);
+        // Branch labels as pills before the age, right to left, each at
+        // most 118 px. Tags are the release line above the row, and the
+        // checked-out branch is named on the branch row.
+        let old_font = unsafe { SelectObject(hdc, self.small_font) };
         for git_ref in entry.refs.iter().filter(|git_ref| {
             matches!(
                 git_ref.kind,
                 workflow::RefKind::Local | workflow::RefKind::Remote
             )
         }) {
-            let (ink, edge, fill) = match git_ref.kind {
-                workflow::RefKind::Local => (
-                    blend(self.theme.blue, self.theme.text, 0.45),
-                    blend(self.theme.sidebar_bg, self.theme.blue, 0.45),
-                    blend(background, self.theme.blue, 0.12),
-                ),
-                _ => (
-                    self.theme.muted,
-                    blend(self.theme.sidebar_bg, self.theme.muted, 0.35),
-                    background,
-                ),
-            };
-            let mark = if git_ref.synced { self.scale(13) } else { 0 };
-            let width =
-                (self.text_width(hdc, &git_ref.name) + self.scale(10) + mark).min(self.scale(78));
             // Keep room for some of the subject.
-            if text_right - width < x + self.scale(60) {
+            let room = (text_right - x - self.scale(60)).min(self.scale(118));
+            if room < self.scale(44) {
                 break;
             }
-            let pill = RECT {
-                left: text_right - width,
-                top: middle - height / 2,
-                right: text_right,
-                bottom: middle - height / 2 + height,
-            };
-            let radius = self.scale(3);
-            Self::rounded_fill(hdc, pill, radius, edge);
-            Self::rounded_fill(
-                hdc,
-                RECT {
-                    left: pill.left + 1,
-                    top: pill.top + 1,
-                    right: pill.right - 1,
-                    bottom: pill.bottom - 1,
-                },
-                radius,
-                fill,
-            );
-            self.label_ellipsis(
-                hdc,
-                &git_ref.name,
-                pill.left + self.scale(5),
-                middle - self.text_height(hdc) / 2,
-                ink,
-                RECT {
-                    right: pill.right - self.scale(4) - mark,
-                    ..pill
-                },
-            );
-            if git_ref.synced {
-                self.label_mid(
-                    hdc,
-                    "\u{2601}",
-                    pill.right - mark - self.scale(2),
-                    middle,
-                    ink,
-                    pill,
-                );
-            }
-            text_right = pill.left - self.scale(6);
+            let (width, folder) = self.git_ref_pill_fit(hdc, git_ref, room);
+            let left = text_right - width;
+            self.paint_git_ref_pill(hdc, left, middle, git_ref, width, folder, background);
+            text_right = left - self.scale(6);
         }
+        unsafe { SelectObject(hdc, old_font) };
         // "feat(ai):" dimmed, so the eye lands on what changed.
         let limit = RECT {
             right: text_right,
@@ -934,6 +842,98 @@ impl App {
         }
         if subject_left < text_right {
             self.label_ellipsis(hdc, subject, subject_left, top, ink, limit);
+        }
+    }
+
+    /// How a branch or tag pill fits in `max` px, in the small font
+    /// selected into `hdc`: its width, and whether the name's folder part
+    /// (`docs/` of `docs/v0.14.0-notes`) still fits; it goes first.
+    pub(in crate::windows_app) fn git_ref_pill_fit(
+        &self,
+        hdc: HDC,
+        git_ref: &workflow::GitRef,
+        max: i32,
+    ) -> (i32, bool) {
+        let (folder, last) = ref_name_parts(git_ref);
+        let fixed = self.scale(5 + 12 + 3 + 7) + if git_ref.synced { self.scale(14) } else { 0 };
+        let short = fixed + self.text_width(hdc, last);
+        let full = short + self.text_width(hdc, folder);
+        if full <= max {
+            (full, !folder.is_empty())
+        } else {
+            (short.min(max), false)
+        }
+    }
+
+    /// A branch or tag as a soft pill: an icon (branch, cloud for a remote
+    /// branch, diamond for a tag), the name with its folder dimmed, and a
+    /// cloud after a branch that is the same on the remote. Text in the
+    /// small font selected into `hdc`.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::windows_app) fn paint_git_ref_pill(
+        &self,
+        hdc: HDC,
+        left: i32,
+        middle: i32,
+        git_ref: &workflow::GitRef,
+        width: i32,
+        folder: bool,
+        background: u32,
+    ) {
+        let s = |value: i32| self.scale(value);
+        let height = s(18);
+        let pill = RECT {
+            left,
+            top: middle - height / 2,
+            right: left + width,
+            bottom: middle - height / 2 + height,
+        };
+        let (fill, ink, glyph) = match git_ref.kind {
+            workflow::RefKind::Tag => (
+                blend(background, self.theme.warning, 0.14),
+                self.theme.warning,
+                DebugGlyph::Diamond,
+            ),
+            workflow::RefKind::Remote => (
+                blend(background, self.theme.muted, 0.14),
+                blend(self.theme.muted, self.theme.text, 0.35),
+                DebugGlyph::Cloud,
+            ),
+            _ => (
+                blend(background, self.theme.blue, 0.2),
+                blend(self.theme.blue, self.theme.text, 0.6),
+                DebugGlyph::Branch,
+            ),
+        };
+        Self::rounded_fill(hdc, pill, height, fill);
+        let size = s(if glyph == DebugGlyph::Diamond { 9 } else { 12 });
+        let icon_left = left + s(5) + (s(12) - size) / 2;
+        self.icons
+            .draw_glyph(hdc, glyph, ink, icon_left, middle - size / 2, size);
+        let mark = if git_ref.synced { s(14) } else { 0 };
+        let limit = RECT {
+            right: pill.right - s(7) - mark,
+            ..pill
+        };
+        let top = middle - self.text_height(hdc) / 2;
+        let mut x = left + s(5 + 12 + 3);
+        let (folder_part, last) = ref_name_parts(git_ref);
+        if folder {
+            let dim = blend(ink, fill, 0.45);
+            self.label_ellipsis(hdc, folder_part, x, top, dim, limit);
+            x += self.text_width(hdc, folder_part);
+        }
+        self.label_ellipsis(hdc, last, x, top, ink, limit);
+        if git_ref.synced {
+            let cloud = s(12);
+            self.icons.draw_glyph(
+                hdc,
+                DebugGlyph::Cloud,
+                blend(ink, fill, 0.25),
+                limit.right + s(2),
+                middle - cloud / 2,
+                cloud,
+            );
         }
     }
 
@@ -1103,36 +1103,219 @@ impl App {
         }
     }
 
-    /// The hover card beside a commit (git_history.rs), over the editor.
+    /// The hover card beside a commit (git_history.rs), over the editor:
+    /// who and when, the subject, the body, its branches and tags, then a
+    /// footer with the hash and the size of the change.
     pub(in crate::windows_app) fn paint_git_card(&self, hdc: HDC, hwnd: HWND) {
-        let Some((card, lines)) = self.git_card_layout(hwnd) else {
+        use super::super::git_history::*;
+        let Some(card) = self.git_card_layout(hwnd) else {
             return;
         };
         let s = |value: i32| self.scale(value);
-        self.panel_card(hdc, card, s(6), self.theme.edge, self.theme.sidebar_bg);
-        let mut top = card.top + s(8);
+        let rect = card.rect;
+        let face = blend(self.theme.sidebar_bg, self.theme.active_bg, 0.4);
+        let edge = blend(self.theme.edge, self.theme.blue, 0.2);
+        self.panel_card(hdc, rect, s(8), edge, face);
+        let left = rect.left + s(CARD_PAD);
         let inner = RECT {
-            left: card.left + s(12),
-            top: card.top,
-            right: card.right - s(12),
-            bottom: card.bottom,
+            left,
+            top: rect.top,
+            right: rect.right - s(CARD_PAD),
+            bottom: rect.bottom,
         };
-        unsafe {
-            let old = SelectObject(hdc, self.ui_font);
-            let height = self.text_height(hdc);
-            for (text, color) in &lines {
-                self.label_ellipsis(
-                    hdc,
-                    text,
-                    inner.left,
-                    top + (s(18) - height) / 2,
-                    *color,
-                    inner,
-                );
-                top += s(18);
+        let old = unsafe { SelectObject(hdc, self.small_font) };
+
+        // Who and when, beside a round badge with their initials.
+        let mut top = rect.top + s(CARD_TOP);
+        let badge = s(26);
+        let middle = top + s(CARD_HEADER) / 2;
+        let badge_color = author_color(&card.author, &self.theme);
+        self.icons.draw_glyph(
+            hdc,
+            DebugGlyph::GutterDot,
+            badge_color,
+            left - s(1),
+            middle - badge / 2,
+            badge + s(2),
+        );
+        let initials = initials(&card.author);
+        let initials_width = self.text_width(hdc, &initials);
+        self.label_mid(
+            hdc,
+            &initials,
+            left + (badge - initials_width) / 2,
+            middle,
+            ui(255, 255, 255),
+            inner,
+        );
+        let text_left = left + badge + s(9);
+        unsafe { SelectObject(hdc, self.semibold_font) };
+        self.label_ellipsis(
+            hdc,
+            &card.author,
+            text_left,
+            middle - self.text_height(hdc) + s(2),
+            self.theme.text,
+            inner,
+        );
+        unsafe { SelectObject(hdc, self.small_font) };
+        self.label_ellipsis(
+            hdc,
+            &card.when,
+            text_left,
+            middle + s(1),
+            self.theme.muted,
+            inner,
+        );
+        top += s(CARD_HEADER + 4);
+
+        // The subject, its "feat(git):" dimmed as in the list.
+        unsafe { SelectObject(hdc, self.semibold_font) };
+        let line_top = |top: i32, line: i32, hdc: HDC| top + (s(line) - self.text_height(hdc)) / 2;
+        for (index, line) in card.subject.iter().enumerate() {
+            let y = line_top(top, CARD_SUBJECT_LINE, hdc);
+            let mut x = left;
+            let mut rest = line.as_str();
+            if index == 0
+                && let Some(split) = conventional_prefix(line)
+            {
+                let (prefix, after) = line.split_at(split);
+                unsafe { SelectObject(hdc, self.ui_font) };
+                Self::label(hdc, prefix, x, y, blend(self.theme.muted, face, 0.2), inner);
+                x += self.text_width(hdc, prefix);
+                unsafe { SelectObject(hdc, self.semibold_font) };
+                rest = after;
             }
-            SelectObject(hdc, old);
+            self.label_ellipsis(hdc, rest, x, y, self.theme.text, inner);
+            top += s(CARD_SUBJECT_LINE);
         }
+        if card.subject.is_empty() {
+            top += s(CARD_SUBJECT_LINE);
+        }
+
+        // The body, dimmer.
+        unsafe { SelectObject(hdc, self.small_font) };
+        if !card.body.is_empty() {
+            top += s(6);
+            let ink = blend(self.theme.text, self.theme.muted, 0.55);
+            for line in &card.body {
+                let y = line_top(top, CARD_BODY_LINE, hdc);
+                self.label_ellipsis(hdc, line, left, y, ink, inner);
+                top += s(CARD_BODY_LINE);
+            }
+        }
+
+        // Its branches and tags, with their whole names when they fit.
+        if !card.refs.is_empty() {
+            top += s(8);
+            let middle = top + s(CARD_PILL) / 2;
+            let mut x = left;
+            for git_ref in &card.refs {
+                let room = inner.right - x;
+                if room < s(44) {
+                    break;
+                }
+                let (width, folder) = self.git_ref_pill_fit(hdc, git_ref, room);
+                self.paint_git_ref_pill(hdc, x, middle, git_ref, width, folder, face);
+                x += width + s(6);
+            }
+            top += s(CARD_PILL);
+        }
+
+        // The footer: hash, files, +added −removed, and a five-block bar.
+        top += s(10);
+        let footer = RECT {
+            left: rect.left + 1,
+            top,
+            right: rect.right - 1,
+            bottom: rect.bottom - 1,
+        };
+        let shade = blend(face, self.theme.sidebar_bg, 0.7);
+        Self::fill(hdc, footer, shade);
+        Self::fill(
+            hdc,
+            RECT {
+                bottom: top + 1,
+                ..footer
+            },
+            edge,
+        );
+        let middle = top + s(CARD_FOOTER) / 2;
+        let mut x = left;
+        let hash_width = self.text_width(hdc, &card.hash) + s(12);
+        let chip = RECT {
+            left: x,
+            top: middle - s(9),
+            right: x + hash_width,
+            bottom: middle + s(9),
+        };
+        Self::rounded_fill(hdc, chip, s(5), blend(shade, self.theme.blue, 0.18));
+        self.label_mid(
+            hdc,
+            &card.hash,
+            x + s(6),
+            middle,
+            blend(self.theme.blue, self.theme.text, 0.55),
+            chip,
+        );
+        x = chip.right + s(10);
+        if let Some((files, added, removed)) = card.stat {
+            let parts = [
+                (
+                    format!("{files} {}", if files == 1 { "file" } else { "files" }),
+                    self.theme.muted,
+                ),
+                (format!("+{added}"), self.theme.green),
+                (format!("\u{2212}{removed}"), self.theme.error),
+            ];
+            for (text, color) in parts {
+                self.label_mid(hdc, &text, x, middle, color, inner);
+                x += self.text_width(hdc, &text) + s(8);
+            }
+            // Five blocks, green for the added share, like GitHub's.
+            let total = added + removed;
+            let green = (added * 5 + total / 2)
+                .checked_div(total)
+                .map_or(0, |share| {
+                    share.clamp(usize::from(added > 0), 5 - usize::from(removed > 0))
+                });
+            let block = s(7);
+            let gap = s(2);
+            let bar_left = inner.right - 5 * block - 4 * gap;
+            if bar_left > x {
+                for index in 0..5 {
+                    let color = if total == 0 {
+                        self.theme.edge
+                    } else if index < green {
+                        self.theme.green
+                    } else {
+                        self.theme.error
+                    };
+                    let left = bar_left + index as i32 * (block + gap);
+                    Self::rounded_fill(
+                        hdc,
+                        RECT {
+                            left,
+                            top: middle - block / 2,
+                            right: left + block,
+                            bottom: middle - block / 2 + block,
+                        },
+                        s(2),
+                        color,
+                    );
+                }
+            }
+        }
+        top += s(CARD_FOOTER);
+        self.label_mid(
+            hdc,
+            "Click for files  \u{b7}  Right-click to copy",
+            left,
+            top + s(CARD_HINT) / 2 - s(3),
+            blend(self.theme.muted, shade, 0.35),
+            inner,
+        );
+        unsafe { SelectObject(hdc, old) };
     }
 
     fn paint_git_scrollbar(
@@ -1184,9 +1367,48 @@ impl App {
     }
 }
 
+/// Up to two capitals from a name: "Mehmood-Ul-Haq" → "MU",
+/// "github-actions[bot]" → "GA".
+fn initials(name: &str) -> String {
+    name.split([' ', '-', '_', '.', '['])
+        .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// A badge colour that stays the same for a name.
+fn author_color(name: &str, theme: &Theme) -> u32 {
+    let hash = name.bytes().fold(5381u32, |hash, byte| {
+        hash.wrapping_mul(33) ^ u32::from(byte)
+    });
+    let colors = [
+        theme.violet,
+        theme.blue,
+        theme.green,
+        theme.warning,
+        theme.error,
+    ];
+    blend(colors[hash as usize % colors.len()], theme.sidebar_bg, 0.25)
+}
+
+/// A branch name's folder part and its last part, split after the last
+/// `/`; a remote branch (`origin/fix-ui`) stays whole, its remote being the
+/// part worth reading.
+fn ref_name_parts(git_ref: &workflow::GitRef) -> (&str, &str) {
+    match git_ref.name.rfind('/') {
+        Some(slash)
+            if git_ref.kind != workflow::RefKind::Remote && slash + 1 < git_ref.name.len() =>
+        {
+            git_ref.name.split_at(slash + 1)
+        }
+        _ => ("", git_ref.name.as_str()),
+    }
+}
+
 /// Where a Conventional Commits prefix ("feat(ai): ", "fix!: ") ends, space
 /// included, when the subject starts with one.
-fn conventional_prefix(subject: &str) -> Option<usize> {
+pub(in crate::windows_app) fn conventional_prefix(subject: &str) -> Option<usize> {
     let colon = subject.find(": ")?;
     let head = &subject[..colon];
     let kind = head.split('(').next()?.trim_end_matches('!');
@@ -1201,6 +1423,13 @@ fn conventional_prefix(subject: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::conventional_prefix;
+
+    #[test]
+    fn initials_come_from_the_first_two_words() {
+        assert_eq!(super::initials("Mehmood-Ul-Haq"), "MU");
+        assert_eq!(super::initials("github-actions[bot]"), "GA");
+        assert_eq!(super::initials("Tester"), "T");
+    }
 
     #[test]
     fn finds_conventional_prefixes() {

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LightLine Source Control: branch labels and commit card</title>
+<style>
+  :root {
+    --page: #02060f; --edge-page: #182f52; --label: #9fb0cc;
+    /* LightLine's default dark theme (theme.rs default_dark) */
+    --side: #081020; --editor: #070e1d; --active: #111f3b; --select: #1a3065; --hover: #0e1a33;
+    --edge: #182f52; --text: #e2e8f0; --muted: #7e92b2; --faint: #55688a; --blue: #5297ff; --violet: #8b5cf6;
+    --green: #34d399; --amber: #f5b85f; --red: #f66e78;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.5; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 16px 72px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 19px; margin: 44px 0 6px; }
+  p.lead, p.note { color: var(--label); max-width: 960px; margin: 0 0 16px; }
+  .pair { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { margin: 0 0 8px; font-weight: 600; }
+  figcaption span { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+  .shot { border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; display: inline-block; background: #000; }
+  .shot img { display: block; }
+  ul.plain { max-width: 980px; padding-left: 20px; color: var(--label); } ul.plain li { margin: 0 0 6px; }
+  ul.plain b { color: var(--text); }
+  code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; background: #0c1730; padding: 1px 5px; border-radius: 4px; }
+
+  /* Mock pieces: logical pixels at 125%, like the screenshots. */
+  .zoom { transform: scale(1.25); transform-origin: 0 0; }
+  .holder { position: relative; overflow: hidden; border: 1px solid var(--edge-page); border-radius: 8px; background: var(--side); }
+  svg.i { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+
+  /* History rows */
+  .rows { width: 285px; font-size: 13px; line-height: 22px; background: var(--side); padding: 2px 0; }
+  .row { height: 22px; display: flex; align-items: center; padding-right: 8px; }
+  .row.hot { background: var(--hover); }
+  .lane { width: 30px; height: 100%; flex: none; position: relative; }
+  .lane::before { content: ""; position: absolute; left: 19px; top: 0; bottom: 0; width: 2px; background: #3a4f78; }
+  .lane .dot { position: absolute; left: 20px; top: 11px; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #6f8fc4; }
+  .lane .ring { position: absolute; left: 20px; top: 11px; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; border: 2.5px solid var(--violet); background: var(--side); }
+  .subj { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ty { color: #5d6f8f; }
+  .age { flex: none; width: 30px; text-align: right; color: var(--muted); font-size: 12px; }
+  /* The new label: no outline, a soft tint, an icon, the name's last part */
+  .ref { flex: none; display: flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px 0 5px; margin-left: 6px; border-radius: 9px;
+         font-size: 11.5px; line-height: 18px; white-space: nowrap; max-width: 118px; overflow: hidden; }
+  .ref .nm { overflow: hidden; text-overflow: ellipsis; }
+  .ref .pre { color: #6d86b3; }
+  .ref.local { background: #12264a; color: #b4d0ff; }
+  .ref.remote { background: #141d30; color: #9fb0cc; }
+  .ref .cloud { color: #7fa7e6; margin-left: 1px; }
+
+  /* Hover card */
+  .card { width: 340px; background: #0b1428; border: 1px solid #23406e; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+          font-size: 13px; line-height: 18px; overflow: hidden; }
+  .card .top { display: flex; gap: 9px; align-items: center; padding: 10px 12px 6px; }
+  .av { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; flex: none; }
+  .who b { font-weight: 600; display: block; }
+  .who span { color: var(--muted); font-size: 12px; }
+  .card .subject { padding: 2px 12px 0; font-weight: 600; font-size: 13.5px; line-height: 19px; }
+  .card .subject .ty { font-weight: 400; }
+  .card .body { padding: 6px 12px 0; color: #a7b5cc; font-size: 12.5px; line-height: 17px;
+                display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .card .refs { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
+  .card .refs .ref { margin: 0; }
+  .ref.tag { background: #2a2212; color: var(--amber); }
+  .card .foot { margin-top: 10px; border-top: 1px solid #1c3157; background: #091124; padding: 7px 12px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .hash { font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: #a9cbff; background: #10224a; border-radius: 4px; padding: 0 6px; line-height: 18px; }
+  .foot .files { color: var(--muted); }
+  .foot .a { color: var(--green); } .foot .d { color: var(--red); }
+  .bar { display: flex; gap: 1px; margin-left: auto; }
+  .bar i { width: 7px; height: 7px; border-radius: 1.5px; display: block; }
+  .card .hint { padding: 0 12px 7px; background: #091124; color: var(--faint); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Source Control: branch labels and the commit card</h1>
+  <p class="lead">Changes on top of #150. Left of each pair: today. Right: the proposal, at the same 125% size as the screenshots.</p>
+
+  <h2>1. Commit button and branch row: back to v0.16.0</h2>
+  <p class="note">As asked, this part stays the way it was before #150: the dark <b>Commit</b> button, "main up to date", and the Pull, Push and Fetch arrows. #150's card, lit button and "Commit N files" are removed.</p>
+  <div class="shot"><img src="screens/scm-branch-row-kept.png" alt="Commit button and branch row in v0.16.0" width="437"></div>
+
+  <h2>2. Branch labels in History</h2>
+  <p class="note">Today a label is an outlined box with a text cloud that squeezes the name, and a long branch shows only "docs/v0....". Proposed: no outline, a soft filled pill with a small icon. A long branch keeps its last part (<code>v0.14.0-notes</code>), with the folder part dimmed and dropped first when space runs out. Labels may take up to 118 px; the subject is cut before the label is.</p>
+  <div class="pair">
+    <figure>
+      <figcaption>Today<span>From your screenshots</span></figcaption>
+      <div class="shot"><img src="screens/scm-chip-main-before.png" alt="" width="219"></div><br><br>
+      <div class="shot"><img src="screens/scm-chip-long-before.png" alt="" width="437"></div>
+    </figure>
+    <figure>
+      <figcaption>Proposed<span>Local branch, the same branch on the remote (cloud), a long name, a remote-only branch</span></figcaption>
+      <div class="holder" style="width:357px;height:178px"><div class="zoom" id="rows"></div></div>
+    </figure>
+  </div>
+
+  <h2>3. The card when you point at a commit</h2>
+  <p class="note">Today: four plain lines in one font, the subject and stats cut off with "…", and no sign of tags or branches. Proposed:</p>
+  <ul class="plain">
+    <li><b>Who and when</b>: a round initials badge (its colour comes from the name), the author, then "3 hours ago · 13 Dec 2026, 15:54".</li>
+    <li><b>The subject</b> in semibold, wrapped over up to 3 lines instead of cut, with <code>feat(git):</code> dimmed as in the list.</li>
+    <li><b>The body</b> wrapped and dimmer, up to 6 lines, then "…".</li>
+    <li><b>Its tags and branches</b> as the same pills as the list, here with full names.</li>
+    <li><b>A footer strip</b>: the short hash, "20 files", <span style="color:var(--green)">+1879</span> <span style="color:var(--red)">−83</span>, and a five-block bar showing how much was added against removed (like GitHub's). Under it, a quiet hint: "Click for files · Right-click to copy".</li>
+    <li>Same size rules as today: beside the row, kept inside the window, shown after the same delay. Only the text drawing changes: lines are measured and wrapped once when the card opens, not on every paint.</li>
+  </ul>
+  <div class="pair">
+    <figure>
+      <figcaption>Today<span>Captured from the debug build</span></figcaption>
+      <div class="shot"><img src="screens/scm-card-before.png" alt="Commit card today" width="600" style="width:600px;height:216px;object-fit:cover;object-position:-250px 0"></div>
+    </figure>
+    <figure>
+      <figcaption>Proposed<span>The same kind of commit, with a body, a tag and a branch</span></figcaption>
+      <div class="holder" style="width:440px;height:440px;background:var(--editor)"><div class="zoom" style="padding:8px" id="card"></div></div>
+    </figure>
+  </div>
+</div>
+
+<script>
+const icon = {
+  branch: '<circle cx="4" cy="3" r="1.4"/><circle cx="4" cy="11" r="1.4"/><circle cx="10" cy="4.5" r="1.4"/><path d="M4 4.4v5.2M10 6c0 2.4-6 1.8-6 3.6"/>',
+  cloud: '<path d="M4 11a2.5 2.5 0 0 1-.3-5A3.4 3.4 0 0 1 10.3 5.6 2.6 2.6 0 0 1 10.4 11z"/>',
+  diamond: '<path d="M7 2 12 7 7 12 2 7z"/>',
+};
+const i = (n, extra = '') => `<svg class="i ${extra}" viewBox="0 0 14 14">${icon[n]}</svg>`;
+
+function ref(kind, name, synced) {
+  const slash = name.lastIndexOf('/');
+  const label = slash > 0 && kind !== 'remote'
+    ? `<span class="pre">${name.slice(0, slash + 1)}</span>${name.slice(slash + 1)}`
+    : name;
+  const lead = kind === 'tag' ? i('diamond') : kind === 'remote' ? i('cloud') : i('branch');
+  return `<span class="ref ${kind}">${lead}<span class="nm">${label}</span>${synced ? i('cloud', 'cloud') : ''}</span>`;
+}
+function row(ty, s, age, refs = '', ring = false, hot = false) {
+  return `<div class="row${hot ? ' hot' : ''}"><div class="lane">${ring ? '<div class="ring"></div>' : '<div class="dot"></div>'}</div>
+    <span class="subj"><span class="ty">${ty}</span> ${s}</span>${refs}<span class="age">${age}</span></div>`;
+}
+document.getElementById('rows').innerHTML = `<div class="rows">
+  ${row('feat(git):', 'a fuller Source Control History', '3h', ref('local', 'main', true), true)}
+  ${row('feat(edit):', 'column (box) selection (#147)', '4h')}
+  ${row('perf(session):', "copy a large file's recovery text", '11d', ref('local', 'docs/v0.14.0-notes'))}
+  ${row('perf(save):', "copy a large file's text in slices", '11d')}
+  ${row('fix(ai):', 'plain service errors, answers that stop', '11d', ref('remote', 'origin/fix-ui'))}
+  ${row('fix(git):', 'list conflicted files, plain errors', '12d')}
+</div>`;
+
+const body = "Commits show their branch and tag labels. Click a commit to list its files with lines added and removed, and click a file to see that change in the diff view. Point at a commit for a card with its author, date, whole message and size. Right-click copies a hash or message, or opens or copies a file's path. Load 50 more goes back up to 1,000 commits.";
+const blocks = ['g','g','g','g','r'].map(c => `<i style="background:${c === 'g' ? 'var(--green)' : 'var(--red)'}"></i>`).join('');
+document.getElementById('card').innerHTML = `<div class="card">
+  <div class="top"><div class="av" style="background:#6c4fd6">MH</div>
+    <div class="who"><b>Mehmood-Ul-Haq</b><span>4 hours ago · 13 Dec 2026, 15:54</span></div></div>
+  <div class="subject"><span class="ty">feat(git):</span> a fuller Source Control History (#148)</div>
+  <div class="body">${body}</div>
+  <div class="refs">${ref('tag', 'v0.16.0')}${ref('local', 'main', true)}</div>
+  <div class="foot"><span class="hash">742d130</span><span class="files">20 files</span><span class="a">+1879</span><span class="d">−83</span><span class="bar">${blocks}</span></div>
+  <div class="hint">Click for files · Right-click to copy</div>
+</div>`;
+</script>
+</body>
+</html>

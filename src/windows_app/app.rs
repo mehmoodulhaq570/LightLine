@@ -994,6 +994,9 @@ pub(super) struct App {
     // 12 px Segoe UI: the status bar and breadcrumbs (22 px rows), key caps.
     pub(super) small_font: HFONT,
     pub(super) brand_font: HFONT,
+    // 14 px Segoe UI Semibold: ui_font's weight for emphasis (a commit
+    // card's subject).
+    pub(super) semibold_font: HFONT,
     pub(super) title_font: HFONT,
     pub(super) hero_icon: HICON,
     pub(super) icons: IconSet,
@@ -1725,6 +1728,10 @@ impl App {
         }
     }
 
+    pub(super) fn semibold_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+        Self::display_font(14, dpi, zoom)
+    }
+
     // The Welcome page's "LightLine": far larger than brand_font, which is
     // sized for tab strips and headers.
     pub(super) fn title_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
@@ -1784,6 +1791,7 @@ impl App {
             ui_font: Self::ui_font_for_dpi(dpi, zoom),
             small_font: Self::small_font_for_dpi(dpi, zoom),
             brand_font: Self::brand_font_for_dpi(dpi, zoom),
+            semibold_font: Self::semibold_font_for_dpi(dpi, zoom),
             title_font: Self::title_font_for_dpi(dpi, zoom),
             hero_icon,
             icons: IconSet::new(dpi, zoom),
@@ -3138,9 +3146,17 @@ impl App {
         let small_font = Self::small_font_for_dpi(dpi, zoom);
         let brand_font = Self::brand_font_for_dpi(dpi, zoom);
         let title_font = Self::title_font_for_dpi(dpi, zoom);
+        let semibold_font = Self::semibold_font_for_dpi(dpi, zoom);
         // All or nothing: a partial swap would leave the app drawing with a
         // mix of old and new metrics, so drop everything and keep the old set.
-        let created = [font, ui_font, small_font, brand_font, title_font];
+        let created = [
+            font,
+            ui_font,
+            small_font,
+            brand_font,
+            title_font,
+            semibold_font,
+        ];
         if created.iter().any(|handle| handle.is_null()) {
             for handle in created {
                 if !handle.is_null() {
@@ -3157,6 +3173,7 @@ impl App {
             DeleteObject(self.small_font);
             DeleteObject(self.brand_font);
             DeleteObject(self.title_font);
+            DeleteObject(self.semibold_font);
         }
         self.line_height = Self::measured_line_height(font, dpi, zoom);
         self.char_width = Self::measured_char_width(font, dpi, zoom);
@@ -3167,6 +3184,7 @@ impl App {
         self.small_font = small_font;
         self.brand_font = brand_font;
         self.title_font = title_font;
+        self.semibold_font = semibold_font;
         self.icons = IconSet::new(dpi, zoom);
         self.dpi = dpi;
         self.zoom = zoom;
