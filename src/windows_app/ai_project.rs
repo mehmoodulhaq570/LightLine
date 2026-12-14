@@ -80,6 +80,157 @@ pub(super) struct AiStep {
     pub(super) opened: Option<(PathBuf, usize)>,
     /// Where in the answer's text it came: the text's length then.
     pub(super) at: usize,
+    /// Claude Code's steps are drawn as tool lines; the other providers'
+    /// steps as the summary.
+    pub(super) tool: Option<ToolLine>,
+}
+
+/// A Claude Code step as a line (design/claude-code-next-design.html,
+/// part 2): a dot, the tool and what it was given, then what came of it,
+/// and for an edit its first changed lines, for a command its last output.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct ToolLine {
+    /// "Read", "Search", "Edit", "Run"…
+    pub(super) name: String,
+    /// The file, pattern or command.
+    pub(super) arg: String,
+    /// "4 lines", "+1 −1", the reason it failed…
+    pub(super) result: String,
+    /// An edit's file, for Open diff.
+    pub(super) path: Option<PathBuf>,
+    pub(super) added: usize,
+    pub(super) removed: usize,
+    pub(super) diff: Vec<DiffLine>,
+    /// A command's last lines of output.
+    pub(super) output: Vec<String>,
+}
+
+/// A changed line under an edit: removed or added, with its number in the
+/// file before or after; or "… N more lines" (`More`, no number).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct DiffLine {
+    pub(super) mark: super::claude_code_ask::CodeMark,
+    pub(super) number: Option<usize>,
+    pub(super) text: String,
+}
+
+/// An edit shows at most this many changed lines; Open diff shows all.
+pub(super) const TOOL_DIFF_LINES: usize = 4;
+/// A command shows at most this many of its last lines.
+pub(super) const TOOL_OUTPUT_LINES: usize = 5;
+
+/// The changed lines of `before` → `after` for an edit's tool line, and
+/// how many lines were added and removed.
+pub(super) fn tool_diff(before: &str, after: &str) -> (Vec<DiffLine>, usize, usize) {
+    use super::claude_code_ask::CodeMark;
+    let mut lines = Vec::new();
+    let (mut added, mut removed) = (0, 0);
+    // Removed then added, per block, as the diff view pairs them.
+    let mut block: (Vec<DiffLine>, Vec<DiffLine>) = Default::default();
+    let flush = |lines: &mut Vec<DiffLine>, block: &mut (Vec<DiffLine>, Vec<DiffLine>)| {
+        lines.append(&mut block.0);
+        lines.append(&mut block.1);
+    };
+    for row in workflow::text_diff_rows(before, after) {
+        if !row.changed {
+            flush(&mut lines, &mut block);
+            continue;
+        }
+        if let Some(number) = row.before_number {
+            removed += 1;
+            block.0.push(DiffLine {
+                mark: CodeMark::Removed,
+                number: Some(number),
+                text: row.before,
+            });
+        }
+        if let Some(number) = row.after_number {
+            added += 1;
+            block.1.push(DiffLine {
+                mark: CodeMark::Added,
+                number: Some(number),
+                text: row.after,
+            });
+        }
+    }
+    flush(&mut lines, &mut block);
+    if lines.len() > TOOL_DIFF_LINES {
+        let more = lines.len() - (TOOL_DIFF_LINES - 1);
+        lines.truncate(TOOL_DIFF_LINES - 1);
+        lines.push(DiffLine {
+            mark: CodeMark::More,
+            number: None,
+            text: format!("\u{2026} {more} more lines"),
+        });
+    }
+    (lines, added, removed)
+}
+
+/// The last lines a command printed, blank ones at the end left out, each
+/// cut to a sensible length.
+pub(super) fn tool_output(output: &str) -> Vec<String> {
+    let lines: Vec<&str> = output.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(TOOL_OUTPUT_LINES)..]
+        .iter()
+        .map(|line| {
+            let line = line.trim_end_matches('\r');
+            if line.chars().count() > 200 {
+                format!("{}\u{2026}", line.chars().take(200).collect::<String>())
+            } else {
+                line.to_string()
+            }
+        })
+        .collect()
+}
+
+/// A task in Claude Code's task list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TaskState {
+    Pending,
+    Doing,
+    Done,
+}
+
+impl TaskState {
+    /// Claude Code's name for it, which kept chats use too.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            TaskState::Pending => "pending",
+            TaskState::Doing => "in_progress",
+            TaskState::Done => "completed",
+        }
+    }
+
+    pub(super) fn from_key(key: &str) -> Self {
+        match key {
+            "in_progress" => TaskState::Doing,
+            "completed" => TaskState::Done,
+            _ => TaskState::Pending,
+        }
+    }
+}
+
+/// Claude Code's task list from a TodoWrite call's input: each task's
+/// state and text. At most 30 tasks.
+pub(super) fn todo_tasks(input: &serde_json::Value) -> Vec<(TaskState, String)> {
+    let Some(todos) = input.get("todos").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    todos
+        .iter()
+        .take(30)
+        .filter_map(|todo| {
+            let field = |key: &str| {
+                todo.get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+            };
+            let state = TaskState::from_key(field("status").unwrap_or_default());
+            let text = field("content")?.lines().next().unwrap_or_default();
+            Some((state, text.chars().take(160).collect()))
+        })
+        .collect()
 }
 
 /// "Looked at 3 places · 2 searches, 1 file": the line a finished answer's
@@ -240,6 +391,7 @@ mod tests {
             kind,
             opened: None,
             at: 0,
+            tool: None,
         }
     }
 
@@ -258,5 +410,60 @@ mod tests {
             folded_steps_label(&[step(StepKind::Change)]),
             ("Looked at 1 place".into(), "1 change".into())
         );
+    }
+
+    #[test]
+    fn an_edit_shows_its_first_changed_lines_with_their_numbers() {
+        use super::super::claude_code_ask::CodeMark;
+        let (lines, added, removed) = tool_diff(
+            "fn add(a, b) {\n    return a - b;\n}\n",
+            "fn add(a, b) {\n    return a + b;\n}\n",
+        );
+        assert_eq!((added, removed), (1, 1));
+        let shown: Vec<_> = lines
+            .iter()
+            .map(|line| (line.mark, line.number, line.text.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (CodeMark::Removed, Some(2), "    return a - b;"),
+                (CodeMark::Added, Some(2), "    return a + b;"),
+            ]
+        );
+        // A long edit: three lines, then how many more.
+        let after: String = (0..10).map(|n| format!("line {n}\n")).collect();
+        let (lines, added, removed) = tool_diff("", &after);
+        assert_eq!((added, removed), (10, 0));
+        assert_eq!(lines.len(), TOOL_DIFF_LINES);
+        assert_eq!(lines[3].mark, CodeMark::More);
+        assert_eq!(lines[3].text, "\u{2026} 7 more lines");
+    }
+
+    #[test]
+    fn a_command_shows_its_last_lines() {
+        let output = "one\ntwo\nthree\nfour\nfive\nsix\n\n\n";
+        assert_eq!(tool_output(output), ["two", "three", "four", "five", "six"]);
+        assert!(tool_output("  \n").is_empty());
+        assert_eq!(tool_output(&"x".repeat(300))[0].chars().count(), 201);
+    }
+
+    #[test]
+    fn todo_write_gives_the_task_list() {
+        let input = serde_json::json!({"todos": [
+            {"content": "Read calc.js", "status": "completed", "activeForm": "Reading calc.js"},
+            {"content": "Fix add", "status": "in_progress", "activeForm": "Fixing add"},
+            {"content": "Run node calc.js", "status": "pending", "activeForm": "Running it"},
+            {"content": "  ", "status": "pending"},
+        ]});
+        assert_eq!(
+            todo_tasks(&input),
+            [
+                (TaskState::Done, "Read calc.js".into()),
+                (TaskState::Doing, "Fix add".into()),
+                (TaskState::Pending, "Run node calc.js".into()),
+            ]
+        );
+        assert!(todo_tasks(&serde_json::json!({})).is_empty());
     }
 }

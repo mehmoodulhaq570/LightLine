@@ -395,6 +395,13 @@ impl App {
         if let Some(header) = self.claude_review_header(right) {
             return Some(header);
         }
+        if let Some(name) = &self.claude_answer_diff {
+            return Some(CompareHeader {
+                before: format!("BEFORE  \u{00b7}  {name}"),
+                after: "NOW".into(),
+                buttons: self.header_buttons(right, &[("Close", 64, false, CompareAction::Close)]),
+            });
+        }
         if let Some(header) = self.ai_review_header(right) {
             return Some(header);
         }

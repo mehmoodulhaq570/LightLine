@@ -3,7 +3,7 @@ use super::super::ai_chat::{
     model_menu_models,
 };
 use super::super::ai_edits::ProposalStatus;
-use super::super::ai_project::StepKind;
+use super::super::ai_project::{StepKind, TaskState, ToolLine};
 use super::super::ai_select::ChatText;
 use super::super::claude_code_ask::{CardButton, CodeMark};
 use super::super::markdown_view::{Join, MarkdownSnippet, SNIPPET_CODE_HEADER, selected_span};
@@ -145,6 +145,14 @@ fn usage_items(session: Option<f64>, week: Option<f64>) -> Vec<(&'static str, u3
 const USAGE_BAR: (i32, i32) = (40, 5);
 
 // A step's icon.
+// A tool line's dot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolDot {
+    Done,
+    Running,
+    Failed,
+}
+
 fn step_glyph(kind: StepKind, error: bool) -> DebugGlyph {
     if error {
         return DebugGlyph::Warning;
@@ -1926,6 +1934,10 @@ impl App {
             unsafe { SelectObject(hdc, self.ui_font) };
         }
         y += s(24);
+        // Claude Code's task list, kept up to date at the top.
+        if !entry.tasks.is_empty() {
+            y = self.ai_tasks(hdc, &entry.tasks, bounds, y, clip, paint);
+        }
 
         let (answer, thinking) = ai::visible_answer(&entry.text);
         let skip = if answer.is_empty() {
@@ -2019,7 +2031,19 @@ impl App {
         // before it writes or after a step.
         if receiving && !entry.asking {
             let row = s(22);
-            if let Some((kind, label)) = &entry.running {
+            if let Some((_, _, Some(tool))) = &entry.running {
+                y = self.ai_tool_line(
+                    hdc,
+                    index,
+                    tool,
+                    ToolDot::Running,
+                    None,
+                    bounds,
+                    y + s(2),
+                    clip,
+                    paint,
+                );
+            } else if let Some((kind, label, _)) = &entry.running {
                 if shown(y, y + row) {
                     let rect = RECT {
                         left: bounds.left,
@@ -2289,6 +2313,25 @@ impl App {
         }
         if open {
             for step in group {
+                if let Some(tool) = &step.tool {
+                    let dot = if step.error {
+                        ToolDot::Failed
+                    } else {
+                        ToolDot::Done
+                    };
+                    y = self.ai_tool_line(
+                        hdc,
+                        index,
+                        tool,
+                        dot,
+                        step.opened.as_ref(),
+                        bounds,
+                        y,
+                        clip,
+                        paint,
+                    );
+                    continue;
+                }
                 let rect = RECT {
                     left: bounds.left,
                     top: y,
@@ -2411,6 +2454,377 @@ impl App {
             },
         );
         unsafe { SelectObject(hdc, self.ui_font) };
+    }
+
+    // A Claude Code step as a tool line from `y` (design/claude-code-next-
+    // design.html, part 2): a dot (green done, amber running, red failed),
+    // the tool and what it was given; under it what came of it, an edit's
+    // changed lines or a command's last output. `opened` is a Read's file,
+    // opened by a click. Measuring and painting share it; returns where what
+    // follows starts.
+    #[allow(clippy::too_many_arguments)]
+    fn ai_tool_line(
+        &self,
+        hdc: HDC,
+        index: usize,
+        tool: &ToolLine,
+        dot: ToolDot,
+        opened: Option<&(PathBuf, usize)>,
+        bounds: RECT,
+        mut y: i32,
+        clip: RECT,
+        paint: bool,
+    ) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let shown = |top: i32, bottom: i32| paint && bottom > clip.top && top < clip.bottom;
+        let text_clip = RECT {
+            left: bounds.left,
+            right: bounds.right,
+            ..clip
+        };
+        unsafe { SelectObject(hdc, self.font) };
+        let code_row = self.text_height(hdc) + s(2);
+        let header = s(20).max(code_row);
+        let top = y;
+        let inner = bounds.left + s(18);
+        // Open diff needs the copy the answer kept for Undo these changes
+        // (a reopened chat has none). Its path comes from the same input.
+        let diff_path = tool.path.as_ref().filter(|path| {
+            self.ai.entries.get(index).is_some_and(|entry| {
+                entry
+                    .claude_changes
+                    .iter()
+                    .any(|change| change.path == **path)
+            })
+        });
+        // The tool and what it was given.
+        if shown(y, y + header) {
+            let mid = y + header / 2;
+            let color = match dot {
+                ToolDot::Done => self.theme.green,
+                ToolDot::Running => self.theme.orange,
+                ToolDot::Failed => self.theme.error,
+            };
+            // An 8 px dot, smooth (GDI's own circles are jagged this small).
+            self.glyph_in(
+                hdc,
+                DebugGlyph::GutterDot,
+                color,
+                RECT {
+                    left: bounds.left,
+                    top: mid - s(8),
+                    right: bounds.left + s(16),
+                    bottom: mid + s(8),
+                },
+                s(11),
+            );
+            unsafe { SelectObject(hdc, self.semibold_font) };
+            self.label_mid(hdc, &tool.name, inner, mid, self.theme.text, text_clip);
+            let arg_left = inner + self.text_width(hdc, &tool.name) + s(8);
+            if !tool.arg.is_empty() {
+                unsafe { SelectObject(hdc, self.font) };
+                self.label_ellipsis(
+                    hdc,
+                    &tool.arg.replace('\t', " "),
+                    arg_left,
+                    mid - self.text_height(hdc) / 2,
+                    blend(self.theme.muted, self.theme.text, 0.6),
+                    text_clip,
+                );
+            }
+        }
+        y += header;
+        // What came of it, after a corner from the line above.
+        let result = if dot == ToolDot::Running {
+            "running\u{2026}"
+        } else {
+            tool.result.as_str()
+        };
+        if !result.is_empty() {
+            let row = s(18);
+            if shown(y, y + row) {
+                let mid = y + row / 2;
+                let thin = s(1).max(1);
+                let corner = inner + s(1);
+                let dim = blend(self.theme.muted, self.theme.editor_bg, 0.4);
+                Self::fill(
+                    hdc,
+                    RECT {
+                        left: corner,
+                        top: y,
+                        right: corner + thin,
+                        bottom: mid + thin,
+                    },
+                    dim,
+                );
+                Self::fill(
+                    hdc,
+                    RECT {
+                        left: corner,
+                        top: mid,
+                        right: corner + s(7),
+                        bottom: mid + thin,
+                    },
+                    dim,
+                );
+                unsafe { SelectObject(hdc, self.small_font) };
+                let mut x = inner + s(12);
+                if !tool.diff.is_empty() && dot == ToolDot::Done {
+                    // "+1 −1" in the diff's colors, then Open diff.
+                    for (part, color) in [
+                        (format!("+{}", tool.added), self.theme.green),
+                        (format!(" \u{2212}{}", tool.removed), self.theme.error),
+                    ] {
+                        self.label_mid(hdc, &part, x, mid, color, text_clip);
+                        x += self.text_width(hdc, &part);
+                    }
+                    if let Some(path) = diff_path {
+                        let link = "Open diff";
+                        x += s(10);
+                        self.label_mid(
+                            hdc,
+                            link,
+                            x,
+                            mid,
+                            blend(self.theme.blue, self.theme.text, 0.35),
+                            text_clip,
+                        );
+                        let rect = RECT {
+                            left: x - s(4),
+                            top: y,
+                            right: x + self.text_width(hdc, link) + s(4),
+                            bottom: y + row,
+                        };
+                        self.ai
+                            .hits
+                            .borrow_mut()
+                            .step_diffs
+                            .push((rect, index, path.clone()));
+                    }
+                } else {
+                    let color = match dot {
+                        ToolDot::Failed => blend(self.theme.warning, self.theme.text, 0.3),
+                        _ if opened.is_some() => blend(self.theme.blue, self.theme.text, 0.35),
+                        _ => self.theme.muted,
+                    };
+                    self.label_ellipsis(
+                        hdc,
+                        result,
+                        x,
+                        mid - self.text_height(hdc) / 2,
+                        color,
+                        text_clip,
+                    );
+                }
+            }
+            y += row;
+        }
+        // A Read opens its file from anywhere on its lines.
+        if let Some((path, line)) = opened
+            && shown(top, y)
+        {
+            self.ai.hits.borrow_mut().steps.push((
+                RECT {
+                    left: bounds.left,
+                    top,
+                    right: bounds.right,
+                    bottom: y,
+                },
+                path.clone(),
+                *line,
+            ));
+        }
+        // An edit's first changed lines, or a command's last output, in a
+        // box in the editor's font.
+        let boxed: Vec<(Option<CodeMark>, Option<usize>, &str)> = if dot != ToolDot::Done {
+            Vec::new()
+        } else if !tool.diff.is_empty() {
+            tool.diff
+                .iter()
+                .map(|line| (Some(line.mark), line.number, line.text.as_str()))
+                .collect()
+        } else {
+            tool.output
+                .iter()
+                .map(|line| (None, None, line.as_str()))
+                .collect()
+        };
+        if !boxed.is_empty() {
+            unsafe { SelectObject(hdc, self.font) };
+            let area = RECT {
+                left: inner,
+                top: y + s(3),
+                right: bounds.right,
+                bottom: y + s(3) + boxed.len() as i32 * code_row + s(6),
+            };
+            if shown(area.top, area.bottom) {
+                let command = tool.diff.is_empty();
+                let fill = if command {
+                    blend(self.theme.editor_bg, ui(0, 0, 0), 0.3)
+                } else {
+                    self.theme.editor_bg
+                };
+                self.panel_card(hdc, area, s(4), self.theme.edge, fill);
+                let numbers = boxed
+                    .iter()
+                    .filter_map(|(_, number, _)| *number)
+                    .max()
+                    .map_or(0, |widest| {
+                        self.text_width(hdc, &widest.to_string()) + s(10)
+                    });
+                let code_clip = RECT {
+                    left: area.left,
+                    top: area.top.max(clip.top),
+                    right: area.right - s(4),
+                    bottom: area.bottom.min(clip.bottom),
+                };
+                let mut cy = area.top + s(3);
+                for (mark, number, text) in &boxed {
+                    let (sign, color, tint) = match mark {
+                        Some(CodeMark::Removed) => {
+                            ("\u{2212} ", self.theme.error, Some(self.theme.error))
+                        }
+                        Some(CodeMark::Added) => ("+ ", self.theme.green, Some(self.theme.green)),
+                        Some(CodeMark::More) => ("", self.theme.muted, None),
+                        Some(CodeMark::Plain) => ("", self.theme.text, None),
+                        None => ("", blend(self.theme.muted, self.theme.text, 0.5), None),
+                    };
+                    if let Some(tint) = tint {
+                        let band = RECT {
+                            left: area.left + s(1),
+                            top: cy,
+                            right: area.right - s(1),
+                            bottom: cy + code_row,
+                        };
+                        Self::fill(hdc, band, blend(self.theme.editor_bg, tint, 0.14));
+                    }
+                    let mut x = area.left + s(8);
+                    if let Some(number) = number {
+                        let number = number.to_string();
+                        let width = self.text_width(hdc, &number);
+                        Self::label(
+                            hdc,
+                            &number,
+                            x + numbers - s(10) - width,
+                            cy + s(1),
+                            self.theme.muted,
+                            code_clip,
+                        );
+                    }
+                    x += numbers;
+                    let line = format!("{sign}{}", text.replace('\t', "    "));
+                    Self::label(hdc, &line, x, cy + s(1), color, code_clip);
+                    cy += code_row;
+                }
+                if let Some(path) = diff_path.filter(|_| !command) {
+                    self.ai
+                        .hits
+                        .borrow_mut()
+                        .step_diffs
+                        .push((area, index, path.clone()));
+                }
+            }
+            y = area.bottom;
+        }
+        unsafe { SelectObject(hdc, self.ui_font) };
+        y + s(6)
+    }
+
+    // Claude Code's task list as a card from `y`: what's done struck
+    // through, what it's doing in bold, what's left plain. Returns where
+    // what follows starts.
+    fn ai_tasks(
+        &self,
+        hdc: HDC,
+        tasks: &[(TaskState, String)],
+        bounds: RECT,
+        y: i32,
+        clip: RECT,
+        paint: bool,
+    ) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let row = s(20);
+        let title = s(18);
+        let card = RECT {
+            left: bounds.left,
+            top: y,
+            right: bounds.right,
+            bottom: y + s(6) + title + tasks.len() as i32 * row + s(6),
+        };
+        if paint && card.bottom > clip.top && card.top < clip.bottom {
+            self.panel_card(hdc, card, s(6), self.theme.edge, self.theme.sidebar_bg);
+            let text_clip = RECT {
+                left: card.left,
+                right: card.right - s(10),
+                ..clip
+            };
+            let left = card.left + s(10);
+            unsafe { SelectObject(hdc, self.heading_font) };
+            self.label_mid(
+                hdc,
+                "TASKS",
+                left,
+                card.top + s(6) + title / 2,
+                self.theme.muted,
+                text_clip,
+            );
+            let mut ty = card.top + s(6) + title;
+            for (state, text) in tasks {
+                let mid = ty + row / 2;
+                let mark = RECT {
+                    left,
+                    top: ty,
+                    right: left + s(14),
+                    bottom: ty + row,
+                };
+                let dot = |color: u32, size: i32| {
+                    self.glyph_in(hdc, DebugGlyph::GutterDot, color, mark, size);
+                };
+                let (font, color) = match state {
+                    TaskState::Done => {
+                        self.glyph_in(hdc, DebugGlyph::Check, self.theme.green, mark, s(12));
+                        (self.ui_font, self.theme.muted)
+                    }
+                    TaskState::Doing => {
+                        dot(self.theme.orange, s(11));
+                        (self.semibold_font, self.theme.text)
+                    }
+                    TaskState::Pending => {
+                        // A ring: a dot with a smaller one in the card's color.
+                        dot(self.theme.muted, s(11));
+                        dot(self.theme.sidebar_bg, s(8));
+                        (self.ui_font, self.theme.text)
+                    }
+                };
+                unsafe { SelectObject(hdc, font) };
+                let text_left = left + s(22);
+                self.label_ellipsis(
+                    hdc,
+                    text,
+                    text_left,
+                    mid - self.text_height(hdc) / 2,
+                    color,
+                    text_clip,
+                );
+                if *state == TaskState::Done {
+                    // Struck through, as far as the text goes.
+                    let end = (text_left + self.text_width(hdc, text)).min(text_clip.right);
+                    Self::fill(
+                        hdc,
+                        RECT {
+                            left: text_left,
+                            top: mid,
+                            right: end,
+                            bottom: mid + s(1).max(1),
+                        },
+                        color,
+                    );
+                }
+                ty += row;
+            }
+            unsafe { SelectObject(hdc, self.ui_font) };
+        }
+        card.bottom + s(8)
     }
 
     // The permission card for a panel `width` wide: its title, its text's

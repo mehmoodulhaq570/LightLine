@@ -1161,6 +1161,9 @@ pub(super) struct App {
     pub(super) ai_review: Option<super::ai_edits::ProposalReview>,
     /// Claude Code's open question about an edit, shown in the diff view.
     pub(super) claude_review: bool,
+    /// What a Claude Code answer changed in a file, shown in the diff view
+    /// from its tool line: the file's name.
+    pub(super) claude_answer_diff: Option<String>,
     pub(super) search_input: bool,
     pub(super) project_query: String,
     pub(super) search_options: lightline::text_search::SearchOptions,
@@ -1897,6 +1900,7 @@ impl App {
             history_compare: None,
             ai_review: None,
             claude_review: false,
+            claude_answer_diff: None,
             search_input: false,
             project_query: String::new(),
             search_options: Default::default(),

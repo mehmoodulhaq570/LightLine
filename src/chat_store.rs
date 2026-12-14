@@ -47,6 +47,27 @@ pub struct StoredStep {
     pub at: usize,
     /// For a read: the file and line it opens.
     pub opened: Option<(PathBuf, usize)>,
+    /// A Claude Code step's tool line.
+    pub tool: Option<StoredTool>,
+}
+
+/// A Claude Code step as a tool line, as kept.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct StoredTool {
+    /// The tool as shown ("Read", "Edit", "Run"…), what it was given, and
+    /// what came of it.
+    pub name: String,
+    pub arg: String,
+    pub result: String,
+    /// An edit: its file, lines added and removed, and the first changed
+    /// lines: "-", "+" or "…" (a "… N more lines" line), the line's number,
+    /// and its text.
+    pub path: Option<PathBuf>,
+    pub added: usize,
+    pub removed: usize,
+    pub diff: Vec<(String, Option<usize>, String)>,
+    /// A command: the last lines it printed.
+    pub output: Vec<String>,
 }
 
 /// A file's chip on a question, as kept.
@@ -78,6 +99,9 @@ pub struct StoredEntry {
     /// What the answer cost, in US dollars, when it was paid for (Claude
     /// Code on an API key).
     pub cost_usd: Option<f64>,
+    /// Claude Code's task list as the answer left it: each task's state
+    /// ("pending", "in_progress" or "completed") and text.
+    pub tasks: Vec<(String, String)>,
 }
 
 /// A whole chat.
@@ -307,11 +331,22 @@ fn chat_to_value(chat: &StoredChat) -> Value {
                 "error": step.error,
                 "at": step.at,
                 "opened": step.opened.as_ref().map(|(path, line)| json!([path.to_string_lossy(), line])),
+                "tool": step.tool.as_ref().map(|tool| json!({
+                    "name": tool.name,
+                    "arg": tool.arg,
+                    "result": tool.result,
+                    "path": tool.path.as_ref().map(|path| path.to_string_lossy()),
+                    "added": tool.added,
+                    "removed": tool.removed,
+                    "diff": tool.diff.iter().map(|(mark, number, text)| json!([mark, number, text])).collect::<Vec<_>>(),
+                    "output": tool.output,
+                })),
             })).collect::<Vec<_>>(),
             "model": entry.model,
             "error": entry.error,
             "tookMs": entry.took_ms,
             "costUsd": entry.cost_usd,
+            "tasks": entry.tasks.iter().map(|(state, text)| json!([state, text])).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
     })
 }
@@ -383,6 +418,10 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
                                             ))
                                         },
                                     ),
+                                    tool: step
+                                        .get("tool")
+                                        .filter(|tool| tool.is_object())
+                                        .map(|tool| tool_from_value(tool, &text)),
                                 })
                                 .collect()
                         })
@@ -394,6 +433,22 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
                         .map(str::to_string),
                     took_ms: item.get("tookMs").and_then(Value::as_u64),
                     cost_usd: item.get("costUsd").and_then(Value::as_f64),
+                    tasks: item
+                        .get("tasks")
+                        .and_then(Value::as_array)
+                        .map(|tasks| {
+                            tasks
+                                .iter()
+                                .filter_map(|task| {
+                                    let pair = task.as_array()?;
+                                    Some((
+                                        pair.first()?.as_str()?.to_string(),
+                                        pair.get(1)?.as_str()?.to_string(),
+                                    ))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 })
                 .collect()
         })
@@ -412,6 +467,46 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
             let id = session.get("id")?.as_str().filter(|id| !id.is_empty())?;
             Some((PathBuf::from(folder), id.to_string()))
         }),
+    }
+}
+
+fn tool_from_value(tool: &Value, text: &dyn Fn(&Value, &str) -> String) -> StoredTool {
+    let count = |key: &str| tool.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
+    let lines = |key: &str| tool.get(key).and_then(Value::as_array);
+    StoredTool {
+        name: text(tool, "name"),
+        arg: text(tool, "arg"),
+        result: text(tool, "result"),
+        path: tool
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from),
+        added: count("added"),
+        removed: count("removed"),
+        diff: lines("diff")
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter_map(|line| {
+                        let line = line.as_array()?;
+                        Some((
+                            line.first()?.as_str()?.to_string(),
+                            line.get(1)?.as_u64().map(|number| number as usize),
+                            line.get(2)?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        output: lines("output")
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter_map(|line| Some(line.as_str()?.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -446,16 +541,42 @@ mod tests {
                 StoredEntry {
                     role: "assistant".into(),
                     text: "Let me look.\n\nIt returns NaN.".into(),
-                    steps: vec![StoredStep {
-                        summary: "Read src/a.rs \u{b7} 1 line".into(),
-                        kind: "read".into(),
-                        error: false,
-                        at: 12,
-                        opened: Some((PathBuf::from("D:\\ws\\src\\a.rs"), 1)),
-                    }],
+                    steps: vec![
+                        StoredStep {
+                            summary: "Read src/a.rs \u{b7} 1 line".into(),
+                            kind: "read".into(),
+                            error: false,
+                            at: 12,
+                            opened: Some((PathBuf::from("D:\\ws\\src\\a.rs"), 1)),
+                            tool: None,
+                        },
+                        StoredStep {
+                            summary: "Changed src/a.rs".into(),
+                            kind: "change".into(),
+                            at: 12,
+                            tool: Some(StoredTool {
+                                name: "Edit".into(),
+                                arg: "src/a.rs".into(),
+                                result: "+1 \u{2212}1".into(),
+                                path: Some(PathBuf::from("D:\\ws\\src\\a.rs")),
+                                added: 1,
+                                removed: 1,
+                                diff: vec![
+                                    ("-".into(), Some(1), "fn a() {}".into()),
+                                    ("+".into(), Some(1), "fn a() -> f64 { 0.0 }".into()),
+                                ],
+                                output: Vec::new(),
+                            }),
+                            ..Default::default()
+                        },
+                    ],
                     model: "claude-opus-5-5".into(),
                     took_ms: Some(1400),
                     cost_usd: Some(0.0042),
+                    tasks: vec![
+                        ("completed".into(), "Read a.rs".into()),
+                        ("in_progress".into(), "Fix a".into()),
+                    ],
                     ..Default::default()
                 },
             ],

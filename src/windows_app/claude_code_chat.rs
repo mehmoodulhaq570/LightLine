@@ -11,7 +11,7 @@
 //! id is kept with the chat (chat_store).
 
 use super::ai_chat::{ANSWER_FLUSH, AiEvent, ChatEntry};
-use super::ai_project::{AiStep, StepKind};
+use super::ai_project::{AiStep, StepKind, ToolLine};
 use super::*;
 use lightline::ai::Role;
 use lightline::claude_code::{self, Event, Options, Session};
@@ -86,6 +86,8 @@ pub(super) enum ClaudeNews {
     Cost(u64, f64),
     /// How much of the subscription's limits is used: session, week.
     Usage(Option<f64>, Option<f64>),
+    /// Answer `.0`'s task list, from Claude Code's latest TodoWrite.
+    Tasks(u64, Vec<(super::ai_project::TaskState, String)>),
 }
 
 /// Where a tool's path is shown from: relative to the folder when inside it.
@@ -159,10 +161,127 @@ fn describe(name: &str, input: &Value, folder: &Path) -> (StepKind, String, Stri
     }
 }
 
-/// The step once the tool is done.
-fn finished_step(name: &str, input: &Value, folder: &Path, output: &str, error: bool) -> AiStep {
-    use super::claude_code_ask::{MADE_HERE, READ_AGAIN};
+/// A tool's line as it starts: the tool as named there and what it was
+/// given (design/claude-code-next-design.html, part 2).
+fn tool_line(name: &str, input: &Value, folder: &Path) -> ToolLine {
+    let path = || shown_path(folder, input_text(input, "file_path"));
+    let first_line = |key: &str| {
+        input_text(input, key)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (shown, arg) = match name {
+        "Read" => ("Read", path()),
+        "Grep" => {
+            let place = input_text(input, "glob");
+            let place = if place.is_empty() {
+                shown_path(folder, input_text(input, "path"))
+            } else {
+                place.to_string()
+            };
+            let pattern = format!("\u{201c}{}\u{201d}", first_line("pattern"));
+            (
+                "Search",
+                if place.is_empty() {
+                    pattern
+                } else {
+                    format!("{pattern} in {place}")
+                },
+            )
+        }
+        "Glob" | "LS" => {
+            let pattern = first_line("pattern");
+            (
+                "List",
+                if pattern.is_empty() {
+                    shown_path(folder, input_text(input, "path"))
+                } else {
+                    pattern
+                },
+            )
+        }
+        "Edit" | "MultiEdit" | "NotebookEdit" => ("Edit", path()),
+        "Write" => ("Write", path()),
+        "Bash" | "PowerShell" => ("Run", first_line("command")),
+        "WebFetch" => ("Fetch", first_line("url")),
+        "WebSearch" => ("Web search", first_line("query")),
+        "Task" | "Agent" => ("Agent", first_line("description")),
+        other => (other, String::new()),
+    };
+    ToolLine {
+        name: shown.to_string(),
+        arg,
+        ..ToolLine::default()
+    }
+}
+
+/// How many lines a Read gave: its output numbers each one ("    12→text"
+/// or a tab after the number) and may end with a note that isn't the file.
+fn read_lines(output: &str) -> usize {
+    let numbered = output
+        .lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            let digits = line.chars().take_while(char::is_ascii_digit).count();
+            digits > 0 && matches!(line[digits..].chars().next(), Some('\u{2192}' | '\t'))
+        })
+        .count();
+    if numbered > 0 {
+        numbered
+    } else {
+        output.lines().count()
+    }
+}
+
+/// An edit's lines from its input, when the file can't show them (it was
+/// too big to copy, or LightLine made the edit in the open tab): the text
+/// it replaced and the text it put there, without line numbers.
+fn input_diff(name: &str, input: &Value) -> (String, String) {
+    let pair = |edit: &Value| {
+        (
+            input_text(edit, "old_string").to_string(),
+            input_text(edit, "new_string").to_string(),
+        )
+    };
+    match name {
+        "Edit" => pair(input),
+        "MultiEdit" => {
+            let edits: Vec<(String, String)> = input
+                .get("edits")
+                .and_then(Value::as_array)
+                .map(|edits| edits.iter().map(pair).collect())
+                .unwrap_or_default();
+            let join = |part: fn(&(String, String)) -> &String| {
+                edits
+                    .iter()
+                    .map(part)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            (join(|edit| &edit.0), join(|edit| &edit.1))
+        }
+        "Write" => (String::new(), input_text(input, "content").to_string()),
+        _ => Default::default(),
+    }
+}
+
+/// The step once the tool is done. `before` is the edited file as it was
+/// before the tool ran, when it was copied.
+fn finished_step(
+    name: &str,
+    input: &Value,
+    folder: &Path,
+    output: &str,
+    error: bool,
+    before: Option<&super::claude_code_ask::Before>,
+) -> AiStep {
+    use super::ai_project::{tool_diff, tool_output};
+    use super::claude_code_ask::{Before, MADE_HERE, READ_AGAIN};
     let (kind, _, mut summary) = describe(name, input, folder);
+    let mut tool = tool_line(name, input, folder);
     // Save and Allow: LightLine made the edit, or saved the tab first so
     // Claude Code reads the file again; its own edit was refused.
     let read_again = error && output.contains(READ_AGAIN);
@@ -192,12 +311,76 @@ fn finished_step(name: &str, input: &Value, folder: &Path, output: &str, error: 
             .max(1);
         (PathBuf::from(input_text(input, "file_path")), line as usize)
     });
+    let lines = |text: &str| text.lines().filter(|line| !line.trim().is_empty()).count();
+    let plural = |count: usize, one: &str| {
+        if count == 1 {
+            format!("1 {one}")
+        } else {
+            format!("{count} {one}s")
+        }
+    };
+    if read_again {
+        tool.result = "saved your edits first; Claude Code reads the file again".into();
+    } else if error {
+        tool.result = output
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("failed")
+            .chars()
+            .take(200)
+            .collect();
+    } else {
+        match kind {
+            StepKind::Read => tool.result = plural(read_lines(output), "line"),
+            StepKind::Search | StepKind::List => tool.result = format!("{} found", lines(output)),
+            StepKind::Change => {
+                let path = claude_code::changed_file(name, input).unwrap_or_default();
+                // From the file, with line numbers; else from the input.
+                let from_file = match before {
+                    Some(Before::Bytes(before)) => std::fs::read(&path).ok().map(|after| {
+                        tool_diff(
+                            &String::from_utf8_lossy(before),
+                            &String::from_utf8_lossy(&after),
+                        )
+                    }),
+                    Some(Before::Missing) => std::fs::read(&path)
+                        .ok()
+                        .map(|after| tool_diff("", &String::from_utf8_lossy(&after))),
+                    _ => None,
+                };
+                let (diff, added, removed) = from_file
+                    .filter(|(diff, ..)| !diff.is_empty())
+                    .unwrap_or_else(|| {
+                        let (old, new) = input_diff(name, input);
+                        let (mut diff, added, removed) = tool_diff(&old, &new);
+                        for line in &mut diff {
+                            line.number = None;
+                        }
+                        (diff, added, removed)
+                    });
+                tool.result = format!("+{added} \u{2212}{removed}");
+                tool.diff = diff;
+                tool.added = added;
+                tool.removed = removed;
+                tool.path = (!path.as_os_str().is_empty()).then_some(path);
+            }
+            _ if tool.name == "Run" => {
+                tool.output = tool_output(output);
+                if tool.output.is_empty() {
+                    tool.result = "no output".into();
+                }
+            }
+            _ => {}
+        }
+    }
     AiStep {
         summary,
         error,
         kind,
         opened,
         at: 0,
+        tool: Some(tool),
     }
 }
 
@@ -286,9 +469,21 @@ impl Reader {
             }
             Event::Tool { id, name, input } => {
                 self.flush();
+                // The task list shows as a card that changes, not a step.
+                if name == "TodoWrite" {
+                    if let Some(turn) = self.turn() {
+                        let tasks = super::ai_project::todo_tasks(&input);
+                        self.send(AiEvent::Claude(
+                            self.generation,
+                            ClaudeNews::Tasks(turn, tasks),
+                        ));
+                    }
+                    return;
+                }
                 if let Some(turn) = self.turn() {
                     let (kind, running, _) = describe(&name, &input, &self.folder);
-                    self.send(AiEvent::Running(turn, kind, running));
+                    let tool = tool_line(&name, &input, &self.folder);
+                    self.send(AiEvent::Running(turn, kind, running, Some(tool)));
                 }
                 // Copied now, before the tool runs, for Undo these changes.
                 if let Some(path) = claude_code::changed_file(&name, &input) {
@@ -308,6 +503,16 @@ impl Reader {
                 let Some((name, input)) = self.tools.remove(&id) else {
                     return;
                 };
+                // Made before the copy goes to the answer's undo list: an
+                // edit's lines come from it.
+                let step = finished_step(
+                    &name,
+                    &input,
+                    &self.folder,
+                    &output,
+                    is_error,
+                    before.as_ref().map(|(_, before)| before),
+                );
                 if let Some((path, before)) = before
                     && !is_error
                 {
@@ -317,7 +522,6 @@ impl Reader {
                     ));
                 }
                 if let Some(turn) = self.turn() {
-                    let step = finished_step(&name, &input, &self.folder, &output, is_error);
                     self.send(AiEvent::Step(turn, step));
                 }
             }
@@ -730,6 +934,13 @@ impl App {
                     entry.cost = Some(cost);
                 }
             }
+            ClaudeNews::Tasks(turn, tasks) => {
+                if self.ai_current(turn)
+                    && let Some(entry) = self.ai.entries.last_mut()
+                {
+                    entry.tasks = tasks;
+                }
+            }
             ClaudeNews::Usage(session, week) => self.ai.claude_usage = Some((session, week)),
             ClaudeNews::Exited(errors) => {
                 self.ai.claude = None;
@@ -762,7 +973,7 @@ mod tests {
     fn steps_name_paths_inside_the_folder_relative_to_it() {
         let folder = Path::new(r"C:\work");
         let read = json!({"file_path": r"C:\work\src\main.rs", "offset": 40});
-        let step = finished_step("Read", &read, folder, "1\tfn main() {}", false);
+        let step = finished_step("Read", &read, folder, "1\tfn main() {}", false, None);
         assert_eq!(step.summary, "Read src/main.rs");
         assert_eq!(step.kind, StepKind::Read);
         assert_eq!(
@@ -771,11 +982,11 @@ mod tests {
         );
         // The open folder in canonicalize()'s form, in other letter case.
         let verbatim = Path::new(r"\\?\C:\Work");
-        let step = finished_step("Read", &read, verbatim, "", false);
+        let step = finished_step("Read", &read, verbatim, "", false, None);
         assert_eq!(step.summary, "Read src/main.rs");
         let outside = json!({"file_path": r"D:\other\notes.md"});
         assert_eq!(
-            finished_step("Read", &outside, folder, "", false).summary,
+            finished_step("Read", &outside, folder, "", false, None).summary,
             r"Read D:\other\notes.md"
         );
     }
@@ -784,7 +995,7 @@ mod tests {
     fn searches_count_what_they_found_and_failures_say_why() {
         let folder = Path::new(r"C:\work");
         let grep = json!({"pattern": "fn sum"});
-        let step = finished_step("Grep", &grep, folder, "src/a.rs\nsrc/b.rs\n", false);
+        let step = finished_step("Grep", &grep, folder, "src/a.rs\nsrc/b.rs\n", false, None);
         assert_eq!(
             step.summary,
             "Searched for \u{201c}fn sum\u{201d} \u{00b7} 2 found"
@@ -792,21 +1003,120 @@ mod tests {
         let bash = json!({"command": "cargo test\necho done"});
         let (_, running, _) = describe("Bash", &bash, folder);
         assert_eq!(running, "Running cargo test");
-        let failed = finished_step("Bash", &bash, folder, "error: no Cargo.toml\nmore", true);
+        let failed = finished_step(
+            "Bash",
+            &bash,
+            folder,
+            "error: no Cargo.toml\nmore",
+            true,
+            None,
+        );
         assert!(failed.error);
         assert_eq!(failed.summary, "Ran cargo test: error: no Cargo.toml");
         assert_eq!(failed.opened, None);
         // An edit LightLine made itself (Save and Allow) is done, not failed.
         let edit = json!({"file_path": "C:\\p\\src\\a.rs", "old_string": "a", "new_string": "b"});
         let output = super::super::claude_code_ask::MADE_HERE;
-        assert!(!finished_step("Edit", &edit, folder, output, true).error);
+        assert!(!finished_step("Edit", &edit, folder, output, true, None).error);
         let output = super::super::claude_code_ask::READ_AGAIN;
-        let step = finished_step("Edit", &edit, folder, output, true);
+        let step = finished_step("Edit", &edit, folder, output, true, None);
         assert!(!step.error);
         assert_eq!(
             step.summary,
             "Saved your edits to C:\\p\\src\\a.rs first: Claude Code reads it again"
         );
+    }
+
+    #[test]
+    fn tool_lines_name_the_tool_what_it_got_and_what_came_of_it() {
+        let folder = Path::new(r"C:\work");
+        let tool = |name: &str, input: Value, output: &str, error: bool| {
+            finished_step(name, &input, folder, output, error, None)
+                .tool
+                .unwrap()
+        };
+        let read = tool(
+            "Read",
+            json!({"file_path": r"C:\work\calc.js"}),
+            "     1\u{2192}function add(a, b) {\n     2\u{2192}  return a - b;\n\n<system-reminder>x</system-reminder>",
+            false,
+        );
+        assert_eq!(
+            (read.name.as_str(), read.arg.as_str(), read.result.as_str()),
+            ("Read", "calc.js", "2 lines")
+        );
+        let grep = tool(
+            "Grep",
+            json!({"pattern": "fn report", "path": r"C:\work\src"}),
+            "src/report.rs\n",
+            false,
+        );
+        assert_eq!(
+            (grep.name.as_str(), grep.arg.as_str(), grep.result.as_str()),
+            ("Search", "\u{201c}fn report\u{201d} in src", "1 found")
+        );
+        let run = tool("Bash", json!({"command": "node calc.js"}), "5\n", false);
+        assert_eq!(
+            (run.name.as_str(), run.arg.as_str()),
+            ("Run", "node calc.js")
+        );
+        assert_eq!(
+            (run.result.as_str(), run.output.clone()),
+            ("", vec!["5".to_string()])
+        );
+        let quiet = tool("Bash", json!({"command": "true"}), "", false);
+        assert_eq!(quiet.result, "no output");
+        let failed = tool(
+            "Bash",
+            json!({"command": "cargo t"}),
+            "\nerror: no Cargo.toml",
+            true,
+        );
+        assert_eq!(failed.result, "error: no Cargo.toml");
+        assert!(failed.output.is_empty());
+        let other = tool("WebSearch", json!({"query": "rust 1.98"}), "…", false);
+        assert_eq!(
+            (other.name.as_str(), other.arg.as_str()),
+            ("Web search", "rust 1.98")
+        );
+    }
+
+    #[test]
+    fn an_edit_line_shows_its_change_from_the_copy_taken_before() {
+        use super::super::claude_code_ask::{Before, CodeMark, MADE_HERE};
+        let dir = std::env::temp_dir().join(format!("lightline-tool-diff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("calc.js");
+        std::fs::write(&path, "function add(a, b) {\n  return a + b;\n}\n").unwrap();
+        let before = Before::Bytes(b"function add(a, b) {\n  return a - b;\n}\n".to_vec());
+        let input = json!({"file_path": path.to_string_lossy(), "old_string": "a - b", "new_string": "a + b"});
+        let step = finished_step("Edit", &input, &dir, "Updated", false, Some(&before));
+        let tool = step.tool.unwrap();
+        assert_eq!((tool.name.as_str(), tool.arg.as_str()), ("Edit", "calc.js"));
+        assert_eq!(tool.result, "+1 \u{2212}1");
+        assert_eq!(tool.path.as_deref(), Some(path.as_path()));
+        let lines: Vec<_> = tool
+            .diff
+            .iter()
+            .map(|line| (line.mark, line.number, line.text.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (CodeMark::Removed, Some(2), "  return a - b;"),
+                (CodeMark::Added, Some(2), "  return a + b;"),
+            ]
+        );
+        // LightLine made it in the open tab (the file is as before): the
+        // lines come from the edit itself, without numbers.
+        let same = Before::Bytes(std::fs::read(&path).unwrap());
+        let step = finished_step("Edit", &input, &dir, MADE_HERE, true, Some(&same));
+        let tool = step.tool.unwrap();
+        assert!(!step.error);
+        assert_eq!(tool.result, "+1 \u{2212}1");
+        assert_eq!(tool.diff[0].text, "a - b");
+        assert_eq!(tool.diff[0].number, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

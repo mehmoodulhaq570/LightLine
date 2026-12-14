@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Changed
+
+- **Claude Code shows each step and its result.** With Claude Code as the AI provider, each tool it uses is a line with a dot (green done, amber running, red failed), the tool in bold (Read, Search, Edit, Run…) and what it was given, and under it what came of it: "12 lines", "3 found", "+1 −1" or why it failed. An edit shows its first changed lines with their line numbers; click them, or **Open diff**, to see everything the answer changed in that file beside the file now. A command shows its last lines of output. While a step runs it says "running…". As before, a finished answer folds its steps into one line that opens them again.
+- **Claude Code's task list.** When Claude Code plans a longer job, its task list shows at the top of the answer and updates as it works: done tasks ticked and struck through, the current one in bold, the rest still to do. Kept chats keep the list and the step details.
+
 ## [v0.17.0] - 2026-12-13
 
 Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-v0.17.0-windows-x86_64.zip`, `lightline-v0.17.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.

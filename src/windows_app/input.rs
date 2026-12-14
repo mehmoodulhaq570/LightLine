@@ -499,8 +499,13 @@ impl App {
                 }
                 x if x == VK_ESCAPE as u32 => {
                     // A Git diff hands the keyboard back to its panel; a
-                    // Local History one back to the file.
-                    self.panel_focus = self.history_compare.is_none();
+                    // Local History one back to the file; an AI answer's
+                    // back to the chat.
+                    let chat = self.claude_answer_diff.is_some();
+                    self.panel_focus = self.history_compare.is_none() && !chat;
+                    if chat {
+                        self.ai.focused = true;
+                    }
                     self.close_diff();
                 }
                 x if x == VK_F7 as u32 && shift => {
@@ -2030,7 +2035,11 @@ impl App {
         if self.showing_diff() && y >= self.editor_top() {
             // The two panes mirror a file that is also open in the editor, so a
             // click jumps to the line under the pointer instead of doing nothing.
-            if self.history_compare.is_none() && self.ai_review.is_none() && !self.claude_review {
+            if self.history_compare.is_none()
+                && self.ai_review.is_none()
+                && !self.claude_review
+                && self.claude_answer_diff.is_none()
+            {
                 self.open_diff_line(hwnd, y);
             } else if !self.compare_header_click(hwnd, x, y) && self.history_compare.is_some() {
                 self.history_diff_click(hwnd, y);

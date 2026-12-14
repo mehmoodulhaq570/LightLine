@@ -59,8 +59,14 @@ pub(super) enum AiEvent {
     Models(Result<Vec<String>, String>),
     Text(u64, String),
     Done(u64, Result<(), String>),
-    /// A tool call starting: what it's doing (ai_project.rs).
-    Running(u64, super::ai_project::StepKind, String),
+    /// A tool call starting: what it's doing (ai_project.rs), and for
+    /// Claude Code its tool line.
+    Running(
+        u64,
+        super::ai_project::StepKind,
+        String,
+        Option<super::ai_project::ToolLine>,
+    ),
     /// A tool call the model made, done (ai_project.rs).
     Step(u64, super::ai_project::AiStep),
     /// The model wants to look through the project: the worker waits for
@@ -195,8 +201,15 @@ pub(super) struct ChatEntry {
     /// The permission card shows in this answer (after its text so far:
     /// nothing more arrives while it waits).
     pub(super) asking: bool,
-    /// The tool call running now, e.g. "Reading src/main.rs".
-    pub(super) running: Option<(super::ai_project::StepKind, String)>,
+    /// The tool call running now, e.g. "Reading src/main.rs", and for
+    /// Claude Code its tool line.
+    pub(super) running: Option<(
+        super::ai_project::StepKind,
+        String,
+        Option<super::ai_project::ToolLine>,
+    )>,
+    /// Claude Code's task list, as its last TodoWrite left it.
+    pub(super) tasks: Vec<(super::ai_project::TaskState, String)>,
     /// The model that answered.
     pub(super) model: String,
     /// Groups of steps (by their first step) opened again after the answer
@@ -228,7 +241,8 @@ pub(super) struct ChatEntry {
 impl ChatEntry {
     /// The entry as a kept chat stores it (ai_history.rs).
     pub(super) fn to_stored(&self) -> lightline::chat_store::StoredEntry {
-        use lightline::chat_store::{StoredChip, StoredEntry, StoredStep};
+        use super::claude_code_ask::CodeMark;
+        use lightline::chat_store::{StoredChip, StoredEntry, StoredStep, StoredTool};
         StoredEntry {
             role: if self.role == Role::User {
                 "user"
@@ -257,19 +271,46 @@ impl ChatEntry {
                     error: step.error,
                     at: step.at,
                     opened: step.opened.clone(),
+                    tool: step.tool.as_ref().map(|tool| StoredTool {
+                        name: tool.name.clone(),
+                        arg: tool.arg.clone(),
+                        result: tool.result.clone(),
+                        path: tool.path.clone(),
+                        added: tool.added,
+                        removed: tool.removed,
+                        diff: tool
+                            .diff
+                            .iter()
+                            .map(|line| {
+                                let mark = match line.mark {
+                                    CodeMark::Removed => "-",
+                                    CodeMark::Added => "+",
+                                    _ => "\u{2026}",
+                                };
+                                (mark.to_string(), line.number, line.text.clone())
+                            })
+                            .collect(),
+                        output: tool.output.clone(),
+                    }),
                 })
                 .collect(),
             model: self.model.clone(),
             error: self.error.clone(),
             took_ms: self.took.map(|took| took.as_millis() as u64),
             cost_usd: self.cost,
+            tasks: self
+                .tasks
+                .iter()
+                .map(|(state, text)| (state.key().to_string(), text.clone()))
+                .collect(),
         }
     }
 
     /// A kept chat's entry, as the panel shows it. Its text is shown as it
     /// was; proposed changes aren't kept.
     pub(super) fn from_stored(stored: &lightline::chat_store::StoredEntry) -> Self {
-        use super::ai_project::{AiStep, StepKind};
+        use super::ai_project::{AiStep, DiffLine, StepKind, TaskState, ToolLine};
+        use super::claude_code_ask::CodeMark;
         let role = if stored.role == "user" {
             Role::User
         } else {
@@ -301,7 +342,34 @@ impl ChatEntry {
                     .rev()
                     .find(|at| entry.text.is_char_boundary(*at))
                     .unwrap_or(0),
+                tool: step.tool.as_ref().map(|tool| ToolLine {
+                    name: tool.name.clone(),
+                    arg: tool.arg.clone(),
+                    result: tool.result.clone(),
+                    path: tool.path.clone(),
+                    added: tool.added,
+                    removed: tool.removed,
+                    diff: tool
+                        .diff
+                        .iter()
+                        .map(|(mark, number, text)| DiffLine {
+                            mark: match mark.as_str() {
+                                "-" => CodeMark::Removed,
+                                "+" => CodeMark::Added,
+                                _ => CodeMark::More,
+                            },
+                            number: *number,
+                            text: text.clone(),
+                        })
+                        .collect(),
+                    output: tool.output.clone(),
+                }),
             })
+            .collect();
+        entry.tasks = stored
+            .tasks
+            .iter()
+            .map(|(state, text)| (TaskState::from_key(state), text.clone()))
             .collect();
         entry.model = stored.model.clone();
         entry.error = stored.error.clone();
@@ -321,6 +389,7 @@ impl ChatEntry {
             steps: Vec::new(),
             asking: false,
             running: None,
+            tasks: Vec::new(),
             model: String::new(),
             open_groups: Vec::new(),
             started: None,
@@ -416,6 +485,9 @@ pub(super) struct AiHits {
     /// A finished answer's folded steps: the line, its entry and the
     /// group's first step.
     pub(super) step_groups: Vec<(RECT, usize, usize)>,
+    /// Claude Code's edits: the changed lines, the answer and the file,
+    /// for the diff view.
+    pub(super) step_diffs: Vec<(RECT, usize, PathBuf)>,
     /// The changes card: a file's row (entry, file) and its buttons.
     pub(super) proposal_rows: Vec<(RECT, usize, usize)>,
     pub(super) proposal_buttons: Vec<(RECT, usize, ProposalButton)>,
@@ -935,11 +1007,11 @@ impl App {
                         entry.revision += 1;
                     }
                 }
-                AiEvent::Running(id, kind, label) => {
+                AiEvent::Running(id, kind, label, tool) => {
                     if self.ai_current(id)
                         && let Some(entry) = self.ai.entries.last_mut()
                     {
-                        entry.running = Some((kind, label));
+                        entry.running = Some((kind, label, tool));
                     }
                 }
                 AiEvent::Step(id, mut step) => {
@@ -1627,7 +1699,7 @@ impl App {
                         let step = if allowed == Some(true) {
                             let input = call.input.clone().unwrap_or_default();
                             let label = lightline::ai_tools::running_label(&call.name, &input);
-                            let _ = tx.send(AiEvent::Running(id, kind, label));
+                            let _ = tx.send(AiEvent::Running(id, kind, label, None));
                             wake();
                             let outcome = access.project.run(&call.name, &input, &cancel);
                             if let Some(proposal) = outcome.proposal.clone() {
@@ -1639,6 +1711,7 @@ impl App {
                                 kind,
                                 opened: outcome.opened,
                                 at: 0,
+                                tool: None,
                             };
                             (
                                 step,
@@ -1655,6 +1728,7 @@ impl App {
                                     kind,
                                     opened: None,
                                     at: 0,
+                                    tool: None,
                                 },
                                 ai::ToolReply {
                                     content: "The user didn't allow looking through the project \
@@ -1902,6 +1976,10 @@ impl App {
             self.ai_card_button(hwnd, *button);
         } else if let Some((_, path, line)) = hits.steps.iter().find(|(rect, ..)| inside(rect)) {
             self.ai_open_step(hwnd, path.clone(), *line);
+        } else if let Some((_, entry, path)) =
+            hits.step_diffs.iter().find(|(rect, ..)| inside(rect))
+        {
+            self.claude_show_answer_diff(hwnd, *entry, path.clone());
         } else if let Some((_, entry, first)) =
             hits.step_groups.iter().find(|(rect, ..)| inside(rect))
         {

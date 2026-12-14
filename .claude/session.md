@@ -1,6 +1,6 @@
 # LightLine session notes
 
-Updated 2026-12-13 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2026-12-14 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
 
 ## Where things stand
 
@@ -14,11 +14,12 @@ Updated 2026-12-13 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Next (start here)
 
+0. 2026-12-14: Claude Code M2 (tool lines, inline diffs, task list; `design/claude-code-next-design.html` part 2) on `feat/claude-code-tool-lines`: `ToolLine`/`tool_diff`/`todo_tasks` in ai_project.rs, `tool_line`/`finished_step` in claude_code_chat.rs, `ai_tool_line`/`ai_tasks` in render/ai_assistant.rs, Open diff = `claude_show_answer_diff` (mode `claude_answer_diff`). Live driver: `drive.py` + `send.py` + fake `claude` (`fake_claude.py`, `bin/claude.cmd`, `FAKE_RUN_DELAY`) in `%TEMP%\claude\m2live`; it launches with SW_SHOWNOACTIVATE (the old live.py didn't, and once took the maintainer's keystrokes).
+   Stashed, unverified: incremental highlight for a streamed AI code block (`git stash list`: "perf: incremental highlight…"): `SnippetHighlighter` in syntax.rs, shared through `SnippetFonts`. Left: full tests, release timing, CHANGELOG.
 0. Done 2026-12-13 (#151): branch row and Commit button back to v0.16.0 (the #150 card and `GitButton::Sync` are gone); branch pills (`paint_git_ref_pill`, `ref_name_parts`); new commit card (`GitCard` in git_history.rs, `paint_git_card`; `semibold_font` and `DebugGlyph::Cloud` added). Design: `design/scm-refs-card-design.html`.
 
-1. **Loose ends from v0.15.0**: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code; `debug::tests::debugpy_session_*` fail on clean `main` (panic at `debug.rs:1077`).
+1. **Loose ends from v0.15.0**: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code. (2026-12-14: `debug::tests::debugpy_session_*` pass 6 of 6 runs on `main`, alone and in the full suite; the earlier panic at `debug.rs:1077` was the 30 s event timeout, most likely when the PC was busy.)
 2. **Not approved yet**:
-   - Claude Code M2: AI panel restyle (step lines, inline diffs, task list).
    - Other Claude Code ideas (2026-12-03 list): end the idle `claude` program after ~10 min and `--resume`; Fix with Claude Code from Problems; usage line from `rate_limit_event`; Continue in terminal (`claude --resume <id>`); "Uses CLAUDE.md" tag / offer `/init`; thinking progress from `thinking_tokens`. Mockup of today vs next: `design/claude-code-next-design.html`.
    - Pictures: thumbnails on the chips (left out on purpose: a GDI draw and decode on every composer paint); keeping pictures in saved chats (they store only the chip).
 

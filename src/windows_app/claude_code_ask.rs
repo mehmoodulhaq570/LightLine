@@ -566,6 +566,60 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
+    /// An edit's lines clicked in answer `entry`: what the answer changed
+    /// in `path`, from the copy kept for Undo these changes to the file now
+    /// (its tab's text when that has unsaved edits).
+    pub(super) fn claude_show_answer_diff(&mut self, hwnd: HWND, entry: usize, path: PathBuf) {
+        let before = self.ai.entries.get(entry).and_then(|entry| {
+            entry
+                .claude_changes
+                .iter()
+                .find(|change| Self::same_path(&change.path, &path))
+                .map(|change| change.before.clone())
+        });
+        let before = match before {
+            Some(Before::Bytes(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+            Some(Before::Missing) => String::new(),
+            Some(Before::TooLarge) => {
+                self.status = "This file is too big to have kept a copy, so its change can't be \
+                               shown"
+                    .into();
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+                return;
+            }
+            None => {
+                self.status = "No copy of this file from before the answer was kept".into();
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+                return;
+            }
+        };
+        let after = match self.unsaved_tab(&path) {
+            Some(tab) => self.tabs[tab].document.text(),
+            None => std::fs::read(&path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default(),
+        };
+        let rows = workflow::text_diff_rows(&before, &after);
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.close_diff();
+        self.backbuffer = None;
+        self.status = if rows.is_empty() {
+            "The file is the same as before this answer  \u{00b7}  Esc closes".into()
+        } else {
+            "What this answer changed in the file  \u{00b7}  Esc closes".into()
+        };
+        self.diff_rows = rows;
+        self.diff_first = 0;
+        self.claude_answer_diff = Some(name);
+        self.panel_focus = false;
+        self.terminal_focus = false;
+        self.ai.focused = false;
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
     /// The diff view's header while Claude Code's edit is shown.
     pub(super) fn claude_review_header(
         &self,
