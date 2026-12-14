@@ -1,0 +1,22 @@
+name: Security audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rustsec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # RustSec's maintained installer uses a prebuilt release where available.
+      - uses: rustsec/actions/cargo-audit-install@1d0b89e904527e962e0423d2add11ea2208817bc
+        with:
+          version: '0.24.0'
+      - name: Audit locked dependencies
+        run: cargo audit --file Cargo.lock
