@@ -59,6 +59,7 @@ mod snippet_packs;
 mod sticky;
 mod tab_drag;
 mod todo_highlight;
+mod updates;
 use debug_console::DebugConsole;
 use hot::{Hot, hover_fill};
 use inlay::{INLAY_TIMER, InlayHintAt, InlayRequest};

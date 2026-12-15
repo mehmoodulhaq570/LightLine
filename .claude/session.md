@@ -28,6 +28,12 @@ Updated 2026-12-14 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 - Inno Setup 6.7.3 (`installer/lightline.iss`, PNG pictures from `installer/make_images.py`); release.yml builds `lightline-setup.exe` / `-arm64.exe` after packaging (pinned download + SHA-256), SignPath steps gated. Per-user, tasks: desktop icon (off), Open with LightLine (files, folders, folder background), PATH. Folder argument now opens as workspace (window.rs). Tested: silent install/uninstall checks (`%LOCALAPPDATA%\Temp\llbench\installer_test.ps1`), wizard pages on hidden desktop (`wizard.py`), the workflow step run locally. Not tested: a real release run; ARM64 setup only compiled. Inno Setup is installed on this PC via winget (user scope).
 
+## Updates and winget (planned 2026-12-15; no release until the maintainer says)
+
+- Plan 1, Check for Updates (branch `feat/check-updates`): `src/updates.rs` (GitHub latest-release API, only when chosen; `LIGHTLINE_UPDATE_URL` in debug builds), `windows_app/updates.rs` (palette id 79, Help menu, dialog per install kind: installer / portable / Scoop). No auto-download until signed releases (#13). Live-checked hidden with `live_update.py` (fake server: newer, same, offline).
+- Plan 2, winget: ID decided **`LightLine.LightLine`** (publisher shown as Mehmood-Ul-Haq). Part A now: manifest template in `installer/winget/` + komac step in release.yml gated by `WINGET_ENABLED` (needs a winget-pkgs fork + `WINGET_TOKEN` secret from the maintainer). Part B after the next release: validate, test-install, first manual PR to microsoft/winget-pkgs (show the PR text first).
+- Issues opened 2026-12-15: #172 SECURITY.md, #173 accessibility (UIA). Private vulnerability reporting still off; asked whether to turn it on.
+
 ## Competitor: RSCode (github.com/rokartur/rscode)
 
 - 2026-12-15: VS Code 1.150 port on GPUI + Bun extension host, ~9.4k stars in 3 weeks. Benchmarked on this PC with their method (`%LOCALAPPDATA%\Temp\llbench\bench.py`, hidden desktop, VS Code 1.150.0 checkout, 22,370 files, median of 5): LightLine 0.17.0 vs RSCode 1.150.0.1: window 0.05 vs 0.39 s; ready 0.30 vs 3.95 s; CPU until ready 1.08 vs 4.28 s; peak private 99 vs 491 MiB; at 90 s private 6 vs 337 MiB, working set 32 vs 264 MiB; idle 0.10 vs 0.78 % of a core; quit 0.05 vs 0.09 s.

@@ -400,6 +400,13 @@ const HELP: &[Entry] = &[
         N,
     ),
     Separator,
+    Item(
+        "Check for Updates...",
+        'C',
+        "",
+        Action::Command(super::updates::CHECK_FOR_UPDATES),
+        N,
+    ),
     Item("About LightLine", 'A', "", Action::About, N),
 ];
 

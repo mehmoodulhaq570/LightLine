@@ -139,6 +139,8 @@ pub(super) enum WorkerMessage {
     ToolsListed,
     // A checker's program was downloaded, by server name (language_tools.rs).
     ToolDownloaded(String, Result<PathBuf, String>),
+    // Help → Check for Updates: GitHub's latest release (updates.rs).
+    UpdateChecked(Result<lightline::updates::Release, String>),
     // A language's server was downloaded (server_setup.rs).
     ServerDownloaded {
         server: String,
@@ -1424,6 +1426,8 @@ pub(super) struct App {
     // after Check for Updates (which also says "up to date"), Some(false)
     // after the panel opens (only when there are some).
     pub(super) extension_lists_pending: u8,
+    // Help → Check for Updates is waiting for GitHub (updates.rs).
+    pub(super) update_check_pending: bool,
     pub(super) extension_updates_report: Option<bool>,
     pub(super) extension_scan_pending: bool,
     // Whether the installed extensions have been scanned since startup (the
@@ -2084,6 +2088,7 @@ impl App {
             zed_registry_loaded: false,
             extension_update_batch: None,
             extension_lists_pending: 0,
+            update_check_pending: false,
             extension_updates_report: None,
             extension_scan_pending: false,
             zed_registry_loading: false,

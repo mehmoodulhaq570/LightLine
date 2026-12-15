@@ -103,6 +103,7 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("Markdown: Open Preview to the Side", 37),
     ("View: Toggle Word Wrap (Alt+Z)", 38),
     ("File: Toggle Auto Save", super::auto_save::TOGGLE_AUTO_SAVE),
+    ("Help: Check for Updates", super::updates::CHECK_FOR_UPDATES),
     (
         "Selection: Column Selection Mode",
         super::column_select::TOGGLE_COLUMN_MODE,
@@ -341,6 +342,7 @@ impl App {
         match id {
             0 => self.open_project_search(hwnd),
             super::todo_highlight::FIND_TODOS => self.find_todos(hwnd),
+            super::updates::CHECK_FOR_UPDATES => self.check_for_updates(hwnd),
             63 => {
                 self.open_project_search(hwnd);
                 self.replace_focus = !self.project_query.is_empty();
@@ -1118,6 +1120,7 @@ impl App {
                     self.report_extension_updates();
                     unsafe { InvalidateRect(hwnd, null(), 0) };
                 }
+                WorkerMessage::UpdateChecked(result) => self.update_checked(hwnd, result),
                 WorkerMessage::ExtensionList(result) => {
                     self.extension_lists_pending = self.extension_lists_pending.saturating_sub(1);
                     self.apply_extension_list(hwnd, result);

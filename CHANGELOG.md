@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 
 - **Windows installer.** Releases now include `lightline-setup.exe` (and `lightline-setup-arm64.exe`) next to the portable exe. It installs LightLine for your account without admin rights, adds it to the Start menu and Settings → Apps, and can add a desktop icon, **Open with LightLine** to Explorer's right-click menu for files and folders, and `lightline` to your PATH. Uninstalling removes all of that but keeps your settings, history and chats. The portable exe, the ZIPs and Scoop are unchanged.
+- **Check for Updates.** **Help → Check for Updates...** (also in the Command Palette) asks GitHub whether a newer LightLine is out. If one is, it says how to update your copy: run the new installer, replace the portable exe, or `scoop update lightline`, and **Open Release Page** shows the downloads and what's new. LightLine only asks when you choose the command; it never checks on its own and downloads nothing.
 
 #### Changed
 

@@ -506,6 +506,18 @@ To uninstall, use **Settings → Apps → LightLine → Uninstall**. This remove
 
 Silent install, for scripts: `lightline-setup.exe /VERYSILENT /TASKS=contextmenu,addtopath`.
 
+### Checking for updates
+
+**Help → Check for Updates...** (or **Help: Check for Updates** in the Command Palette) asks GitHub for the latest release and tells you whether it's newer than yours. LightLine never checks on its own; this is the only time it asks.
+
+If a newer version is out, the message says how to update the copy you have:
+
+- installed with the installer: download the new `lightline-setup.exe` and run it. It updates in place and keeps your settings;
+- the portable exe: download the new `lightline.exe` and replace the old one (the message shows where it is);
+- installed with Scoop: run `scoop update lightline`.
+
+**Open Release Page** opens the release's page, with its downloads and what's new. LightLine doesn't download or replace anything itself.
+
 ## Verifying a download
 
 Each release includes `SHA256SUMS.txt`. In PowerShell, in the folder you downloaded to, run:
