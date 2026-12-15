@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "lightline"
-version = "0.18.0-rc.1"
+version = "0.18.0"
 dependencies = [
  "find-msvc-tools",
  "libloading",
