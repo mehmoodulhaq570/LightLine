@@ -11,7 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.18.0] - 2026-12-15
 
-Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-setup.exe`, `lightline-setup-arm64.exe`, `lightline-v0.18.0-windows-x86_64.zip`, `lightline-v0.18.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+### Highlights
+
+- **Windows installer**: install for your account without admin rights, with Start menu, Open with LightLine and PATH.
+- **Help → Check for Updates**: one click tells you if a newer LightLine is out and how to update.
+- **Claude Code shows its work**: each step with its result, inline diffs and a live task list.
+- **Security updates** for the JSON and HTTPS libraries LightLine uses.
 
 #### Added
 
@@ -28,6 +33,8 @@ Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-setup.exe`,
 
 - **Opening a folder from the command line.** `lightline <folder>` showed an error, because the folder was opened as a file. It now opens the folder as the workspace, which is also what the installer's **Open with LightLine** does for folders.
 - **Security updates for bundled libraries.** LightLine now uses fixed versions of serde_json (JSON from language servers, AI services and GitHub could overflow the stack), rustls, rustls-webpki and webpki-roots (HTTPS connections, which could trust distrusted certificates), and pulldown-cmark. A RustSec check of the dependencies now finds no known vulnerabilities; it found 11 before.
+
+**Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.17.0] - 2026-12-13
 

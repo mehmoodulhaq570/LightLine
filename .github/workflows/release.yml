@@ -326,18 +326,24 @@ jobs:
           VERSION: ${{ needs.release-request.outputs.version }}
         run: |
           # --target: the tag goes on the commit that was built and tested,
-          # even if main has moved on since. --generate-notes appends the
-          # "Full Changelog" compare link below the notes file.
+          # even if main has moved on since. No --generate-notes: its
+          # "What's Changed" list @mentions each PR's author, which fills the
+          # release's Contributors row; only the compare link is added here.
           # A version with a suffix (0.18.0-rc.1) is a pre-release: never
           # "Latest", so Check for Updates doesn't offer it.
+          previous=$(gh release list --repo "${{ github.repository }}" \
+            --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -n "$previous" ]]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...v%s\n' \
+              "${{ github.repository }}" "$previous" "$VERSION" >> release-notes.md
+          fi
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "v$VERSION" dist/* "${prerelease[@]}" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "LightLine v$VERSION" \
-            --notes-file release-notes.md \
-            --generate-notes
+            --notes-file release-notes.md
 
       # This repository is also a Scoop bucket (bucket/lightline.json), so
       # `scoop install lightline` gets the new version. Pre-releases such as
