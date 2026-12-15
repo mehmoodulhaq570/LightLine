@@ -11,6 +11,7 @@ Everything the [README](../README.md) leaves out: every shortcut, every setting,
 - [Languages, formatting and debugging](#languages-formatting-and-debugging)
 - [AI Assistant](#ai-assistant)
 - [Extensions and themes](#extensions-and-themes)
+- [Installing and uninstalling](#installing-and-uninstalling)
 - [Verifying a download](#verifying-a-download)
 
 ---
@@ -488,6 +489,23 @@ Other kinds of extensions, such as debuggers or slash commands for AI, say they 
 
 ---
 
+## Installing and uninstalling
+
+Each release has a portable exe (`lightline.exe`, `lightline-arm64.exe`) and an installer (`lightline-setup.exe`, `lightline-setup-arm64.exe`). Both run the same program and use the same settings, history and chats in `%APPDATA%\LightLine`, so you can switch between them.
+
+The installer:
+
+- installs to `%LOCALAPPDATA%\Programs\LightLine` for your account, without admin rights. Its first page also offers to install for all users, in Program Files, which needs admin rights;
+- adds LightLine to the Start menu and to **Settings → Apps**;
+- offers three options: a desktop icon (off by default), **Open with LightLine** in Explorer's right-click menu for files, folders and folder backgrounds, and adding LightLine to PATH so `lightline` and `lightline <file or folder>` work in a terminal (open a new terminal after installing). On Windows 11 the right-click entry is under **Show more options**;
+- updates an existing install when you run a newer installer. If LightLine is running, it asks you to close it first.
+
+A folder given to LightLine (from the right-click menu or `lightline <folder>`) opens as the workspace; a file opens in a tab.
+
+To uninstall, use **Settings → Apps → LightLine → Uninstall**. This removes the program, its shortcuts, the right-click entries and the PATH entry. It keeps your settings, history and chats in `%APPDATA%\LightLine`; delete that folder yourself if you want them gone.
+
+Silent install, for scripts: `lightline-setup.exe /VERYSILENT /TASKS=contextmenu,addtopath`.
+
 ## Verifying a download
 
 Each release includes `SHA256SUMS.txt`. In PowerShell, in the folder you downloaded to, run:
@@ -496,6 +514,6 @@ Each release includes `SHA256SUMS.txt`. In PowerShell, in the folder you downloa
 Get-FileHash .\lightline.exe -Algorithm SHA256
 ```
 
-The result must match the `lightline.exe` line in `SHA256SUMS.txt` exactly. For the ARM64 build or a ZIP, run it with that file's name instead. If they differ, delete the download.
+The result must match the `lightline.exe` line in `SHA256SUMS.txt` exactly. For the ARM64 build, the installer or a ZIP, run it with that file's name instead. If they differ, delete the download.
 
 LightLine isn't code-signed yet, so the first time you run it, Windows SmartScreen may say **"Windows protected your PC"**. If the checksum matches, click **More info**, check that the app is `lightline.exe`, and click **Run anyway**. Don't turn SmartScreen off, and don't continue if Windows reports malware rather than an unrecognized app.

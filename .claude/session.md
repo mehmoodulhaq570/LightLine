@@ -14,7 +14,7 @@ Updated 2026-12-14 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Next (start here)
 
-0. **Start here: finish the incremental highlight for streamed AI code blocks** (backlog item: ~120 ms pauses while a long code block streams in). On branch `perf/ai-code-highlight`, changes **uncommitted** in the working tree (the stash was popped and dropped): `SnippetHighlighter` in syntax.rs (keeps the last `Parsed`, `Parsed::become_text` applies the new text as one edit + `reparse`), shared by the chat's snippets through `SnippetFonts.1` (markdown_view.rs, `Layouter::highlighter`; the preview still uses `highlight_snippet`). Done: `cargo fmt --check` and Clippy clean; the 2 new tests pass (`a_streamed_snippet_gets_the_same_colors_as_a_fresh_parse`, `a_snippet_highlighter_follows_shrinking_and_other_code`). 2026-12-15: full `cargo test` passes; release timing (56 KB block, per 100-byte piece) fresh 143–152 ms vs incremental 16–19 ms (3 runs); CHANGELOG bullet added. Left: commit, PR, CI, squash-merge, re-check on `main`. A live check could stream a long code answer from the fake Ollama server.
+0. **Done 2026-12-15 (#170, `54dc926`): incremental highlight for streamed AI code blocks.** Re-checked on `main`: snippet tests pass; timing 73 ms fresh vs 7 ms incremental (PC idle). Old notes: (backlog item: ~120 ms pauses while a long code block streams in). On branch `perf/ai-code-highlight`, changes **uncommitted** in the working tree (the stash was popped and dropped): `SnippetHighlighter` in syntax.rs (keeps the last `Parsed`, `Parsed::become_text` applies the new text as one edit + `reparse`), shared by the chat's snippets through `SnippetFonts.1` (markdown_view.rs, `Layouter::highlighter`; the preview still uses `highlight_snippet`). Done: `cargo fmt --check` and Clippy clean; the 2 new tests pass (`a_streamed_snippet_gets_the_same_colors_as_a_fresh_parse`, `a_snippet_highlighter_follows_shrinking_and_other_code`). 2026-12-15: full `cargo test` passes; release timing (56 KB block, per 100-byte piece) fresh 143–152 ms vs incremental 16–19 ms (3 runs); CHANGELOG bullet added. Left: commit, PR, CI, squash-merge, re-check on `main`. A live check could stream a long code answer from the fake Ollama server.
 0. Done 2026-12-14 (#168, `efec58a`): Claude Code M2 (tool lines, inline diffs, task list; `design/claude-code-next-design.html` part 2). Tested with a fake `claude` only; not yet against the real program (it assumes the task list comes as `TodoWrite`). `ToolLine`/`tool_diff`/`todo_tasks` in ai_project.rs, `tool_line`/`finished_step` in claude_code_chat.rs, `ai_tool_line`/`ai_tasks` in render/ai_assistant.rs, Open diff = `claude_show_answer_diff` (mode `claude_answer_diff`). Live driver: `drive.py` + `send.py` + fake `claude` (`fake_claude.py`, `bin/claude.cmd`, `FAKE_RUN_DELAY`) in `%TEMP%\claude\m2live`; it launches with SW_SHOWNOACTIVATE (the old live.py didn't, and once took the maintainer's keystrokes).
    Next after the highlight fix: one short question to the real Claude Code (Haiku, throwaway folder) to confirm the task card and step results.
 0. Done 2026-12-13 (#151): branch row and Commit button back to v0.16.0 (the #150 card and `GitButton::Sync` are gone); branch pills (`paint_git_ref_pill`, `ref_name_parts`); new commit card (`GitCard` in git_history.rs, `paint_git_card`; `semibold_font` and `DebugGlyph::Cloud` added). Design: `design/scm-refs-card-design.html`.
@@ -24,12 +24,19 @@ Updated 2026-12-14 (Asia/Karachi). Keep this file short. Finished work goes in `
    - Other Claude Code ideas (2026-12-03 list): end the idle `claude` program after ~10 min and `--resume`; Fix with Claude Code from Problems; usage line from `rate_limit_event`; Continue in terminal (`claude --resume <id>`); "Uses CLAUDE.md" tag / offer `/init`; thinking progress from `thinking_tokens`. Mockup of today vs next: `design/claude-code-next-design.html`.
    - Pictures: thumbnails on the chips (left out on purpose: a GDI draw and decode on every composer paint); keeping pictures in saved chats (they store only the chip).
 
+## Installer (2026-12-15, branch `feat/installer`)
+
+- Inno Setup 6.7.3 (`installer/lightline.iss`, PNG pictures from `installer/make_images.py`); release.yml builds `lightline-setup.exe` / `-arm64.exe` after packaging (pinned download + SHA-256), SignPath steps gated. Per-user, tasks: desktop icon (off), Open with LightLine (files, folders, folder background), PATH. Folder argument now opens as workspace (window.rs). Tested: silent install/uninstall checks (`%LOCALAPPDATA%\Temp\llbench\installer_test.ps1`), wizard pages on hidden desktop (`wizard.py`), the workflow step run locally. Not tested: a real release run; ARM64 setup only compiled. Inno Setup is installed on this PC via winget (user scope).
+
+## Competitor: RSCode (github.com/rokartur/rscode)
+
+- 2026-12-15: VS Code 1.150 port on GPUI + Bun extension host, ~9.4k stars in 3 weeks. Benchmarked on this PC with their method (`%LOCALAPPDATA%\Temp\llbench\bench.py`, hidden desktop, VS Code 1.150.0 checkout, 22,370 files, median of 5): LightLine 0.17.0 vs RSCode 1.150.0.1: window 0.05 vs 0.39 s; ready 0.30 vs 3.95 s; CPU until ready 1.08 vs 4.28 s; peak private 99 vs 491 MiB; at 90 s private 6 vs 337 MiB, working set 32 vs 264 MiB; idle 0.10 vs 0.78 % of a core; quit 0.05 vs 0.09 s.
+
 ## Backlog (no code yet)
 
 - Custom keybindings (`keybindings.json`; `key()` and the menu bar need a lookup table).
 - LSP call hierarchy and semantic tokens (measure semantic-token paint cost first).
 - Language extensions: `indents.scm`, `injections.scm`, `outline.scm`.
-- AI answers: a growing code block under 64 KB is re-highlighted on each relayout (~120 ms pauses near the limit). Fix idea: highlight the open block only when finished, or incrementally.
 - Later or blocked: code signing (SignPath; closes #13); MCP for the AI Assistant, debug adapter recipes, WASM extensions.
 
 ## Decisions that still apply

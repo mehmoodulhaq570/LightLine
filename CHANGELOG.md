@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Windows installer.** Releases now include `lightline-setup.exe` (and `lightline-setup-arm64.exe`) next to the portable exe. It installs LightLine for your account without admin rights, adds it to the Start menu and Settings → Apps, and can add a desktop icon, **Open with LightLine** to Explorer's right-click menu for files and folders, and `lightline` to your PATH. Uninstalling removes all of that but keeps your settings, history and chats. The portable exe, the ZIPs and Scoop are unchanged.
+
 #### Changed
 
 - **Claude Code shows each step and its result.** With Claude Code as the AI provider, each tool it uses is a line with a dot (green done, amber running, red failed), the tool in bold (Read, Search, Edit, Run…) and what it was given, and under it what came of it: "12 lines", "3 found", "+1 −1" or why it failed. An edit shows its first changed lines with their line numbers; click them, or **Open diff**, to see everything the answer changed in that file beside the file now. A command shows its last lines of output. While a step runs it says "running…". As before, a finished answer folds its steps into one line that opens them again.
 - **Claude Code's task list.** When Claude Code plans a longer job, its task list shows at the top of the answer and updates as it works: done tasks ticked and struck through, the current one in bold, the rest still to do. Kept chats keep the list and the step details.
 - **Long code blocks in AI answers stream in smoothly.** While a long code block was still arriving, the chat re-colored all of it on every new piece, which caused pauses of about 145 ms near 56 KB. It now updates only the part that changed: about 16–19 ms per piece (release build, 56 KB Rust block, 100-byte pieces).
+
+#### Fixed
+
+- **Opening a folder from the command line.** `lightline <folder>` showed an error, because the folder was opened as a file. It now opens the folder as the workspace, which is also what the installer's **Open with LightLine** does for folders.
 
 ## [v0.17.0] - 2026-12-13
 

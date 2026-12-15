@@ -1041,7 +1041,14 @@ pub fn run() -> io::Result<()> {
             {
                 app.borrow_mut().restore_session(hwnd);
             }
-            app.borrow_mut().open(hwnd, Some(PathBuf::from(path)));
+            // A folder (Explorer's "Open with LightLine", `lightline .`)
+            // becomes the workspace; anything else opens as a file.
+            let path = PathBuf::from(path);
+            if path.is_dir() {
+                app.borrow_mut().set_workspace(hwnd, path);
+            } else {
+                app.borrow_mut().open(hwnd, Some(path));
+            }
         } else {
             app.borrow_mut().restore_session(hwnd);
         }

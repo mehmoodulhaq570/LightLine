@@ -20,7 +20,7 @@
 
 ---
 
-LightLine is a code editor that feels like VS Code but starts fast and stays light. It's a single portable `.exe`: no installer, no Electron, no admin rights. It draws its own window straight through Windows, so it uses little memory and keeps typing and scrolling smooth: in our tests it starts in about a tenth of a second, a keystroke reaches the screen in about 3 ms, and LightLine idling in the background runs no timers and does no work of its own: it wakes only when Windows or another program asks it something. New features are measured so they don't slow it down: v0.12.0 is as fast as v0.11.0 ([numbers](CHANGELOG.md#v0120---2026-11-16)).
+LightLine is a code editor that feels like VS Code but starts fast and stays light. It's a single portable `.exe`, with an optional installer: no Electron, no admin rights. It draws its own window straight through Windows, so it uses little memory and keeps typing and scrolling smooth: in our tests it starts in about a tenth of a second, a keystroke reaches the screen in about 3 ms, and LightLine idling in the background runs no timers and does no work of its own: it wakes only when Windows or another program asks it something. New features are measured so they don't slow it down: v0.12.0 is as fast as v0.11.0 ([numbers](CHANGELOG.md#v0120---2026-11-16)).
 
 ## Features
 
@@ -42,8 +42,12 @@ LightLine is a code editor that feels like VS Code but starts fast and stays lig
 
 ## Get started
 
-1. Download **`lightline.exe`** from the [latest release](https://github.com/mehmoodulhaq570/LightLine/releases/latest). It needs Windows 10 or 11. On a Windows on ARM PC, such as a Snapdragon laptop, download **`lightline-arm64.exe`** instead.
-2. Double-click it. That's it; there's nothing to install.
+LightLine needs Windows 10 or 11. Get it from the [latest release](https://github.com/mehmoodulhaq570/LightLine/releases/latest) in one of these ways:
+
+- **Installer**: download **`lightline-setup.exe`** and run it. It installs LightLine for your account (no admin rights), adds it to the Start menu and Settings → Apps, and can add **Open with LightLine** to Explorer's right-click menu and `lightline` to your PATH. ([More](docs/USER_GUIDE.md#installing-and-uninstalling))
+- **Portable**: download **`lightline.exe`** and double-click it. There's nothing to install; keep it in any folder or on a USB stick.
+
+On a Windows on ARM PC, such as a Snapdragon laptop, use **`lightline-setup-arm64.exe`** or **`lightline-arm64.exe`** instead. Both ways share the same settings.
 
 **Or install it with [Scoop](https://scoop.sh)**, which also keeps it up to date:
 

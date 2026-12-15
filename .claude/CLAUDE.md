@@ -18,7 +18,7 @@ Longer documents, when you need detail:
 
 ## 1. Vision
 
-**LightLine is a code editor that feels like VS Code but starts fast and stays light.** It ships as one portable `.exe`: no installer, no Electron, no admin rights. It is written in Rust and draws every pixel itself through Win32 and GDI, with no GUI toolkit.
+**LightLine is a code editor that feels like VS Code but starts fast and stays light.** It ships as one portable `.exe` (plus an optional Inno Setup installer, `installer/lightline.iss`, built by the release workflow): no Electron, no admin rights. It is written in Rust and draws every pixel itself through Win32 and GDI, with no GUI toolkit.
 
 **Speed is the product.** It's what sets LightLine apart, so **performance ranks above features**. Startup time, idle wakeups and the cost of painting while typing or scrolling are constraints on every change, not something to clean up later. Today's numbers:
 
@@ -341,7 +341,7 @@ Keep the window **invisible, never focused, and never opening dialogs** over the
   5. **Before every capture**, check that the window is still layered, transparent and at alpha 0. If it isn't, the capture would copy the maintainer's own screen.
 - **Give focus back** right after the window appears: `AttachThreadInput` to the foreground thread, then `SetForegroundWindow(previous)`.
 - **Use a fresh, isolated `APPDATA` folder for every run.** Never reuse one after killing LightLine with unsaved edits, because the next launch shows a Restore prompt.
-- **Open a workspace through `session.json`.** Write `{"root": "<dir>", "active": 0, "tabs": [{"path": "<file>"}]}` to `<profile>\LightLine\session.json`. **Never pass a folder on the command line**, because that opens a dialog.
+- **Open a workspace through `session.json`.** Write `{"root": "<dir>", "active": 0, "tabs": [{"path": "<file>"}]}` to `<profile>\LightLine\session.json`. A folder passed on the command line also opens as the workspace (since the installer work); versions up to v0.17.0 show an error dialog for it.
 - **Python files:** copy `%APPDATA%\LightLine\pyright` into the test profile, or opening a `.py` file asks to download Pyright.
 - **Input:**
   - Send keys with `SendMessage`, not `PostMessage`. Sent messages jump ahead of posted ones, so posted characters would arrive after a sent Enter.
@@ -399,5 +399,5 @@ Keep the window **invisible, never focused, and never opening dialogs** over the
   3. Run `gh workflow run release.yml -f version=X.Y.Z`, or comment `/release X.Y.Z` on an issue.
 
   The workflow tests and builds x64 and ARM64. It publishes the GitHub release with that version's changelog section as the description, and fails if the section is missing. It then commits the Scoop manifest update (`bucket/lightline.json`) to `main`, so pull after a release.
-- **Release assets:** `lightline.exe`, `lightline-arm64.exe`, a zip for each architecture, and `SHA256SUMS.txt`. Users can also install with `scoop install lightline`.
+- **Release assets:** `lightline.exe`, `lightline-arm64.exe`, `lightline-setup.exe`, `lightline-setup-arm64.exe` (Inno Setup, `installer/lightline.iss`), a zip for each architecture, and `SHA256SUMS.txt`. Users can also install with `scoop install lightline`.
 - **Code signing** through SignPath is wired into `release.yml`. It stays off until the repository variable `SIGNPATH_ENABLED` is `true`. Until then, users see SmartScreen and are told to check the hash and choose **More info → Run anyway**.

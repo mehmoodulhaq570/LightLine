@@ -86,7 +86,7 @@ When driving the app live:
 
 - Use an isolated `APPDATA` folder.
 - Keep the window off-screen. The maintainer is often using the PC.
-- Avoid anything that opens a LightLine dialog. A folder passed as the command-line argument does. So does a `.py` file in a fresh profile without `pyright\`. To open a workspace without a dialog, write `session.json` with a `root` instead.
+- Avoid anything that opens a LightLine dialog. A folder passed as the command-line argument does in v0.17.0 and earlier (later versions open it as the workspace). So does a `.py` file in a fresh profile without `pyright\`. To open a workspace without a dialog, write `session.json` with a `root` instead.
 
 ## Docs, changelog and releases
 

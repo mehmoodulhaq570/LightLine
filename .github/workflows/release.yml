@@ -208,7 +208,66 @@ jobs:
           Copy-Item "CHANGELOG.md" "package/CHANGELOG.md"
           Compress-Archive -Path "package/*" -DestinationPath "dist/lightline-v$env:VERSION-windows-$env:ARCH.zip" -Force
           Copy-Item "target/release/lightline.exe" "dist/$env:EXE"
-          Get-ChildItem dist
+
+      # The installer (installer/lightline.iss) wraps the same, already signed
+      # exe. Inno Setup is pinned and its download checked; it is an x86
+      # program, so the ARM64 runner runs it emulated.
+      - name: Build installer
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.release-request.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup.exe"
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe" -OutFile $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          if ($hash -ne "9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732") {
+            throw "Inno Setup download has an unexpected SHA-256: $hash"
+          }
+          $inno = Join-Path $env:RUNNER_TEMP "inno"
+          Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER", "/DIR=`"$inno`"" -Wait
+          $arch = if ($env:ARCH -eq "arm64") { "arm64" } else { "x64" }
+          & "$inno\ISCC.exe" /Q "/DAppVersion=$env:VERSION" "/DArch=$arch" installer\lightline.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with code $LASTEXITCODE." }
+
+      # Signs the installer when SignPath is enabled. SignPath's artifact
+      # configuration must accept lightline-setup*.exe as well as lightline.exe.
+      - name: Upload unsigned installer
+        if: vars.SIGNPATH_ENABLED == 'true'
+        id: upload-unsigned-setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: lightline-setup-unsigned-${{ matrix.arch }}
+          path: dist/lightline-setup*.exe
+
+      - name: Sign installer with SignPath
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: lightline
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-setup
+
+      - name: Use signed installer
+        if: vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem "signed-setup/lightline-setup*.exe"
+          if (-not $signed) { throw "SignPath did not return the installer." }
+          foreach ($file in $signed) {
+            if ((Get-AuthenticodeSignature $file.FullName).Status -ne "Valid") {
+              throw "$($file.Name) has no valid signature."
+            }
+            Copy-Item $file.FullName "dist/$($file.Name)" -Force
+          }
+
+      - name: List release assets
+        shell: pwsh
+        run: Get-ChildItem dist
 
       - name: Upload release assets
         uses: actions/upload-artifact@v7
