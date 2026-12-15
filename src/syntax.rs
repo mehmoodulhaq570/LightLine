@@ -279,7 +279,11 @@ pub fn highlight_snippet(language: &str, source: &str) -> Option<Vec<Vec<Span>>>
     if source.len() > SNIPPET_LIMIT {
         return None;
     }
-    let grammar = match language.trim().to_ascii_lowercase().as_str() {
+    Parsed::new(&snippet_grammar(language)?, source.to_string()).map(|parsed| parsed.spans)
+}
+
+fn snippet_grammar(language: &str) -> Option<Grammar> {
+    Some(match language.trim().to_ascii_lowercase().as_str() {
         "rust" | "rs" => RUST,
         "python" | "py" | "python3" => PYTHON,
         "c" | "h" => C,
@@ -288,8 +292,39 @@ pub fn highlight_snippet(language: &str, source: &str) -> Option<Vec<Vec<Span>>>
         "tsx" => TSX,
         "json" | "jsonc" => JSON,
         _ => return None,
-    };
-    Parsed::new(&grammar, source.to_string()).map(|parsed| parsed.spans)
+    })
+}
+
+/// Colors for code that grows a piece at a time, such as a fenced block in
+/// an AI answer that is still arriving. It keeps the last parse, so new
+/// text costs an incremental reparse and a recolor of the lines that
+/// changed, not a fresh parse of the whole block on every piece. Holds one
+/// parse at most: other code is parsed afresh, as by highlight_snippet.
+#[derive(Default)]
+pub struct SnippetHighlighter {
+    language: String,
+    parsed: Option<Parsed>,
+}
+
+impl SnippetHighlighter {
+    /// The same colors as highlight_snippet(language, source).
+    pub fn highlight(&mut self, language: &str, source: &str) -> Option<&[Vec<Span>]> {
+        if source.len() > SNIPPET_LIMIT {
+            self.parsed = None;
+            return None;
+        }
+        let kept = self.language == language
+            && self
+                .parsed
+                .as_mut()
+                .is_some_and(|parsed| parsed.become_text(source));
+        if !kept {
+            self.parsed = snippet_grammar(language)
+                .and_then(|grammar| Parsed::new(&grammar, source.to_string()));
+            self.language = language.to_string();
+        }
+        self.parsed.as_ref().map(|parsed| parsed.spans.as_slice())
+    }
 }
 
 /// A tree-sitter grammar and how its highlight captures map to colors.
@@ -544,6 +579,41 @@ impl Parsed {
             self.recolor(first, last);
         }
         true
+    }
+
+    /// Turns the text into `source` with one edit: everything after the
+    /// part they share at the start is replaced. Appended text, the usual
+    /// case, reparses and recolors only the new end. False when the parse
+    /// can't follow, so the caller parses afresh.
+    fn become_text(&mut self, source: &str) -> bool {
+        if self.source == source {
+            return true;
+        }
+        let mut same = self
+            .source
+            .bytes()
+            .zip(source.bytes())
+            .take_while(|(old, new)| old == new)
+            .count();
+        while !source.is_char_boundary(same) || !self.source.is_char_boundary(same) {
+            same -= 1;
+        }
+        let pos = |byte: usize| {
+            let line = self.line_starts.partition_point(|&start| start <= byte) - 1;
+            Pos {
+                line,
+                byte: byte - self.line_starts[line],
+            }
+        };
+        let change = TextChange {
+            serial: 0,
+            start: pos(same),
+            end: pos(self.source.len()),
+            start_utf16: 0,
+            end_utf16: 0,
+            text: source[same..].to_string(),
+        };
+        self.apply(&change) && self.reparse()
     }
 
     // Recomputes the colors of lines `first..=last` from the tree.
@@ -1488,6 +1558,113 @@ mod tests {
         assert!(python.contains(&("42".into(), Color::Number)), "{python:?}");
         assert!(highlight_snippet("cobol", "DISPLAY 'HI'.").is_none());
         assert!(highlight_snippet("rust", &"x".repeat(SNIPPET_LIMIT + 1)).is_none());
+    }
+
+    const STREAMED_RUST: &str = "/* A block comment\n   over lines → é */\nfn main() {\n    let text = \"a string with é and\n a newline\";\n    // count: 42\n    let total: u32 = (1..=10).sum();\n    println!(\"{text} {total}\");\n}\n\nstruct Point { x: f64, y: f64 }\n";
+
+    #[test]
+    fn a_streamed_snippet_gets_the_same_colors_as_a_fresh_parse() {
+        // Pieces cut anywhere: mid-word, mid-string, inside a comment, and
+        // between the bytes' characters (é and → are several bytes).
+        // Each piece is checked against a parse from scratch; compiling the
+        // query once keeps that quick in a debug build.
+        let (language, highlights) = RUST.load().unwrap();
+        let query = Query::new(&language, &highlights).unwrap();
+        let fresh = |source: &str| {
+            let mut parser = Parser::new();
+            parser.set_language(&language).unwrap();
+            let tree = parser.parse(source, None).unwrap();
+            Some(spans_from_query(&query, &tree, source, RUST.color))
+        };
+        for piece in [1, 3, 7, 64] {
+            let mut highlighter = SnippetHighlighter::default();
+            let mut end = 0;
+            while end < STREAMED_RUST.len() {
+                end = (end + piece).min(STREAMED_RUST.len());
+                while !STREAMED_RUST.is_char_boundary(end) {
+                    end += 1;
+                }
+                let source = &STREAMED_RUST[..end];
+                assert_eq!(
+                    highlighter.highlight("rust", source).map(<[_]>::to_vec),
+                    fresh(source),
+                    "pieces of {piece}, after {source:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_snippet_highlighter_follows_shrinking_and_other_code() {
+        let mut highlighter = SnippetHighlighter::default();
+        // A closing fence's first backticks arrive as code, then go.
+        for source in [
+            "let x = 1;\n``",
+            "let x = 1;",
+            "let x = 1;\nlet y = \"two\";",
+            "",
+            "fn f() {}",
+        ] {
+            assert_eq!(
+                highlighter.highlight("rust", source).map(<[_]>::to_vec),
+                highlight_snippet("rust", source),
+                "{source:?}"
+            );
+        }
+        // Another language, one without a grammar, and code over the limit.
+        assert_eq!(
+            highlighter.highlight("python", "x = 42").map(<[_]>::to_vec),
+            highlight_snippet("python", "x = 42")
+        );
+        assert!(highlighter.highlight("cobol", "DISPLAY 'HI'.").is_none());
+        assert!(
+            highlighter
+                .highlight("rust", &"x".repeat(SNIPPET_LIMIT + 1))
+                .is_none()
+        );
+        assert_eq!(
+            highlighter
+                .highlight("rust", "let x = 1;")
+                .map(<[_]>::to_vec),
+            highlight_snippet("rust", "let x = 1;")
+        );
+    }
+
+    // Prints what each new piece of a long streamed block costs, parsed
+    // afresh and incrementally. Run with --release --ignored --nocapture.
+    #[test]
+    #[ignore = "timing; run by hand in release"]
+    fn streamed_snippet_timing() {
+        let mut source = String::new();
+        while source.len() < SNIPPET_LIMIT - 4096 {
+            source.push_str(STREAMED_RUST);
+        }
+        let ends: Vec<usize> = (SNIPPET_LIMIT - 40 * 100 - 4096..)
+            .step_by(100)
+            .take(40)
+            .map(|end| {
+                (0..4)
+                    .map(|back| end - back)
+                    .find(|&end| source.is_char_boundary(end))
+                    .unwrap()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        for &end in &ends {
+            highlight_snippet("rust", &source[..end]);
+        }
+        let fresh = start.elapsed() / ends.len() as u32;
+        let mut highlighter = SnippetHighlighter::default();
+        highlighter.highlight("rust", &source[..ends[0] - 100]);
+        let start = std::time::Instant::now();
+        for &end in &ends {
+            highlighter.highlight("rust", &source[..end]);
+        }
+        let incremental = start.elapsed() / ends.len() as u32;
+        eprintln!(
+            "{} KB block, per 100-byte piece: fresh parse {fresh:?}, incremental {incremental:?}",
+            ends[0] / 1024
+        );
     }
 
     fn settle(syntax: &mut RustSyntax, doc: &Document, line: usize) {

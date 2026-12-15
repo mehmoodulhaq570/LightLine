@@ -469,6 +469,9 @@ struct Layouter<'a> {
     // The chat's narrow panel: long code lines wrap instead of being cut at
     // the box's edge, and lines of text sit closer than in the preview.
     wrap_code: bool,
+    // The chat's: colors code blocks incrementally (see SnippetFonts).
+    // The preview parses each block afresh.
+    highlighter: Option<&'a RefCell<lightline::syntax::SnippetHighlighter>>,
     // How the next piece of text follows the last one.
     join: Join,
 }
@@ -1062,14 +1065,21 @@ impl Layouter<'_> {
                     language: language.clone(),
                     text: text.clone(),
                 });
-                let colors = lightline::syntax::highlight_snippet(language, text);
+                let mut shared = self.highlighter.map(RefCell::borrow_mut);
+                let fresh;
+                let colors = match shared.as_mut() {
+                    Some(highlighter) => highlighter.highlight(language, text),
+                    None => {
+                        fresh = lightline::syntax::highlight_snippet(language, text);
+                        fresh.as_deref()
+                    }
+                };
                 let mut row = 0;
                 for (index, line) in lines.iter().enumerate() {
                     if index > 0 {
                         self.break_line();
                     }
                     let spans = colors
-                        .as_ref()
                         .and_then(|lines| lines.get(index))
                         .map_or(&[][..], Vec::as_slice);
                     let (breaks, continuation) = &rows[index];
@@ -1564,6 +1574,7 @@ impl App {
                 code_blocks: Vec::new(),
                 code_header: 0,
                 wrap_code: false,
+                highlighter: None,
                 join: Join::Glue,
             };
             for (index, block) in blocks.iter().enumerate() {
@@ -2037,9 +2048,14 @@ struct Mark {
 }
 
 /// The fonts snippets are drawn with, shared by every snippet in a view and
-/// made again when the scale changes.
+/// made again when the scale changes, and the colors of the code block laid
+/// out last: a streamed answer's open block grows by a piece per relayout,
+/// and is recolored incrementally rather than parsed afresh each time.
 #[derive(Default)]
-pub(super) struct SnippetFonts(RefCell<Option<Fonts>>);
+pub(super) struct SnippetFonts(
+    RefCell<Option<Fonts>>,
+    RefCell<lightline::syntax::SnippetHighlighter>,
+);
 
 impl App {
     fn snippet_fonts<'a>(&self, fonts: &'a SnippetFonts) -> std::cell::Ref<'a, Option<Fonts>> {
@@ -2064,6 +2080,7 @@ impl App {
         (text, revision): (&str, u64),
         width: i32,
     ) -> i32 {
+        let highlighter = &fonts.1;
         let fonts = self.snippet_fonts(fonts);
         let Some(fonts) = fonts.as_ref() else {
             return 0;
@@ -2134,6 +2151,7 @@ impl App {
                 // Room for the chat's toolbar (language, Insert, Copy...).
                 code_header: self.scale(SNIPPET_CODE_HEADER),
                 wrap_code: true,
+                highlighter: Some(highlighter),
                 join: Join::Glue,
             };
             let mark = |layouter: &Layouter| Mark {
