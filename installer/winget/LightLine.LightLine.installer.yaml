@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: LightLine.LightLine
+PackageVersion: {version}
+InstallerLocale: en-US
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+# The installer's AppId (installer/lightline.iss), as Windows lists it.
+ProductCode: '{{E72082D0-9577-47C8-A5EF-A602ECA92C33}}_is1'
+ReleaseDate: {date}
+AppsAndFeaturesEntries:
+- DisplayName: LightLine
+  Publisher: Mehmood-Ul-Haq
+  DisplayVersion: {version}
+  ProductCode: '{{E72082D0-9577-47C8-A5EF-A602ECA92C33}}_is1'
+InstallationMetadata:
+  DefaultInstallLocation: '%LocalAppData%\Programs\LightLine'
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/mehmoodulhaq570/LightLine/releases/download/v{version}/lightline-setup.exe
+  InstallerSha256: {x64_sha256}
+- Architecture: arm64
+  InstallerUrl: https://github.com/mehmoodulhaq570/LightLine/releases/download/v{version}/lightline-setup-arm64.exe
+  InstallerSha256: {arm64_sha256}
+ManifestType: installer
+ManifestVersion: 1.28.0

@@ -370,3 +370,31 @@ jobs:
           git add bucket/lightline.json
           git commit -m "chore(scoop): update LightLine to $VERSION"
           git push origin HEAD:main
+
+  # Sends the new version to winget (microsoft/winget-pkgs) as a pull request,
+  # once LightLine.LightLine is listed there (the first version goes in by
+  # hand: installer/winget/make_manifests.py). Off until the repository
+  # variable WINGET_ENABLED is "true"; WINGET_TOKEN is a token of the account
+  # whose fork of winget-pkgs the PR comes from (public_repo scope). komac is
+  # pinned and its download checked, like Inno Setup in the build job.
+  winget:
+    needs: [release-request, publish]
+    if: ${{ vars.WINGET_ENABLED == 'true' && !contains(needs.release-request.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit to winget
+        env:
+          VERSION: ${{ needs.release-request.outputs.version }}
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          curl -fsSL -o komac.tar.gz \
+            "https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz"
+          echo "b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966  komac.tar.gz" | sha256sum -c -
+          tar -xzf komac.tar.gz
+          komac=$(find . -type f -name komac | head -n 1)
+          base="https://github.com/${{ github.repository }}/releases/download/v$VERSION"
+          "$komac" update LightLine.LightLine \
+            --version "$VERSION" \
+            --urls "$base/lightline-setup.exe" "$base/lightline-setup-arm64.exe" \
+            --release-notes-url "https://github.com/${{ github.repository }}/releases/tag/v$VERSION" \
+            --submit

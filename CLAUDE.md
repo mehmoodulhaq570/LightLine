@@ -101,4 +101,5 @@ When driving the app live:
   - tests and builds x64 and ARM64;
   - publishes the GitHub release, using the version's `CHANGELOG.md` section as the description (it fails if that section is missing);
   - commits the Scoop manifest update (`bucket/lightline.json`) to `main`. Pull after a release.
+  - when `WINGET_ENABLED` is `true`, sends the version to winget (`LightLine.LightLine`) as a PR to `microsoft/winget-pkgs`. The first version goes in by hand with `installer/winget/make_manifests.py`.
 - Code signing (SignPath) is wired into `release.yml` but stays disabled until the repository variable `SIGNPATH_ENABLED` is `true`.
