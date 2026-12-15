@@ -328,7 +328,11 @@ jobs:
           # --target: the tag goes on the commit that was built and tested,
           # even if main has moved on since. --generate-notes appends the
           # "Full Changelog" compare link below the notes file.
-          gh release create "v$VERSION" dist/* \
+          # A version with a suffix (0.18.0-rc.1) is a pre-release: never
+          # "Latest", so Check for Updates doesn't offer it.
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "v$VERSION" dist/* "${prerelease[@]}" \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "LightLine v$VERSION" \

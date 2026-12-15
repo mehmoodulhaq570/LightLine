@@ -88,8 +88,11 @@ pub fn parse_release(text: &str) -> Result<Release, String> {
 }
 
 /// Whether `latest` is a newer version than `current` (`0.18.0` > `0.17.2`).
+/// A release is newer than its own pre-release (`0.18.0` > `0.18.0-rc.1`).
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    crate::extensions::lightline_list::newer(latest, current)
+    use crate::extensions::lightline_list::newer;
+    newer(latest, current)
+        || (!newer(current, latest) && current.contains('-') && !latest.contains('-'))
 }
 
 /// How the exe at `exe` was installed, from where it lives.
@@ -148,6 +151,10 @@ mod tests {
         assert!(is_newer("1.0.0", "0.99.99"));
         assert!(!is_newer("0.17.0", "0.17.0"));
         assert!(!is_newer("0.16.5", "0.17.0"));
+        assert!(is_newer("0.18.0", "0.18.0-rc.1"));
+        assert!(!is_newer("0.18.0-rc.1", "0.18.0"));
+        assert!(!is_newer("0.18.0-rc.1", "0.18.0-rc.1"));
+        assert!(!is_newer("0.17.0", "0.18.0-rc.1"));
     }
 
     #[test]

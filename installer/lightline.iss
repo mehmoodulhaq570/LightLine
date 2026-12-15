@@ -10,6 +10,13 @@
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z
 #endif
+; VersionInfoVersion takes numbers only, so a pre-release such as
+; 0.18.0-rc.1 is stamped 0.18.0 there (AppVersion keeps the full name).
+#if Pos("-", AppVersion) > 0
+  #define NumericVersion Copy(AppVersion, 1, Pos("-", AppVersion) - 1)
+#else
+  #define NumericVersion AppVersion
+#endif
 #ifndef Arch
   #define Arch "x64"
 #endif
@@ -35,7 +42,7 @@ AppPublisherURL=https://github.com/mehmoodulhaq570/LightLine
 AppSupportURL=https://github.com/mehmoodulhaq570/LightLine/issues
 AppUpdatesURL=https://github.com/mehmoodulhaq570/LightLine/releases
 AppCopyright=Copyright (c) 2026 Mehmood-Ul-Haq
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumericVersion}
 ; Per user, in %LOCALAPPDATA%\Programs\LightLine; the first page offers
 ; "for all users" (Program Files, needs admin) as well.
 PrivilegesRequired=lowest
