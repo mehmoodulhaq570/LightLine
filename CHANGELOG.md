@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Fixed
+
+- **Security updates for bundled libraries.** LightLine now uses fixed versions of serde_json (JSON from language servers, AI services and GitHub could overflow the stack), rustls, rustls-webpki and webpki-roots (HTTPS connections, which could trust distrusted certificates), and pulldown-cmark. A RustSec check of the dependencies now finds no known vulnerabilities; it found 11 before.
+
 ## [v0.18.0-rc.1] - 2026-12-15
 
 Pre-release, to test the new installer before v0.18.0. Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-setup.exe`, `lightline-setup-arm64.exe`, `lightline-v0.18.0-rc.1-windows-x86_64.zip`, `lightline-v0.18.0-rc.1-windows-arm64.zip` and `SHA256SUMS.txt`. Scoop and Check for Updates stay on v0.17.0. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
