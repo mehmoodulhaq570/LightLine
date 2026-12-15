@@ -6,12 +6,12 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 - **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Nothing unreleased on `main`.
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
-- **winget: PR microsoft/winget-pkgs#507383 open**, waiting for the maintainer's CLA reply (`@microsoft-github-policy-service agree`), then Microsoft's checks and review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
+- **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
 ## Next (start here)
 
-1. Check #507383: CLA signed? Validation labels? Reply to moderator questions (show the maintainer any comment first).
+1. Check #507383: validation labels (e.g. `Azure-Pipeline-Passed`, `Validation-Completed`, or an error label)? Reply to moderator questions (show the maintainer any comment first).
 2. After it merges: maintainer creates a `public_repo` token as secret `WINGET_TOKEN` and sets variable `WINGET_ENABLED=true`; from then release.yml's winget job (komac) sends each release.
 3. Asked, not answered: turn on private vulnerability reporting (#172)? (Recommended yes.)
 4. Claude Code against the real `claude` program: one short question (Haiku, throwaway folder) to confirm the task card and step results (#168 tested with a fake only).
