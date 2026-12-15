@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v0.18.0-rc.1] - 2026-12-15
+## [v0.18.0] - 2026-12-15
 
-Pre-release, to test the new installer before v0.18.0. Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-setup.exe`, `lightline-setup-arm64.exe`, `lightline-v0.18.0-rc.1-windows-x86_64.zip`, `lightline-v0.18.0-rc.1-windows-arm64.zip` and `SHA256SUMS.txt`. Scoop and Check for Updates stay on v0.17.0. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
+Released as `lightline.exe` (x64), `lightline-arm64.exe`, `lightline-setup.exe`, `lightline-setup-arm64.exe`, `lightline-v0.18.0-windows-x86_64.zip`, `lightline-v0.18.0-windows-arm64.zip` and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 #### Added
 
