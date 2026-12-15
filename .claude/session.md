@@ -5,6 +5,7 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 ## Where things stand
 
 - **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Nothing unreleased on `main`.
+- Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way.
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
