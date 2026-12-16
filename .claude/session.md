@@ -19,6 +19,9 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Done 2026-12-16
 
+- Branch `feat/ai-fix-and-pictures` (3 commits, not pushed, no PR yet): right-click a problem in Problems → Explain / Fix with AI ("Fix with Claude Code" asks Claude Code to edit the file; busy Claude Code queues it; the problem under the cursor wins over a worse one on the line); 24x16 picture thumbnails on chips (decoded once on a worker, cached per path, max 64); saved chats copy pictures into `chats\<ws>\<id>\` and reload the newest 8. Live-checked in a hidden window with real Claude Code (Haiku). Design: `design/claude-code-six-design.html`.
+- Dropped after review with the maintainer: thinking-token progress, CLAUDE.md tag, Continue in terminal. Idle stop, usage line and resume were already built (v0.15.0–v0.17.0).
+
 - Private vulnerability reporting on; `SECURITY.md` + README Security section (PR #183, closes #172).
 - Real Claude Code check on the published v0.18.0 exe (Haiku, throwaway repo): Search/Edit/Run step lines with results, edit card with diff, Run output, refused step in red with reason, folded summary "Looked at 2 places · 1 change", "7 steps · 1 min 48 s". All 14 child processes died with LightLine. Note: `claude` loads the maintainer's global CLAUDE.md and hooks, so answers mention "edit gate" facts and offer commits; not a LightLine issue.
 - v0.18.0-rc.1 release body rewritten with Highlights first, no @mentions.
@@ -26,8 +29,7 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Not approved yet
 
-- Claude Code ideas (2026-12-03 list): end the idle `claude` program after ~10 min and `--resume`; Fix with Claude Code from Problems; usage line from `rate_limit_event`; Continue in terminal; "Uses CLAUDE.md" tag / offer `/init`; thinking progress. Mockup: `design/claude-code-next-design.html`.
-- Pictures: thumbnails on the chips (left out: a decode on every composer paint); keeping pictures in saved chats.
+- Hover preview of a picture chip (in the design page, not built).
 
 ## Backlog (no code yet)
 
