@@ -93,7 +93,7 @@ When driving the app live:
 - Every user-facing change gets a bullet under `## [Unreleased]` in `CHANGELOG.md`: `#### Added` / `Changed` / `Fixed`, with a **bold title** and a plain-language description of what the user sees.
 - Shortcuts and settings are documented in `docs/USER_GUIDE.md`. The README's feature list summarises them.
 - **To release**:
-  1. Rename the Unreleased section to `## [vX.Y.Z] - date` and start it with `### Highlights` (3–4 short bullets of what users get; GitHub's feed shows only the first lines), keep Added/Changed/Fixed, and end with a short `**Downloads:**` line listing the assets. v0.18.0 shows the format. No @mentions in the notes: they put people in the release's Contributors row. In the same change, set `version = "X.Y.Z"` in `Cargo.toml` and run `cargo check` so `Cargo.lock` follows; the release workflow stops if they don't match.
+  1. Rename the Unreleased section to `## [vX.Y.Z] - date` and start it with `### Highlights` (3–4 short bullets of what users get; GitHub's feed shows only the first lines), keep Added/Changed/Fixed, and end with a short `**Downloads:**` line listing the assets. v0.18.0 shows the format. Only outside contributors get an @mention, in one line before Downloads: `**Thanks** to @login for <what> (#PR).` (use the login from their own PR, even when we merged their commit through ours). Never @mention the maintainer: mentions fill the release's Contributors row. In the same change, set `version = "X.Y.Z"` in `Cargo.toml` and run `cargo check` so `Cargo.lock` follows; the release workflow stops if they don't match.
   2. Push.
   3. Run the Release workflow (`gh workflow run release.yml -f version=X.Y.Z`), or comment `/release X.Y.Z` on an issue.
 

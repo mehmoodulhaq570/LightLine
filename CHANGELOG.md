@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Opening a folder from the command line.** `lightline <folder>` showed an error, because the folder was opened as a file. It now opens the folder as the workspace, which is also what the installer's **Open with LightLine** does for folders.
 - **Security updates for bundled libraries.** LightLine now uses fixed versions of serde_json (JSON from language servers, AI services and GitHub could overflow the stack), rustls, rustls-webpki and webpki-roots (HTTPS connections, which could trust distrusted certificates), and pulldown-cmark. A RustSec check of the dependencies now finds no known vulnerabilities; it found 11 before.
 
+**Thanks** to @Adam-dods for the RustSec dependency check in CI (#169).
+
 **Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.17.0] - 2026-12-13
