@@ -40,6 +40,8 @@ struct ChipSpec {
     // The open file, offered: it goes unless taken off, and looks quieter
     // than a file attached on purpose.
     offered: bool,
+    // A picture: its thumbnail stands in for the icon.
+    picture: bool,
 }
 
 // The permission card, laid out (`ai_permission_layout`).
@@ -53,6 +55,17 @@ struct PermissionLayout {
     height: i32,
 }
 
+/// How much wider a chip's icon is: a picture's thumbnail is wider than
+/// a file icon.
+fn chip_icon_extra(chip: &ChipSpec, s: impl Fn(i32) -> i32) -> i32 {
+    if chip.picture {
+        let (width, _) = super::super::ai_attach::THUMBNAIL;
+        s(4) + s(width) - s(7) - s(13)
+    } else {
+        0
+    }
+}
+
 fn chip_specs(chips: &[super::super::ai_attach::Chip]) -> Vec<ChipSpec> {
     chips
         .iter()
@@ -61,6 +74,7 @@ fn chip_specs(chips: &[super::super::ai_attach::Chip]) -> Vec<ChipSpec> {
             label: chip.label.clone(),
             warn: chip.warn,
             offered: false,
+            picture: !chip.warn && super::super::ai_attach::is_picture_path(&chip.path),
         })
         .collect()
 }
@@ -662,6 +676,7 @@ impl App {
                 },
                 warn: attached.secret,
                 offered: false,
+                picture: attached.image,
             })
             .collect();
         match self.ai_context_offer() {
@@ -674,12 +689,14 @@ impl App {
                 label: label.replacen(", ", " \u{00b7} ", 1),
                 warn: false,
                 offered: false,
+                picture: false,
             }),
             Some(ContextOffer::OpenFile(path)) => chips.push(ChipSpec {
                 label: self.ai_file_name(&path),
                 path,
                 warn: false,
                 offered: true,
+                picture: false,
             }),
             None => {}
         }
@@ -3608,7 +3625,8 @@ impl App {
         let (mut x, mut y) = (0, 0);
         for chip in chips {
             let close = if closable { s(17) } else { 0 };
-            let wanted = s(27) + self.text_width(hdc, &chip.label) + close + s(8);
+            let wanted =
+                s(27) + chip_icon_extra(chip, s) + self.text_width(hdc, &chip.label) + close + s(8);
             let w = wanted.min(width);
             if x > 0 && x + w > width {
                 x = 0;
@@ -3652,7 +3670,22 @@ impl App {
         let middle = (rect.top + rect.bottom) / 2;
         let icon_left = rect.left + s(7);
         let use_theme = self.has_extension("material-icon-theme");
-        if !self.icons.draw_for_path(
+        let (thumb_w, thumb_h) = super::super::ai_attach::THUMBNAIL;
+        let thumb = RECT {
+            left: rect.left + s(4),
+            top: middle - s(thumb_h) / 2,
+            right: rect.left + s(4) + s(thumb_w),
+            bottom: middle - s(thumb_h) / 2 + s(thumb_h),
+        };
+        let icon_left = if chip.picture {
+            // The label starts after the thumbnail, drawn or not.
+            thumb.right - icon
+        } else {
+            icon_left
+        };
+        if chip.picture && self.draw_ai_thumbnail(hdc, &chip.path, thumb) {
+            // Drawn in place of the icon.
+        } else if !self.icons.draw_for_path(
             hdc,
             &chip.path,
             false,

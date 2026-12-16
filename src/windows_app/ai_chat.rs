@@ -546,6 +546,9 @@ pub(super) struct AiChat {
     pub(super) composer_rows: RefCell<Vec<super::ai_composer::ComposerRow>>,
     /// The first wrapped line shown when the text is taller than the box.
     pub(super) composer_first: Cell<usize>,
+    /// Picture chips' thumbnails by file, decoded on a worker the first
+    /// time a chip is painted; None while it's read, or when it can't be.
+    pub(super) thumbnails: RefCell<HashMap<PathBuf, Option<super::image_view::ImageAsset>>>,
     /// Text just copied with a Copy icon, which shows a tick meanwhile.
     pub(super) copied: Option<String>,
     /// Files to send with the next question (ai_attach.rs).
@@ -661,6 +664,7 @@ impl AiChat {
             composer_lines: RefCell::default(),
             composer_rows: RefCell::default(),
             composer_first: Cell::new(0),
+            thumbnails: RefCell::default(),
             copied: None,
             attachments: Vec::new(),
             mention_selected: 0,

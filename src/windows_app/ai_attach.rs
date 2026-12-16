@@ -97,6 +97,61 @@ fn sent_image(path: &Path, name: &str) -> SentFile {
     }
 }
 
+/// A picture chip's thumbnail, in logical pixels.
+pub(super) const THUMBNAIL: (i32, i32) = (24, 16);
+/// Thumbnails kept; past it they're all dropped and read again as needed.
+const MAX_THUMBNAILS: usize = 64;
+
+impl App {
+    /// Draws `path`'s thumbnail into `rect`, true when it could. The first
+    /// call for a picture starts reading it on a worker and draws nothing.
+    pub(super) fn draw_ai_thumbnail(&self, hdc: HDC, path: &Path, rect: RECT) -> bool {
+        let mut thumbnails = self.ai.thumbnails.borrow_mut();
+        if let Some(found) = thumbnails.get(path) {
+            if let Some(asset) = found {
+                asset.draw(hdc, rect);
+            }
+            return found.is_some();
+        }
+        if thumbnails.len() >= MAX_THUMBNAILS {
+            thumbnails.clear();
+        }
+        thumbnails.insert(path.to_path_buf(), None);
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        let path = path.to_path_buf();
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            let small =
+                std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= ai::MAX_IMAGE_BYTES as u64);
+            let asset = small
+                .then(|| super::image_view::load_picture(&path, 1.0))
+                .flatten()
+                .and_then(|asset| asset.thumbnail(width, height))
+                .map(super::image_view::SentAsset);
+            tx.send(WorkerMessage::AiThumbnail(path, asset));
+        });
+        false
+    }
+
+    /// The worker's thumbnail: kept, and the chips painted again.
+    pub(super) fn ai_thumbnail_ready(
+        &mut self,
+        hwnd: HWND,
+        path: PathBuf,
+        asset: Option<super::image_view::SentAsset>,
+    ) {
+        let mut thumbnails = self.ai.thumbnails.borrow_mut();
+        // Dropped meanwhile (past MAX_THUMBNAILS): it's asked for again.
+        if let Some(slot) = thumbnails.get_mut(&path) {
+            *slot = asset.map(|asset| asset.0);
+            drop(thumbnails);
+            if self.ai_assistant_visible {
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+            }
+        }
+    }
+}
+
 pub(super) use lightline::ai_tools::looks_secret;
 
 fn is_binary(bytes: &[u8]) -> bool {

@@ -94,6 +94,9 @@ pub(super) enum WorkerMessage {
     // The uncommitted changes written to a file for the AI Assistant, and
     // whether to ask for a review of them (claude_code_input.rs).
     AiChanges(Result<PathBuf, String>, bool),
+    // A picture chip's thumbnail (ai_attach.rs), or None when it couldn't
+    // be read.
+    AiThumbnail(PathBuf, Option<super::image_view::SentAsset>),
     // Explorer "Add File...": the workspace generation at request time, the
     // folder, the new file and the copy's outcome.
     FileAdded(u64, PathBuf, PathBuf, Result<(), String>),

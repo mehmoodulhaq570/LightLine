@@ -204,6 +204,73 @@ impl ImageAsset {
     }
 }
 
+impl ImageAsset {
+    /// A `width`x`height` copy, cropped to fill it with the middle of the
+    /// picture kept: what a picture's chip shows. Works on any thread.
+    pub(super) fn thumbnail(&self, width: i32, height: i32) -> Option<ImageAsset> {
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let (x, y, crop_w, crop_h) = middle_crop(self.width, self.height, width, height);
+        unsafe {
+            let screen = GetDC(null_mut());
+            let source = CreateCompatibleDC(screen);
+            let target = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, width, height);
+            ReleaseDC(null_mut(), screen);
+            let made = !source.is_null() && !target.is_null() && !bitmap.is_null();
+            if made {
+                let old_source = SelectObject(source, self.bitmap);
+                let old_target = SelectObject(target, bitmap);
+                SetStretchBltMode(target, HALFTONE);
+                StretchBlt(
+                    target, 0, 0, width, height, source, x, y, crop_w, crop_h, SRCCOPY,
+                );
+                SelectObject(source, old_source);
+                SelectObject(target, old_target);
+            }
+            if !source.is_null() {
+                DeleteDC(source);
+            }
+            if !target.is_null() {
+                DeleteDC(target);
+            }
+            if !made {
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+                return None;
+            }
+            Some(ImageAsset {
+                bitmap,
+                width,
+                height,
+                density: 1.0,
+            })
+        }
+    }
+}
+
+/// The largest part of a `width`x`height` picture, from its middle, with
+/// the shape of a `to_width`x`to_height` box: (left, top, width, height).
+fn middle_crop(width: i32, height: i32, to_width: i32, to_height: i32) -> (i32, i32, i32, i32) {
+    let (mut crop_w, mut crop_h) = (width, height);
+    if crop_w as i64 * to_height as i64 > crop_h as i64 * to_width as i64 {
+        crop_w = (crop_h as i64 * to_width as i64 / to_height as i64).max(1) as i32;
+    } else {
+        crop_h = (crop_w as i64 * to_height as i64 / to_width as i64).max(1) as i32;
+    }
+    ((width - crop_w) / 2, (height - crop_h) / 2, crop_w, crop_h)
+}
+
+/// A decoded picture handed from a worker to the window. GDI bitmaps belong
+/// to the process, not a thread, and the worker lets go of it when sending.
+pub(super) struct SentAsset(pub(super) ImageAsset);
+
+// SAFETY: an HBITMAP can be used from any thread of the process; the asset
+// is selected into no DC while it moves.
+unsafe impl Send for SentAsset {}
+
 impl Drop for ImageAsset {
     fn drop(&mut self) {
         unsafe {
@@ -400,5 +467,22 @@ impl App {
             SelectObject(mem_dc, old);
             DeleteDC(mem_dc);
         }
+    }
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::middle_crop;
+
+    #[test]
+    fn a_thumbnail_keeps_the_middle_of_the_picture() {
+        // Wide: the sides go.
+        assert_eq!(middle_crop(600, 200, 24, 16), (150, 0, 300, 200));
+        // Tall: top and bottom go.
+        assert_eq!(middle_crop(300, 300, 24, 16), (0, 50, 300, 200));
+        // Already the shape: all of it.
+        assert_eq!(middle_crop(48, 32, 24, 16), (0, 0, 48, 32));
+        // A one-pixel line still gives a pixel.
+        assert_eq!(middle_crop(1, 1000, 24, 16), (0, 499, 1, 1));
     }
 }

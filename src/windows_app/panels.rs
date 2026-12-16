@@ -978,6 +978,9 @@ impl App {
                 WorkerMessage::AiChanges(result, review) => {
                     self.ai_changes_ready(hwnd, result, review);
                 }
+                WorkerMessage::AiThumbnail(path, asset) => {
+                    self.ai_thumbnail_ready(hwnd, path, asset);
+                }
                 // Asked after the loop: its dialog runs a message loop.
                 WorkerMessage::ReplaceTargets(cancel, targets) => {
                     replace = Some((cancel, targets));
