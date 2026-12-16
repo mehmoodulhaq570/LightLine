@@ -234,6 +234,38 @@ impl App {
         true
     }
 
+    /// Right-click on a problem: go there, then offer what the editor's
+    /// menu offers for it (Explain, Fix, Quick fix). True when the click
+    /// was the list's.
+    pub(super) fn problems_right_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+        let Some(body) = self.problems_body(hwnd) else {
+            return false;
+        };
+        if x < body.left || x >= body.right || y < body.top || y >= body.bottom {
+            return false;
+        }
+        let slot = ((y - body.top - self.scale(4)).max(0) / self.scale(ROW).max(1)) as usize;
+        let index = self.problem_first + slot;
+        let Some(ProblemRow::Item(tab_index, item)) = self.problem_rows().get(index).copied()
+        else {
+            return true;
+        };
+        let diagnostic = EditorContextDiagnostic::from_lsp(&self.tabs[tab_index].diagnostics[item]);
+        self.problem_selected = index;
+        self.open_problem(hwnd, index);
+        self.problem_focus = true;
+        take_keyboard(hwnd);
+        let can_rename = self.tab().lsp_language().is_some();
+        self.editor_context = Some(
+            EditorContextMenu::new(x, y, Some(diagnostic), false, false)
+                .with_rename(can_rename)
+                .with_claude_code(self.claude_code_on())
+                .problems_only(),
+        );
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+        true
+    }
+
     // Goes to row `index`: its tab, and for a problem its place.
     fn open_problem(&mut self, hwnd: HWND, index: usize) {
         let Some(row) = self.problem_rows().get(index).copied() else {

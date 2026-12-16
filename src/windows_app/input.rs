@@ -2325,7 +2325,8 @@ impl App {
         self.editor_context = Some(
             EditorContextMenu::new(x, y, problem, selected, has_hunk)
                 .with_rename(can_rename)
-                .with_attach(self.doc().path.is_some()),
+                .with_attach(self.doc().path.is_some())
+                .with_claude_code(self.claude_code_on()),
         );
         unsafe { InvalidateRect(hwnd, null(), 0) };
         true
@@ -2378,6 +2379,9 @@ impl App {
             }
         }
 
+        if self.problems_right_click(hwnd, x, y) {
+            return;
+        }
         if self.git_right_click(hwnd, x, y) {
             return;
         }

@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code and Pictures: Six Next Steps</title>
+<link rel="stylesheet" href="claude-code-panel.css">
+<style>
+  .page { max-width: 1340px; }
+  .pair { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+  .side-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .side-label.today { color: var(--amber); }
+  .side-label.next { color: var(--green); }
+  .note { color: var(--muted); font-size: 13px; max-width: 420px; margin-top: 8px; }
+  .note b { color: var(--text); }
+  .cc.alone { height: 430px; width: 420px; }
+  .cc.short { height: 250px; width: 420px; }
+
+  /* 1 · thinking */
+  .thinking { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; padding: 4px 2px; }
+  .thinking .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+  .thinking b { color: var(--text); font-weight: 600; }
+  .thinking em { font-style: normal; color: var(--dim); margin-left: auto; }
+
+  /* 2 · CLAUDE.md tag */
+  .mdtag { font-size: 11px; border-radius: 4px; padding: 0 6px; line-height: 18px; white-space: nowrap; flex: none; }
+  .mdtag.has { color: var(--green); border: 1px solid #1d5a44; background: #0a2219; }
+  .mdtag.none { color: var(--sky); border: 1px dashed #1f4f6e; background: #0b2233; cursor: pointer; }
+  .tip { margin: 6px 10px 0 auto; width: 260px; border: 1px solid var(--edge); border-radius: 6px; background: var(--field); padding: 8px 10px; font-size: 12px; color: var(--muted); }
+  .tip b { color: var(--text); }
+
+  /* 3 · Problems */
+  .panel { width: 640px; border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; background: var(--editor); font-size: 13px; position: relative; }
+  .ptabs { height: 35px; display: flex; gap: 18px; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--edge); color: var(--muted); font-size: 11.5px; letter-spacing: .05em; }
+  .ptabs .on { color: var(--text); border-bottom: 1px solid var(--violet); padding-bottom: 6px; margin-top: 7px; }
+  .prow { height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 26px; color: var(--text); }
+  .prow.file { padding-left: 12px; font-weight: 600; }
+  .prow.sel { background: var(--select); }
+  .prow .x { color: var(--red); width: 12px; }
+  .prow .loc { color: var(--dim); margin-left: auto; font-size: 12px; }
+  .ctx { position: absolute; left: 230px; top: 92px; width: 250px; background: #0b1730; border: 1px solid var(--edge); border-radius: 6px; padding: 4px 0; box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 12.5px; }
+  .ctx div { padding: 3px 12px; display: flex; }
+  .ctx div em { margin-left: auto; color: var(--dim); font-style: normal; }
+  .ctx .hl { background: var(--select); }
+  .ctx hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 0; }
+  .ctx .cc-mark { color: #d97757; margin-right: 6px; }
+  pre.q { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; color: var(--text); }
+
+  /* 4 · terminal */
+  .term { width: 640px; border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; background: #050a16; font-size: 13px; }
+  .term .lines { font-family: var(--mono); font-size: 12.5px; padding: 8px 12px; height: 190px; color: #c9d3e3; }
+  .term .lines .dim { color: var(--dim); }
+  .term .lines .or { color: #d97757; }
+  .term .box { border: 1px solid #3a4a6a; border-radius: 4px; padding: 2px 8px; margin-top: 8px; color: var(--muted); }
+  .menu3 { margin: 4px 8px 0 auto; width: 250px; background: #0b1730; border: 1px solid var(--edge); border-radius: 6px; padding: 4px 0; font-size: 12.5px; }
+  .menu3 div { padding: 3px 12px; display: flex; }
+  .menu3 div em { margin-left: auto; color: var(--dim); font-style: normal; }
+  .menu3 .hl { background: var(--select); }
+
+  /* 5 · thumbnails */
+  .tchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 3px; border: 1px solid var(--edge); border-radius: 5px; background: var(--field); font-size: 12px; margin-right: 6px; }
+  .tchip .pic { width: 30px; height: 20px; border-radius: 3px; background: linear-gradient(160deg, #0d1a33 0 30%, #e2e8f0 30% 34%, #1a3065 34% 70%, #5297ff 70%); border: 1px solid #22385e; }
+  .tchip .pic.b { background: linear-gradient(135deg, #f5b85f, #f66e78 55%, #8b5cf6); }
+  .tchip .x { color: var(--dim); }
+  .tchip.plain .ico { color: var(--muted); width: 14px; text-align: center; }
+  .bigpic { width: 300px; height: 170px; border: 1px solid var(--edge); border-radius: 6px; margin-top: 8px; background: linear-gradient(160deg, #0d1a33 0 30%, #e2e8f0 30% 34%, #1a3065 34% 70%, #5297ff 70%); position: relative; }
+  .bigpic span { position: absolute; bottom: 6px; left: 8px; font-size: 11.5px; color: #fff; background: rgba(0,0,0,.55); border-radius: 3px; padding: 0 5px; }
+
+  /* 6 · saved pictures */
+  .youpics { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 4px; }
+  .youpics .pic { width: 64px; height: 42px; border-radius: 4px; border: 1px solid var(--edge); background: linear-gradient(160deg, #0d1a33 0 30%, #e2e8f0 30% 34%, #1a3065 34% 70%, #5297ff 70%); }
+  .youpics .gone { width: 64px; height: 42px; border-radius: 4px; border: 1px dashed var(--edge); color: var(--dim); font-size: 10.5px; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; }
+  .files { font-family: var(--mono); font-size: 12.5px; background: var(--editor); border: 1px solid var(--edge-page); border-radius: 8px; padding: 10px 14px; width: 420px; white-space: pre; color: #c9d3e3; }
+  .files .dim { color: var(--dim); }
+  .files .g { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Claude Code and Pictures: Six Next Steps</h1>
+<p class="lead">The six items still open from the 2026-12-03 list. Idle stop, the usage line and resume after a restart are already built (v0.15.0–v0.17.0). Green dashed outlines mark what is new. All of it lives in the AI panel or runs on a user action, so startup, typing and idle are unchanged.</p>
+
+<!-- 1 -->
+<h2>1 · Thinking progress</h2>
+<p>Claude Code sends <code>estimated_tokens</code> while it thinks. Today LightLine shows only "Thinking…". Next it shows how much it has thought so far. Only that one line is repainted, and at most 4 times a second.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Why is the total wrong?</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="feed">
+        <div class="you"><div>Why is the total wrong in calc.js?</div></div>
+        <div class="thinking"><span class="pulse"></span>Thinking…<em>14 s</em></div>
+      </div>
+      <div class="inp"><div class="tx">Ask a follow-up…</div><div class="ft"><span class="mode">Ask before edits</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="stop">■</span></div></div>
+    </div>
+    <div class="note">Fourteen seconds with no sign of whether it is working or stuck.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Why is the total wrong?</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="feed">
+        <div class="you"><div>Why is the total wrong in calc.js?</div></div>
+        <div class="thinking new"><span class="pulse"></span>Thinking… <b>~1.2k tokens</b><em>14 s</em></div>
+      </div>
+      <div class="inp"><div class="tx">Ask a follow-up…</div><div class="ft"><span class="mode">Ask before edits</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="stop">■</span></div></div>
+    </div>
+    <div class="note">The count grows while it thinks. A finished answer keeps "Thought for 14 s · ~1.2k tokens" in its folded line. Other providers keep today's line.</div>
+  </div>
+</div>
+
+<!-- 2 -->
+<h2>2 · "Uses CLAUDE.md" tag</h2>
+<p>Claude Code reads <code>CLAUDE.md</code> in the folder, but nothing in LightLine says so. A small tag in the header shows it. LightLine looks for the file once, when Claude Code is chosen or the folder changes.</p>
+<div class="pair">
+  <div>
+    <div class="side-label next">Folder has CLAUDE.md</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New chat</span><em>▾</em></span><span class="mdtag has new">✓ CLAUDE.md</span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="tip">Claude Code follows <b>CLAUDE.md</b> in this folder. Click to open it.</div>
+      <div class="feed"></div>
+      <div class="inp"><div class="tx">Ask Claude Code…</div><div class="ft"><span class="mode">Ask before edits</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="send">➤</span></div></div>
+    </div>
+    <div class="note">Hover shows the tip; a click opens the file in a tab.</div>
+  </div>
+  <div>
+    <div class="side-label next">No CLAUDE.md</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>New chat</span><em>▾</em></span><span class="mdtag none new">＋ CLAUDE.md</span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="tip">No <b>CLAUDE.md</b> here. Click to have Claude Code write one (<code>/init</code>). It looks through the project and asks before saving.</div>
+      <div class="feed"></div>
+      <div class="inp"><div class="tx">Ask Claude Code…</div><div class="ft"><span class="mode">Ask before edits</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="send">➤</span></div></div>
+    </div>
+    <div class="note">A click sends <code>/init</code> as a question. In Ask before edits mode the usual edit card asks before the file is written. Shown only with Claude Code.</div>
+  </div>
+</div>
+
+<!-- 3 -->
+<h2>3 · Fix with Claude Code from Problems</h2>
+<p>Right-click a problem, or press <kbd>Ctrl+.</kbd> on it in the editor. The question carries the file, line, message and the lines around it, so Claude Code starts at the right spot.</p>
+<div class="pair">
+  <div>
+    <div class="side-label next">Problems, right-click</div>
+    <div class="panel">
+      <div class="ptabs"><span class="on">PROBLEMS 2</span><span>OUTPUT</span><span>TERMINAL</span><span>DEBUG CONSOLE</span></div>
+      <div class="prow file">calc.js <span class="loc">2</span></div>
+      <div class="prow sel"><span class="x">⊗</span>'totl' is not defined <span class="loc">ts(2304) · Ln 7, Col 10</span></div>
+      <div class="prow"><span class="x">⊗</span>Expected 2 arguments, but got 1 <span class="loc">ts(2554) · Ln 12, Col 3</span></div>
+      <div style="height:120px"></div>
+      <div class="ctx new">
+        <div class="hl"><span class="cc-mark">✺</span>Fix with Claude Code</div>
+        <div>Explain with Claude Code</div>
+        <hr>
+        <div>Quick Fix…<em>Ctrl+.</em></div>
+        <div>Copy</div>
+      </div>
+    </div>
+    <div class="note">The two Claude Code items show only when Claude Code is the provider. With another provider they read <b>Fix with AI</b> and <b>Explain this problem</b>, as in the editor's right-click menu today.</div>
+  </div>
+  <div>
+    <div class="side-label next">What is sent</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix 'totl' is not defined</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="feed">
+        <div class="you new"><div><pre class="q">Fix this problem in calc.js:7:10
+'totl' is not defined (ts 2304)
+
+  6   const total = add(a, b);
+  7   return totl;
+  8 }</pre></div></div>
+        <div class="thinking"><span class="pulse"></span>Thinking… <b>~300 tokens</b><em>2 s</em></div>
+      </div>
+      <div class="inp"><div class="tx">Ask a follow-up…</div><div class="ft"><span class="mode">Ask before edits</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="stop">■</span></div></div>
+    </div>
+    <div class="note">The AI panel opens if it is closed. A chat already in progress gets this as its next question; if an answer is running, it waits in the <b>Next:</b> row.</div>
+  </div>
+</div>
+
+<!-- 4 -->
+<h2>4 · Continue in terminal</h2>
+<p>For things the panel can't do (Claude Code's own menus, <code>/</code> commands that need its screen), open the same conversation in a LightLine terminal. LightLine stops its hidden <code>claude</code> first, so the two never write to one conversation at once.</p>
+<div class="pair">
+  <div>
+    <div class="side-label next">A terminal icon in the header</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Fix the bug in calc.js</span><em>▾</em></span><span class="ic"><b class="new" style="color:var(--text)">›_</b><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="menu3">
+        <div class="hl new">Continue in terminal</div>
+      </div>
+      <div class="feed"></div>
+      <div class="inp"><div class="tx">Ask a follow-up…</div><div class="ft"><span class="mode">Accept edits</span><span class="sp"></span><span class="model">Haiku 5.5 ▾</span><span class="send">➤</span></div></div>
+    </div>
+    <div class="note">The icon shows its tooltip on hover. It appears once the chat has a Claude Code conversation. Also in the Command Palette as <b>Claude Code: Continue in Terminal</b>.</div>
+  </div>
+  <div>
+    <div class="side-label next">The terminal it opens</div>
+    <div class="term new">
+      <div class="ptabs"><span>PROBLEMS</span><span>OUTPUT</span><span class="on">TERMINAL</span><span>DEBUG CONSOLE</span><span style="margin-left:auto">claude ▾</span></div>
+      <div class="lines">
+<div class="dim">PS D:\work\calc&gt; claude --resume 8063-96e1</div>
+<div><span class="or">✻</span> Welcome back</div>
+<div class="dim">  Resumed "Fix the bug in calc.js" · Haiku 5.5</div>
+<br>
+<div>&gt; Fix the bug in calc.js, then run node calc.js</div>
+<div class="dim">  ⎿ Fixed add() and ran it: prints 5.</div>
+<div class="box">&gt; _</div>
+      </div>
+    </div>
+    <div class="note">Runs in the workspace folder with the default shell. The AI panel shows "Continued in the terminal"; a new question there picks the conversation back up with <code>--resume</code>, as after the idle stop.</div>
+  </div>
+</div>
+
+<!-- 5 -->
+<h2>5 · Picture thumbnails on the chips</h2>
+<p>Today a picture's chip shows only an icon and its name. Next it shows a small preview. The picture is decoded once, when it is attached, into a 30×20 bitmap kept with the chip. Painting copies that bitmap, so a repaint costs what it does today.</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="cc short">
+      <div class="feed"></div>
+      <div class="inp">
+        <div class="chips"><span class="tchip plain"><span class="ico">▣</span>screenshot.png<span class="x">✕</span></span><span class="tchip plain"><span class="ico">▣</span>logo.png<span class="x">✕</span></span></div>
+        <div class="tx typed">Why is this button cut off?<span class="caret"></span></div>
+        <div class="ft"><span class="mode">Reads project</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="note">Two pasted screenshots look the same.</div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="cc short">
+      <div class="feed" style="padding:6px 10px"><div class="bigpic new"><span>screenshot.png · 1400×900</span></div></div>
+      <div class="inp">
+        <div class="chips"><span class="tchip new"><span class="pic"></span>screenshot.png<span class="x">✕</span></span><span class="tchip new"><span class="pic b"></span>logo.png<span class="x">✕</span></span></div>
+        <div class="tx typed">Why is this button cut off?<span class="caret"></span></div>
+        <div class="ft"><span class="mode">Reads project</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="send">➤</span></div>
+      </div>
+    </div>
+    <div class="note">Hovering a chip shows a larger preview above the box (decoded once, on first hover). A picture that can't be decoded keeps today's icon.</div>
+  </div>
+</div>
+
+<!-- 6 -->
+<h2>6 · Pictures in saved chats</h2>
+<p>Today a saved chat keeps only the picture's name, so a reopened chat can't show it to the model again. Next, each picture is copied into the chat's folder when the chat is saved.</p>
+<div class="pair">
+  <div>
+    <div class="side-label next">A reopened chat</div>
+    <div class="cc short">
+      <div class="cch"><span class="spark">✦</span><span class="conv"><span>Why is this button cut off?</span><em>▾</em></span><span class="ic"><b>＋</b><b>◷</b><b>✕</b></span></div>
+      <div class="feed">
+        <div class="youpics new"><span class="pic"></span><span class="gone">picture<br>removed</span></div>
+        <div class="you"><div>Why is this button cut off?</div></div>
+        <div class="tool"><div class="hd"><span class="dot ok"></span><span class="nm">Answer</span><span class="arg">The row is 22 px but the text is 24 px…</span></div></div>
+      </div>
+      <div class="inp"><div class="tx">Ask a follow-up…</div><div class="ft"><span class="mode">Reads project</span><span class="sp"></span><span class="model">Opus 5.5 ▾</span><span class="send">➤</span></div></div>
+    </div>
+    <div class="note">Follow-ups see the pictures again. A picture whose copy is missing shows as "picture removed" and is left out of the question.</div>
+  </div>
+  <div>
+    <div class="side-label next">On disk</div>
+    <div class="files">%APPDATA%\LightLine\chats\<span class="dim">3f9a…</span>\
+  index.json
+  chat-0412.json
+<span class="g">  chat-0412\
+    1.png        <span class="dim">412 KB</span>
+    2.jpg        <span class="dim">1.1 MB</span></span></div>
+    <div class="note">Same limits as sending: 4 pictures of 5 MB per question. Deleting a chat, or the 50-chat limit dropping it, deletes its folder. <b>Keep chats</b> off (<code>aiKeepChats</code>) keeps no pictures either.</div>
+  </div>
+</div>
+
+<h2>Order and size</h2>
+<div class="tablewrap"><table>
+  <tr><th>#</th><th>Item</th><th>Main files</th><th>Size</th></tr>
+  <tr><td>1</td><td>Thinking progress</td><td><code>claude_code.rs</code>, <code>claude_code_chat.rs</code>, <code>render/ai_assistant.rs</code></td><td>small</td></tr>
+  <tr><td>2</td><td>CLAUDE.md tag</td><td><code>claude_code_chat.rs</code>, <code>render/ai_assistant.rs</code></td><td>small</td></tr>
+  <tr><td>3</td><td>Fix with Claude Code</td><td><code>problems.rs</code>, <code>code_actions.rs</code>, <code>ai_chat.rs</code></td><td>small</td></tr>
+  <tr><td>4</td><td>Continue in terminal</td><td><code>terminal.rs</code>, <code>claude_code_chat.rs</code>, <code>panels.rs</code></td><td>medium</td></tr>
+  <tr><td>5</td><td>Thumbnails</td><td><code>ai_attach.rs</code>, <code>image_cache.rs</code>, <code>render/ai_assistant.rs</code></td><td>medium</td></tr>
+  <tr><td>6</td><td>Pictures in saved chats</td><td><code>chat_store.rs</code>, <code>ai_history.rs</code></td><td>medium</td></tr>
+</table></div>
+</div>
+</body>
+</html>

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- **Fix a problem with AI from the Problems panel.** Right-click an error or warning in **Problems** to get **Explain this error**, **Fix with AI** and **Quick fix...**, the same as right-clicking it in the editor. With Claude Code as the provider, the item reads **Fix with Claude Code**, and Claude Code is asked to change the file itself instead of replying with lines to paste; in **Ask before edits** it shows the change for a yes first. If Claude Code is still answering, the fix waits in the **Next:** row. When a line has two problems, the one you clicked (or the one the cursor is in) is the one fixed, not just the worst one on the line.
 - **A security policy.** `SECURITY.md` says how to report a vulnerability privately (the repository's Security tab → **Report a vulnerability**), which versions get fixes, and what's covered.
 
 ## [v0.18.0] - 2026-12-15

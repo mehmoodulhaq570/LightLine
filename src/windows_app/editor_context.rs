@@ -89,6 +89,10 @@ pub(super) struct EditorContextMenu {
     can_rename: bool,
     // The file is saved somewhere, so it can go with an AI question.
     can_attach: bool,
+    // Opened from the Problems panel: only the problem's own actions.
+    problems_only: bool,
+    // Claude Code answers, so the fix is "Fix with Claude Code".
+    claude_code: bool,
     highlighted: Option<EditorContextAction>,
 }
 
@@ -116,6 +120,8 @@ impl EditorContextMenu {
             has_hunk,
             can_rename: false,
             can_attach: false,
+            problems_only: false,
+            claude_code: false,
             highlighted,
         }
     }
@@ -130,6 +136,17 @@ impl EditorContextMenu {
         self
     }
 
+    pub(super) fn with_claude_code(mut self, claude_code: bool) -> Self {
+        self.claude_code = claude_code;
+        self
+    }
+
+    /// The menu for a row of the Problems panel: Explain, Fix and Quick fix.
+    pub(super) fn problems_only(mut self) -> Self {
+        self.problems_only = true;
+        self
+    }
+
     fn enabled_actions(&self) -> Vec<EditorContextAction> {
         let mut actions = Vec::new();
         if self.diagnostic.is_some() {
@@ -137,6 +154,12 @@ impl EditorContextMenu {
                 EditorContextAction::ExplainError,
                 EditorContextAction::FixError,
             ]);
+        }
+        if self.problems_only {
+            if self.can_rename {
+                actions.push(EditorContextAction::QuickFix);
+            }
+            return actions;
         }
         if self.has_selection {
             actions.extend([
@@ -210,15 +233,14 @@ fn in_rect(rect: RECT, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
-fn action_label(
-    action: EditorContextAction,
-    diagnostic: Option<&EditorContextDiagnostic>,
-) -> String {
+fn action_label(action: EditorContextAction, menu: &EditorContextMenu) -> String {
+    let diagnostic = menu.diagnostic.as_ref();
     match action {
         EditorContextAction::ExplainError => format!(
             "Explain this {}",
             diagnostic.map_or("problem", |problem| problem.kind)
         ),
+        EditorContextAction::FixError if menu.claude_code => "Fix with Claude Code".into(),
         EditorContextAction::FixError => "Fix with AI".into(),
         EditorContextAction::ExplainSelection => "Explain selection".into(),
         EditorContextAction::FixSelection => "Fix selection".into(),
@@ -288,6 +310,7 @@ impl App {
                 s(34),
             ));
         }
+        let problem_rows = specs.len();
         if menu.has_selection {
             specs.push((ContextElementKind::Divider, s(7)));
             specs.push((ContextElementKind::Section("AI · SELECTION"), s(18)));
@@ -369,6 +392,20 @@ impl App {
                 specs.push((
                     ContextElementKind::Row {
                         action,
+                        enabled: true,
+                    },
+                    s(30),
+                ));
+            }
+        }
+
+        if menu.problems_only {
+            specs.truncate(problem_rows);
+            if menu.can_rename {
+                specs.push((ContextElementKind::Divider, s(7)));
+                specs.push((
+                    ContextElementKind::Row {
+                        action: EditorContextAction::QuickFix,
                         enabled: true,
                     },
                     s(30),
@@ -719,7 +756,7 @@ impl App {
         }
 
         unsafe { SelectObject(hdc, self.ui_font) };
-        let label = action_label(action, menu.diagnostic.as_ref());
+        let label = action_label(action, menu);
         let text_color = if enabled {
             self.theme.text
         } else {
@@ -906,6 +943,37 @@ mod tests {
         assert_eq!(
             diagnostic_title("Unsupported operator", "warning"),
             "Warning at cursor"
+        );
+    }
+
+    #[test]
+    fn the_problems_menu_has_only_the_problem_s_actions() {
+        let problem = EditorContextDiagnostic {
+            title: "Error at cursor".into(),
+            detail: "'totl' is not defined".into(),
+            kind: "error",
+            severity: 1,
+            line: 7,
+        };
+        let menu = EditorContextMenu::new(0, 0, Some(problem), false, false)
+            .with_rename(true)
+            .problems_only();
+        assert_eq!(
+            menu.enabled_actions(),
+            [
+                EditorContextAction::ExplainError,
+                EditorContextAction::FixError,
+                EditorContextAction::QuickFix,
+            ]
+        );
+        assert_eq!(
+            action_label(EditorContextAction::FixError, &menu),
+            "Fix with AI"
+        );
+        let claude = menu.with_claude_code(true);
+        assert_eq!(
+            action_label(EditorContextAction::FixError, &claude),
+            "Fix with Claude Code"
         );
     }
 
