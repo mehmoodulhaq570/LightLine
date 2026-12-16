@@ -6,6 +6,10 @@
 //! kept. Every write is atomic (a temporary file, then a rename), and the
 //! whole folder is written by one save at a time.
 //!
+//! A picture sent with a question is copied into a folder named after the
+//! chat (`<id>\`) when the chat is saved, so a reopened chat still has it;
+//! the folder goes when the chat does.
+//!
 //! Nothing here runs at startup: the index is read when the list is opened,
 //! and a chat when it's opened; a chat is written when an answer finishes.
 
@@ -17,6 +21,10 @@ use std::sync::Mutex;
 
 /// Chats kept per workspace; older ones are deleted.
 pub const MAX_CHATS: usize = 50;
+/// Pictures read back when a chat is opened, newest first: as many as a
+/// follow-up question sends again (ai_chat.rs MAX_HISTORY_IMAGES).
+const MAX_LOADED_PICTURES: usize = 8;
+
 /// A chat's file is at most this big: the oldest questions and answers are
 /// left out of the file past it.
 const MAX_CHAT_BYTES: usize = 2 * 1024 * 1024;
@@ -76,6 +84,9 @@ pub struct StoredChip {
     pub path: PathBuf,
     pub label: String,
     pub warn: bool,
+    /// A picture's copy in the chat's folder, by file name. Set by `save`;
+    /// on `load`, `path` points at the copy.
+    pub stored: Option<String>,
 }
 
 /// A question or an answer, as kept.
@@ -102,6 +113,9 @@ pub struct StoredEntry {
     /// Claude Code's task list as the answer left it: each task's state
     /// ("pending", "in_progress" or "completed") and text.
     pub tasks: Vec<(String, String)>,
+    /// A question's pictures, read back from the chat's folder by `load`
+    /// (not kept in the JSON).
+    pub images: Vec<crate::ai::Image>,
 }
 
 /// A whole chat.
@@ -210,7 +224,116 @@ pub fn load(dir: &Path, id: &str) -> Option<StoredChat> {
     }
     let text = fs::read_to_string(dir.join(format!("{id}.json"))).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
-    Some(chat_from_value(&value, id))
+    let mut chat = chat_from_value(&value, id);
+    let pictures = dir.join(id);
+    // Claude Code reads a picture from its file, so only other chats need
+    // the pictures themselves.
+    let mut left = if chat.claude_session.is_some() {
+        0
+    } else {
+        MAX_LOADED_PICTURES
+    };
+    for entry in chat.entries.iter_mut().rev() {
+        for chip in &mut entry.chips {
+            let Some(name) = chip
+                .stored
+                .as_deref()
+                .filter(|name| valid_picture_name(name))
+            else {
+                continue;
+            };
+            chip.path = pictures.join(name);
+        }
+        let paths: Vec<PathBuf> = entry
+            .chips
+            .iter()
+            .filter(|chip| !chip.warn && chip.stored.as_deref().is_some_and(valid_picture_name))
+            .map(|chip| chip.path.clone())
+            .collect();
+        if entry.role == "user" && paths.len() <= left {
+            entry.images = paths
+                .iter()
+                .filter_map(|path| fs::read(path).ok())
+                .filter(|bytes| bytes.len() <= crate::ai::MAX_IMAGE_BYTES)
+                .filter_map(crate::ai::Image::from_bytes)
+                .collect();
+            left -= paths.len();
+        }
+    }
+    Some(chat)
+}
+
+/// The name a picture's copy gets: from its path, size and time, so the
+/// same picture is copied once however often the chat is saved.
+fn picture_name(path: &Path, meta: &fs::Metadata) -> Option<String> {
+    let extension = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
+        return None;
+    }
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos());
+    // FNV-1a: stable across runs and versions, unlike DefaultHasher.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let key = format!("{}|{}|{modified}", path.to_string_lossy(), meta.len());
+    for byte in key.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(format!("{hash:016x}.{extension}"))
+}
+
+/// A name `picture_name` gives: never a path out of the chat's folder.
+fn valid_picture_name(name: &str) -> bool {
+    let Some((stem, extension)) = name.split_once('.') else {
+        return false;
+    };
+    stem.len() == 16
+        && stem.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && matches!(extension, "png" | "jpg" | "jpeg" | "gif" | "webp")
+}
+
+/// Copies each picture chip's file into `folder` (once) and names the copy
+/// on the chip.
+fn store_pictures(folder: &Path, chat: &mut StoredChat) {
+    for chip in chat.entries.iter_mut().flat_map(|entry| &mut entry.chips) {
+        if chip.warn {
+            continue;
+        }
+        // Already a copy: a reopened chat's chip.
+        if chip.path.parent() == Some(folder)
+            && let Some(name) = chip
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+            && valid_picture_name(&name)
+        {
+            chip.stored = Some(name);
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&chip.path) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > crate::ai::MAX_IMAGE_BYTES as u64 {
+            continue;
+        }
+        let Some(name) = picture_name(&chip.path, &meta) else {
+            continue;
+        };
+        let copy = folder.join(&name);
+        if !copy.exists() {
+            let temporary = copy.with_extension(format!("{}.tmp", std::process::id()));
+            let copied = fs::create_dir_all(folder)
+                .and_then(|()| fs::copy(&chip.path, &temporary))
+                .and_then(|_| fs::rename(&temporary, &copy));
+            if copied.is_err() {
+                let _ = fs::remove_file(&temporary);
+                continue;
+            }
+        }
+        chip.stored = Some(name);
+    }
 }
 
 /// Writes `chat` to `dir` and puts it first in the index; past MAX_CHATS,
@@ -223,6 +346,10 @@ pub fn save(dir: &Path, chat: &StoredChat) -> io::Result<()> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     fs::create_dir_all(dir)?;
+    let mut chat = chat.clone();
+    let pictures = dir.join(&chat.id);
+    store_pictures(&pictures, &mut chat);
+    let chat = &chat;
     let mut value = chat_to_value(chat);
     let mut text = serde_json::to_string(&value).map_err(io::Error::other)?;
     // Too big: the oldest questions and answers go first.
@@ -237,6 +364,23 @@ pub fn save(dir: &Path, chat: &StoredChat) -> io::Result<()> {
         text = serde_json::to_string(&value).map_err(io::Error::other)?;
     }
     write_atomic(&dir.join(format!("{}.json", chat.id)), &text)?;
+    // Copies no chip names any more: their questions were left out for
+    // size. An empty folder goes too.
+    let named: std::collections::HashSet<&str> = value["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|entry| entry["chips"].as_array().into_iter().flatten())
+        .filter_map(|chip| chip["stored"].as_str())
+        .collect();
+    if let Ok(files) = fs::read_dir(&pictures) {
+        for file in files.flatten() {
+            if !named.contains(file.file_name().to_string_lossy().as_ref()) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+        let _ = fs::remove_dir(&pictures);
+    }
 
     let mut chats = list(dir);
     chats.retain(|summary| summary.id != chat.id);
@@ -252,6 +396,7 @@ pub fn save(dir: &Path, chat: &StoredChat) -> io::Result<()> {
     chats.sort_by_key(|chat| std::cmp::Reverse(chat.updated));
     for old in chats.split_off(MAX_CHATS.min(chats.len())) {
         let _ = fs::remove_file(dir.join(format!("{}.json", old.id)));
+        let _ = fs::remove_dir_all(dir.join(&old.id));
     }
     write_index(dir, &chats)
 }
@@ -270,6 +415,7 @@ pub fn delete(dir: &Path, id: &str) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
         _ => {}
     }
+    let _ = fs::remove_dir_all(dir.join(id));
     write_index(dir, &chats)
 }
 
@@ -324,6 +470,7 @@ fn chat_to_value(chat: &StoredChat) -> Value {
                 "path": chip.path.to_string_lossy(),
                 "label": chip.label,
                 "warn": chip.warn,
+                "stored": chip.stored,
             })).collect::<Vec<_>>(),
             "steps": entry.steps.iter().map(|step| json!({
                 "summary": step.summary,
@@ -391,6 +538,10 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
                                         .get("warn")
                                         .and_then(Value::as_bool)
                                         .unwrap_or(false),
+                                    stored: chip
+                                        .get("stored")
+                                        .and_then(Value::as_str)
+                                        .map(str::to_string),
                                 })
                                 .collect()
                         })
@@ -449,6 +600,7 @@ fn chat_from_value(value: &Value, id: &str) -> StoredChat {
                                 .collect()
                         })
                         .unwrap_or_default(),
+                    images: Vec::new(),
                 })
                 .collect()
         })
@@ -521,6 +673,58 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn a_chat_keeps_its_pictures_until_it_is_deleted() {
+        let dir = folder("pictures");
+        let source = dir.join("source");
+        fs::create_dir_all(&source).unwrap();
+        let png = source.join("shot.png");
+        let bytes = b"\x89PNG\r\n\x1a\nnot really a picture".to_vec();
+        fs::write(&png, &bytes).unwrap();
+        let mut kept = chat(7, "Why is it cut off?");
+        kept.entries[0].chips.push(StoredChip {
+            path: png.clone(),
+            label: "shot.png \u{b7} picture, 1 KB".into(),
+            warn: false,
+            stored: None,
+        });
+        save(&dir, &kept).unwrap();
+        // The original can go: the chat has its own copy.
+        fs::remove_file(&png).unwrap();
+
+        let opened = load(&dir, "7").unwrap();
+        let chip = &opened.entries[0].chips[1];
+        let name = chip.stored.clone().unwrap();
+        assert!(valid_picture_name(&name));
+        assert_eq!(chip.path, dir.join("7").join(&name));
+        assert_eq!(fs::read(&chip.path).unwrap(), bytes);
+        assert_eq!(opened.entries[0].images.len(), 1);
+        // The text file's chip is left alone.
+        assert_eq!(opened.entries[0].chips[0].stored, None);
+
+        // Saving the reopened chat keeps the one copy.
+        save(&dir, &opened).unwrap();
+        assert_eq!(fs::read_dir(dir.join("7")).unwrap().count(), 1);
+
+        // A Claude Code chat reads its pictures from the files, not back.
+        let mut claude = opened.clone();
+        claude.claude_session = Some((dir.clone(), "s".into()));
+        save(&dir, &claude).unwrap();
+        assert!(load(&dir, "7").unwrap().entries[0].images.is_empty());
+
+        delete(&dir, "7").unwrap();
+        assert!(!dir.join("7").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_stored_picture_name_cannot_leave_the_chat_s_folder() {
+        assert!(valid_picture_name("0123456789abcdef.png"));
+        assert!(!valid_picture_name("..\\..\\secret.png"));
+        assert!(!valid_picture_name("0123456789abcdef.exe"));
+        assert!(!valid_picture_name("0123456789abcdef"));
+    }
+
     fn chat(id: u64, title: &str) -> StoredChat {
         StoredChat {
             id: id.to_string(),
@@ -535,6 +739,7 @@ mod tests {
                         path: PathBuf::from("D:\\ws\\src\\a.rs"),
                         label: "a.rs \u{b7} 1 line".into(),
                         warn: false,
+                        stored: None,
                     }],
                     ..Default::default()
                 },

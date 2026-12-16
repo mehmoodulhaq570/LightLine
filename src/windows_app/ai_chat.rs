@@ -281,6 +281,7 @@ impl ChatEntry {
                     path: chip.path.clone(),
                     label: chip.label.clone(),
                     warn: chip.warn,
+                    stored: None,
                 })
                 .collect(),
             steps: self
@@ -324,6 +325,8 @@ impl ChatEntry {
                 .iter()
                 .map(|(state, text)| (state.key().to_string(), text.clone()))
                 .collect(),
+            // Saving copies pictures from the chips' files.
+            images: Vec::new(),
         }
     }
 
@@ -339,6 +342,7 @@ impl ChatEntry {
         };
         let mut entry = Self::new(role, stored.text.clone(), stored.prompt.clone());
         entry.context = stored.context.clone();
+        entry.images = stored.images.clone();
         entry.chips = stored
             .chips
             .iter()
