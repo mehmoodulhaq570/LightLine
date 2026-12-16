@@ -12,13 +12,17 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Next (start here)
 
-1. Check #507383: validation labels (e.g. `Azure-Pipeline-Passed`, `Validation-Completed`, or an error label)? Reply to moderator questions (show the maintainer any comment first).
+1. #507383 passed validation (`Azure-Pipeline-Passed`, `Validation-Completed`, 2026-12-16); waiting for a moderator. Reply to moderator questions (show the maintainer any comment first).
 2. After it merges: maintainer creates a `public_repo` token as secret `WINGET_TOKEN` and sets variable `WINGET_ENABLED=true`; from then release.yml's winget job (komac) sends each release.
-3. Asked, not answered: turn on private vulnerability reporting (#172)? (Recommended yes.)
-4. Claude Code against the real `claude` program: one short question (Haiku, throwaway folder) to confirm the task card and step results (#168 tested with a fake only).
-5. Loose ends from v0.15.0: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code.
-6. Housekeeping: ~500 MB of test files in `%LOCALAPPDATA%\Temp\llbench` (benchmark, VS Code clone, installer tests, `rc1`, `v180`): keep or delete? Ask.
-7. Not tested: the ARM64 setup (no ARM PC). Unchecked: Claude Code's dollar cost with a real API key.
+3. Loose ends from v0.15.0: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code.
+4. Not tested: the ARM64 setup (no ARM PC). Unchecked: Claude Code's dollar cost with a real API key.
+
+## Done 2026-12-16
+
+- Private vulnerability reporting on; `SECURITY.md` + README Security section (PR #183, closes #172).
+- Real Claude Code check on the published v0.18.0 exe (Haiku, throwaway repo): Search/Edit/Run step lines with results, edit card with diff, Run output, refused step in red with reason, folded summary "Looked at 2 places · 1 change", "7 steps · 1 min 48 s". All 14 child processes died with LightLine. Note: `claude` loads the maintainer's global CLAUDE.md and hooks, so answers mention "edit gate" facts and offer commits; not a LightLine issue.
+- v0.18.0-rc.1 release body rewritten with Highlights first, no @mentions.
+- Deleted `%LOCALAPPDATA%\Temp\llbench` (644 MB; the PATH backup in it matched the current PATH except a Warp folder that no longer exists).
 
 ## Not approved yet
 
