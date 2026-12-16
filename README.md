@@ -118,6 +118,10 @@ LightLine collects no usage data and sends nothing on its own. It uses the netwo
 
 LightLine stores preferences, caches, the AI Assistant's earlier chats (the last 50 per folder, unless **Keep earlier chats** is off) and, if it ever crashes, a `crash.log` in `%APPDATA%\LightLine`; these stay on your PC. It edits the files you open, and saves Run configurations in the workspace's `.lightline/run.json`. Standalone Rust runs and configured C/C++ runs create executables in a `lightline-run` folder in your temp directory; runtimes, compilers and project commands may create their own files or use the network. **Python: Install debugpy** also installs into your Python. To remove LightLine, delete `lightline.exe` (or, if you used the installer, uninstall it in **Settings → Apps**) and, if you like, `%APPDATA%\LightLine`.
 
+## Security
+
+Found a security problem? Please report it privately through the **Security** tab (**Report a vulnerability**), not in a public issue. [SECURITY.md](SECURITY.md) says what's covered and what happens next.
+
 ## Code signing policy
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing will start once the project is approved; until then, releases are unsigned.
