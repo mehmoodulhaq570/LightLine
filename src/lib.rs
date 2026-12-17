@@ -16,6 +16,7 @@ pub mod gitignore;
 pub mod icon_theme;
 pub mod image_cache;
 pub mod jobs;
+pub mod keybindings;
 pub mod local_history;
 pub mod lsp;
 pub mod markdown;

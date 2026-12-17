@@ -1,0 +1,347 @@
+//! The user's keyboard shortcuts: `%APPDATA%\LightLine\keybindings.json`.
+//!
+//! A JSON array, as in VS Code (comments and trailing commas allowed):
+//!
+//! ```json
+//! [
+//!   { "key": "ctrl+alt+r", "command": "Run: Run File" },
+//!   { "key": "ctrl+shift+r", "command": "-" }
+//! ]
+//! ```
+//!
+//! `command` names a Command Palette command or a menu item ("Menu: Item");
+//! the UI resolves the names. A command starting with `-` turns the key off.
+//! Keys are one chord: Ctrl, Shift and Alt with a key, or an F-key alone.
+//! A key that would type text (a letter with only Shift) is refused, so a
+//! binding can never take over typing.
+//!
+//! Keys are Windows virtual-key numbers, but nothing here calls Windows.
+
+use std::path::PathBuf;
+
+/// One key with its modifiers, as `App::key` sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Chord {
+    pub key: u32,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// One entry of the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub chord: Chord,
+    /// The command's name; None turns the key off.
+    pub command: Option<String>,
+}
+
+/// What a new keybindings.json holds.
+pub const TEMPLATE: &str = r#"// LightLine keyboard shortcuts. Save this file to apply it.
+//
+// Each entry binds a key to a command: a Command Palette name, or a menu
+// item written as "Menu: Item" (for example "File: Save").
+// A command that starts with "-" turns the key off.
+// Keys: ctrl, shift and alt with a letter, digit, F-key, arrow, or one of
+// home end pageup pagedown insert delete backspace tab enter escape space
+// ` - = [ ] \ ; ' , . /
+[
+  // { "key": "ctrl+alt+r", "command": "Run: Run File" },
+  // { "key": "ctrl+shift+r", "command": "-" }
+]
+"#;
+
+pub fn path() -> Option<PathBuf> {
+    crate::settings::Settings::settings_dir().map(|dir| dir.join("keybindings.json"))
+}
+
+/// The bindings in the user's file, and what was skipped and why. A
+/// missing file is no bindings; a file that can't be read or isn't a JSON
+/// array is an error, and the caller keeps what it had.
+pub fn load() -> Result<(Vec<Binding>, Vec<String>), String> {
+    let Some(path) = path() else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => parse(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((Vec::new(), Vec::new())),
+        Err(e) => Err(format!("Could not read keybindings.json: {e}")),
+    }
+}
+
+/// Reads the file's text: the bindings, and a line for each skipped entry.
+pub fn parse(text: &str) -> Result<(Vec<Binding>, Vec<String>), String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value: serde_json::Value = serde_json::from_str(text)
+        .or_else(|_| serde_json::from_str(&crate::extensions::snippets::relaxed_json(text)))
+        .map_err(|e| format!("keybindings.json is invalid JSON ({e}); shortcuts not changed"))?;
+    let serde_json::Value::Array(entries) = value else {
+        return Err("keybindings.json must be a list [ ... ]; shortcuts not changed".into());
+    };
+    let mut bindings = Vec::new();
+    let mut skipped = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let n = index + 1;
+        let key = entry.get("key").and_then(|v| v.as_str());
+        let command = entry.get("command").and_then(|v| v.as_str());
+        let (Some(key), Some(command)) = (key, command) else {
+            skipped.push(format!("entry {n} needs \"key\" and \"command\""));
+            continue;
+        };
+        let Some(chord) = parse_chord(key) else {
+            skipped.push(format!("entry {n}: \"{key}\" isn't a key LightLine knows"));
+            continue;
+        };
+        if types_text(chord) {
+            skipped.push(format!(
+                "entry {n}: \"{key}\" types text; add Ctrl or Alt, or use an F-key"
+            ));
+            continue;
+        }
+        let command = command.trim();
+        let command = if command.starts_with('-') {
+            None
+        } else if command.is_empty() {
+            skipped.push(format!("entry {n} has an empty \"command\""));
+            continue;
+        } else {
+            Some(command.to_owned())
+        };
+        bindings.push(Binding { chord, command });
+    }
+    Ok((bindings, skipped))
+}
+
+// Keys that type or edit text without Ctrl or Alt: never bindable.
+fn types_text(chord: Chord) -> bool {
+    !chord.ctrl && !chord.alt && !(0x70..=0x87).contains(&chord.key)
+}
+
+/// "ctrl+shift+r", "f5", "alt+up", "ctrl++" (case and spaces don't matter).
+pub fn parse_chord(text: &str) -> Option<Chord> {
+    let text: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    // A trailing "+" key ("ctrl++") would split into an empty part.
+    let (mods, key) = match text.strip_suffix("++") {
+        Some(rest) => (rest, "+"),
+        None => match text.rsplit_once('+') {
+            Some((mods, key)) => (mods, key),
+            None => ("", text.as_str()),
+        },
+    };
+    let mut chord = Chord {
+        key: key_code(key)?,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    if !mods.is_empty() {
+        for part in mods.split('+') {
+            let flag = match part {
+                "ctrl" | "control" => &mut chord.ctrl,
+                "shift" => &mut chord.shift,
+                "alt" => &mut chord.alt,
+                _ => return None,
+            };
+            if *flag {
+                return None;
+            }
+            *flag = true;
+        }
+    }
+    Some(chord)
+}
+
+fn key_code(name: &str) -> Option<u32> {
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.clone().next()) {
+        return Some(match c {
+            'a'..='z' => c.to_ascii_uppercase() as u32,
+            '0'..='9' => c as u32,
+            '`' => 0xC0,
+            '-' => 0xBD,
+            '=' | '+' => 0xBB,
+            '[' => 0xDB,
+            ']' => 0xDD,
+            '\\' => 0xDC,
+            ';' => 0xBA,
+            '\'' => 0xDE,
+            ',' => 0xBC,
+            '.' => 0xBE,
+            '/' => 0xBF,
+            _ => return None,
+        });
+    }
+    if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()) {
+        return (1..=24).contains(&n).then_some(0x6F + n);
+    }
+    Some(match name {
+        "plus" => 0xBB,
+        "minus" => 0xBD,
+        "backspace" => 0x08,
+        "tab" => 0x09,
+        "enter" | "return" => 0x0D,
+        "escape" | "esc" => 0x1B,
+        "space" => 0x20,
+        "pageup" | "pgup" => 0x21,
+        "pagedown" | "pgdn" => 0x22,
+        "end" => 0x23,
+        "home" => 0x24,
+        "left" => 0x25,
+        "up" => 0x26,
+        "right" => 0x27,
+        "down" => 0x28,
+        "insert" => 0x2D,
+        "delete" | "del" => 0x2E,
+        _ => return None,
+    })
+}
+
+/// How a chord is shown in menus: "Ctrl+Shift+R".
+pub fn label(chord: Chord) -> String {
+    let mut text = String::new();
+    for (on, name) in [
+        (chord.ctrl, "Ctrl+"),
+        (chord.shift, "Shift+"),
+        (chord.alt, "Alt+"),
+    ] {
+        if on {
+            text.push_str(name);
+        }
+    }
+    let key = match chord.key {
+        k @ (0x41..=0x5A | 0x30..=0x39) => char::from_u32(k).unwrap_or('?').to_string(),
+        k @ 0x70..=0x87 => format!("F{}", k - 0x6F),
+        0xC0 => "`".into(),
+        0xBD => "-".into(),
+        0xBB => "=".into(),
+        0xDB => "[".into(),
+        0xDD => "]".into(),
+        0xDC => "\\".into(),
+        0xBA => ";".into(),
+        0xDE => "'".into(),
+        0xBC => ",".into(),
+        0xBE => ".".into(),
+        0xBF => "/".into(),
+        0x08 => "Backspace".into(),
+        0x09 => "Tab".into(),
+        0x0D => "Enter".into(),
+        0x1B => "Esc".into(),
+        0x20 => "Space".into(),
+        0x21 => "PgUp".into(),
+        0x22 => "PgDn".into(),
+        0x23 => "End".into(),
+        0x24 => "Home".into(),
+        0x25 => "Left".into(),
+        0x26 => "Up".into(),
+        0x27 => "Right".into(),
+        0x28 => "Down".into(),
+        0x2D => "Insert".into(),
+        0x2E => "Delete".into(),
+        _ => "?".into(),
+    };
+    text + &key
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chord(key: u32, ctrl: bool, shift: bool, alt: bool) -> Chord {
+        Chord {
+            key,
+            ctrl,
+            shift,
+            alt,
+        }
+    }
+
+    #[test]
+    fn chords_are_read_in_any_case_and_order() {
+        assert_eq!(
+            parse_chord("ctrl+shift+r"),
+            Some(chord(0x52, true, true, false))
+        );
+        assert_eq!(
+            parse_chord("Shift + Ctrl + R"),
+            Some(chord(0x52, true, true, false))
+        );
+        assert_eq!(parse_chord("f5"), Some(chord(0x74, false, false, false)));
+        assert_eq!(parse_chord("alt+up"), Some(chord(0x26, false, false, true)));
+        assert_eq!(parse_chord("ctrl++"), Some(chord(0xBB, true, false, false)));
+        assert_eq!(parse_chord("ctrl+`"), Some(chord(0xC0, true, false, false)));
+        assert_eq!(
+            parse_chord("ctrl+f24"),
+            Some(chord(0x87, true, false, false))
+        );
+    }
+
+    #[test]
+    fn unknown_keys_and_repeated_modifiers_are_refused() {
+        for bad in [
+            "ctrl+",
+            "ctrl+foo",
+            "win+r",
+            "ctrl+ctrl+r",
+            "f25",
+            "f0",
+            "",
+            "ctrl+k ctrl+s",
+        ] {
+            assert_eq!(parse_chord(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn labels_read_like_the_menus() {
+        assert_eq!(label(chord(0x52, true, true, false)), "Ctrl+Shift+R");
+        assert_eq!(label(chord(0x74, false, true, false)), "Shift+F5");
+        assert_eq!(label(chord(0xDC, true, false, false)), "Ctrl+\\");
+        for text in ["ctrl+alt+down", "shift+f12", "ctrl+/", "alt+pageup"] {
+            let parsed = parse_chord(text).unwrap();
+            assert_eq!(parse_chord(&label(parsed)), Some(parsed), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_file_allows_comments_and_skips_bad_entries_with_reasons() {
+        let text = r#"// mine
+        [
+          { "key": "ctrl+alt+r", "command": "Run: Run File" },
+          { "key": "ctrl+shift+r", "command": "-Run: Run File" },
+          { "key": "shift+a", "command": "File: Save" },
+          { "key": "ctrl+nope", "command": "File: Save" },
+          { "key": "f6" },
+          { "key": "f7", "command": "  " },
+        ]"#;
+        let (bindings, skipped) = parse(text).unwrap();
+        assert_eq!(
+            bindings,
+            vec![
+                Binding {
+                    chord: chord(0x52, true, false, true),
+                    command: Some("Run: Run File".into())
+                },
+                Binding {
+                    chord: chord(0x52, true, true, false),
+                    command: None
+                },
+            ]
+        );
+        assert_eq!(skipped.len(), 4, "{skipped:?}");
+        assert!(skipped[0].contains("types text"));
+        assert!(skipped[1].contains("ctrl+nope"));
+        assert!(skipped[2].contains("needs"));
+        assert!(skipped[3].contains("empty"));
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_list_is_an_error() {
+        assert!(parse("{}").is_err());
+        assert!(parse("[ {").is_err());
+        assert_eq!(parse(TEMPLATE).unwrap(), (Vec::new(), Vec::new()));
+    }
+}

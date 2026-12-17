@@ -208,7 +208,7 @@ pub fn parse(text: &str) -> Result<Vec<Snippet>, String> {
 
 // `text` with `//` and `/* */` comments and trailing commas removed, outside
 // strings, for files written the way Zed accepts them.
-fn relaxed_json(text: &str) -> String {
+pub(crate) fn relaxed_json(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;

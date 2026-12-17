@@ -77,6 +77,10 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("Trigger Completion", 14),
     ("Preferences: Open Settings (Ctrl+,)", 47),
     ("Open Settings (JSON)", 16),
+    (
+        "Open Keyboard Shortcuts (JSON)",
+        super::keybindings::OPEN_KEYBINDINGS,
+    ),
     ("Find in File", 17),
     ("Toggle Line Comment (Ctrl+/)", 70),
     ("Find and Replace", 18),
@@ -388,6 +392,7 @@ impl App {
             13 => self.format_document(hwnd),
             14 => self.trigger_completion(hwnd),
             16 => self.open_settings(hwnd),
+            super::keybindings::OPEN_KEYBINDINGS => self.open_keybindings(hwnd),
             47 => self.open_settings_panel(hwnd),
             17 => self.open_find(hwnd, false),
             70 => self.toggle_comment(hwnd),

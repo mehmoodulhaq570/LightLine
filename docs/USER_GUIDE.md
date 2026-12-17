@@ -42,6 +42,28 @@ The title bar has **File**, **Edit**, **Selection**, **View**, **Go**, **Run**, 
 - In a narrow window the titles fold into one ☰ button next to the logo; its list opens each menu beside it.
 - In the terminal, `Alt` keys still go to the shell, and in the find box `Alt+R` still switches **Regular Expression**.
 
+### Custom shortcuts
+
+To change a shortcut, run **`>Open Keyboard Shortcuts (JSON)`** (or **File → Preferences → Keyboard Shortcuts (JSON)**). It opens `%APPDATA%\LightLine\keybindings.json`, created with examples the first time. Save the file and the shortcuts apply at once; an entry LightLine can't use is skipped and named in the status bar.
+
+```jsonc
+[
+  // Ctrl+Alt+R runs the file, and Ctrl+Shift+R no longer does.
+  { "key": "ctrl+alt+r", "command": "Run: Run File" },
+  { "key": "ctrl+shift+r", "command": "-" },
+  // F6 saves; a Command Palette name works too.
+  { "key": "f6", "command": "File: Save" },
+  { "key": "ctrl+alt+t", "command": "New Terminal: PowerShell" }
+]
+```
+
+- `command` is a Command Palette command's name, or a menu item written as `Menu: Item` (`Edit: Copy`, `View: Command Palette`, `Preferences: Color Theme`). Case doesn't matter, and a trailing `...` or `(Ctrl+...)` can be left out.
+- A `command` that starts with `-` turns the key off.
+- `key` is one chord: `ctrl`, `shift` and `alt` with a letter, digit, `f1`–`f24`, an arrow, `home`, `end`, `pageup`, `pagedown`, `insert`, `delete`, `backspace`, `tab`, `enter`, `escape`, `space`, or one of `` ` - = [ ] \ ; ' , . / ``. Two-step chords such as `ctrl+k ctrl+s` aren't supported yet.
+- A key without `ctrl` or `alt` must be an F-key, so a binding can never take over typing.
+- Your keys win over LightLine's own, everywhere except cards that take the whole window (the run choice, the AI provider card). A command you rebind keeps its original key too, unless you turn that one off.
+- The menus show your key next to the item.
+
 ### Unsaved-work recovery
 
 LightLine checkpoints modified documents and untitled text approximately every five seconds when the session changes. Checkpoints are stored in `%APPDATA%\LightLine\session.json`; they do not save over your original files. The next launch offers **Restore** or **Discard**, including when you launch LightLine with a file argument.

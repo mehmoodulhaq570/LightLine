@@ -19,6 +19,7 @@
 //! the next menu), Home/End, Enter, Esc, and the underlined letters.
 
 use super::*;
+use std::borrow::Cow;
 
 // Sizes, unscaled.
 const BAR_LEFT: i32 = 160;
@@ -413,6 +414,13 @@ const HELP: &[Entry] = &[
 const PREFERENCES: &[Entry] = &[
     Item("Settings", 'S', "Ctrl+,", ctrl(VK_OEM_COMMA as u32), N),
     Item("Settings (JSON)", 'J', "", Action::Command(16), N),
+    Item(
+        "Keyboard Shortcuts (JSON)",
+        'K',
+        "",
+        Action::Command(super::keybindings::OPEN_KEYBINDINGS),
+        N,
+    ),
     Item("Color Theme...", 'T', "", Action::Command(39), N),
 ];
 
@@ -441,6 +449,28 @@ const MENUS: [(&str, char, &[Entry]); 8] = [
     ("Terminal", 'T', TERMINAL),
     ("Help", 'H', HELP),
 ];
+
+/// Every menu item a keybinding can name, as "Menu: Item" (without a
+/// trailing "..."), with what it does. Submenus and Open Recent aren't
+/// commands.
+pub(super) fn menu_commands() -> Vec<(String, Action)> {
+    let mut lists: Vec<(&str, &[Entry])> = MENUS
+        .iter()
+        .map(|(title, _, entries)| (*title, *entries))
+        .collect();
+    lists.push(("Preferences", PREFERENCES));
+    let mut named = Vec::new();
+    for (menu, entries) in lists {
+        for entry in entries {
+            if let Item(label, _, _, action, _) = *entry
+                && !matches!(action, Action::Open(_) | Action::Recent(_))
+            {
+                named.push((format!("{menu}: {}", label.trim_end_matches("...")), action));
+            }
+        }
+    }
+    named
+}
 
 /// The titles' text widths, and the font and scale they were measured at.
 pub(super) type TitleWidths = Option<((usize, i32), Vec<i32>)>;
@@ -471,7 +501,7 @@ struct OpenSub {
 struct Line {
     label: String,
     access: Option<char>,
-    shortcut: &'static str,
+    shortcut: Cow<'static, str>,
     action: Action,
     enabled: bool,
 }
@@ -554,7 +584,7 @@ impl App {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
                     access: Some(access.to_ascii_lowercase()),
-                    shortcut,
+                    shortcut: self.keymap.shown(shortcut, action),
                     action,
                     enabled: self.needs_met(needs),
                 }),
@@ -588,7 +618,7 @@ impl App {
                     lines.push(Some(Line {
                         label: format!("{}  {name}", access.unwrap_or(' ')),
                         access,
-                        shortcut: "",
+                        shortcut: Cow::Borrowed(""),
                         action: Action::Recent(index),
                         enabled: true,
                     }));
@@ -610,7 +640,7 @@ impl App {
                 Some(Line {
                     label: (*title).to_owned(),
                     access: Some(access.to_ascii_lowercase()),
-                    shortcut: "",
+                    shortcut: Cow::Borrowed(""),
                     action: Action::Open(Submenu::Preferences),
                     enabled: true,
                 })
@@ -726,7 +756,7 @@ impl App {
                 let shortcut = if line.shortcut.is_empty() {
                     0
                 } else {
-                    s(SHORTCUT_GAP) + self.text_width(hdc, line.shortcut)
+                    s(SHORTCUT_GAP) + self.text_width(hdc, &line.shortcut)
                 };
                 let chevron = if matches!(line.action, Action::Open(_)) {
                     s(CHEVRON_ROOM)
@@ -1038,7 +1068,7 @@ impl App {
         }
     }
 
-    fn run_menu_action(&mut self, hwnd: HWND, action: Action, for_editor: bool) {
+    pub(super) fn run_menu_action(&mut self, hwnd: HWND, action: Action, for_editor: bool) {
         // Edit and Selection act on the file being edited, as their
         // shortcuts do there, even when the terminal or a side panel has the
         // keyboard: Copy must not send Ctrl+C to a shell.
@@ -1621,8 +1651,8 @@ impl App {
                 right -= s(CHEVRON_ROOM - 6);
             }
             if !line.shortcut.is_empty() {
-                let shortcut_left = right - self.text_width(hdc, line.shortcut);
-                self.label_mid(hdc, line.shortcut, shortcut_left, middle, muted, row);
+                let shortcut_left = right - self.text_width(hdc, &line.shortcut);
+                self.label_mid(hdc, &line.shortcut, shortcut_left, middle, muted, row);
                 right = shortcut_left - s(16);
             }
             self.menu_text(

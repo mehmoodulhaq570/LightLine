@@ -491,6 +491,13 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 if lparam & (1 << 30) == 0 {
                     app.menu_alt_down(hwnd);
                 }
+            } else if app.has_keybinding(key) {
+                // keybindings.json: beats the menus' Alt+F, Alt+E...
+                let handled = app.key(hwnd, key);
+                SYSKEY_HANDLED.store(handled, Ordering::Relaxed);
+                if handled {
+                    return 0;
+                }
             } else if app.menu_bar_alt_key(hwnd, key, shift) {
                 SYSKEY_HANDLED.store(true, Ordering::Relaxed);
                 return 0;
@@ -1063,6 +1070,7 @@ pub fn run() -> io::Result<()> {
         if let Err(error) = lightline::settings::Settings::try_load() {
             app.borrow_mut().status = error;
         }
+        app.borrow_mut().load_keybindings_at_start();
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);

@@ -1054,6 +1054,8 @@ pub(super) struct App {
     // Ctrl, Shift, Alt as a menu item replaying its shortcut says, while
     // `key` handles it (`modifier_down`).
     pub(super) replayed_modifiers: Option<(bool, bool, bool)>,
+    // keybindings.json, resolved (keybindings.rs).
+    pub(super) keymap: super::keybindings::Keymap,
     pub(super) run_choice: Option<(lightline::run_config::Configurations, usize, usize)>,
     // The name the Run dropdown shows, keyed by run.json's path and stamp, so
     // painting doesn't read and parse the file every frame.
@@ -1839,6 +1841,7 @@ impl App {
             menu_alt_tap: false,
             menu_title_widths: RefCell::new(None),
             replayed_modifiers: None,
+            keymap: super::keybindings::Keymap::default(),
             run_choice: None,
             run_choice_name: RefCell::new(None),
             run_config_panel: None,
@@ -4496,6 +4499,9 @@ impl App {
             && self.reload_settings()
         {
             self.status = "Settings saved and applied".into();
+        }
+        if lightline::keybindings::path().is_some_and(|keys| Self::same_path(&keys, path)) {
+            self.status = self.reload_keybindings().0;
         }
         self.gutter_done = None;
         self.refresh_active_git_diff();

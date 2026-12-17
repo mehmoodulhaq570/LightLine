@@ -32,6 +32,7 @@ mod git_history;
 mod goto_line;
 mod hscroll;
 mod image_view;
+mod keybindings;
 mod local_history;
 mod markdown_view;
 mod menu_bar;

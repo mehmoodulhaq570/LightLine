@@ -68,6 +68,10 @@ impl App {
             self.ai_provider_key(hwnd, key, ctrl, shift);
             return true;
         }
+        // keybindings.json, before LightLine's own keys.
+        if self.keybinding_key(hwnd, key) {
+            return true;
+        }
         if self.terminal_rename_input.is_some() {
             if !self.terminal_focus
                 || !self.terminal_visible
