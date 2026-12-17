@@ -119,27 +119,29 @@ impl Keymap {
             }),
             _ => false,
         };
-        if let Some(chord) = self.order.iter().rev().find(|chord| {
+        let user = self.order.iter().rev().find(|chord| {
             self.map
                 .get(chord)
                 .is_some_and(|t| t.as_ref().is_some_and(runs_this))
-        }) {
-            return lightline::keybindings::label(*chord)
-                .split('+')
-                .map(|key| Cow::Owned(key.to_owned()))
-                .collect();
-        }
-        if !shortcuts
-            .iter()
-            .any(|(_, chord)| chord.is_some_and(|chord| self.map.contains_key(&chord)))
-        {
+        });
+        // A default chord stays unless the user's key replaces it, or the
+        // chord is turned off or bound elsewhere.
+        let keeps = |chord: &Option<Chord>| match chord {
+            None => true,
+            Some(chord) => user.is_none() && !self.map.contains_key(chord),
+        };
+        if user.is_none() && shortcuts.iter().all(|(_, chord)| keeps(chord)) {
             return borrowed();
         }
-        let mut keys = Vec::new();
-        for (shortcut, _) in shortcuts
-            .iter()
-            .filter(|(_, chord)| !chord.is_some_and(|chord| self.map.contains_key(&chord)))
-        {
+        let mut keys: Vec<Cow<'static, str>> = user
+            .map(|chord| {
+                lightline::keybindings::label(*chord)
+                    .split('+')
+                    .map(|key| Cow::Owned(key.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (shortcut, _) in shortcuts.iter().filter(|(_, chord)| keeps(chord)) {
             if !keys.is_empty() {
                 keys.push(Cow::Borrowed(""));
             }
@@ -374,7 +376,7 @@ mod tests {
             &mut skipped,
         );
         assert_eq!(keys(&keymap, 48, &run), ["Ctrl", "Alt", "R"]);
-        assert_eq!(keys(&keymap, 62, &go_to_line), ["F7"]);
+        assert_eq!(keys(&keymap, 62, &go_to_line), ["F7", "", ":"]);
 
         // Turned off or taken: the key goes, ":" stays.
         let keymap = Keymap::resolve(
