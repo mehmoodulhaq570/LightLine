@@ -1355,16 +1355,9 @@ impl App {
             let text = if ch == '\r' {
                 // A selection is replaced, so what stays on the line is the
                 // text before its start.
-                let start = self
-                    .selection_range()
-                    .map_or(self.view().cursor, |(start, _)| start);
-                let line = self.doc().line(start.line);
-                newline_text(
-                    &line[..start.byte],
-                    self.settings.auto_indent,
-                    &self.indent_unit(),
-                    self.tab().editing_rules(),
-                )
+                let selection = self.selection_range();
+                let start = selection.map_or(self.view().cursor, |(start, _)| start);
+                self.enter_text(start, selection.is_some())
             } else if should_auto_close {
                 format!("{}{}", ch, closing.unwrap())
             } else {

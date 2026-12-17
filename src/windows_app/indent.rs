@@ -60,6 +60,38 @@ impl App {
         }
     }
 
+    /// What Enter inserts at `start`. A language extension's `indents.scm`
+    /// decides first, from the syntax tree, when the caret's line opens or
+    /// closes a block; otherwise (and with a selection, or the caret in the
+    /// line's indentation) the usual rules in `newline_text` do.
+    pub(super) fn enter_text(&self, start: Pos, selected: bool) -> String {
+        let doc = self.doc();
+        let before = &doc.line(start.line)[..start.byte];
+        let unit = self.indent_unit();
+        let from_tree = (self.settings.auto_indent && !selected && !before.trim().is_empty())
+            .then(|| self.tab().syntax.as_ref()?.tree_indent(start))
+            .flatten();
+        let Some(indent) = from_tree else {
+            return super::input::newline_text(
+                before,
+                self.settings.auto_indent,
+                &unit,
+                self.tab().editing_rules(),
+            );
+        };
+        let (row, deeper) = match indent {
+            lightline::tree_queries::TreeIndent::Deeper(row) => (row, true),
+            lightline::tree_queries::TreeIndent::Like(row) => (row, false),
+        };
+        let text = doc.line(row);
+        let lead = &text[..text.len() - text.trim_start_matches([' ', '\t']).len()];
+        if deeper {
+            format!("\n{lead}{unit}")
+        } else {
+            format!("\n{lead}")
+        }
+    }
+
     /// True when Tab (Shift+Tab with `shift`) was the editor's.
     pub(super) fn tab_key(&mut self, hwnd: HWND, shift: bool) -> bool {
         if !self.view().extra.is_empty() || self.tab().read_only() || self.tab().is_placeholder() {

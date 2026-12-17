@@ -473,6 +473,9 @@ pub struct ExtensionLanguage {
     grammar: String,
     library: PathBuf,
     highlights: PathBuf,
+    // Its `outline.scm` and `indents.scm`, when the extension has them.
+    outline: Option<PathBuf>,
+    indents: Option<PathBuf>,
     suffixes: Vec<String>,
     /// Comments, brackets and indentation, from its `config.toml`.
     pub editing: super::editing::EditingRules,
@@ -495,6 +498,22 @@ impl ExtensionLanguage {
         super::language_servers::has_server(&self.name, &self.servers).then(|| {
             crate::lsp::extension_language(&self.name, &self.lsp_language_id, &self.servers)
         })
+    }
+
+    /// True when its extension has an `outline.scm`, so `@` can list the
+    /// file's symbols without a language server.
+    pub fn has_outline(&self) -> bool {
+        self.outline.is_some()
+    }
+
+    /// The text of its `outline.scm` or `indents.scm`, if it has that file.
+    pub(crate) fn extra_query(&self, outline: bool) -> Option<String> {
+        let path = if outline {
+            &self.outline
+        } else {
+            &self.indents
+        };
+        std::fs::read_to_string(path.as_ref()?).ok()
     }
 }
 
@@ -603,6 +622,8 @@ fn installed_in(extensions_dir: &Path) -> Vec<Arc<ExtensionLanguage>> {
                 grammar,
                 library,
                 highlights,
+                outline: Some(dir.join("outline.scm")).filter(|path| path.is_file()),
+                indents: Some(dir.join("indents.scm")).filter(|path| path.is_file()),
                 suffixes: config.path_suffixes,
                 servers: declared.into_iter().map(|server| server.name).collect(),
                 lsp_language_id,

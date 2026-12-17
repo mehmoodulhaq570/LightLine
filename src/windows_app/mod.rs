@@ -73,7 +73,7 @@ use signature::{SignatureCard, SignatureRequest};
 mod symbols;
 use markdown_view::{MARKDOWN_TIMER, MarkdownPreview};
 use rename::{RenameBox, RenameRequest};
-use symbols::{FileSymbols, SymbolsRequest, WorkspaceSearch};
+use symbols::{FileSymbols, OutlineSymbols, SymbolsRequest, WorkspaceSearch};
 mod panels;
 mod run_choice;
 mod run_config_panel;

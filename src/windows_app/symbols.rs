@@ -29,6 +29,16 @@ pub(super) struct FileSymbols {
     error: Option<String>,
 }
 
+/// The active file's symbols from its language extension's `outline.scm`,
+/// for a file whose server has none to give (not installed, not running, or
+/// no server for the language at all).
+pub(super) struct OutlineSymbols {
+    // The document and revision of its text the list is for.
+    document: u64,
+    revision: u64,
+    symbols: Vec<Symbol>,
+}
+
 pub(super) struct SymbolsRequest {
     language: LspLanguage,
     id: u64,
@@ -44,7 +54,11 @@ impl App {
         if !self.quick_open || self.language_pick || !self.quick_query.starts_with('@') {
             return;
         }
-        if self.welcome || self.tab().read_only() || self.tab().lsp_language().is_none() {
+        if self.welcome || self.tab().read_only() {
+            return;
+        }
+        self.ensure_outline();
+        if self.tab().lsp_language().is_none() {
             return;
         }
         if !self.tab().lsp_opened {
@@ -119,12 +133,78 @@ impl App {
         self.quick_select(self.quick_selected);
     }
 
+    // Lists the active file's symbols from its outline query, when its
+    // language extension has one and the list isn't for this text yet. The
+    // syntax worker answers from the tree it keeps; no process starts.
+    fn ensure_outline(&mut self) {
+        let tab = self.tab();
+        let (document, revision) = (tab.document.id(), tab.document.revision());
+        if self
+            .outline_symbols
+            .as_ref()
+            .is_some_and(|outline| outline.document == document && outline.revision == revision)
+        {
+            return;
+        }
+        let Some(syntax) = tab.syntax.as_ref().filter(|syntax| {
+            syntax
+                .extension()
+                .is_some_and(|language| language.has_outline())
+        }) else {
+            return;
+        };
+        let Some(items) = syntax.outline() else {
+            return;
+        };
+        let symbols = items
+            .into_iter()
+            .map(|item| {
+                let line = tab.document.line(item.line);
+                let column = line.get(..item.byte).unwrap_or(line);
+                Symbol {
+                    name: item.text,
+                    kind: 0,
+                    container: item.container,
+                    position: lsp::Position {
+                        line: item.line as u32,
+                        character: column.encode_utf16().count() as u32,
+                    },
+                }
+            })
+            .collect();
+        self.outline_symbols = Some(OutlineSymbols {
+            document,
+            revision,
+            symbols,
+        });
+    }
+
     // The active file's symbols, whichever version they're for: an older
     // list shows while a new one loads.
     fn active_symbols(&self) -> Option<&FileSymbols> {
         self.file_symbols
             .as_ref()
             .filter(|symbols| symbols.document == self.doc().id())
+    }
+
+    // The active file's outline list, whichever revision it's for.
+    fn active_outline(&self) -> Option<&OutlineSymbols> {
+        self.outline_symbols
+            .as_ref()
+            .filter(|outline| outline.document == self.doc().id())
+    }
+
+    // The list `@` shows: the server's, unless it has nothing to give and
+    // the outline does.
+    fn symbol_list(&self) -> Option<&[Symbol]> {
+        let server = self
+            .active_symbols()
+            .filter(|file| file.error.is_none() && !file.symbols.is_empty());
+        match (server, self.active_outline()) {
+            (Some(file), _) => Some(&file.symbols),
+            (None, Some(outline)) => Some(&outline.symbols),
+            (None, None) => self.active_symbols().map(|file| &file.symbols[..]),
+        }
     }
 
     /// The symbols matching what's typed after `@`, in file order.
@@ -134,9 +214,9 @@ impl App {
             .trim_start_matches('@')
             .trim()
             .to_lowercase();
-        self.active_symbols()
-            .map(|file| {
-                file.symbols
+        self.symbol_list()
+            .map(|symbols| {
+                symbols
                     .iter()
                     .filter(|symbol| symbol.name.to_lowercase().contains(&query))
                     .take(500)
@@ -147,6 +227,9 @@ impl App {
 
     /// What the `@` list shows when it's empty.
     pub(super) fn symbols_empty_message(&self) -> String {
+        if self.active_outline().is_some() {
+            return "No matching symbols".into();
+        }
         if self.tab().lsp_language().is_none() {
             return "Symbols need a language server, and this file type has none".into();
         }

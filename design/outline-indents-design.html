@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language Extensions: outline.scm and indents.scm</title>
+<link rel="stylesheet" href="claude-code-panel.css">
+<style>
+  .page { max-width: 1340px; }
+  .pair { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+  .side-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .side-label.today { color: var(--amber); }
+  .side-label.next { color: var(--green); }
+  .note { color: var(--muted); font-size: 13px; max-width: 900px; margin-top: 10px; }
+  .note b { color: var(--text); }
+
+  .ed { width: 600px; border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; background: var(--editor); position: relative; font-size: 13px; }
+  .ed.tall { height: 300px; }
+  .ed .tabs { height: 35px; display: flex; align-items: flex-end; background: var(--tab); border-bottom: 1px solid var(--edge); }
+  .ed .tabs div { height: 35px; padding: 0 14px; display: flex; align-items: center; color: var(--muted); }
+  .ed .tabs .on { background: var(--editor); color: var(--text); border-top: 1px solid var(--violet); }
+  .code { font-family: var(--mono); font-size: 12.5px; line-height: 20px; padding: 6px 0 10px; }
+  .code div { display: flex; white-space: pre; }
+  .code .n { width: 40px; text-align: right; padding-right: 14px; color: var(--dim); flex: none; }
+  .code .cur { background: var(--line); }
+  .k { color: #c792ea; } .f { color: #82aaff; } .a { color: #f78c6c; } .c { color: var(--dim); font-family: "Segoe UI", sans-serif; font-size: 12px; }
+  .caret { display: inline-block; width: 2px; height: 16px; background: #fff; vertical-align: -3px; }
+  .bad { background: rgba(246,110,120,.16); outline: 1px dashed rgba(246,110,120,.6); }
+  .good { background: rgba(52,211,153,.14); outline: 1px dashed rgba(52,211,153,.55); }
+
+  /* Quick Open as LightLine draws it: input on top, card of plain rows below */
+  .qo { position: absolute; left: 60px; top: 42px; width: 480px; }
+  .qo .in { height: 30px; border: 1px solid var(--blue); border-radius: 6px 6px 0 0; background: var(--field); display: flex; align-items: center; padding: 0 10px; font-size: 13px; }
+  .qo .card { background: #0a1427; border: 1px solid var(--blue); border-top-width: 1px; border-radius: 0 0 6px 6px; padding: 4px; box-shadow: 3px 3px 0 #02050c; }
+  .qo .row { height: 24px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; border-radius: 4px; white-space: nowrap; }
+  .qo .row.sel { background: var(--select); }
+  .qo .row .d { color: var(--muted); }
+  .qo .msg { height: 24px; display: flex; align-items: center; padding: 0 10px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Language Extensions: <code>outline.scm</code> and <code>indents.scm</code> <span class="status">built</span></h1>
+<p class="lead">Language extensions from the Zed registry ship more query files than LightLine reads. Today it reads only <code>highlights.scm</code> and the <code>config.toml</code> rules. Example below: the Elixir extension, with no Elixir language server installed.</p>
+
+<h2>1 · <code>@</code> symbols without a language server</h2>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed tall">
+      <div class="tabs"><div class="on">orders.ex</div><div>router.ex</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="k">defmodule</span> <span class="f">Shop.Orders</span> <span class="k">do</span></div>
+        <div><span class="n">2</span>  <span class="k">alias</span> Shop.Repo</div>
+        <div><span class="n">3</span></div>
+        <div><span class="n">4</span>  <span class="k">def</span> <span class="f">list</span>(user) <span class="k">do</span></div>
+        <div><span class="n">5</span>    Repo.all(user.orders)</div>
+        <div><span class="n">6</span>  <span class="k">end</span></div>
+      </div>
+      <div class="qo">
+        <div class="in">@<span class="caret"></span></div>
+        <div class="card"><div class="msg">Elixir: `elixir-ls`, `nextls` not found on PATH, so its language server isn't running.</div></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="side-label next">Next</div>
+    <div class="ed tall">
+      <div class="tabs"><div class="on">orders.ex</div><div>router.ex</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="k">defmodule</span> <span class="f">Shop.Orders</span> <span class="k">do</span></div>
+        <div><span class="n">2</span>  <span class="k">alias</span> Shop.Repo</div>
+        <div><span class="n">3</span></div>
+        <div><span class="n">4</span>  <span class="k">def</span> <span class="f">list</span>(user) <span class="k">do</span></div>
+        <div><span class="n">5</span>    Repo.all(user.orders)</div>
+        <div><span class="n">6</span>  <span class="k">end</span></div>
+      </div>
+      <div class="qo new">
+        <div class="in">@<span class="caret"></span></div>
+        <div class="card">
+          <div class="row">defmodule Shop.Orders</div>
+          <div class="row sel">def list(user) <span class="d">&nbsp;·&nbsp; in Shop.Orders</span></div>
+          <div class="row">def place(user, items) <span class="d">&nbsp;·&nbsp; in Shop.Orders</span></div>
+          <div class="row">defp total(items) <span class="d">&nbsp;·&nbsp; in Shop.Orders</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul class="note">
+  <li><b>Rows as the extension's outline writes them</b> (<code>def list(user)</code>, the way Zed shows them), with <code>· in</code> its module. File order, filtered by what's typed after <code>@</code>, Enter jumps.</li>
+  <li><b>Order:</b> a running language server still wins. The outline is used only when there's no server or it isn't running. With neither, today's message stays.</li>
+  <li><b>Also covered:</b> extension languages with no server at all, which today say "Symbols need a language server, and this file type has none".</li>
+  <li><b>Cost:</b> the query is compiled on the syntax worker after the file's first parse, and runs there when <code>@</code> is typed, once per version of the file. Nothing runs while typing. No process starts.</li>
+</ul>
+
+<h2>2 · Enter indents from the syntax tree</h2>
+<p>Today Enter copies the current line's indent and adds one level when the line opens a block (the regex in <code>config.toml</code>, or a trailing <code>{ [ (</code>). That is right for most lines. It goes wrong when a call continues over several lines:</p>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today: copy indent + regex</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">orders.ex</div></div>
+      <div class="code">
+        <div><span class="n">9</span>  <span class="k">def</span> <span class="f">place</span>(user, items) <span class="k">do</span></div>
+        <div><span class="n">10</span>    Repo.insert(user,</div>
+        <div class="cur"><span class="n">11</span>    <span class="bad"></span><span class="caret"></span>                <span class="c">Enter after "user,": same level as the call</span></div>
+        <div><span class="n"></span></div>
+        <div><span class="n">20</span>    Repo.insert(user,</div>
+        <div><span class="n">21</span>                items)</div>
+        <div class="cur"><span class="n">22</span>                <span class="bad"></span><span class="caret"></span>    <span class="c">Enter after "items)": stays at the arguments</span></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="side-label next">Next: <code>indents.scm</code></div>
+    <div class="ed new">
+      <div class="tabs"><div class="on">orders.ex</div></div>
+      <div class="code">
+        <div><span class="n">9</span>  <span class="k">def</span> <span class="f">place</span>(user, items) <span class="k">do</span></div>
+        <div><span class="n">10</span>    Repo.insert(user,</div>
+        <div class="cur"><span class="n">11</span>      <span class="good"></span><span class="caret"></span>              <span class="c">one level in: still inside the call</span></div>
+        <div><span class="n"></span></div>
+        <div><span class="n">20</span>    Repo.insert(user,</div>
+        <div><span class="n">21</span>                items)</div>
+        <div class="cur"><span class="n">22</span>    <span class="good"></span><span class="caret"></span>                <span class="c">back to the function body</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul class="note">
+  <li><b>Order:</b> <code>indents.scm</code> when the extension has one. If not, today's regex rules. If neither, the current line's indent, as today.</li>
+  <li><b>Unchanged:</b> typing <code>end</code> / <code>else</code> on its own line still moves it out one level (today's regex rule). <code>.editorconfig</code>, tab size and spaces/tabs still decide the indent unit.</li>
+  <li><b>Cost:</b> only on Enter, using the tree the worker already keeps. Normal typing doesn't change.</li>
+</ul>
+
+<h2>What doesn't change</h2>
+<ul class="note">
+  <li>No new settings, panel or shortcut.</li>
+  <li>Built-in languages (Rust, Python, C, Go...) keep their language servers and current indent rules.</li>
+  <li><code>injections.scm</code> (embedded languages) is a separate, later step.</li>
+</ul>
+</div>
+</body>
+</html>

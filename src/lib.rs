@@ -27,6 +27,7 @@ pub mod sha256;
 pub mod syntax;
 pub mod terminal;
 pub mod text_search;
+pub mod tree_queries;
 pub mod updates;
 pub mod watcher;
 pub mod workflow;

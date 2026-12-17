@@ -1322,6 +1322,9 @@ pub(super) struct App {
     pub(super) code_actions: Option<CodeActionMenu>,
     // Go to Symbol (`@` in Quick Open): the active file's list, and the request.
     pub(super) file_symbols: Option<FileSymbols>,
+    // The same list from the language extension's outline query, used when
+    // the server has none.
+    pub(super) outline_symbols: Option<OutlineSymbols>,
     pub(super) symbols_request: Option<SymbolsRequest>,
     // `#` in Quick Open: symbols in the whole project.
     pub(super) workspace_search: WorkspaceSearch,
@@ -2020,6 +2023,7 @@ impl App {
             code_action_request: None,
             code_actions: None,
             file_symbols: None,
+            outline_symbols: None,
             symbols_request: None,
             workspace_search: WorkspaceSearch::default(),
             inlay_request: None,

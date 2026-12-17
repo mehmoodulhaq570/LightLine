@@ -228,7 +228,40 @@ impl Syntax {
         };
         std::mem::replace(recolored, Recolored::Nothing)
     }
+
+    /// The file's symbols from its extension's `outline.scm`, for `@` when
+    /// there's no language server. None when the language has no outline
+    /// query or the parse isn't ready within a short wait.
+    pub fn outline(&self) -> Option<Vec<crate::tree_queries::OutlineItem>> {
+        let Syntax::Extension(syntax) = self else {
+            return None;
+        };
+        match syntax.ask(Question::Outline, OUTLINE_WAIT)? {
+            Answer::Outline(items) => Some(items),
+            Answer::Indent(_) => None,
+        }
+    }
+
+    /// Where Enter at `caret` should take the new line's indentation from,
+    /// by the extension's `indents.scm`. None when the tree has no answer
+    /// (no query, parse not ready, or a line that neither opens nor closes
+    /// a block): the usual rules apply then.
+    pub fn tree_indent(&self, caret: Pos) -> Option<crate::tree_queries::TreeIndent> {
+        let Syntax::Extension(syntax) = self else {
+            return None;
+        };
+        match syntax.ask(Question::Indent(caret), INDENT_WAIT)? {
+            Answer::Indent(indent) => indent,
+            Answer::Outline(_) => None,
+        }
+    }
 }
+
+// How long the UI waits for the worker's answer. It's usually back in well
+// under a millisecond; a longer wait means a big parse is running, and the
+// caller falls back rather than stall.
+const OUTLINE_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+const INDENT_WAIT: std::time::Duration = std::time::Duration::from_millis(30);
 
 /// Lines whose colors changed: none, `Lines(first, last)` inclusive, or
 /// possibly any of them.
@@ -373,6 +406,24 @@ impl Grammar {
                 .map(|(grammar, query)| (grammar, std::borrow::Cow::Owned(query))),
         }
     }
+
+    // An extension's outline (or indent) query, compiled against its grammar.
+    // None for LightLine's own languages, an extension without the file, or
+    // a query that doesn't fit the grammar.
+    fn extra_query(&self, language: &Language, outline: bool) -> Option<Query> {
+        match &self.source {
+            #[cfg(test)]
+            GrammarSource::Builtin { .. } => {
+                let (outline_text, indents_text) = (*tests::EXTRA_QUERIES.lock().ok()?)?;
+                Query::new(language, if outline { outline_text } else { indents_text }).ok()
+            }
+            #[cfg(not(test))]
+            GrammarSource::Builtin { .. } => None,
+            GrammarSource::Extension(extension) => {
+                Query::new(language, &extension.extra_query(outline)?).ok()
+            }
+        }
+    }
 }
 
 fn rust_language() -> Language {
@@ -456,6 +507,7 @@ const JSON: Grammar = Grammar::builtin(json_language, json_highlights, json_capt
 /// reparsing and then recolored every line; now it gets the edit, and
 /// recolors only the lines the edit could have changed.
 struct Parsed {
+    language: Language,
     parser: Parser,
     tree: Tree,
     query: Query,
@@ -481,6 +533,7 @@ impl Parsed {
             .chain(source.match_indices('\n').map(|(at, _)| at + 1))
             .collect();
         Some(Self {
+            language,
             parser,
             tree,
             query,
@@ -957,8 +1010,88 @@ pub struct RustSyntax {
 // the text it applies to.
 enum Job {
     // The whole text: the first parse, or after a reload.
-    Reset { revision: u64, source: String },
-    Edit { revision: u64, change: TextChange },
+    Reset {
+        revision: u64,
+        source: String,
+    },
+    Edit {
+        revision: u64,
+        change: TextChange,
+    },
+    // A question about the text as of `revision`, answered after the edits
+    // queued before it (None when the worker's copy isn't that text).
+    Ask {
+        revision: u64,
+        question: Question,
+        reply: Sender<Option<Answer>>,
+    },
+}
+
+/// What the worker can be asked about a file it has parsed.
+#[derive(Debug, Clone, Copy)]
+enum Question {
+    Outline,
+    Indent(Pos),
+}
+
+#[derive(Debug)]
+enum Answer {
+    Outline(Vec<crate::tree_queries::OutlineItem>),
+    Indent(Option<crate::tree_queries::TreeIndent>),
+}
+
+// An extension's outline and indent queries, compiled the first time
+// they're asked for; the inner None means it has no such query.
+#[derive(Default)]
+struct ExtraQueries {
+    outline: Option<Option<Query>>,
+    indents: Option<Option<Query>>,
+}
+
+impl ExtraQueries {
+    // Compiles both, once.
+    fn prepare(&mut self, grammar: &Grammar, language: &Language) {
+        self.outline
+            .get_or_insert_with(|| grammar.extra_query(language, true));
+        self.indents
+            .get_or_insert_with(|| grammar.extra_query(language, false));
+    }
+}
+
+// Answers `question` from `parsed`, whose tree is up to date.
+fn answer(
+    parsed: &Parsed,
+    grammar: &Grammar,
+    queries: &mut ExtraQueries,
+    question: Question,
+) -> Option<Answer> {
+    match question {
+        Question::Outline => {
+            let query = queries
+                .outline
+                .get_or_insert_with(|| grammar.extra_query(&parsed.language, true))
+                .as_ref()?;
+            Some(Answer::Outline(crate::tree_queries::outline(
+                query,
+                &parsed.tree,
+                &parsed.source,
+            )))
+        }
+        Question::Indent(caret) => {
+            let query = queries
+                .indents
+                .get_or_insert_with(|| grammar.extra_query(&parsed.language, false))
+                .as_ref()?;
+            let byte = parsed.offset(caret)?;
+            Some(Answer::Indent(crate::tree_queries::indent(
+                query,
+                &parsed.tree,
+                &parsed.source,
+                Point::new(caret.line, caret.byte),
+                byte,
+            )))
+        }
+    }
 }
 
 struct Worker {
@@ -977,6 +1110,11 @@ impl Worker {
         let (results_tx, results_rx) = mpsc::channel::<ResultSet>();
         thread::spawn(move || {
             let mut parsed: Option<Parsed> = None;
+            let mut queries = ExtraQueries::default();
+            // The revision `parsed` is for, and whether its tree is parsed
+            // up to it.
+            let mut current = 0;
+            let mut tree_current = false;
             while let Ok(job) = jobs_rx.recv() {
                 // Everything queued is applied, then parsed once.
                 let mut jobs = vec![job];
@@ -986,15 +1124,17 @@ impl Worker {
                     .iter()
                     .rposition(|job| matches!(job, Job::Reset { .. }))
                     .unwrap_or(0);
-                let mut revision = 0;
+                let mut changed = false;
                 let mut edited = false;
+                let mut asked = Vec::new();
                 for job in jobs.drain(from..) {
                     match job {
                         Job::Reset {
                             revision: next,
                             source,
                         } => {
-                            revision = next;
+                            current = next;
+                            changed = true;
                             parsed = Parsed::new(&grammar, source);
                             edited = false;
                         }
@@ -1002,7 +1142,8 @@ impl Worker {
                             revision: next,
                             change,
                         } => {
-                            revision = next;
+                            current = next;
+                            changed = true;
                             edited = true;
                             // An edit that doesn't fit means this copy no
                             // longer matches the document: stop coloring.
@@ -1010,18 +1151,41 @@ impl Worker {
                                 parsed = None;
                             }
                         }
+                        Job::Ask {
+                            revision,
+                            question,
+                            reply,
+                        } => asked.push((revision, question, reply)),
                     }
                 }
-                let spans = match &mut parsed {
-                    // Grown past the limit by editing: stop, as a file that
-                    // big wouldn't have been parsed when it was opened.
-                    Some(current) if current.source.len() <= parse_limit() => {
-                        (!edited || current.reparse()).then(|| current.spans.clone())
+                if changed {
+                    let spans = match &mut parsed {
+                        // Grown past the limit by editing: stop, as a file that
+                        // big wouldn't have been parsed when it was opened.
+                        Some(now) if now.source.len() <= parse_limit() => {
+                            (!edited || now.reparse()).then(|| now.spans.clone())
+                        }
+                        _ => None,
+                    };
+                    tree_current = spans.is_some();
+                    let revision = current;
+                    if results_tx.send(ResultSet { revision, spans }).is_err() {
+                        break;
                     }
-                    _ => None,
-                };
-                if results_tx.send(ResultSet { revision, spans }).is_err() {
-                    break;
+                    // Compiled now, after the colors went out, so the first
+                    // `@` or Enter doesn't wait for it (a big outline query
+                    // takes a while).
+                    if let Some(now) = parsed.as_ref().filter(|_| tree_current) {
+                        queries.prepare(&grammar, &now.language);
+                    }
+                }
+                for (revision, question, reply) in asked {
+                    let now = parsed
+                        .as_ref()
+                        .filter(|_| tree_current && revision == current);
+                    let found = now.and_then(|now| answer(now, &grammar, &mut queries, question));
+                    // The asker may have given up waiting.
+                    let _ = reply.send(found);
                 }
             }
         });
@@ -1285,6 +1449,22 @@ impl TreeSitterSyntax {
             .unwrap_or_default()
     }
 
+    // Asks the worker about the text as it is now and waits up to `wait`.
+    // None without a worker, before it has the text, or on a timeout.
+    fn ask(&self, question: Question, wait: std::time::Duration) -> Option<Answer> {
+        let worker = self.worker.as_ref().filter(|_| !self.reset)?;
+        let (reply, answer) = mpsc::channel();
+        worker
+            .jobs
+            .send(Job::Ask {
+                revision: self.revision,
+                question,
+                reply,
+            })
+            .ok()?;
+        answer.recv_timeout(wait).ok().flatten()
+    }
+
     fn colored(&self) -> bool {
         self.tree_spans.is_some() && !self.pending
     }
@@ -1531,6 +1711,61 @@ fn scan(source: &str, mut state: State, mut spans: Option<&mut Vec<Span>>) -> St
 mod tests {
     use super::*;
     use crate::document::Pos;
+
+    // Outline and indent queries the built-in grammars answer with in
+    // tests; extensions have their own files.
+    pub(super) static EXTRA_QUERIES: std::sync::Mutex<Option<(&'static str, &'static str)>> =
+        std::sync::Mutex::new(None);
+
+    const RUST_OUTLINE: &str = r#"(function_item "fn" @context name: (identifier) @name) @item"#;
+    const RUST_INDENTS: &str = r#"(block "}" @end) @indent"#;
+
+    // The app waits milliseconds; a debug build under a full test run can
+    // take longer, and these tests check the answers, not the speed.
+    const PATIENT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    // Waits for the worker to finish the current revision.
+    fn settle_tree(syntax: &mut TreeSitterSyntax, document: &Document) {
+        for _ in 0..500 {
+            if syntax.advance_to(document) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the parse didn't finish");
+    }
+
+    #[test]
+    fn the_worker_answers_outline_and_indent_for_the_current_text() {
+        *EXTRA_QUERIES.lock().unwrap() = Some((RUST_OUTLINE, RUST_INDENTS));
+        let mut document = Document::new();
+        document.replace(Pos::default(), Pos::default(), "fn a() {}\n");
+        let mut syntax = TreeSitterSyntax::new(RUST);
+        // Nothing to ask before the worker has the text.
+        assert!(syntax.ask(Question::Outline, OUTLINE_WAIT).is_none());
+        settle_tree(&mut syntax, &document);
+        let names = |syntax: &TreeSitterSyntax| match syntax.ask(Question::Outline, PATIENT) {
+            Some(Answer::Outline(items)) => items.into_iter().map(|item| item.text).collect(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(names(&syntax), ["fn a"]);
+        // An edit not yet parsed: the answer is for the text after it,
+        // without waiting for the UI to poll.
+        let end = document.end();
+        document.replace(end, end, "fn b() {\n}\n");
+        syntax.edited(document.last_change().unwrap());
+        let names_now: Vec<String> = names(&syntax);
+        assert_eq!(names_now, ["fn a", "fn b"]);
+        match syntax.ask(Question::Indent(Pos { line: 1, byte: 8 }), PATIENT) {
+            Some(Answer::Indent(indent)) => {
+                assert_eq!(indent, Some(crate::tree_queries::TreeIndent::Deeper(1)))
+            }
+            other => panic!("{other:?}"),
+        }
+        // Colors still arrive for the edit.
+        settle_tree(&mut syntax, &document);
+        assert!(syntax.colored());
+    }
 
     #[test]
     fn snippets_are_colored_by_their_fence_language() {
