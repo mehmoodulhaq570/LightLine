@@ -86,6 +86,75 @@ impl Keymap {
         }
         Cow::Borrowed(default)
     }
+
+    /// The keycaps a Command Palette row shows ("" between two shortcuts):
+    /// the user's key for the command, or for a menu item replaying one of
+    /// its keys; else its own keys less those the user turned off or bound
+    /// elsewhere. Keys that aren't chords (Go to Line's ":") always stay.
+    pub(super) fn palette_keys(&self, id: u8, default: &[&'static str]) -> Vec<Cow<'static, str>> {
+        let borrowed = || default.iter().map(|&key| Cow::Borrowed(key)).collect();
+        if self.map.is_empty() {
+            return borrowed();
+        }
+        // The default keys split into shortcuts, each with its chord if it is one.
+        let shortcuts: Vec<(&[&'static str], Option<Chord>)> = default
+            .split(|key| key.is_empty())
+            .map(|keys| (keys, palette_chord(keys)))
+            .collect();
+        let runs_this = |action: &Action| match *action {
+            Action::Command(command) => command == id,
+            Action::Keys {
+                key,
+                ctrl,
+                shift,
+                alt,
+            } => shortcuts.iter().any(|(_, chord)| {
+                *chord
+                    == Some(Chord {
+                        key,
+                        ctrl,
+                        shift,
+                        alt,
+                    })
+            }),
+            _ => false,
+        };
+        if let Some(chord) = self.order.iter().rev().find(|chord| {
+            self.map
+                .get(chord)
+                .is_some_and(|t| t.as_ref().is_some_and(runs_this))
+        }) {
+            return lightline::keybindings::label(*chord)
+                .split('+')
+                .map(|key| Cow::Owned(key.to_owned()))
+                .collect();
+        }
+        if !shortcuts
+            .iter()
+            .any(|(_, chord)| chord.is_some_and(|chord| self.map.contains_key(&chord)))
+        {
+            return borrowed();
+        }
+        let mut keys = Vec::new();
+        for (shortcut, _) in shortcuts
+            .iter()
+            .filter(|(_, chord)| !chord.is_some_and(|chord| self.map.contains_key(&chord)))
+        {
+            if !keys.is_empty() {
+                keys.push(Cow::Borrowed(""));
+            }
+            keys.extend(shortcut.iter().map(|&key| Cow::Borrowed(key)));
+        }
+        keys
+    }
+}
+
+// A palette shortcut's keycaps as a chord: one with a modifier, or an F key
+// alone. A lone ":" is Quick Open's prefix, not a key to press with others.
+fn palette_chord(keys: &[&str]) -> Option<Chord> {
+    let chord = lightline::keybindings::parse_chord(&keys.join("+"))?;
+    let f_key = (0x70..=0x87).contains(&chord.key);
+    (chord.ctrl || chord.shift || chord.alt || f_key).then_some(chord)
 }
 
 // "Run Active File (Ctrl+Shift+R)" and "Command Palette..." are named
@@ -278,6 +347,46 @@ mod tests {
         assert_eq!(keymap.shown("Ctrl+Shift+R", run), "");
         assert_eq!(keymap.shown("Ctrl+F", Action::Command(17)), "Ctrl+F");
         assert_eq!(Keymap::default().shown("Ctrl+S", save), "Ctrl+S");
+    }
+
+    #[test]
+    fn palette_rows_show_the_users_keys() {
+        let keys = |keymap: &Keymap, id: u8, default: &[&'static str]| {
+            keymap
+                .palette_keys(id, default)
+                .iter()
+                .map(|key| key.to_string())
+                .collect::<Vec<_>>()
+        };
+        let run = ["Ctrl", "Shift", "R"];
+        let go_to_line = ["Ctrl", "G", "", ":"];
+        let mut skipped = Vec::new();
+
+        // No file: the name's own keys.
+        assert_eq!(keys(&Keymap::default(), 48, &run), run);
+
+        // Bound by palette name, and by a menu item replaying Ctrl+G.
+        let keymap = Keymap::resolve(
+            vec![
+                binding("ctrl+alt+r", Some("Run Active File")),
+                binding("f7", Some("Go: Go to Line...")),
+            ],
+            &mut skipped,
+        );
+        assert_eq!(keys(&keymap, 48, &run), ["Ctrl", "Alt", "R"]);
+        assert_eq!(keys(&keymap, 62, &go_to_line), ["F7"]);
+
+        // Turned off or taken: the key goes, ":" stays.
+        let keymap = Keymap::resolve(
+            vec![
+                binding("ctrl+shift+r", None),
+                binding("ctrl+g", Some("File: Save")),
+            ],
+            &mut skipped,
+        );
+        assert!(keys(&keymap, 48, &run).is_empty());
+        assert_eq!(keys(&keymap, 62, &go_to_line), [":"]);
+        assert_eq!(keys(&keymap, 17, &["Ctrl", "F"]), ["Ctrl", "F"]);
     }
 
     #[test]

@@ -850,7 +850,14 @@ impl App {
     /// Keycaps ending at `right`, right to left ("" is a gap between two
     /// shortcuts); returns their left edge. Leaves the UI font selected
     /// unless the small font was.
-    fn paint_keycaps(&self, hdc: HDC, keys: &[&str], right: i32, middle: i32, body: u32) -> i32 {
+    fn paint_keycaps<K: AsRef<str>>(
+        &self,
+        hdc: HDC,
+        keys: &[K],
+        right: i32,
+        middle: i32,
+        body: u32,
+    ) -> i32 {
         if keys.is_empty() {
             return right;
         }
@@ -859,6 +866,7 @@ impl App {
         let fill = blend(body, self.theme.text, 0.12);
         let mut x = right;
         for key in keys.iter().rev() {
+            let key = key.as_ref();
             if key.is_empty() {
                 x -= s(6);
                 continue;
@@ -933,13 +941,13 @@ impl App {
         } else if self.quick_query.starts_with('>') {
             self.quick_commands()
                 .into_iter()
-                .map(|(name, _)| {
+                .map(|(name, id)| {
                     let (name, keys) = split_shortcut(name);
                     QuickRow {
                         icon: QuickIcon::Command,
                         name: name.to_string(),
                         detail: String::new(),
-                        keys,
+                        keys: self.keymap.palette_keys(id, &keys),
                     }
                 })
                 .collect()
@@ -993,7 +1001,7 @@ struct QuickRow {
     icon: QuickIcon,
     name: String,
     detail: String,
-    keys: Vec<&'static str>,
+    keys: Vec<std::borrow::Cow<'static, str>>,
 }
 
 /// A command's name and the keys in its trailing "(Ctrl+Shift+R)" or
