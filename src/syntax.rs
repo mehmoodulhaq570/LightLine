@@ -11,6 +11,8 @@ use tree_sitter::{
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod injections;
+
 pub const DEFAULT_PARSE_LIMIT: usize = 4 * 1024 * 1024;
 static PARSE_LIMIT_BYTES: AtomicUsize = AtomicUsize::new(DEFAULT_PARSE_LIMIT);
 const RUST_PARSE_LIMIT: usize = 128 * 1024;
@@ -110,10 +112,7 @@ impl Syntax {
     }
 
     pub fn new_extension(language: Arc<crate::extensions::language::ExtensionLanguage>) -> Self {
-        Syntax::Extension(TreeSitterSyntax::new(Grammar {
-            source: GrammarSource::Extension(language),
-            color: crate::extensions::language::capture_color,
-        }))
+        Syntax::Extension(TreeSitterSyntax::new(Grammar::extension(language)))
     }
 
     /// The installed language this tab is colored as, if it's one.
@@ -373,6 +372,8 @@ enum GrammarSource {
     Builtin {
         language: fn() -> Language,
         highlights: fn() -> &'static str,
+        // Its injections query; "" for none.
+        injections: fn() -> &'static str,
     },
     // Built by an extension install; loaded on the parser thread.
     Extension(Arc<crate::extensions::language::ExtensionLanguage>),
@@ -388,9 +389,35 @@ impl Grammar {
             source: GrammarSource::Builtin {
                 language,
                 highlights,
+                injections: || "",
             },
             color,
         }
+    }
+
+    fn extension(language: Arc<crate::extensions::language::ExtensionLanguage>) -> Self {
+        Self {
+            source: GrammarSource::Extension(language),
+            color: crate::extensions::language::capture_color,
+        }
+    }
+
+    // What marks code inside this language's files as another language,
+    // compiled; None without one, or when it doesn't fit the grammar.
+    fn injections(&self, language: &Language) -> Option<injections::Injections> {
+        let (text, host) = match &self.source {
+            GrammarSource::Builtin { injections, .. } => {
+                (std::borrow::Cow::Borrowed(injections()), None)
+            }
+            GrammarSource::Extension(extension) => (
+                std::borrow::Cow::Owned(extension.injections_query()?),
+                Some(extension.name.as_str()),
+            ),
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        injections::Injections::new(Query::new(language, &text).ok()?, host)
     }
 
     // The grammar and its highlight query; None when an extension's grammar
@@ -400,6 +427,7 @@ impl Grammar {
             GrammarSource::Builtin {
                 language,
                 highlights,
+                ..
             } => Some((language(), std::borrow::Cow::Borrowed(highlights()))),
             GrammarSource::Extension(language) => crate::extensions::language::load(language)
                 .ok()
@@ -519,6 +547,8 @@ struct Parsed {
     spans: Vec<Vec<Span>>,
     // Lines edited since the last parse (first, last); always recolored.
     edited: Option<(usize, usize)>,
+    // Code inside the file in other languages, from injections.scm.
+    injections: Option<injections::Injections>,
 }
 
 impl Parsed {
@@ -532,7 +562,8 @@ impl Parsed {
         let line_starts = std::iter::once(0)
             .chain(source.match_indices('\n').map(|(at, _)| at + 1))
             .collect();
-        Some(Self {
+        let injections = grammar.injections(&language);
+        let mut parsed = Self {
             language,
             parser,
             tree,
@@ -542,7 +573,39 @@ impl Parsed {
             line_starts,
             spans,
             edited: None,
-        })
+            injections,
+        };
+        parsed.recolor_injections(Vec::new());
+        Some(parsed)
+    }
+
+    // Finds the embedded code again and recolors `rows` plus the rows it
+    // changed; just `rows` for a file without injections.
+    fn recolor_injections(&mut self, mut rows: Vec<(usize, usize)>) {
+        let merge = |mut rows: Vec<(usize, usize)>| {
+            rows.sort_unstable();
+            let mut merged: Vec<(usize, usize)> = Vec::new();
+            for (first, last) in rows {
+                match merged.last_mut() {
+                    Some(previous) if first <= previous.1 + 1 => {
+                        previous.1 = previous.1.max(last);
+                    }
+                    _ => merged.push((first, last)),
+                }
+            }
+            merged
+        };
+        rows = merge(rows);
+        if let Some(injections) = &mut self.injections {
+            let more = injections.update(&self.tree, &self.source, &self.line_starts, &rows);
+            if !more.is_empty() {
+                rows.extend(more);
+                rows = merge(rows);
+            }
+        }
+        for (first, last) in rows {
+            self.recolor(first, last);
+        }
     }
 
     fn offset(&self, pos: Pos) -> Option<usize> {
@@ -566,14 +629,18 @@ impl Parsed {
         let new_end_pos = change.new_end();
         let new_end = start + change.text.len();
         self.source.replace_range(start..old_end, &change.text);
-        self.tree.edit(&InputEdit {
+        let edit = InputEdit {
             start_byte: start,
             old_end_byte: old_end,
             new_end_byte: new_end,
             start_position: Point::new(change.start.line, change.start.byte),
             old_end_position: Point::new(change.end.line, change.end.byte),
             new_end_position: Point::new(new_end_pos.line, new_end_pos.byte),
-        });
+        };
+        self.tree.edit(&edit);
+        if let Some(injections) = &mut self.injections {
+            injections.edit(&edit);
+        }
         // The edited lines' starts are replaced; later lines move with the text.
         let later: Vec<usize> = self.line_starts[change.end.line + 1..]
             .iter()
@@ -620,17 +687,7 @@ impl Parsed {
             .collect();
         self.tree = tree;
         rows.extend(self.edited.take());
-        rows.sort_unstable();
-        let mut merged: Vec<(usize, usize)> = Vec::new();
-        for (first, last) in rows {
-            match merged.last_mut() {
-                Some(previous) if first <= previous.1 + 1 => previous.1 = previous.1.max(last),
-                _ => merged.push((first, last)),
-            }
-        }
-        for (first, last) in merged {
-            self.recolor(first, last);
-        }
+        self.recolor_injections(rows);
         true
     }
 
@@ -678,6 +735,7 @@ impl Parsed {
             source,
             line_starts,
             spans,
+            injections,
             ..
         } = self;
         if first >= spans.len() {
@@ -700,6 +758,9 @@ impl Parsed {
                 let text = &source[line_starts[line]..line_end(source, line_starts, line)];
                 push_capture(&mut spans[line], text, line, start, end, span_color);
             }
+        }
+        if let Some(injections) = injections {
+            injections.color(first, last, source, line_starts, spans);
         }
     }
 }
@@ -2267,6 +2328,120 @@ mod tests {
             assert!(parsed.reparse());
             let expected = full_colors(&mut parsed, &doc.text());
             assert_eq!(parsed.spans, expected, "colors after step {step}");
+        }
+    }
+
+    // Rust with its raw strings marked as JSON, as an extension's
+    // injections.scm would mark them.
+    const RUST_WITH_JSON: Grammar = Grammar {
+        source: GrammarSource::Builtin {
+            language: rust_language,
+            highlights: rust_highlights,
+            injections: || {
+                r#"((raw_string_literal (string_content) @injection.content)
+                    (#set! injection.language "json"))
+                   ((line_comment) @injection.content
+                    (#set! injection.language "no-such-language"))"#
+            },
+        },
+        color: rust_capture_color,
+    };
+
+    const JSON_IN_RUST: &str = "fn main() {\n    let a = r#\"{\"n\": 1, \"ok\": true}\"#;\n    // note\n    let b = \"{\\\"n\\\": 2}\";\n}\n";
+
+    fn colors_at(parsed: &Parsed, line: usize, text: &str) -> Vec<Color> {
+        let source = parsed.source.lines().nth(line).unwrap();
+        let at = source.find(text).unwrap();
+        parsed.spans[line]
+            .iter()
+            .filter(|span| span.start <= at && at < span.end)
+            .map(|span| span.color)
+            .collect()
+    }
+
+    #[test]
+    fn code_marked_as_another_language_gets_its_colors() {
+        let parsed = Parsed::new(&RUST_WITH_JSON, JSON_IN_RUST.into()).unwrap();
+        // Inside the raw string: JSON's number and keyword, not one string.
+        assert_eq!(colors_at(&parsed, 1, "1,"), [Color::Number]);
+        assert_eq!(colors_at(&parsed, 1, "true"), [Color::Keyword]);
+        assert!(colors_at(&parsed, 1, "\"n\"").contains(&Color::String));
+        // The raw string's own quotes stay Rust's; so does a plain string.
+        assert_eq!(colors_at(&parsed, 1, "r#"), [Color::String]);
+        assert_eq!(colors_at(&parsed, 3, "2}"), [Color::String]);
+        // A language without a grammar here leaves the comment as it was.
+        assert_eq!(colors_at(&parsed, 2, "note"), [Color::Comment]);
+    }
+
+    #[test]
+    fn embedded_colors_follow_edits_as_a_fresh_parse_would() {
+        let edits: &[(Pos, Pos, &str)] = &[
+            // Inside the JSON: a number becomes a keyword.
+            (at(1, 23), at(1, 24), "null"),
+            // A new raw string on a new line.
+            (at(2, 0), at(2, 0), "    let c = r#\"[2, false]\"#;\n"),
+            // Opening a JSON string colors the rest of that part as string.
+            (at(1, 19), at(1, 19), "\""),
+            // Breaking the raw string's end turns it into an error.
+            (at(2, 26), at(2, 27), ""),
+            // Lines added above every part move them down.
+            (at(0, 0), at(0, 0), "// top\n\n"),
+            // A part removed.
+            (at(3, 0), at(4, 0), ""),
+        ];
+        let mut doc = Document::new();
+        doc.replace(Pos::default(), Pos::default(), JSON_IN_RUST);
+        let mut parsed = Parsed::new(&RUST_WITH_JSON, doc.text()).unwrap();
+        for (step, &(start, end, text)) in edits.iter().enumerate() {
+            let serial = doc.change_serial();
+            doc.replace(start, end, text);
+            assert_ne!(doc.change_serial(), serial, "step {step} changed nothing");
+            assert!(parsed.apply(doc.last_change().unwrap()), "step {step}");
+            assert!(parsed.reparse(), "step {step}");
+            let fresh = Parsed::new(&RUST_WITH_JSON, doc.text()).unwrap();
+            assert_eq!(parsed.spans, fresh.spans, "step {step}: {:?}", doc.text());
+        }
+    }
+
+    #[test]
+    fn random_edits_around_embedded_code_match_a_fresh_parse() {
+        let pieces = [
+            "r#\"", "\"#", "{", "}", "\"", "1", "true", ",", "\n", " ", "//",
+        ];
+        let mut seed: u64 = 7;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            ((seed >> 33) as usize) % below.max(1)
+        };
+        let mut doc = Document::new();
+        doc.replace(Pos::default(), Pos::default(), JSON_IN_RUST);
+        let mut parsed = Parsed::new(&RUST_WITH_JSON, doc.text()).unwrap();
+        for step in 0..200 {
+            let line = next(doc.line_count());
+            let text = doc.line(line);
+            let mut byte = next(text.len() + 1);
+            while !text.is_char_boundary(byte) {
+                byte -= 1;
+            }
+            let start = at(line, byte);
+            let (end, insert) = if next(4) == 0 {
+                let mut end = (byte + next(4)).min(text.len());
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                (at(line, end), "")
+            } else {
+                (start, pieces[next(pieces.len())])
+            };
+            let serial = doc.change_serial();
+            doc.replace(start, end, insert);
+            if doc.change_serial() == serial {
+                continue;
+            }
+            assert!(parsed.apply(doc.last_change().unwrap()), "step {step}");
+            assert!(parsed.reparse());
+            let fresh = Parsed::new(&RUST_WITH_JSON, doc.text()).unwrap();
+            assert_eq!(parsed.spans, fresh.spans, "step {step}: {:?}", doc.text());
         }
     }
 

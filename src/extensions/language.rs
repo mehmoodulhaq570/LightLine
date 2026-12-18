@@ -476,6 +476,8 @@ pub struct ExtensionLanguage {
     // Its `outline.scm` and `indents.scm`, when the extension has them.
     outline: Option<PathBuf>,
     indents: Option<PathBuf>,
+    // Its `injections.scm`: code inside its files in other languages.
+    injections: Option<PathBuf>,
     suffixes: Vec<String>,
     /// Comments, brackets and indentation, from its `config.toml`.
     pub editing: super::editing::EditingRules,
@@ -514,6 +516,11 @@ impl ExtensionLanguage {
             &self.indents
         };
         std::fs::read_to_string(path.as_ref()?).ok()
+    }
+
+    /// The text of its `injections.scm`, if it has that file.
+    pub(crate) fn injections_query(&self) -> Option<String> {
+        std::fs::read_to_string(self.injections.as_ref()?).ok()
     }
 }
 
@@ -624,6 +631,7 @@ fn installed_in(extensions_dir: &Path) -> Vec<Arc<ExtensionLanguage>> {
                 highlights,
                 outline: Some(dir.join("outline.scm")).filter(|path| path.is_file()),
                 indents: Some(dir.join("indents.scm")).filter(|path| path.is_file()),
+                injections: Some(dir.join("injections.scm")).filter(|path| path.is_file()),
                 suffixes: config.path_suffixes,
                 servers: declared.into_iter().map(|server| server.name).collect(),
                 lsp_language_id,
