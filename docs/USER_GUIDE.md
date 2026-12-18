@@ -59,7 +59,8 @@ To change a shortcut, run **`>Open Keyboard Shortcuts (JSON)`** (or **File → P
 
 - `command` is a Command Palette command's name, or a menu item written as `Menu: Item` (`Edit: Copy`, `View: Command Palette`, `Preferences: Color Theme`). Case doesn't matter, and a trailing `...` or `(Ctrl+...)` can be left out.
 - A `command` that starts with `-` turns the key off.
-- `key` is one chord: `ctrl`, `shift` and `alt` with a letter, digit, `f1`–`f24`, an arrow, `home`, `end`, `pageup`, `pagedown`, `insert`, `delete`, `backspace`, `tab`, `enter`, `escape`, `space`, or one of `` ` - = [ ] \ ; ' , . / ``. Two-step chords such as `ctrl+k ctrl+s` aren't supported yet.
+- `key` is one chord: `ctrl`, `shift` and `alt` with a letter, digit, `f1`–`f24`, an arrow, `home`, `end`, `pageup`, `pagedown`, `insert`, `delete`, `backspace`, `tab`, `enter`, `escape`, `space`, or one of `` ` - = [ ] \ ; ' , . / ``.
+- Two keys separated by a space are pressed one after the other: `ctrl+k ctrl+s` is Ctrl+K, then Ctrl+S. After the first key the status bar says it's waiting; the second key runs the command, and Esc, a key that isn't bound after it, a click or leaving the window cancels. Nothing is typed while it waits. The second key can be a plain key (`ctrl+k z`). A key that starts a two-step shortcut can't also be a shortcut on its own; that entry is skipped.
 - A key without `ctrl` or `alt` must be an F-key, so a binding can never take over typing.
 - Your keys win over LightLine's own, everywhere except cards that take the whole window (the run choice, the AI provider card). A command you rebind keeps its original key too, unless you turn that one off.
 - The menus and the Command Palette show your key next to the item. A key you turned off or bound to something else is no longer shown.
