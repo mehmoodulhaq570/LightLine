@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today vs proposed: two-step chords, injections.scm, accessibility</title>
+<link rel="stylesheet" href="claude-code-panel.css">
+<style>
+  .page { max-width: 1340px; }
+  .pair { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-top: 12px; }
+  .pair > div { width: 600px; }
+  .side-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .side-label.today { color: var(--amber); }
+  .side-label.next { color: var(--green); }
+  .note { color: var(--muted); font-size: 13px; max-width: 900px; margin-top: 10px; }
+  .note b { color: var(--text); }
+  h3 { font-size: 14px; margin: 26px 0 0; color: var(--label); font-weight: 600; }
+
+  .ed { width: 600px; border: 1px solid var(--edge-page); border-radius: 8px; overflow: hidden; background: var(--editor); position: relative; font-size: 13px; }
+  .ed .tabs { height: 35px; display: flex; align-items: flex-end; background: var(--tab); border-bottom: 1px solid var(--edge); }
+  .ed .tabs div { height: 35px; padding: 0 14px; display: flex; align-items: center; color: var(--muted); }
+  .ed .tabs .on { background: var(--editor); color: var(--text); border-top: 1px solid var(--violet); }
+  .code { font-family: var(--mono); font-size: 12.5px; line-height: 20px; padding: 6px 0 10px; min-height: 120px; }
+  .code div { display: flex; white-space: pre; }
+  .code .n { width: 40px; text-align: right; padding-right: 14px; color: var(--dim); flex: none; }
+  .code .cur { background: var(--line); }
+  .caret { display: inline-block; width: 2px; height: 16px; background: #fff; vertical-align: -3px; }
+  .sb { height: 22px; display: flex; align-items: center; gap: 16px; padding: 0 10px; font-size: 12px; background: var(--shell); border-top: 1px solid var(--edge); color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .sb .grow { flex: 1; }
+  .sb .wait { color: var(--text); background: var(--active); border: 1px solid var(--blue); border-radius: 3px; padding: 0 6px; line-height: 16px; }
+  .sb .warn { color: var(--amber); overflow: hidden; text-overflow: ellipsis; }
+  .kbd { font-family: var(--mono); font-size: 11.5px; border: 1px solid var(--edge); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: var(--field); color: var(--text); }
+
+  .k { color: #c792ea; } .f { color: #82aaff; } .s { color: #c3e88d; } .t { color: #f07178; } .at { color: #ffcb6b; } .num { color: #f78c6c; } .c { color: var(--dim); }
+  .flat { color: #b8c4d8; }
+  .mdcode { color: #f78c6c; }
+  .json .key { color: #82aaff; } .json .str { color: #c3e88d; }
+  .squig { text-decoration: underline wavy var(--amber); text-underline-offset: 3px; }
+
+  .qo { position: absolute; left: 60px; top: 42px; width: 480px; }
+  .qo .in { height: 30px; border: 1px solid var(--blue); border-radius: 6px 6px 0 0; background: var(--field); display: flex; align-items: center; padding: 0 10px; }
+  .qo .card { background: #0a1427; border: 1px solid var(--blue); border-top: 0; border-radius: 0 0 6px 6px; padding: 4px; box-shadow: 3px 3px 0 #02050c; }
+  .qo .row { height: 22px; display: flex; align-items: center; padding: 0 8px; border-radius: 3px; }
+  .qo .row.sel { background: var(--select); }
+  .qo .row .grow { flex: 1; }
+  .qo .row .key { color: var(--muted); font-size: 12px; }
+
+  .sr { width: 600px; border: 1px solid var(--edge-page); border-radius: 8px; background: #0b1324; padding: 10px 14px; font-size: 13px; box-sizing: border-box; }
+  .sr .h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .sr .say { padding: 3px 0 3px 22px; position: relative; }
+  .sr .say::before { content: "🔊"; position: absolute; left: 0; font-size: 12px; }
+  .sr .none { color: var(--red); }
+  .tree { font-family: var(--mono); font-size: 12px; line-height: 19px; color: var(--muted); white-space: pre; margin-top: 8px; }
+  .tree b { color: var(--text); font-weight: normal; }
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Today vs proposed: chords, embedded languages, screen readers <span class="status">proposal</span></h1>
+<p class="note">Left: what LightLine does now (checked in the code). Right: what I propose. Nothing on the right is built yet.</p>
+
+<!-- ============ 1. CHORDS ============ -->
+<h2>1 · Two-step chords in <code>keybindings.json</code></h2>
+<p class="note">A shortcut made of two presses: <span class="kbd">Ctrl+K</span>, then <span class="kbd">Ctrl+S</span>. VS Code users have many of these in their files.</p>
+
+<h3>The user writes a chord in keybindings.json and saves</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">keybindings.json</div></div>
+      <div class="code json">
+        <div><span class="n">1</span>[</div>
+        <div><span class="n">2</span>  { <span class="key">"key"</span>: <span class="str squig">"ctrl+k ctrl+s"</span>, <span class="key">"command"</span>: <span class="str">"Open Keyboard Shortcuts (JSON)"</span> },</div>
+        <div><span class="n">3</span>  { <span class="key">"key"</span>: <span class="str squig">"ctrl+k ctrl+c"</span>, <span class="key">"command"</span>: <span class="str">"Toggle Line Comment"</span> }</div>
+        <div><span class="n">4</span>]</div>
+      </div>
+      <div class="sb"><span class="warn">keybindings.json: skipped entry 1: "ctrl+k ctrl+s" isn't a key LightLine knows (and 1 more)</span></div>
+    </div>
+    <p class="note">Both entries are skipped. Only one-step keys work.</p>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">keybindings.json</div></div>
+      <div class="code json">
+        <div><span class="n">1</span>[</div>
+        <div><span class="n">2</span>  { <span class="key">"key"</span>: <span class="str">"ctrl+k ctrl+s"</span>, <span class="key">"command"</span>: <span class="str">"Open Keyboard Shortcuts (JSON)"</span> },</div>
+        <div><span class="n">3</span>  { <span class="key">"key"</span>: <span class="str">"ctrl+k ctrl+c"</span>, <span class="key">"command"</span>: <span class="str">"Toggle Line Comment"</span> }</div>
+        <div><span class="n">4</span>]</div>
+      </div>
+      <div class="sb"><span>keybindings.json</span><span class="grow"></span><span>Ln 3, Col 24</span><span>JSON</span></div>
+    </div>
+    <p class="note">Both are accepted. A space between two keys makes a chord. The second key can be plain (<code>ctrl+k z</code>).</p>
+  </div>
+</div>
+
+<h3>The user presses Ctrl+K in a file</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">main.rs</div></div>
+      <div class="code">
+        <div><span class="n">11</span><span class="k">fn</span> <span class="f">main</span>() {</div>
+        <div class="cur"><span class="n">12</span>    <span class="k">let</span> total = <span class="f">sum</span>(&amp;items);<span class="caret"></span></div>
+        <div><span class="n">13</span>    <span class="f">println!</span>(<span class="s">"{total}"</span>);</div>
+        <div><span class="n">14</span>}</div>
+      </div>
+      <div class="sb"><span class="grow"></span><span>Ln 12, Col 30</span><span>Rust</span></div>
+    </div>
+    <p class="note">Nothing happens (Ctrl+K isn't bound). The next <span class="kbd">Ctrl+S</span> just saves.</p>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">main.rs</div></div>
+      <div class="code">
+        <div><span class="n">11</span><span class="k">fn</span> <span class="f">main</span>() {</div>
+        <div class="cur"><span class="n">12</span>    <span class="k">let</span> total = <span class="f">sum</span>(&amp;items);<span class="caret"></span></div>
+        <div><span class="n">13</span>    <span class="f">println!</span>(<span class="s">"{total}"</span>);</div>
+        <div><span class="n">14</span>}</div>
+      </div>
+      <div class="sb"><span class="wait">Ctrl+K was pressed. Waiting for the second key…</span><span class="grow"></span><span>Ln 12, Col 30</span><span>Rust</span></div>
+    </div>
+    <p class="note">The next key finishes the chord: <span class="kbd">Ctrl+S</span> opens keybindings.json instead of saving. <b>Esc</b> cancels. An unbound key cancels with "Ctrl+K Q isn't a shortcut". Nothing is typed while waiting.</p>
+  </div>
+</div>
+
+<h3>Command Palette</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed" style="height:150px">
+      <div class="tabs"><div class="on">main.rs</div></div>
+      <div class="qo">
+        <div class="in">&gt; keyboard</div>
+        <div class="card">
+          <div class="row sel"><span class="grow">Open Keyboard Shortcuts (JSON)</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">No key shown: the chord entry was skipped.</p>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="ed" style="height:150px">
+      <div class="tabs"><div class="on">main.rs</div></div>
+      <div class="qo">
+        <div class="in">&gt; keyboard</div>
+        <div class="card">
+          <div class="row sel"><span class="grow">Open Keyboard Shortcuts (JSON)</span><span class="key">Ctrl+K Ctrl+S</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The chord is shown like any other key, in the palette and the menus.</p>
+  </div>
+</div>
+<ul class="note">
+  <li>If <span class="kbd">Ctrl+K</span> starts a chord, a one-step binding on <span class="kbd">Ctrl+K</span> is skipped and named in the status bar.</li>
+  <li>Two keys at most, and no timeout (both like VS Code). A click or leaving the window cancels.</li>
+  <li>Cost: nothing without chords; one table lookup on the first key with them.</li>
+</ul>
+
+<!-- ============ 2. INJECTIONS ============ -->
+<h2>2 · <code>injections.scm</code>: colour code inside other code</h2>
+<p class="note">A language extension's <code>injections.scm</code> marks parts of a file as another language. LightLine would colour those parts with that language's grammar, when it has one (built in or installed).</p>
+
+<h3>HTML file (HTML extension installed)</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">index.html</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="t">&lt;button</span> <span class="at">id</span>=<span class="s">"go"</span><span class="t">&gt;</span>Run<span class="t">&lt;/button&gt;</span></div>
+        <div><span class="n">2</span><span class="t">&lt;style&gt;</span></div>
+        <div><span class="n">3</span><span class="flat">  #go { color: #fff; padding: 4px 8px; }</span></div>
+        <div><span class="n">4</span><span class="t">&lt;/style&gt;</span></div>
+        <div><span class="n">5</span><span class="t">&lt;script&gt;</span></div>
+        <div><span class="n">6</span><span class="flat">  const go = document.getElementById("go");</span></div>
+        <div><span class="n">7</span><span class="flat">  go.onclick = () =&gt; run(42);</span></div>
+        <div><span class="n">8</span><span class="t">&lt;/script&gt;</span></div>
+      </div>
+      <div class="sb"><span class="grow"></span><span>HTML</span></div>
+    </div>
+    <p class="note">Tags are coloured; the CSS and JavaScript inside are plain text.</p>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">index.html</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="t">&lt;button</span> <span class="at">id</span>=<span class="s">"go"</span><span class="t">&gt;</span>Run<span class="t">&lt;/button&gt;</span></div>
+        <div><span class="n">2</span><span class="t">&lt;style&gt;</span></div>
+        <div><span class="n">3</span>  <span class="at">#go</span> { <span class="f">color</span>: <span class="num">#fff</span>; <span class="f">padding</span>: <span class="num">4px 8px</span>; }</div>
+        <div><span class="n">4</span><span class="t">&lt;/style&gt;</span></div>
+        <div><span class="n">5</span><span class="t">&lt;script&gt;</span></div>
+        <div><span class="n">6</span>  <span class="k">const</span> go = document.<span class="f">getElementById</span>(<span class="s">"go"</span>);</div>
+        <div><span class="n">7</span>  go.onclick = () <span class="k">=&gt;</span> <span class="f">run</span>(<span class="num">42</span>);</div>
+        <div><span class="n">8</span><span class="t">&lt;/script&gt;</span></div>
+      </div>
+      <div class="sb"><span class="grow"></span><span>HTML</span></div>
+    </div>
+    <p class="note">JavaScript uses the built-in grammar. CSS is coloured only if a CSS extension is installed; otherwise it stays plain.</p>
+  </div>
+</div>
+
+<h3>Markdown code block</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">README.md</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="k"># Install</span></div>
+        <div><span class="n">2</span><span class="mdcode">```python</span></div>
+        <div><span class="n">3</span><span class="mdcode">import lightline as ll</span></div>
+        <div><span class="n">4</span><span class="mdcode">print(ll.version(), "ok")</span></div>
+        <div><span class="n">5</span><span class="mdcode">```</span></div>
+      </div>
+      <div class="sb"><span class="grow"></span><span>Markdown</span></div>
+    </div>
+    <p class="note">The whole block is one "code" colour.</p>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="ed">
+      <div class="tabs"><div class="on">README.md</div></div>
+      <div class="code">
+        <div><span class="n">1</span><span class="k"># Install</span></div>
+        <div><span class="n">2</span><span class="mdcode">```python</span></div>
+        <div><span class="n">3</span><span class="k">import</span> lightline <span class="k">as</span> ll</div>
+        <div><span class="n">4</span><span class="f">print</span>(ll.<span class="f">version</span>(), <span class="s">"ok"</span>)</div>
+        <div><span class="n">5</span><span class="mdcode">```</span></div>
+      </div>
+      <div class="sb"><span class="grow"></span><span>Markdown</span></div>
+    </div>
+    <p class="note">The block is coloured as Python. Markdown's colours are built in (not Tree-sitter), so this part uses the fence's language name, not an <code>injections.scm</code>.</p>
+  </div>
+</div>
+<ul class="note">
+  <li>Parsed on the syntax worker; typing recolours only the edited part. Same parse-size limit as the file.</li>
+  <li>One level deep. Colours only: symbols, indent and language servers still follow the file's language.</li>
+</ul>
+
+<!-- ============ 3. ACCESSIBILITY ============ -->
+<h2>3 · Screen readers (UI Automation), issue #173</h2>
+<p class="note">Narrator, NVDA and JAWS ask an app what's on screen through UI Automation. LightLine draws everything itself, so it has to answer those questions itself.</p>
+
+<h3>A Narrator user presses Ctrl+Tab, then ↓ twice</h3>
+<div class="pair">
+  <div>
+    <div class="side-label today">Today</div>
+    <div class="sr">
+      <div class="h">Narrator says</div>
+      <div class="say">"LightLine, window"</div>
+      <div class="say none">(nothing)</div>
+      <div class="say none">(nothing)</div>
+      <div class="h" style="margin-top:12px">What Windows sees</div>
+      <div class="tree"><b>Window "LightLine"</b>
+  (no parts: the whole window is one picture)</div>
+    </div>
+  </div>
+  <div>
+    <div class="side-label next">Proposed</div>
+    <div class="sr">
+      <div class="h">Narrator says</div>
+      <div class="say">"main.rs, tab, 2 of 4. Editor, Rust"</div>
+      <div class="say">"Line 12. let total equals sum of items semicolon"</div>
+      <div class="say">"Line 13. Warning: unused variable. println total"</div>
+      <div class="h" style="margin-top:12px">What Windows sees</div>
+      <div class="tree"><b>Window "main.rs - LightLine"</b>
+ ├ <b>Tab list</b>     main.rs · lib.rs · …
+ ├ <b>Document</b>     editor: text, caret, selection
+ ├ <b>Tree</b>         Explorer
+ ├ <b>List</b>         Command Palette, completions
+ └ <b>Status bar</b>   Ln 12, Col 30 · Rust</div>
+    </div>
+  </div>
+</div>
+<ul class="note">
+  <li>First step: editor text, caret and selection, tabs, Command Palette, status bar. Panels after that. Needs a written plan before code.</li>
+  <li>Costs nothing until a screen reader asks: nothing is built before the first request.</li>
+</ul>
+
+</div>
+</body>
+</html>
