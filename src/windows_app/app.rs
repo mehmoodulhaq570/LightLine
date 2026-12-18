@@ -1056,6 +1056,10 @@ pub(super) struct App {
     pub(super) replayed_modifiers: Option<(bool, bool, bool)>,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
+    // A two-step shortcut's first key, waiting for the second.
+    pub(super) pending_chord: Option<lightline::keybindings::Chord>,
+    // That key, or the one after it, was taken: its WM_CHAR isn't typed.
+    pub(super) chord_ate_char: bool,
     pub(super) run_choice: Option<(lightline::run_config::Configurations, usize, usize)>,
     // The name the Run dropdown shows, keyed by run.json's path and stamp, so
     // painting doesn't read and parse the file every frame.
@@ -1842,6 +1846,8 @@ impl App {
             menu_title_widths: RefCell::new(None),
             replayed_modifiers: None,
             keymap: super::keybindings::Keymap::default(),
+            pending_chord: None,
+            chord_ate_char: false,
             run_choice: None,
             run_choice_name: RefCell::new(None),
             run_config_panel: None,
@@ -3954,6 +3960,10 @@ impl App {
     /// Paint calls this, so the change is tracked through a RefCell.
     pub(super) fn fresh_status(&self) -> Option<&str> {
         const VISIBLE: std::time::Duration = std::time::Duration::from_secs(5);
+        // "Waiting for the second key" stays while it's true.
+        if self.pending_chord.is_some() {
+            return Some(self.status.as_str());
+        }
         let mut seen = self.status_seen.borrow_mut();
         if seen.0 != self.status {
             *seen = (self.status.clone(), Instant::now());
