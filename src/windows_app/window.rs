@@ -74,6 +74,13 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         unsafe { PostQuitMessage(0) };
         return 0;
     }
+    // Screen readers ask for the window's UI Automation tree. Answered before
+    // App is borrowed: the reply can arrive here again, nested.
+    if msg == WM_GETOBJECT
+        && let Some(result) = accessibility::get_object(hwnd, wparam, lparam)
+    {
+        return result;
+    }
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut RefCell<App> };
     if ptr.is_null() {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -166,6 +173,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_SETFOCUS => {
+            accessibility::focus_changed(true);
             app.focused = true;
             app.caret_on = true;
             unsafe {
@@ -181,6 +189,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_KILLFOCUS => {
+            accessibility::focus_changed(false);
             app.focused = false;
             app.dismiss_editor_context(hwnd);
             app.dismiss_more_menu(hwnd);
@@ -263,6 +272,16 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         }
         WM_TIMER if wparam == motion::HOVER_TIMER => {
             app.advance_hot_fade(hwnd);
+            0
+        }
+        WM_SETTINGCHANGE
+            if wparam == SPI_SETSCREENREADER as usize && accessibility::screen_reader_on() =>
+        {
+            accessibility::start(hwnd, app.focused);
+            0
+        }
+        accessibility::ACCESSIBILITY_START_MESSAGE => {
+            accessibility::start(hwnd, app.focused);
             0
         }
         WM_SETTINGCHANGE if wparam == SPI_SETCLIENTAREAANIMATION as usize => {
@@ -1035,6 +1054,9 @@ pub fn run() -> io::Result<()> {
             (&mut *app as *mut RefCell<App>) as isize,
         );
         connect_parent_console(hwnd);
+        if accessibility::screen_reader_on() {
+            accessibility::start(hwnd, false);
+        }
         app.borrow().update_title(hwnd);
         ShowWindow(hwnd, SW_SHOW);
         // SetFocus would activate the window even when the launcher asked

@@ -4,7 +4,7 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Where things stand
 
-- **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Nothing unreleased on `main`.
+- **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Unreleased on `main`: #186 (outline/indents) and #187 (keybindings.json).
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
@@ -17,9 +17,20 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 3. Loose ends from v0.15.0: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code.
 4. Not tested: the ARM64 setup (no ARM PC). Unchecked: Claude Code's dollar cost with a real API key.
 
+## Done 2026-12-19
+
+- `feat/uia-step0` (committed, not pushed): AccessKit (`accesskit` 0.25, `accesskit_windows` 0.35) in `windows_app/accessibility.rs`. Adapter starts only if SPI_GETSCREENREADER is on (launch or WM_SETTINGCHANGE) or on a UIA client's first WM_GETOBJECT (that one gets DefWindowProc, start is posted as WM_APP+13). Tree = one Window node with no label, so UIA names it from the title bar. Checked hidden with .NET UIAutomationClient (`uiacheck\check.py`): first ask Win32, second ask AccessKit, name "README.md — LightLine IDE"; threads 6 without a client, 13 after. Next: plan step 1 (editor text + caret as a UIA text pattern), needs go-ahead.
+
+## Done 2026-12-17
+
+- Merged #186 (2026-12-18): extension `outline.scm` fills Ctrl+P `@` without a language server; `indents.scm` decides Enter's indent.
+- PR #189 `feat/injections` (2026-12-18, pushed): extension `injections.scm` colors embedded code (`src/syntax/injections.rs`): one tree per embedded language over its parts (included ranges, file coordinates, so the host's InputEdit applies); parts kept and moved with edits, re-found only on changed rows (a whole-file query cost 27-50 ms/key); a language untouched by an edit isn't reparsed; parts that came/went parse that language afresh. Release measure, 3,000 lines with 300 parts: 1.4 ms/key with or without. Host spans carved out inside parts (overlapping spans draw text twice). Tests: unit (Rust host, raw strings as JSON, random edits = fresh parse) and `tests/injections_live.rs` (real HTML ext, `<script>` as JS); screenshot hidden (`injcheck\make.py`). Not done: Markdown fences in the editor (own code, not tree-sitter; separate step).
+- PR #188 `feat/keybinding-chords` (2026-12-18, pushed): two-step shortcuts (`"ctrl+k ctrl+s"`): lib `parse_keys`/`keys_label`, `Binding::then`; Keymap keys are `(Chord, Option<Chord>)` plus `starts`; `App::pending_chord` waits, status bar says so (kept past 5 s), `chord_ate_char` + `ANY_CHAR` stop the keys typing; click/focus loss cancel; a one-step key that starts a chord is skipped. Live-checked hidden (`chordcheck\make.py`). Mockup: `design/chords-injections-a11y-design.html` (also injections and UIA). Next: injections.scm, then a UIA plan.
+- Merged #187 (2026-12-18, squash `d671eb4`, branch deleted): `keybindings.json` (lib `keybindings.rs` parser; `windows_app/keybindings.rs` Keymap, checked at the top of `key()` after the full-window cards; bound Alt chords beat menu Alt+letters in window.rs). Command id 80 = Open Keyboard Shortcuts (JSON). Live-checked hidden: remap, key off, Alt+G, menu shows F6, skipped entry named at startup. 2026-12-18: Command Palette rows show the user's key (`Keymap::palette_keys`; keeps non-chord keys like Go to Line's `:`), screenshot-checked hidden (`kbcheck\make_kb.py` builds a driver from `live.py`). Not done: two-step chords. Flaky under load: `ai::tests::a_server_that_goes_quiet_can_still_be_stopped` (500 ms cancel can beat the first piece), Prettier/debugpy live-ish tests.
+
 ## Done 2026-12-16
 
-- Branch `feat/ai-fix-and-pictures` (3 commits, not pushed, no PR yet): right-click a problem in Problems → Explain / Fix with AI ("Fix with Claude Code" asks Claude Code to edit the file; busy Claude Code queues it; the problem under the cursor wins over a worse one on the line); 24x16 picture thumbnails on chips (decoded once on a worker, cached per path, max 64); saved chats copy pictures into `chats\<ws>\<id>\` and reload the newest 8. Live-checked in a hidden window with real Claude Code (Haiku). Design: `design/claude-code-six-design.html`.
+- Merged as #184: right-click a problem in Problems → Explain / Fix with AI ("Fix with Claude Code" asks Claude Code to edit the file; busy Claude Code queues it; the problem under the cursor wins over a worse one on the line); 24x16 picture thumbnails on chips (decoded once on a worker, cached per path, max 64); saved chats copy pictures into `chats\<ws>\<id>\` and reload the newest 8. Live-checked in a hidden window with real Claude Code (Haiku). Design: `design/claude-code-six-design.html`.
 - Dropped after review with the maintainer: thinking-token progress, CLAUDE.md tag, Continue in terminal. Idle stop, usage line and resume were already built (v0.15.0–v0.17.0).
 
 - Private vulnerability reporting on; `SECURITY.md` + README Security section (PR #183, closes #172).
@@ -33,9 +44,8 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Backlog (no code yet)
 
-- Custom keybindings (`keybindings.json`; `key()` and the menu bar need a lookup table).
 - LSP call hierarchy and semantic tokens (measure semantic-token paint cost first).
-- Language extensions: `indents.scm`, `injections.scm`, `outline.scm`.
+- Markdown editor: color fenced code by its language (preview already does).
 - Accessibility (UIA), issue #173.
 - Later or blocked: code signing (SignPath; closes #13, unlocks auto-update); MCP for the AI Assistant, debug adapter recipes, WASM extensions.
 

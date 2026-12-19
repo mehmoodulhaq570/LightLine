@@ -1,3 +1,4 @@
+mod accessibility;
 mod ai_attach;
 mod ai_chat;
 mod ai_composer;
