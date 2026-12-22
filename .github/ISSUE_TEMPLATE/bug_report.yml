@@ -1,0 +1,56 @@
+---
+name: Bug report
+description: Report a problem with LightLine
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please report **one problem per issue**, and check
+        that you are using the latest LightLine release first.
+  - type: input
+    id: lightline-version
+    attributes:
+      label: LightLine version
+      description: Shown in Help → About, or the release you downloaded.
+      placeholder: "v0.18.0"
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Open a folder with a Rust file
+        2. Press Ctrl+P and type the file name
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happened instead. Paste any error message or stack trace.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag screenshots here if they help show the problem.
+---
