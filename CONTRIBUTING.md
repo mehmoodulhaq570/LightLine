@@ -113,7 +113,7 @@ Enhancement suggestions are tracked as [GitHub Issues](https://github.com/mehmoo
 
 ### Your First Code Contribution
 
-Because LightLine relies heavily on the Windows API (Win32), you will need a Windows environment to build and run the project natively.
+Because LightLine relies heavily on the Windows API (Win32), you will need a Windows environment to build and run the project natively. Dependabot opens weekly grouped pull requests for Cargo minor/patch updates and monthly ones for GitHub Actions; they go through the same CI as any other pull request.
 
 #### Local Setup
 
