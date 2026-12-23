@@ -1038,7 +1038,7 @@ impl App {
                         }
                     }
                     let label = self.tab_label(index);
-                    let chars: Vec<u16> = label.encode_utf16().collect();
+                    let mut chars: Vec<u16> = label.encode_utf16().collect();
                     SetTextColor(
                         hdc,
                         if index == self.active {
@@ -1053,6 +1053,7 @@ impl App {
                         right: (left + tab_width - self.scale(30)).min(editor_card.right),
                         bottom: tab_strip_bottom,
                     };
+                    fit_with_ellipsis(hdc, &mut chars, clip.right - clip.left);
                     ExtTextOutW(
                         hdc,
                         clip.left,
@@ -1723,4 +1724,64 @@ pub(in crate::windows_app) struct StatusMiddle {
     pub rest: String,
     pub rest_x: i32,
     pub language_rect: RECT,
+}
+
+/// Shortens `chars` to fit `max` pixels in the font selected into `hdc`,
+/// ending in "…" when something was cut, so a long name never runs under a
+/// button beside it.
+fn fit_with_ellipsis(hdc: HDC, chars: &mut Vec<u16>, max: i32) {
+    const ELLIPSIS: u16 = 0x2026;
+    unsafe {
+        let mut size = SIZE::default();
+        GetTextExtentPoint32W(hdc, chars.as_ptr(), chars.len() as i32, &mut size);
+        if size.cx <= max {
+            return;
+        }
+        let mut dots = SIZE::default();
+        GetTextExtentPoint32W(hdc, &ELLIPSIS, 1, &mut dots);
+        let mut fit = 0;
+        GetTextExtentExPointW(
+            hdc,
+            chars.as_ptr(),
+            chars.len() as i32,
+            (max - dots.cx).max(0),
+            &mut fit,
+            null_mut(),
+            &mut size,
+        );
+        chars.truncate(fit.max(0) as usize);
+        // Never leave half of a surrogate pair before the dots.
+        if chars.last().is_some_and(|c| (0xD800..0xDC00).contains(c)) {
+            chars.pop();
+        }
+        chars.push(ELLIPSIS);
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    fn width(hdc: HDC, chars: &[u16]) -> i32 {
+        let mut size = SIZE::default();
+        unsafe { GetTextExtentPoint32W(hdc, chars.as_ptr(), chars.len() as i32, &mut size) };
+        size.cx
+    }
+
+    #[test]
+    fn a_long_name_is_cut_with_dots_and_a_short_one_is_not() {
+        unsafe {
+            let hdc = GetDC(null_mut());
+            let mut long: Vec<u16> = "ARCHITECTURE-of-the-whole-thing.md"
+                .encode_utf16()
+                .collect();
+            fit_with_ellipsis(hdc, &mut long, 100);
+            assert_eq!(long.last(), Some(&0x2026));
+            assert!(width(hdc, &long) <= 100);
+            let mut short: Vec<u16> = "a.md".encode_utf16().collect();
+            fit_with_ellipsis(hdc, &mut short, 100);
+            assert_eq!(String::from_utf16_lossy(&short), "a.md");
+            ReleaseDC(null_mut(), hdc);
+        }
+    }
 }
