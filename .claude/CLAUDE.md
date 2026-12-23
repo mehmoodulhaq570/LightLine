@@ -108,7 +108,7 @@ Two crates in one package.
 | Area | Files | Notes |
 | --- | --- | --- |
 | Text model | `document.rs` | `Vec<String>` lines, kept after benchmarking up to 121 MiB (`docs/TEXT_MODEL_BENCHMARK.md`); undo groups; grapheme-aware movement and deletion; largest editable file `MAX_OPEN_BYTES` = 128 MB |
-| Syntax | `syntax.rs`, `markdown_syntax.rs` | Tree-sitter for Rust, Python, C, JavaScript, TypeScript and JSON, on a worker with incremental edits. Recolors only edited lines plus the tree's changed ranges. Parse limit set by the `parseLimitKb` setting (default 4 MB); Rust files over 128 KB use a bounded lexical fallback |
+| Syntax | `syntax.rs`, `syntax/injections.rs`, `markdown_syntax.rs` | Tree-sitter for Rust, Python, C, JavaScript, TypeScript and JSON, on a worker with incremental edits. Recolors only edited lines plus the tree's changed ranges. An extension's `injections.scm` colors embedded code with another grammar: one tree per embedded language over its parts (included ranges), parts re-found only on changed rows. Parse limit set by the `parseLimitKb` setting (default 4 MB); Rust files over 128 KB use a bounded lexical fallback |
 | Language servers | `lsp.rs` | rust-analyzer, Pyright, clangd, typescript-language-server, gopls. One client per (language, workspace root), started lazily; handles crashes, versions, cancellation and UTF-16 positions |
 | Debugger | `debug.rs` | DAP client: lldb-dap for native code, debugpy for Python |
 | Terminal | `terminal/` (`mod`, `model`, `input`, `launch`, `platform`) | ConPTY plus a `vt100` model; PowerShell (`pwsh`), Command Prompt, Git Bash, WSL |
