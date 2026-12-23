@@ -144,6 +144,8 @@ pub(super) enum WorkerMessage {
     ToolDownloaded(String, Result<PathBuf, String>),
     // Help → Check for Updates: GitHub's latest release (updates.rs).
     UpdateChecked(Result<lightline::updates::Release, String>),
+    /// The new setup, downloaded and checked: its path, and the version.
+    UpdateDownloaded(Result<(std::path::PathBuf, String), String>),
     // A language's server was downloaded (server_setup.rs).
     ServerDownloaded {
         server: String,

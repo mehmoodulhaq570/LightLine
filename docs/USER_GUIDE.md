@@ -533,7 +533,7 @@ Silent install, for scripts: `lightline-setup.exe /VERYSILENT /TASKS=contextmenu
 
 ### Checking for updates
 
-**Help → Check for Updates...** (or **Help: Check for Updates** in the Command Palette) asks GitHub for the latest release and tells you whether it's newer than yours. LightLine never checks on its own; this is the only time it asks.
+**Help → Check for Updates...** (or **Help: Check for Updates** in the Command Palette) asks GitHub for the latest release and tells you whether it's newer than yours. LightLine never checks on its own; this is the only time it asks. If this copy was installed with the setup wizard, the answer offers **Download and Install**: LightLine downloads `lightline-setup.exe` (or the ARM64 one) from that release, checks it against the release's `SHA256SUMS.txt`, and opens it so you confirm the update. A file that doesn't match is not used, and nothing opens. Portable and Scoop copies keep the release page or the `scoop update lightline` command.
 
 If a newer version is out, the message says how to update the copy you have:
 
