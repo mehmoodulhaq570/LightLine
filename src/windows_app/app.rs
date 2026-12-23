@@ -3092,6 +3092,7 @@ impl App {
         self.close_lsp_tab(index);
         self.close_tools(index);
         self.start_transition(hwnd);
+        let was_shown = self.pane_tabs.contains(&index);
         self.tabs.remove(index);
         if self.tabs.is_empty() {
             if self.workspace_root.is_none() {
@@ -3103,6 +3104,17 @@ impl App {
             for tab in &mut self.pane_tabs {
                 *tab = tab_index_after_close(*tab, index, self.tabs.len());
             }
+        }
+        // Closing a pane's tab can leave both panes on the same tab; one pane
+        // is enough then. (Two panes on one file by choice stay split.)
+        if was_shown && self.split_visible && self.pane_tabs[0] == self.pane_tabs[1] {
+            let shown = self.pane_tabs[0];
+            if self.focused_pane == 1 {
+                self.tabs[shown].views[0] = self.tabs[shown].views[1].clone();
+            }
+            self.split_visible = false;
+            self.divider_dragging = false;
+            self.focused_pane = 0;
         }
         self.active = self.pane_tabs[self.focused_pane];
         self.status = "Ready".into();
