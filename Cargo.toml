@@ -14,7 +14,7 @@ tree-sitter-c = "0.24.2"
 tree-sitter-javascript = "0.25.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-json = "0.24.8"
-vt100 = "0.16.2"
+vt100 = "0.18.1"
 accesskit = "0.25.2"
 accesskit_windows = "0.35.3"
 windows-sys = { version = "0.101.0", features = [
