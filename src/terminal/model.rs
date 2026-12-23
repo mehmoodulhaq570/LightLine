@@ -163,7 +163,7 @@ impl vt100::Callbacks for Callbacks {
             (None, 'n', 5) => self.reply(b"\x1b[0n".to_vec()),
             (prefix @ (None | Some(b'?')), 'n', 6) => {
                 let (row, column) = screen.cursor_position();
-                let column = column.min(screen.size().1 - 1);
+                let column = column.min(screen.size().1.get() - 1);
                 let private = if prefix.is_some() { "?" } else { "" };
                 self.reply(format!("\x1b[{private}{};{}R", row + 1, column + 1).into_bytes());
             }
@@ -180,7 +180,7 @@ impl vt100::Callbacks for Callbacks {
 #[derive(Clone, Debug)]
 struct SavedCursor {
     position: (u16, u16),
-    attrs: Vec<u8>,
+    attrs: String,
 }
 
 pub struct TerminalModel {
@@ -191,13 +191,17 @@ pub struct TerminalModel {
     saved_cursor: Option<SavedCursor>,
 }
 
+fn non_zero(n: u16) -> std::num::NonZeroU16 {
+    std::num::NonZeroU16::new(n).unwrap_or(std::num::NonZeroU16::MIN)
+}
+
 impl TerminalModel {
     pub fn new(size: TerminalSize) -> Self {
         let size = size.normalized();
         Self {
             parser: vt100::Parser::new_with_callbacks(
-                size.rows,
-                size.columns,
+                non_zero(size.rows),
+                non_zero(size.columns),
                 SCROLLBACK_LINES,
                 Callbacks::default(),
             ),
@@ -310,34 +314,35 @@ impl TerminalModel {
         let callbacks = std::mem::take(self.parser.callbacks_mut());
         self.parser = vt100::Parser::new_with_callbacks(rows, columns, SCROLLBACK_LINES, callbacks);
         if !input_modes.is_empty() {
-            self.parser.process(&input_modes);
+            self.parser.process(input_modes.as_bytes());
         }
         if hide_cursor {
             self.parser.process(b"\x1b[?25l");
         }
 
         if let Some(saved) = &self.saved_cursor {
-            let r = saved.position.0.min(rows.saturating_sub(1)) + 1;
-            let c = saved.position.1.min(columns.saturating_sub(1)) + 1;
+            let r = saved.position.0.min(rows.get().saturating_sub(1)) + 1;
+            let c = saved.position.1.min(columns.get().saturating_sub(1)) + 1;
             self.parser.process(format!("\x1b[{r};{c}H").as_bytes());
             if !saved.attrs.is_empty() {
-                self.parser.process(&saved.attrs);
+                self.parser.process(saved.attrs.as_bytes());
             }
             self.parser.process(b"\x1b7");
         }
 
-        let cur_r = current_cursor.0.min(rows.saturating_sub(1)) + 1;
-        let cur_c = current_cursor.1.min(columns.saturating_sub(1)) + 1;
+        let cur_r = current_cursor.0.min(rows.get().saturating_sub(1)) + 1;
+        let cur_c = current_cursor.1.min(columns.get().saturating_sub(1)) + 1;
         self.parser
             .process(format!("\x1b[{cur_r};{cur_c}H").as_bytes());
         if !current_attrs.is_empty() {
-            self.parser.process(&current_attrs);
+            self.parser.process(current_attrs.as_bytes());
         }
     }
 
     pub fn resize(&mut self, size: TerminalSize) {
         let size = size.normalized();
-        self.parser.screen_mut().set_size(size.rows, size.columns);
+        self.parser
+            .set_size(non_zero(size.rows), non_zero(size.columns));
     }
 
     pub fn modes(&self) -> InputModes {
@@ -372,6 +377,7 @@ impl TerminalModel {
         let bell_count = callbacks.bells;
         let screen = self.parser.screen_mut();
         let (rows, columns) = screen.size();
+        let (rows, columns) = (rows.get(), columns.get());
         let (cursor_row, cursor_column) = screen.cursor_position();
         screen.set_scrollback(SCROLLBACK_LINES);
         let scrollback_available = screen.scrollback();
