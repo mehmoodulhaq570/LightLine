@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.20.0] - 2026-12-23
+
+### Highlights
+
+- **Download and Install** in Check for Updates: the new setup is downloaded, checked against `SHA256SUMS.txt`, and opened for you to confirm (installed copies).
+- **Fenced code in Markdown files** is colored as its language while you edit.
+- **Long tab names** end in an ellipsis instead of running under the close button.
+- **Closing a file beside its Markdown preview** no longer leaves a doubled preview.
+
 #### Added
 
 - **Colors for fenced code in the Markdown editor.** A fenced block whose first line names a language LightLine knows (` ```rust `, ` ```python `, ` ```c `, ` ```js `, ` ```ts `, ` ```json `) is now colored as that language while you edit, as the preview already did. The block is parsed the first time it is drawn and re-read only where you edit it; blocks over 32 KB, and languages without a grammar, keep the single code color.
@@ -18,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Long tab names.** A tab whose name doesn't fit now ends in … before the close button, instead of being cut in the middle of a letter.
 - **Closing a tab beside its Markdown preview.** Closing the file while its preview was open in the other pane left the preview in both panes, and closing that left two empty panes. Now the split closes and the remaining tab fills the editor.
+
+**Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.19.0] - 2026-12-23
 
