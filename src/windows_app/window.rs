@@ -5,6 +5,9 @@ static EDITOR_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static SYSKEY_HANDLED: AtomicBool = AtomicBool::new(false);
 // The WM_CHAR code (13 or 9) of an Enter/Tab the key handler consumed.
 static CONSUMED_CHAR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+// CONSUMED_CHAR for "whatever character this key makes" (a two-step
+// shortcut's keys, keybindings.rs).
+const ANY_CHAR: u32 = u32::MAX;
 
 unsafe extern "system" fn console_control(event: u32) -> i32 {
     if event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT {
@@ -191,6 +194,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_KILLFOCUS => {
             accessibility::focus_changed(false);
             app.focused = false;
+            app.cancel_pending_chord(hwnd);
             app.dismiss_editor_context(hwnd);
             app.dismiss_more_menu(hwnd);
             app.menu_bar_focus_lost(hwnd);
@@ -482,7 +486,9 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 // command, accepting a completion, confirming an Explorer
                 // rename), the WM_CHAR TranslateMessage generates for it must
                 // not reach the editor as an extra newline or tab.
-                let consumed = if key == VK_RETURN as u32 {
+                let consumed = if app.take_chord_char() {
+                    ANY_CHAR
+                } else if key == VK_RETURN as u32 {
                     13
                 } else if key == VK_TAB as u32 {
                     9
@@ -513,6 +519,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             } else if app.has_keybinding(key) {
                 // keybindings.json: beats the menus' Alt+F, Alt+E...
                 let handled = app.key(hwnd, key);
+                // Alt keys make WM_SYSCHAR, which isn't typed anyway.
+                app.take_chord_char();
                 SYSKEY_HANDLED.store(handled, Ordering::Relaxed);
                 if handled {
                     return 0;
@@ -563,7 +571,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_SYSCHAR if SYSKEY_HANDLED.swap(false, Ordering::Relaxed) => 0,
         WM_CHAR => {
             let consumed = CONSUMED_CHAR.swap(0, Ordering::Relaxed);
-            if consumed == 0 || consumed != wparam as u32 {
+            if consumed == 0 || (consumed != ANY_CHAR && consumed != wparam as u32) {
                 app.character(hwnd, wparam as u16);
             }
             0
@@ -571,6 +579,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_LBUTTONDOWN => {
             // Alt held for Alt+Click or Shift+Alt+drag isn't a tap on Alt.
             app.menu_alt_interrupted();
+            app.cancel_pending_chord(hwnd);
             app.mouse_click(
                 hwnd,
                 (lparam as u32 & 0xffff) as i16 as i32,

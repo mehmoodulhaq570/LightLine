@@ -11,9 +11,11 @@
 //!
 //! `command` names a Command Palette command or a menu item ("Menu: Item");
 //! the UI resolves the names. A command starting with `-` turns the key off.
-//! Keys are one chord: Ctrl, Shift and Alt with a key, or an F-key alone.
-//! A key that would type text (a letter with only Shift) is refused, so a
-//! binding can never take over typing.
+//! A key is one chord (Ctrl, Shift and Alt with a key, or an F-key alone),
+//! or two separated by a space, as in VS Code: `"ctrl+k ctrl+s"` is Ctrl+K,
+//! then Ctrl+S. A first key that would type text (a letter with only Shift)
+//! is refused, so a binding can never take over typing; the second key of
+//! two can be plain (`"ctrl+k z"`).
 //!
 //! Keys are Windows virtual-key numbers, but nothing here calls Windows.
 
@@ -32,6 +34,8 @@ pub struct Chord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub chord: Chord,
+    /// The second key of a two-step shortcut.
+    pub then: Option<Chord>,
     /// The command's name; None turns the key off.
     pub command: Option<String>,
 }
@@ -45,8 +49,10 @@ pub const TEMPLATE: &str = r#"// LightLine keyboard shortcuts. Save this file to
 // Keys: ctrl, shift and alt with a letter, digit, F-key, arrow, or one of
 // home end pageup pagedown insert delete backspace tab enter escape space
 // ` - = [ ] \ ; ' , . /
+// Two keys separated by a space are pressed one after the other.
 [
   // { "key": "ctrl+alt+r", "command": "Run: Run File" },
+  // { "key": "ctrl+k ctrl+s", "command": "Open Keyboard Shortcuts (JSON)" },
   // { "key": "ctrl+shift+r", "command": "-" }
 ]
 "#;
@@ -88,7 +94,7 @@ pub fn parse(text: &str) -> Result<(Vec<Binding>, Vec<String>), String> {
             skipped.push(format!("entry {n} needs \"key\" and \"command\""));
             continue;
         };
-        let Some(chord) = parse_chord(key) else {
+        let Some((chord, then)) = parse_keys(key) else {
             skipped.push(format!("entry {n}: \"{key}\" isn't a key LightLine knows"));
             continue;
         };
@@ -107,7 +113,11 @@ pub fn parse(text: &str) -> Result<(Vec<Binding>, Vec<String>), String> {
         } else {
             Some(command.to_owned())
         };
-        bindings.push(Binding { chord, command });
+        bindings.push(Binding {
+            chord,
+            then,
+            command,
+        });
     }
     Ok((bindings, skipped))
 }
@@ -115,6 +125,23 @@ pub fn parse(text: &str) -> Result<(Vec<Binding>, Vec<String>), String> {
 // Keys that type or edit text without Ctrl or Alt: never bindable.
 fn types_text(chord: Chord) -> bool {
     !chord.ctrl && !chord.alt && !(0x70..=0x87).contains(&chord.key)
+}
+
+/// One chord, or two pressed one after the other: "ctrl+k ctrl+s". Spaces
+/// around a "+" join ("Shift + Ctrl + R" is one chord); others separate.
+pub fn parse_keys(text: &str) -> Option<(Chord, Option<Chord>)> {
+    let mut steps: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match steps.last_mut() {
+            Some(last) if last.ends_with('+') || word.starts_with('+') => last.push_str(word),
+            _ => steps.push(word.to_owned()),
+        }
+    }
+    match steps.as_slice() {
+        [one] => Some((parse_chord(one)?, None)),
+        [first, second] => Some((parse_chord(first)?, Some(parse_chord(second)?))),
+        _ => None,
+    }
 }
 
 /// "ctrl+shift+r", "f5", "alt+up", "ctrl++" (case and spaces don't matter).
@@ -198,6 +225,14 @@ fn key_code(name: &str) -> Option<u32> {
         "delete" | "del" => 0x2E,
         _ => return None,
     })
+}
+
+/// How a shortcut is shown in menus: "Ctrl+Shift+R", "Ctrl+K Ctrl+S".
+pub fn keys_label(chord: Chord, then: Option<Chord>) -> String {
+    match then {
+        Some(then) => format!("{} {}", label(chord), label(then)),
+        None => label(chord),
+    }
 }
 
 /// How a chord is shown in menus: "Ctrl+Shift+R".
@@ -296,6 +331,48 @@ mod tests {
     }
 
     #[test]
+    fn two_step_keys_are_two_chords_with_a_space() {
+        let ctrl_k = chord(0x4B, true, false, false);
+        assert_eq!(
+            parse_keys("ctrl+k ctrl+s"),
+            Some((ctrl_k, Some(chord(0x53, true, false, false))))
+        );
+        assert_eq!(
+            parse_keys("  Ctrl + K   z "),
+            Some((ctrl_k, Some(chord(0x5A, false, false, false))))
+        );
+        assert_eq!(
+            parse_keys("shift + ctrl + r"),
+            Some((chord(0x52, true, true, false), None))
+        );
+        assert_eq!(
+            parse_keys("ctrl + +"),
+            Some((chord(0xBB, true, false, false), None))
+        );
+        for bad in ["ctrl+k ctrl+s ctrl+d", "ctrl+k nope", "", "   "] {
+            assert_eq!(parse_keys(bad), None, "{bad}");
+        }
+        let (first, then) = parse_keys("ctrl+k ctrl+shift+f5").unwrap();
+        assert_eq!(keys_label(first, then), "Ctrl+K Ctrl+Shift+F5");
+        assert_eq!(parse_keys(&keys_label(first, then)), Some((first, then)));
+    }
+
+    #[test]
+    fn a_two_step_key_may_end_in_a_plain_key_but_not_start_with_one() {
+        let (bindings, skipped) = parse(
+            r#"[
+              { "key": "ctrl+k z", "command": "View: Toggle Word Wrap" },
+              { "key": "z ctrl+k", "command": "File: Save" }
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[0].then, Some(chord(0x5A, false, false, false)));
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].contains("types text"), "{skipped:?}");
+    }
+
+    #[test]
     fn labels_read_like_the_menus() {
         assert_eq!(label(chord(0x52, true, true, false)), "Ctrl+Shift+R");
         assert_eq!(label(chord(0x74, false, true, false)), "Shift+F5");
@@ -323,10 +400,12 @@ mod tests {
             vec![
                 Binding {
                     chord: chord(0x52, true, false, true),
+                    then: None,
                     command: Some("Run: Run File".into())
                 },
                 Binding {
                     chord: chord(0x52, true, true, false),
+                    then: None,
                     command: None
                 },
             ]
