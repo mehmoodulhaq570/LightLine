@@ -4,9 +4,16 @@
 //! Lines are colored one at a time as they come on screen. Only fenced code
 //! blocks carry over from one line to the next, so an edit only rescans the
 //! fence state from its own line onward, and lazily at that.
+//!
+//! A fenced block whose info string names a language LightLine has a grammar
+//! for (```rust, ```python...) is colored as that language. The block is
+//! parsed once, the first time one of its lines is drawn, and kept until an
+//! edit reaches it; a block over `BLOCK_LIMIT` stays one plain code color.
 
 use crate::document::Document;
-use crate::syntax::{Color, Span};
+use crate::syntax::{Color, SnippetHighlighter, Span};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
 
 // Colors are theme roles, so a color theme restyles Markdown too.
 const HEADING: Color = Color::Keyword;
@@ -23,6 +30,9 @@ const PUNCTUATION: Color = Color::Operator;
 // unmatched brackets or asterisks costs linear time, not quadratic.
 const SEARCH_WINDOW: usize = 2048;
 const MAX_NESTING: u8 = 4;
+// The most text of one fenced block that is colored as its language, so a
+// keystroke inside it re-parses a bounded amount.
+const BLOCK_LIMIT: usize = 32 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fence {
@@ -30,9 +40,24 @@ struct Fence {
     len: usize,
 }
 
+/// One fenced block's colors, kept until an edit reaches it.
+struct Block {
+    /// The last line the block covers (`usize::MAX` while it has no closing
+    /// fence, so lines added below still reach it).
+    end: usize,
+    /// One span list per line after the opening fence; None when the block
+    /// has no grammar, is too long, or isn't a language block.
+    spans: Option<Vec<Vec<Span>>>,
+}
+
 pub struct MarkdownSyntax {
     // states[i] is the code fence open at the start of line i, if any.
     states: Vec<Option<Fence>>,
+    // Fenced blocks already colored, by the line of their opening fence.
+    blocks: Mutex<BTreeMap<usize, Block>>,
+    // One kept parse per language, so a keystroke in a block reparses only
+    // what changed and never rebuilds the grammar's query (slow).
+    highlighters: Mutex<HashMap<String, SnippetHighlighter>>,
     pub(crate) recolored: crate::syntax::Recolored,
 }
 
@@ -46,12 +71,17 @@ impl MarkdownSyntax {
     pub fn new() -> Self {
         Self {
             states: vec![None],
+            blocks: Mutex::new(BTreeMap::new()),
+            highlighters: Mutex::new(HashMap::new()),
             recolored: crate::syntax::Recolored::Nothing,
         }
     }
 
     pub fn invalidate_from(&mut self, line: usize) {
         self.states.truncate(line + 1);
+        if let Ok(blocks) = self.blocks.get_mut() {
+            blocks.retain(|_, block| block.end < line);
+        }
     }
 
     /// Scans fence state up to `target`, at most `budget` lines per call.
@@ -75,10 +105,81 @@ impl MarkdownSyntax {
 
     pub fn spans(&self, document: &Document, line: usize) -> Vec<Span> {
         match self.states.get(line) {
-            Some(&fence) => line_spans(document.line(line), fence),
+            Some(&fence) => {
+                if fence.is_some()
+                    && let Some(spans) = self.block_spans(document, line)
+                {
+                    return spans;
+                }
+                line_spans(document.line(line), fence)
+            }
             None => Vec::new(),
         }
     }
+
+    // The language colors of `line`, a line inside a fenced block (or its
+    // closing fence). None for the plain code color.
+    fn block_spans(&self, document: &Document, line: usize) -> Option<Vec<Span>> {
+        // The opening fence: the nearest line above that starts outside a block.
+        let mut start = line;
+        while start > 0 && self.states.get(start)?.is_some() {
+            start -= 1;
+        }
+        let mut blocks = self.blocks.lock().ok()?;
+        if !blocks.get(&start).is_some_and(|block| block.end >= line) {
+            let mut highlighters = self.highlighters.lock().ok()?;
+            blocks.insert(start, color_block(document, start, &mut highlighters)?);
+        }
+        let block = blocks.get(&start)?;
+        // The opening and closing fence lines stay the plain code color.
+        let spans = block.spans.as_ref()?;
+        spans.get(line.checked_sub(start + 1)?).cloned()
+    }
+}
+
+// Parses the fenced block that opens at `start`.
+fn color_block(
+    document: &Document,
+    start: usize,
+    highlighters: &mut HashMap<String, SnippetHighlighter>,
+) -> Option<Block> {
+    let fence = fence_marker(document.line(start))?;
+    let info = document.line(start).trim_start()[fence.len..].trim();
+    let language = info.split_whitespace().next().unwrap_or("");
+    let mut source = String::new();
+    let mut lines = 0;
+    let mut end = usize::MAX;
+    for index in start + 1..document.line_count() {
+        let text = document.line(index);
+        if fence_after(text, Some(fence)).is_none() {
+            end = index;
+            break;
+        }
+        if source.len() + text.len() > BLOCK_LIMIT {
+            return Some(Block { end, spans: None });
+        }
+        source.push_str(text);
+        source.push('\n');
+        lines += 1;
+    }
+    let spans = if language.is_empty() {
+        None
+    } else {
+        // A made-up language name must not pile up kept parses.
+        if highlighters.len() >= 8 {
+            highlighters.clear();
+        }
+        highlighters
+            .entry(language.to_ascii_lowercase())
+            .or_default()
+            .highlight(language, &source)
+            .map(|spans| {
+                let mut spans = spans.to_vec();
+                spans.resize(lines, Vec::new());
+                spans
+            })
+    };
+    Some(Block { end, spans })
 }
 
 // A code fence (``` or ~~~, three or more) indented at most three spaces.
@@ -536,7 +637,7 @@ mod tests {
         document.replace(
             Pos::default(),
             Pos::default(),
-            "text\n```rust\nlet x = **1**;\n```\n# after",
+            "text\n```\nlet x = **1**;\n```\n# after",
         );
         let mut syntax = MarkdownSyntax::new();
         assert!(syntax.advance_to(&document, 4, 100));
@@ -546,6 +647,56 @@ mod tests {
         assert_eq!(color_of(2), Some(CODE));
         assert_eq!(color_of(3), Some(CODE));
         assert_eq!(color_of(4), Some(HEADING));
+    }
+
+    fn fence_colors(text: &str, line: usize) -> Vec<(String, Color)> {
+        let mut document = Document::new();
+        document.replace(Pos::default(), Pos::default(), text);
+        let mut syntax = MarkdownSyntax::new();
+        assert!(syntax.advance_to(&document, document.line_count(), 1000));
+        let row = document.line(line).to_string();
+        syntax
+            .spans(&document, line)
+            .into_iter()
+            .map(|span| (row[span.start..span.end].to_string(), span.color))
+            .collect()
+    }
+
+    #[test]
+    fn a_fence_with_a_language_is_colored_as_that_language() {
+        let text = "intro\n```rust\nfn main() {}\n```\nafter";
+        let spans = fence_colors(text, 2);
+        assert!(
+            spans.contains(&("fn".to_string(), Color::Keyword)),
+            "{spans:?}"
+        );
+        // The fence lines stay the plain code color.
+        assert_eq!(fence_colors(text, 1), vec![("```rust".to_string(), CODE)]);
+        assert_eq!(fence_colors(text, 3), vec![("```".to_string(), CODE)]);
+        // A language with no grammar, or none, keeps the plain code color.
+        assert_eq!(
+            fence_colors("```nolang\nfn main() {}\n```", 1),
+            vec![("fn main() {}".to_string(), CODE)]
+        );
+    }
+
+    #[test]
+    fn an_edit_inside_a_block_recolors_it() {
+        let mut document = Document::new();
+        document.replace(Pos::default(), Pos::default(), "```python\nx = 1\n```");
+        let mut syntax = MarkdownSyntax::new();
+        assert!(syntax.advance_to(&document, 2, 100));
+        let numbers = |syntax: &MarkdownSyntax, document: &Document| {
+            syntax
+                .spans(document, 1)
+                .iter()
+                .any(|span| span.color == Color::Number)
+        };
+        assert!(numbers(&syntax, &document));
+        document.replace(Pos { line: 1, byte: 4 }, Pos { line: 1, byte: 5 }, "\"s\"");
+        syntax.invalidate_from(1);
+        assert!(syntax.advance_to(&document, 2, 100));
+        assert!(!numbers(&syntax, &document));
     }
 
     #[test]
