@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Fixed
+
+- **Closing a tab beside its Markdown preview.** Closing the file while its preview was open in the other pane left the preview in both panes, and closing that left two empty panes. Now the split closes and the remaining tab fills the editor.
+
 ## [v0.19.0] - 2026-12-23
 
 ### Highlights
