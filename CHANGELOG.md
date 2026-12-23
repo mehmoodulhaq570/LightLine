@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- **Colors for fenced code in the Markdown editor.** A fenced block whose first line names a language LightLine knows (` ```rust `, ` ```python `, ` ```c `, ` ```js `, ` ```ts `, ` ```json `) is now colored as that language while you edit, as the preview already did. The block is parsed the first time it is drawn and re-read only where you edit it; blocks over 32 KB, and languages without a grammar, keep the single code color.
 - **Download and Install for updates.** When **Help → Check for Updates** finds a newer version and this copy was installed with the setup wizard, the dialog now has **Download and Install**. LightLine downloads the new `lightline-setup.exe` (or the ARM64 one) from the release, checks it against the release's `SHA256SUMS.txt`, and opens it so you confirm. If the hash doesn't match, nothing is opened. Nothing is downloaded until you click, and LightLine still never replaces its own exe. Portable and Scoop copies work as before.
 
 #### Fixed
