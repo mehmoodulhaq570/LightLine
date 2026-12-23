@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Download and Install for updates.** When **Help → Check for Updates** finds a newer version and this copy was installed with the setup wizard, the dialog now has **Download and Install**. LightLine downloads the new `lightline-setup.exe` (or the ARM64 one) from the release, checks it against the release's `SHA256SUMS.txt`, and opens it so you confirm. If the hash doesn't match, nothing is opened. Nothing is downloaded until you click, and LightLine still never replaces its own exe. Portable and Scoop copies work as before.
+
 #### Fixed
 
 - **Long tab names.** A tab whose name doesn't fit now ends in … before the close button, instead of being cut in the middle of a letter.

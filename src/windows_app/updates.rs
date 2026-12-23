@@ -1,8 +1,10 @@
 // Help → Check for Updates (and "Help: Check for Updates" in the Command
 // Palette). One request to GitHub on a worker, only when chosen; the answer
 // is a dialog that says what's new and how this copy is updated (installer,
-// portable exe or Scoop). Nothing is downloaded or replaced here: that waits
-// for signed releases.
+// portable exe or Scoop). A copy installed with the setup wizard can also
+// download the new setup, which is checked against SHA256SUMS.txt and then
+// opened for the user to confirm. LightLine never replaces its own exe: that
+// waits for signed releases.
 
 use super::dialog::{self, DLG_OK, DialogButton, DialogIcon};
 use super::*;
@@ -15,6 +17,18 @@ const OPEN_PAGE: DialogButton = DialogButton {
     label: "Open Release Page",
     id: DLG_OK,
     is_default: true,
+    is_cancel: false,
+};
+const DOWNLOAD_AND_INSTALL: DialogButton = DialogButton {
+    label: "Download and Install",
+    id: dialog::DLG_YES,
+    is_default: true,
+    is_cancel: false,
+};
+const OPEN_PAGE_ALT: DialogButton = DialogButton {
+    label: "Open Release Page",
+    id: DLG_OK,
+    is_default: false,
     is_cancel: false,
 };
 const WHATS_NEW: DialogButton = DialogButton {
@@ -73,6 +87,47 @@ impl App {
         });
     }
 
+    // Downloads the new setup on a worker. `update_check_pending` stays set
+    // meanwhile, so a second command can't start another download.
+    fn download_update(&mut self, hwnd: HWND, release: Release) {
+        self.update_check_pending = true;
+        self.status = format!("Downloading LightLine {}...", release.version);
+        self.refresh(hwnd);
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            let result = updates::download_setup(&release, setup_name())
+                .map(|path| (path, release.version.clone()));
+            tx.send(WorkerMessage::UpdateDownloaded(result));
+        });
+    }
+
+    pub(super) fn update_downloaded(
+        &mut self,
+        hwnd: HWND,
+        result: Result<(std::path::PathBuf, String), String>,
+    ) {
+        self.update_check_pending = false;
+        match result {
+            Ok((path, version)) => {
+                self.status = format!("Opened the LightLine {version} setup");
+                self.refresh(hwnd);
+                // The setup's own wizard asks before it changes anything.
+                super::ai_provider::open_in_browser(hwnd, &path.to_string_lossy());
+            }
+            Err(reason) => {
+                self.status = "Couldn't download the update".into();
+                self.refresh(hwnd);
+                dialog::show_dialog(
+                    hwnd,
+                    "Update",
+                    &format!("Couldn't download the update: {reason}."),
+                    DialogIcon::Error,
+                    &[OK],
+                );
+            }
+        }
+    }
+
     pub(super) fn update_checked(&mut self, hwnd: HWND, result: Result<Release, String>) {
         self.update_check_pending = false;
         let current = release_version().unwrap_or(super::menu_bar::VERSION);
@@ -114,11 +169,12 @@ impl App {
         let (how, buttons): (String, &[DialogButton]) = match kind {
             InstallKind::Installer => (
                 format!(
-                    "Download {} from the release page and run it. It updates this \
-                     copy and keeps your settings.",
+                    "Download and Install gets {} from the release, checks it against \
+                     SHA256SUMS.txt, and opens it. It updates this copy and keeps your \
+                     settings.",
                     setup_name()
                 ),
-                &[OPEN_PAGE, LATER],
+                &[DOWNLOAD_AND_INSTALL, OPEN_PAGE_ALT, LATER],
             ),
             InstallKind::Portable => (
                 format!(
@@ -140,7 +196,9 @@ impl App {
             DialogIcon::Info,
             buttons,
         );
-        if choice == DLG_OK {
+        if choice == dialog::DLG_YES {
+            self.download_update(hwnd, release);
+        } else if choice == DLG_OK {
             super::ai_provider::open_in_browser(hwnd, &release.page);
             self.status = format!("Opened LightLine {}'s release page", release.version);
             self.refresh(hwnd);

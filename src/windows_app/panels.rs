@@ -1129,6 +1129,7 @@ impl App {
                     unsafe { InvalidateRect(hwnd, null(), 0) };
                 }
                 WorkerMessage::UpdateChecked(result) => self.update_checked(hwnd, result),
+                WorkerMessage::UpdateDownloaded(result) => self.update_downloaded(hwnd, result),
                 WorkerMessage::ExtensionList(result) => {
                     self.extension_lists_pending = self.extension_lists_pending.saturating_sub(1);
                     self.apply_extension_list(hwnd, result);
