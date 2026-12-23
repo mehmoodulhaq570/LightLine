@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.19.0] - 2026-12-23
+
+### Highlights
+
+- **Your own keyboard shortcuts**: edit `keybindings.json`, including two-step keys such as `ctrl+k ctrl+s`.
+- **Code inside other code gets colors**: extensions can mark embedded languages (`injections.scm`).
+- **Symbols and Enter indent for extension languages** without a language server.
+- **Fix a problem with AI** from the Problems panel, and picture thumbnails in AI chats.
+
 #### Added
 
 - **Issue and pull request templates.** Bug reports now ask for the LightLine and Windows versions, steps to reproduce, and expected and actual results; feature requests ask for the problem, the proposed solution, and alternatives considered. Blank issues are off, security reports point to private reporting, and pull requests get a short template with a fmt/clippy/test checklist.
@@ -21,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **First step of screen reader support.** Screen readers such as Narrator and NVDA, and other UI Automation tools (Voice Access, Inspect), now find the LightLine window and read its title. Reading the editor's text comes in later steps. This part loads only when Windows says a screen reader is on, or when one of these tools first asks; otherwise startup and idle stay as they were.
 - **Custom keyboard shortcuts.** Run **Open Keyboard Shortcuts (JSON)** (also under **File → Preferences**) to edit `keybindings.json`: bind a key to any Command Palette command or menu item (`{ "key": "ctrl+alt+r", "command": "Run: Run File" }`), or turn a key off with `"command": "-"`. Two-step shortcuts work as in VS Code (`"ctrl+k ctrl+s"`): after the first key the status bar says it's waiting for the second. Saving the file applies it at once, entries that can't be used are named in the status bar, and the menus and the Command Palette show your keys. Without the file nothing changes, and a key press costs one table lookup at most.
 - **A security policy.** `SECURITY.md` says how to report a vulnerability privately (the repository's Security tab → **Report a vulnerability**), which versions get fixes, and what's covered.
+
+#### Changed
+
+- **Updated libraries.** The terminal library (vt100 0.18; shrinking the terminal now moves rows into scrollback, like xterm), Windows bindings and other dependencies are updated. Dependabot now proposes these updates weekly.
+
+**Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.18.0] - 2026-12-15
 
