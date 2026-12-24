@@ -6,6 +6,8 @@ LightLine is a native Windows code editor in Rust (no Electron, no GUI toolkit).
 
 ## Commands
 
+**Build on GitHub, not on the dev PC** (it is short on RAM and disk). Locally run only `cargo fmt --check`; push a branch and open a PR so CI builds, tests and runs Clippy. For an `.exe` to try, run `gh workflow run build.yml --ref <branch>`. Merging and releasing still wait for the maintainer. The commands below are for CI and for when a local build is asked for.
+
 Windows only (Win32). Needs the Rust toolchain and the Visual Studio C++ Build Tools. CI pins Rust 1.98.0 and runs on x64 and Windows ARM64.
 
 ```powershell
