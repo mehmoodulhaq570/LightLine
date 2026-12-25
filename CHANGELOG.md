@@ -28,6 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Long tab names.** A tab whose name doesn't fit now ends in … before the close button, instead of being cut in the middle of a letter.
 - **Closing a tab beside its Markdown preview.** Closing the file while its preview was open in the other pane left the preview in both panes, and closing that left two empty panes. Now the split closes and the remaining tab fills the editor.
 
+#### Performance
+
+Compared with v0.19.0 on the same PC, release builds, after the release. No slowdown found.
+
+| Median | v0.19.0 | v0.20.0 |
+| --- | --- | --- |
+| Startup, Rust file (20 launches) | 90 ms | 89 ms |
+| Startup, Markdown file (20 launches) | 70 ms | 66 ms |
+| Typing in Rust, CPU cycles per key (5 runs) | 6.2 M | 5.8 M |
+| Typing in a Markdown code block, cycles per key (5 runs) | 7.1 M | 7.2 M |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 10.4 / 6.1 | 6.4 / 6.7 |
+
+Idle wakeups in both versions are above the target of 0. The cause is not confirmed; it may be the hidden desktop used for the test.
+
 **Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.19.0] - 2026-12-23

@@ -10,6 +10,11 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 - **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
+## Done 2026-12-24
+
+- v0.20.0 vs v0.19.0 speed check: no slowdown (table in CHANGELOG v0.20.0). Script: `tools/perf_check.py`; now a release step in CLAUDE.md.
+- Open: idle wakeups measured 6-10/s in both versions (target 0; hidden desktop suspected, not confirmed).
+
 ## Next (start here)
 
 1. #507383 passed validation (`Azure-Pipeline-Passed`, `Validation-Completed`, 2026-12-16); waiting for a moderator. Reply to moderator questions (show the maintainer any comment first).
