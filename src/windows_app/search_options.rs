@@ -141,3 +141,76 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(match_case: bool, whole_word: bool, regex: bool) -> SearchOptions {
+        SearchOptions {
+            match_case,
+            whole_word,
+            regex,
+        }
+    }
+
+    fn flags(options: SearchOptions) -> [bool; 3] {
+        [options.match_case, options.whole_word, options.regex]
+    }
+
+    #[test]
+    fn alt_keys_flip_their_own_toggle() {
+        for (key, expected) in [
+            ('C', [true, false, false]),
+            ('W', [false, true, false]),
+            ('R', [false, false, true]),
+        ] {
+            let toggle = toggle_for_key(key as u32).expect("the key has a toggle");
+            let mut found = options(false, false, false);
+            flip(&mut found, toggle);
+            assert_eq!(flags(found), expected, "Alt+{key}");
+        }
+    }
+
+    #[test]
+    fn other_keys_have_no_toggle() {
+        for key in (0..=0xFF).filter(|key| !['C', 'W', 'R'].map(u32::from).contains(key)) {
+            assert_eq!(toggle_for_key(key), None, "key {key:#x}");
+        }
+    }
+
+    #[test]
+    fn flipping_twice_gives_back_the_options() {
+        for bits in 0..8 {
+            let start = options(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            for toggle in 0..3 {
+                let mut found = start;
+                flip(&mut found, toggle);
+                assert_ne!(flags(found), flags(start), "toggle {toggle}");
+                flip(&mut found, toggle);
+                assert_eq!(flags(found), flags(start), "toggle {toggle}");
+            }
+        }
+    }
+
+    #[test]
+    fn describe_names_every_combination() {
+        for (match_case, whole_word, regex, expected) in [
+            (false, false, false, "Find: plain text, any case"),
+            (true, false, false, "Find: match case"),
+            (false, true, false, "Find: whole word"),
+            (false, false, true, "Find: regular expression"),
+            (true, true, false, "Find: match case, whole word"),
+            (true, false, true, "Find: regular expression, match case"),
+            (false, true, true, "Find: regular expression, whole word"),
+            (
+                true,
+                true,
+                true,
+                "Find: regular expression, match case, whole word",
+            ),
+        ] {
+            assert_eq!(describe(options(match_case, whole_word, regex)), expected);
+        }
+    }
+}
