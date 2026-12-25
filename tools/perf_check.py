@@ -3,7 +3,7 @@
 usage: python -I tools/perf_check.py RUNS REPO name=exe ...
    eg: python -I tools/perf_check.py 5 . v0.19.0=C:/old/lightline.exe v0.20.0=C:/new/lightline.exe
 
-Name each exe lightline.exe (the wakeup counter looks for it). Set STARTONLY=1 and use
+Set STARTONLY=1 and use
 20 runs for startup times: 5 runs are too noisy. The rust scenario needs rust-analyzer.
 Measures CPU cycles and startup, not key-to-screen time, and takes no screenshots.
 """
@@ -70,6 +70,11 @@ def windows(pid):
     return found
 
 
+def main_window(pid):
+    # By class: Windows can add its own overlay windows to the process (UAC Input Indicator).
+    return next((h for h, name in windows(pid) if name == "LightLineWindow"), None)
+
+
 def cycles(fn, handle):
     value = C.c_ulonglong()
     assert fn(handle, C.byref(value))
@@ -112,10 +117,10 @@ def run(exe, scenario, repo):
     started = time.perf_counter()
     assert k.CreateProcessW(exe, None, None, None, False, 0, None, ws, C.byref(si), C.byref(pi)), C.get_last_error()
     try:
-        while not windows(pi.pid):
+        while not main_window(pi.pid):
             assert time.perf_counter() - started < 20, "no window"
             time.sleep(0.002)
-        hwnd = windows(pi.pid)[0][0]
+        hwnd = main_window(pi.pid)
         u.SendMessageW(hwnd, 0, 0, 0)
         while u.GetUpdateRect(hwnd, None, False):
             assert time.perf_counter() - started < 20, "never painted"
@@ -146,7 +151,14 @@ def run(exe, scenario, repo):
         before = cycles(k.QueryProcessCycleTime, pi.process)
         time.sleep(10)
         idle = (cycles(k.QueryProcessCycleTime, pi.process) - before) / 10
-        counter = r"(Get-Counter '\Thread(lightline*)\Context Switches/sec' -SampleInterval 10).CounterSamples | Where-Object InstanceName -notlike '*_total*' | Measure-Object CookedValue -Sum | ForEach-Object Sum"
+        # This process's threads only, without the one Windows runs its input indicator overlay on.
+        overlay = [u.GetWindowThreadProcessId(h, None) for h, name in windows(pi.pid) if name.startswith("UAC")]
+        # Thread by thread: a summed total goes negative when a thread exits in between.
+        counter = ("function n { $h = @{}; Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter 'IDProcess=%d' |"
+                   " Where-Object IDThread -notin @(%s) | ForEach-Object { $h[$_.IDThread] = [long]$_.ContextSwitchesPersec }; $h };"
+                   " $a = n; $t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 10; $b = n;"
+                   " ($b.Keys | ForEach-Object { $b[$_] - $a[$_] } | Measure-Object -Sum).Sum / $t.Elapsed.TotalSeconds"
+                   % (pi.pid, ",".join(map(str, overlay))))
         wakeups = float(subprocess.check_output(["powershell", "-NoProfile", "-Command", counter], text=True).replace(",", "."))
         return {"wakeups/s": wakeups, "start ms": start * 1000, "start Mcycles": start_cycles / 1e6,
                 "Mcycles/key": per_key / 1e6, "idle Mcycles/s": idle / 1e6}
