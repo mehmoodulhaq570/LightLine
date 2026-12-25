@@ -38,9 +38,9 @@ Compared with v0.19.0 on the same PC, release builds, after the release. No slow
 | Startup, Markdown file (20 launches) | 70 ms | 66 ms |
 | Typing in Rust, CPU cycles per key (5 runs) | 6.2 M | 5.8 M |
 | Typing in a Markdown code block, cycles per key (5 runs) | 7.1 M | 7.2 M |
-| Idle wakeups per second (5 runs, Rust / Markdown) | 10.4 / 6.1 | 6.4 / 6.7 |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 6.0 / 9.0 | 5.0 / 7.4 |
 
-Idle wakeups in both versions are above the target of 0. The cause is not confirmed; it may be the hidden desktop used for the test.
+Idle wakeups in both versions are above the target of 0. The cause is not known yet; it may be the hidden desktop used for the test. The wakeup row was measured again on 2026-12-25, counting only the test process.
 
 **Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 

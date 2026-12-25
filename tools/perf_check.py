@@ -3,7 +3,7 @@
 usage: python -I tools/perf_check.py RUNS REPO name=exe ...
    eg: python -I tools/perf_check.py 5 . v0.19.0=C:/old/lightline.exe v0.20.0=C:/new/lightline.exe
 
-Name each exe lightline.exe (the wakeup counter looks for it). Set STARTONLY=1 and use
+Set STARTONLY=1 and use
 20 runs for startup times: 5 runs are too noisy. The rust scenario needs rust-analyzer.
 Measures CPU cycles and startup, not key-to-screen time, and takes no screenshots.
 """
@@ -146,7 +146,11 @@ def run(exe, scenario, repo):
         before = cycles(k.QueryProcessCycleTime, pi.process)
         time.sleep(10)
         idle = (cycles(k.QueryProcessCycleTime, pi.process) - before) / 10
-        counter = r"(Get-Counter '\Thread(lightline*)\Context Switches/sec' -SampleInterval 10).CounterSamples | Where-Object InstanceName -notlike '*_total*' | Measure-Object CookedValue -Sum | ForEach-Object Sum"
+        # Context switches of this process's threads only, not of any other LightLine on the PC.
+        counter = ("function n { (Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter 'IDProcess=%d' |"
+                   " Measure-Object ContextSwitchesPersec -Sum).Sum };"
+                   " $a = n; $t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 10; $b = n;"
+                   " ($b - $a) / $t.Elapsed.TotalSeconds" % pi.pid)
         wakeups = float(subprocess.check_output(["powershell", "-NoProfile", "-Command", counter], text=True).replace(",", "."))
         return {"wakeups/s": wakeups, "start ms": start * 1000, "start Mcycles": start_cycles / 1e6,
                 "Mcycles/key": per_key / 1e6, "idle Mcycles/s": idle / 1e6}
