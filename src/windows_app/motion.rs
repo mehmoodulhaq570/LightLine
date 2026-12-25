@@ -62,7 +62,7 @@ impl App {
             } else {
                 0
             }
-            | if self.editor_context_menu.is_some() {
+            | if self.editor_context.is_some() {
                 POPUP_CONTEXT
             } else {
                 0
