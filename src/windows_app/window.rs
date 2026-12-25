@@ -274,6 +274,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.advance_glide(hwnd);
             0
         }
+        WM_TIMER if wparam == motion::POPUP_TIMER => {
+            app.advance_popup_fade(hwnd);
+            0
+        }
         WM_TIMER if wparam == motion::HOVER_TIMER => {
             app.advance_hot_fade(hwnd);
             0
@@ -476,6 +480,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             1
         }
         WM_KEYDOWN => {
+            app.finish_popup_fade(hwnd);
             let key = wparam as u32;
             app.menu_alt_interrupted();
             // The commit card would be drawn over by the editor's fast paint.
@@ -508,6 +513,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         // Alt keys in the terminal never reached the key handler. Everything
         // else -- Alt+F4, Alt+Space -- keeps Windows' default behavior.
         WM_SYSKEYDOWN => {
+            app.finish_popup_fade(hwnd);
             let key = wparam as u32;
             let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
             // The menu bar (menu_bar.rs): Alt held underlines the access
@@ -570,6 +576,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         // make Windows play its "no such menu" error sound.
         WM_SYSCHAR if SYSKEY_HANDLED.swap(false, Ordering::Relaxed) => 0,
         WM_CHAR => {
+            app.finish_popup_fade(hwnd);
             let consumed = CONSUMED_CHAR.swap(0, Ordering::Relaxed);
             if consumed == 0 || (consumed != ANY_CHAR && consumed != wparam as u32) {
                 app.character(hwnd, wparam as u16);

@@ -1113,6 +1113,9 @@ pub(super) struct App {
     pub(super) terminal_shown: i32,
     pub(super) terminal_anim: Option<(Instant, i32)>,
     pub(super) terminal_was_visible: bool,
+    /// The popups in the last frame, and those still fading in since when.
+    pub(super) popups_shown: u8,
+    pub(super) popup_fade: Option<(Instant, u8)>,
     // A smooth scroll under way: the pane and the screen rows still to go.
     pub(super) scroll_glide: Option<(usize, isize)>,
     // Windows' "Show animations", read at start and when it changes.
@@ -1883,6 +1886,8 @@ impl App {
             terminal_shown: 0,
             terminal_anim: None,
             terminal_was_visible: false,
+            popups_shown: 0,
+            popup_fade: None,
             scroll_glide: None,
             system_animations: super::motion::system_animations(),
             sidebar_dragging: false,
