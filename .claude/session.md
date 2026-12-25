@@ -14,7 +14,7 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 - v0.20.0 vs v0.19.0 speed check (table in CHANGELOG v0.20.0). Script: `tools/perf_check.py`; now a release step in CLAUDE.md.
 - Idle wakeups are 0/s in both (2026-12-25). The old 5-10/s was Windows' UAC Input Indicator thread on the hidden desktop; the script now skips it.
-- Open: typing in a Markdown code block looks dearer in v0.20.0 (up to 8.1 -> 9.6 M cycles/key). Suspect #207 (fenced-code coloring), unchecked.
+- Markdown code-block typing: #207's coloring costs ~0.7 M cycles (~0.2 ms)/key in a 6 KB block (A/B on v0.20.0, 2026-12-25). Accepted, not fixed.
 
 ## Next (start here)
 

@@ -40,7 +40,7 @@ Compared with v0.19.0 on the same PC, release builds, after the release. No slow
 | Typing in a Markdown code block, cycles per key (5 runs) | 7.1 M | 7.2 M |
 | Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
 
-The wakeup row was measured again on 2026-12-25. The first numbers (5–10 per second) came from a Windows input-indicator window on the hidden test desktop, not from LightLine. Typing in a Markdown code block may cost more in v0.20.0: two later runs gave 6.4 → 7.3 M and 8.1 → 9.6 M cycles per key.
+The wakeup row was measured again on 2026-12-25. The first numbers (5–10 per second) came from a Windows input-indicator window on the hidden test desktop, not from LightLine. Typing inside a colored code block costs about 0.7 M cycles (about 0.2 ms) more per key than in a plain one (6 KB block, 10 runs each). That is the price of the new coloring.
 
 **Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
