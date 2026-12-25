@@ -12,8 +12,9 @@ Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Done 2026-12-24
 
-- v0.20.0 vs v0.19.0 speed check: no slowdown (table in CHANGELOG v0.20.0). Script: `tools/perf_check.py`; now a release step in CLAUDE.md.
-- Open: idle wakeups 5-9/s median in both versions (target 0), still there on 2026-12-25 counting only the test process. Cause unknown; hidden desktop suspected.
+- v0.20.0 vs v0.19.0 speed check (table in CHANGELOG v0.20.0). Script: `tools/perf_check.py`; now a release step in CLAUDE.md.
+- Idle wakeups are 0/s in both (2026-12-25). The old 5-10/s was Windows' UAC Input Indicator thread on the hidden desktop; the script now skips it.
+- Open: typing in a Markdown code block looks dearer in v0.20.0 (up to 8.1 -> 9.6 M cycles/key). Suspect #207 (fenced-code coloring), unchecked.
 
 ## Next (start here)
 

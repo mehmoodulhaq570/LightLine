@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Performance
 
-Compared with v0.19.0 on the same PC, release builds, after the release. No slowdown found.
+Compared with v0.19.0 on the same PC, release builds, after the release. No slowdown found in startup or Rust typing.
 
 | Median | v0.19.0 | v0.20.0 |
 | --- | --- | --- |
@@ -38,9 +38,9 @@ Compared with v0.19.0 on the same PC, release builds, after the release. No slow
 | Startup, Markdown file (20 launches) | 70 ms | 66 ms |
 | Typing in Rust, CPU cycles per key (5 runs) | 6.2 M | 5.8 M |
 | Typing in a Markdown code block, cycles per key (5 runs) | 7.1 M | 7.2 M |
-| Idle wakeups per second (5 runs, Rust / Markdown) | 6.0 / 9.0 | 5.0 / 7.4 |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
 
-Idle wakeups in both versions are above the target of 0. The cause is not known yet; it may be the hidden desktop used for the test. The wakeup row was measured again on 2026-12-25, counting only the test process.
+The wakeup row was measured again on 2026-12-25. The first numbers (5–10 per second) came from a Windows input-indicator window on the hidden test desktop, not from LightLine. Typing in a Markdown code block may cost more in v0.20.0: two later runs gave 6.4 → 7.3 M and 8.1 → 9.6 M cycles per key.
 
 **Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
