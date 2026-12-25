@@ -316,6 +316,7 @@ impl App {
             || self.run_config_panel.is_some()
             || self.ai_provider.is_some()
             || self.transition.is_some()
+            || self.popup_fade.is_some()
             || self.showing_diff()
         {
             return false;
@@ -343,18 +344,22 @@ impl App {
             }
         }
         self.paint_search_preview(hdc, bounds.left, bounds.right, code_bottom);
-        self.paint_quick_open(hdc, window);
+        self.faded(hdc, motion::POPUP_QUICK, || {
+            self.paint_quick_open(hdc, window)
+        });
         self.paint_find_widget(hdc, hwnd);
         self.paint_rename_box(hdc, hwnd);
         self.paint_signature(hdc, hwnd);
         self.paint_code_actions(hdc, hwnd);
         self.paint_hover_card(hdc, window, editor_bottom);
         self.paint_completion(hdc, window, editor_bottom);
-        self.paint_editor_context_menu(hdc, hwnd);
+        self.faded(hdc, motion::POPUP_CONTEXT, || {
+            self.paint_editor_context_menu(hdc, hwnd)
+        });
         self.paint_git_card(hdc, hwnd);
         self.paint_more_menu(hdc, hwnd);
         self.paint_hot_tip(hdc, hwnd);
-        self.paint_menu_bar(hdc, hwnd);
+        self.faded(hdc, motion::POPUP_MENU, || self.paint_menu_bar(hdc, hwnd));
         true
     }
 
@@ -645,6 +650,7 @@ impl App {
         }
         self.arm_recovery();
         self.sync_terminal_motion(hwnd);
+        self.sync_popup_fade(hwnd);
         unsafe {
             // The update region itself, read before BeginPaint validates it.
             let update = CreateRectRgn(0, 0, 0, 0);
@@ -764,10 +770,12 @@ impl App {
             if self.welcome {
                 self.paint_welcome(hwnd, hdc, rect);
                 self.paint_hot_tip(hdc, hwnd);
-                self.paint_quick_open(hdc, rect);
+                self.faded(hdc, motion::POPUP_QUICK, || {
+                    self.paint_quick_open(hdc, rect)
+                });
                 self.paint_run_configurations(hwnd, hdc);
                 self.paint_ai_provider(hwnd, hdc);
-                self.paint_menu_bar(hdc, hwnd);
+                self.faded(hdc, motion::POPUP_MENU, || self.paint_menu_bar(hdc, hwnd));
                 SelectObject(hdc, old_font);
                 present(hdc);
                 EndPaint(hwnd, &ps);
@@ -1670,21 +1678,25 @@ impl App {
                 }
             }
             SelectObject(hdc, self.ui_font);
-            self.paint_quick_open(hdc, rect);
+            self.faded(hdc, motion::POPUP_QUICK, || {
+                self.paint_quick_open(hdc, rect)
+            });
             self.paint_find_widget(hdc, hwnd);
             self.paint_rename_box(hdc, hwnd);
             self.paint_signature(hdc, hwnd);
             self.paint_code_actions(hdc, hwnd);
             self.paint_hover_card(hdc, rect, editor_bottom);
             self.paint_completion(hdc, rect, editor_bottom);
-            self.paint_editor_context_menu(hdc, hwnd);
+            self.faded(hdc, motion::POPUP_CONTEXT, || {
+                self.paint_editor_context_menu(hdc, hwnd)
+            });
             self.paint_git_card(hdc, hwnd);
             self.paint_more_menu(hdc, hwnd);
             self.paint_run_choice_list(hwnd, hdc);
             self.paint_run_configurations(hwnd, hdc);
             self.paint_ai_provider(hwnd, hdc);
             self.paint_hot_tip(hdc, hwnd);
-            self.paint_menu_bar(hdc, hwnd);
+            self.faded(hdc, motion::POPUP_MENU, || self.paint_menu_bar(hdc, hwnd));
             SelectObject(hdc, old_font);
             present(hdc);
             EndPaint(hwnd, &ps);

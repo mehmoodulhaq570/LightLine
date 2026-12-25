@@ -1,6 +1,6 @@
 // Short motion (design/layout-smooth-design.html): the side panel and the
 // terminal ease open and closed, wheel and Page Up/Down scrolls glide, and a
-// button under the mouse fades in. Each runs on one-shot 16 ms frames that
+// button under the mouse, Quick Open and the menus fade in. Each runs on one-shot 16 ms frames that
 // stop when it ends, so nothing wakes while idle, and typing is never
 // animated. The `animations` setting and Windows' "Show animations" turn all
 // of it off.
@@ -10,7 +10,14 @@ use super::*;
 pub(super) const TERMINAL_TIMER: usize = 25;
 pub(super) const SCROLL_TIMER: usize = 26;
 pub(super) const HOVER_TIMER: usize = 27;
+pub(super) const POPUP_TIMER: usize = 36;
 const FRAME_MS: u32 = 16;
+/// How long Quick Open and the menus take to fade in.
+const POPUP_MS: f32 = 100.0;
+/// The popups that fade, as bits.
+pub(super) const POPUP_QUICK: u8 = 1;
+pub(super) const POPUP_MENU: u8 = 2;
+pub(super) const POPUP_CONTEXT: u8 = 4;
 /// How long the side panel and the terminal take to open or close.
 pub(super) const PANEL_MS: f32 = 120.0;
 const HOVER_MS: f32 = 90.0;
@@ -18,6 +25,12 @@ const HOVER_MS: f32 = 90.0;
 /// Fast at first, settling at the end.
 pub(super) fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+// How much of what's underneath still shows through a popup `ms` after it
+// opened. It starts partly visible, so it never feels later than a jump.
+fn popup_veil(ms: f32) -> u8 {
+    ((1.0 - ease_out(ms / POPUP_MS)) * 0.6 * 255.0) as u8
 }
 
 /// Windows' "Show animations in Windows" (Accessibility > Visual effects).
@@ -38,6 +51,84 @@ impl App {
     /// Whether anything may animate.
     pub(super) fn motion(&self) -> bool {
         self.settings.animations && self.system_animations
+    }
+
+    /// Called when a frame starts: a popup that wasn't there in the last one
+    /// starts fading in. Every place that opens one only sets its state.
+    pub(super) fn sync_popup_fade(&mut self, hwnd: HWND) {
+        let open = if self.quick_open { POPUP_QUICK } else { 0 }
+            | if self.menu_bar.is_some() {
+                POPUP_MENU
+            } else {
+                0
+            }
+            | if self.editor_context.is_some() {
+                POPUP_CONTEXT
+            } else {
+                0
+            };
+        let new = open & !self.popups_shown;
+        self.popups_shown = open;
+        if new != 0 && self.motion() {
+            self.popup_fade = Some((Instant::now(), new));
+            unsafe { SetTimer(hwnd, POPUP_TIMER, FRAME_MS, None) };
+        } else if self.popup_fade.is_some_and(|(_, which)| which & open == 0) {
+            self.finish_popup_fade(hwnd);
+        }
+    }
+
+    pub(super) fn advance_popup_fade(&mut self, hwnd: HWND) {
+        match self.popup_fade {
+            Some((started, _)) if started.elapsed().as_secs_f32() * 1000.0 < POPUP_MS => unsafe {
+                InvalidateRect(hwnd, null(), 0);
+            },
+            _ => self.finish_popup_fade(hwnd),
+        }
+    }
+
+    /// Shows a fading popup in full at once: its time is up, or a key came.
+    pub(super) fn finish_popup_fade(&mut self, hwnd: HWND) {
+        if self.popup_fade.take().is_some() {
+            unsafe {
+                KillTimer(hwnd, POPUP_TIMER);
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
+    }
+
+    /// Runs `draw`, which paints `popup`; while that is fading in, what was
+    /// underneath is blended back over it. Elsewhere the two are the same
+    /// pixels, so the popup's own rect isn't needed.
+    pub(super) fn faded(&self, hdc: HDC, popup: u8, draw: impl FnOnce()) {
+        let veil = self
+            .popup_fade
+            .filter(|(_, which)| which & popup != 0)
+            .map(|(started, _)| popup_veil(started.elapsed().as_secs_f32() * 1000.0));
+        let Some(veil) = veil else {
+            draw();
+            return;
+        };
+        let mut client = RECT::default();
+        unsafe { GetClientRect(self.hwnd, &mut client) };
+        let (width, height) = (client.right, client.bottom);
+        let under = Surface::new(hdc, width, height);
+        if let Some(under) = &under {
+            unsafe { BitBlt(under.dc, 0, 0, width, height, hdc, 0, 0, SRCCOPY) };
+        }
+        draw();
+        if let Some(under) = &under {
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: veil,
+                AlphaFormat: 0,
+            };
+            unsafe {
+                AlphaBlend(
+                    hdc, 0, 0, width, height, under.dc, 0, 0, width, height, blend,
+                )
+            };
+        }
     }
 
     /// The terminal panel's height on screen, in pixels: while it eases,
@@ -211,7 +302,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::ease_out;
+    use super::{POPUP_MS, ease_out, popup_veil};
+
+    #[test]
+    fn a_popup_starts_partly_visible_and_ends_clear() {
+        assert_eq!(popup_veil(0.0), 153);
+        assert!(popup_veil(POPUP_MS / 2.0) < 40);
+        assert_eq!(popup_veil(POPUP_MS), 0);
+    }
 
     #[test]
     fn easing_starts_and_ends_in_place() {

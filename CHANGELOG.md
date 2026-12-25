@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Quick Open and the menus fade in.** Quick Open, the Command Palette, the menu bar menus and the editor's right-click menu now fade in over about a tenth of a second instead of popping up. A key press shows them in full at once. The `animations` setting turns this off.
+
 ## [v0.20.0] - 2026-12-23
 
 ### Highlights
