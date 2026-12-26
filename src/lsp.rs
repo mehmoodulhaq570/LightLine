@@ -309,6 +309,15 @@ pub enum Command {
         version: i32,
         position: Position,
     },
+    /// The callers of the function at `position`, or with `outgoing` the
+    /// functions it calls.
+    Calls {
+        id: u64,
+        uri: String,
+        version: i32,
+        position: Position,
+        outgoing: bool,
+    },
     Format {
         id: u64,
         uri: String,
@@ -413,6 +422,17 @@ pub enum Event {
         uri: String,
         version: i32,
         locations: Vec<Location>,
+    },
+    Calls {
+        language: Language,
+        id: u64,
+        uri: String,
+        version: i32,
+        outgoing: bool,
+        /// The function asked about.
+        name: String,
+        /// Each caller or callee and where to jump, or why there is no list.
+        result: Result<Vec<(String, Location)>, String>,
     },
     Format {
         language: Language,
@@ -555,6 +575,10 @@ struct Pending {
     definitions: HashMap<u64, PendingHover>,
     references: HashMap<u64, PendingHover>,
     formats: HashMap<u64, (String, i32)>,
+    // Call hierarchy takes two requests under one id: `calls_prepare` waits
+    // for the function, `calls` for its callers or callees.
+    calls_prepare: HashMap<u64, (PendingHover, bool)>,
+    calls: HashMap<u64, (PendingHover, bool, String)>,
     completions: HashMap<u64, PendingHover>,
     renames: HashMap<u64, PendingHover>,
     code_actions: HashMap<u64, PendingHover>,
@@ -589,6 +613,49 @@ fn references_request(id: u64, request: &PendingHover) -> Value {
         "position":{"line":request.position.line,"character":request.position.character},
         "context":{"includeDeclaration":true}
     }})
+}
+
+fn prepare_calls_request(id: u64, request: &PendingHover) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":"textDocument/prepareCallHierarchy","params":{
+        "textDocument":{"uri":request.uri},
+        "position":{"line":request.position.line,"character":request.position.character}
+    }})
+}
+
+fn calls_request(id: u64, item: &Value, outgoing: bool) -> Value {
+    let method = if outgoing {
+        "callHierarchy/outgoingCalls"
+    } else {
+        "callHierarchy/incomingCalls"
+    };
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"item":item}})
+}
+
+/// An incoming call jumps to where the caller makes it; an outgoing call to
+/// the called function's name.
+fn parse_calls(message: &Value, outgoing: bool) -> Vec<(String, Location)> {
+    let Some(items) = message.get("result").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|call| {
+            let item = call.get(if outgoing { "to" } else { "from" })?;
+            let name = item.get("name")?.as_str()?.to_owned();
+            let range = if outgoing {
+                item.get("selectionRange")
+            } else {
+                call.pointer("/fromRanges/0")
+                    .or_else(|| item.get("selectionRange"))
+            };
+            let location = Location {
+                uri: item.get("uri")?.as_str()?.to_owned(),
+                range: parse_range(range?)?,
+            };
+            Some((name, location))
+        })
+        .take(64)
+        .collect()
 }
 
 fn format_request(id: u64, uri: &str) -> Value {
@@ -1248,6 +1315,7 @@ fn run_server(
                 "definition": {"linkSupport":false},
                 "formatting": {},
                 "rename": {"prepareSupport":false},
+                "callHierarchy": {},
                 "documentSymbol": {"hierarchicalDocumentSymbolSupport":true},
                 "inlayHint": {},
                 "documentHighlight": {},
@@ -1487,6 +1555,59 @@ fn run_server(
                             uri: request.uri,
                             version: request.version,
                             locations,
+                        },
+                        &events,
+                        &wake,
+                    );
+                } else if let Some((request, outgoing)) = pending.calls_prepare.remove(&id) {
+                    let item = message.pointer("/result/0");
+                    let name = item
+                        .and_then(|item| item.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    if let Some(item) = item {
+                        let next = calls_request(id, item, outgoing);
+                        pending.calls.insert(id, (request, outgoing, name));
+                        if write_packet(&mut stdin, &next).is_err() {
+                            failure = Some(format!("Could not write to {}", config.display_name));
+                            break 'running;
+                        }
+                    } else {
+                        let result = Err(if message.get("error").is_some() {
+                            "This language server has no call hierarchy"
+                        } else {
+                            "Put the cursor on a function name"
+                        }
+                        .to_owned());
+                        emit(
+                            Event::Calls {
+                                language: config.language,
+                                id,
+                                uri: request.uri,
+                                version: request.version,
+                                outgoing,
+                                name,
+                                result,
+                            },
+                            &events,
+                            &wake,
+                        );
+                    }
+                } else if let Some((request, outgoing, name)) = pending.calls.remove(&id) {
+                    let result = match message.pointer("/error/message").and_then(Value::as_str) {
+                        Some(error) => Err(error.to_owned()),
+                        None => Ok(parse_calls(&message, outgoing)),
+                    };
+                    emit(
+                        Event::Calls {
+                            language: config.language,
+                            id,
+                            uri: request.uri,
+                            version: request.version,
+                            outgoing,
+                            name,
+                            result,
                         },
                         &events,
                         &wake,
@@ -1763,6 +1884,23 @@ fn send_command(
             };
             let request = references_request(id, &request_state);
             pending.references.insert(id, request_state);
+            request
+        }
+        Command::Calls {
+            id,
+            uri,
+            version,
+            position,
+            outgoing,
+        } => {
+            let request_state = PendingHover {
+                uri,
+                version,
+                position,
+                retries: 0,
+            };
+            let request = prepare_calls_request(id, &request_state);
+            pending.calls_prepare.insert(id, (request_state, outgoing));
             request
         }
         Command::Format { id, uri, version } => {
@@ -3378,5 +3516,16 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn calls_jump_to_the_call_or_the_callee() {
+        let at =
+            |line| json!({"start":{"line":line,"character":0},"end":{"line":line,"character":1}});
+        let item = json!({"name":"f","uri":"file:///a.rs","selectionRange":at(3)});
+        let incoming = json!({"result":[{"from":item,"fromRanges":[at(9)]}]});
+        assert_eq!(parse_calls(&incoming, false)[0].1.range.start.line, 9);
+        let outgoing = json!({"result":[{"to":item,"fromRanges":[at(9)]}]});
+        assert_eq!(parse_calls(&outgoing, true)[0].1.range.start.line, 3);
     }
 }

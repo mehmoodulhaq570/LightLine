@@ -891,6 +891,10 @@ impl App {
             self.organize_imports(hwnd);
             return true;
         }
+        if shift && alt && !ctrl && key == 0x48 {
+            self.show_calls(hwnd, false);
+            return true;
+        }
         // A completion popup, when open, captures navigation and commit keys
         // before they reach the editor; any other key dismisses it first.
         if self.completion_active() {
@@ -1455,7 +1459,7 @@ impl App {
             let mut x = (x - row_left).max(0);
             let mut on_hint = None;
             let mut shift = 0;
-            for hint in self.hints_on_line(self.tab_for_pane(pane), line) {
+            for hint in self.hints_on_line(self.tab_for_pane(pane), line).iter() {
                 if hint.byte < row_start || hint.byte > row_end {
                     continue;
                 }
@@ -2037,7 +2041,9 @@ impl App {
                 && !self.claude_review
                 && self.claude_answer_diff.is_none()
             {
-                self.open_diff_line(hwnd, y);
+                if !self.stage_button_click(hwnd, x, y) {
+                    self.open_diff_line(hwnd, y);
+                }
             } else if !self.compare_header_click(hwnd, x, y) && self.history_compare.is_some() {
                 self.history_diff_click(hwnd, y);
             }

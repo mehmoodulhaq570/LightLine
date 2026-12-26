@@ -257,6 +257,12 @@ impl App {
                 hdc,
                 &if self.search_cancel.is_some() {
                     "SEARCHING...".to_owned()
+                } else if self
+                    .search_results
+                    .first()
+                    .is_some_and(|hit| !hit.caller.is_empty())
+                {
+                    self.calls_header.clone()
                 } else {
                     format!("{} RESULTS", self.search_results.len())
                 },
@@ -288,13 +294,19 @@ impl App {
                         self.theme.select_bg,
                     );
                 }
+                let place = format!(
+                    "{}:{}",
+                    hit.path.file_name().unwrap_or_default().to_string_lossy(),
+                    hit.line + 1
+                );
+                let (title, detail) = if hit.caller.is_empty() {
+                    (place, hit.preview.clone())
+                } else {
+                    (hit.caller.clone(), format!("{place} · {}", hit.preview))
+                };
                 Self::label(
                     hdc,
-                    &format!(
-                        "{}:{}",
-                        hit.path.file_name().unwrap_or_default().to_string_lossy(),
-                        hit.line + 1
-                    ),
+                    &title,
                     left + self.scale(14),
                     top,
                     self.theme.text,
@@ -302,7 +314,7 @@ impl App {
                 );
                 Self::label(
                     hdc,
-                    &hit.preview,
+                    &detail,
                     left + self.scale(14),
                     top + self.scale(19),
                     self.theme.muted,
@@ -418,6 +430,7 @@ impl App {
             );
         }
         unsafe { SelectObject(hdc, self.font) };
+        let stageable = self.can_stage_blocks();
         for (index, row) in self.diff_rows.iter().enumerate().skip(self.diff_first) {
             let y = top + self.scale(43) + (index - self.diff_first) as i32 * self.line_height;
             if y >= bottom {
@@ -503,6 +516,27 @@ impl App {
                     bottom,
                 },
             );
+            if stageable && self.starts_block(index) {
+                let rect = self.stage_button(right, y);
+                if rect.bottom <= bottom {
+                    self.panel_card(
+                        hdc,
+                        rect,
+                        self.scale(4),
+                        self.theme.blue,
+                        self.theme.editor_bg,
+                    );
+                    let width = self.text_width(hdc, "Stage");
+                    self.label_mid(
+                        hdc,
+                        "Stage",
+                        (rect.left + rect.right - width) / 2,
+                        (rect.top + rect.bottom) / 2,
+                        self.theme.text,
+                        rect,
+                    );
+                }
+            }
         }
         unsafe { SelectObject(hdc, self.ui_font) };
         if self.diff_rows.is_empty() {

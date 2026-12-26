@@ -646,7 +646,31 @@ impl App {
                             Some((byte, end)) if byte == hint.byte => end,
                             _ => x_of(hint.byte),
                         };
-                        if x < right && x + width > code_left {
+                        if let Some(color) = hint.swatch {
+                            let side = self.scale(10).min(*width);
+                            let top = y + (self.line_height - side) / 2;
+                            if x >= code_left && x + side <= right && top + side <= bottom {
+                                let square = RECT {
+                                    left: x,
+                                    top,
+                                    right: x + side,
+                                    bottom: top + side,
+                                };
+                                // An edge, so a colour like the background's shows.
+                                Self::fill(hdc, square, self.theme.muted);
+                                let edge = self.scale(1).max(1);
+                                Self::fill(
+                                    hdc,
+                                    RECT {
+                                        left: square.left + edge,
+                                        top: square.top + edge,
+                                        right: square.right - edge,
+                                        bottom: square.bottom - edge,
+                                    },
+                                    color,
+                                );
+                            }
+                        } else if x < right && x + width > code_left {
                             Self::fill(
                                 hdc,
                                 RECT {
@@ -1004,7 +1028,7 @@ impl App {
                     let x = code_left - scroll_x
                         + indent
                         + self.text_width(hdc, safe_slice_range(line, row_start, cursor.byte))
-                        + self.hint_shift(hdc, hints, row_start, cursor.byte, false);
+                        + self.hint_shift(hdc, &hints, row_start, cursor.byte, false);
                     let y = self.editor_top() + row as i32 * self.line_height;
                     if y < bottom && x < right && x >= code_left {
                         FillRect(
@@ -1044,7 +1068,7 @@ impl App {
                             + self.row_prefix_width(hdc, doc, cursor.line, row_start, cursor.byte)
                             + self.hint_shift(
                                 hdc,
-                                self.hints_on_line(self.tab_for_pane(pane), cursor.line),
+                                &self.hints_on_line(self.tab_for_pane(pane), cursor.line),
                                 row_start,
                                 cursor.byte,
                                 false,

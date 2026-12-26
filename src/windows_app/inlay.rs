@@ -14,6 +14,7 @@ use lightline::document::TextChange;
 use lightline::lsp::{
     Command as LspCommand, InlayHint, Position as LspPosition, Range as LspRange,
 };
+use std::borrow::Cow;
 
 pub(super) const INLAY_TIMER: usize = 21;
 // How long typing must pause before hints are asked for again.
@@ -24,7 +25,15 @@ pub(super) struct InlayHintAt {
     pub(super) line: usize,
     pub(super) byte: usize,
     pub(super) label: String,
+    /// Set for a colour swatch: a square of this colour, not a server's hint.
+    pub(super) swatch: Option<u32>,
 }
+
+/// Files whose colour codes get a swatch. Elsewhere `#add` is rarely a colour.
+const SWATCH_FILES: [&str; 14] = [
+    "css", "scss", "less", "html", "htm", "json", "jsonc", "toml", "yaml", "yml", "svg", "js",
+    "ts", "vue",
+];
 
 pub(super) struct InlayRequest {
     id: u64,
@@ -127,6 +136,7 @@ impl App {
                     line,
                     byte: lsp::utf16_to_byte(doc.line(line), hint.position.character),
                     label: hint.label,
+                    swatch: None,
                 }
             })
             .collect();
@@ -148,15 +158,43 @@ impl App {
         }
     }
 
-    /// The hints on `line` of tab `tab`; none when they're turned off.
-    pub(super) fn hints_on_line(&self, tab: usize, line: usize) -> &[InlayHintAt] {
-        if !self.settings.inlay_hints {
-            return &[];
+    /// What's drawn inside `line` of tab `tab` without being in it: the
+    /// server's hints, and a swatch before each colour code.
+    // shortcut: wrap.rs doesn't count these widths, so a full wrapped row can
+    // end past the edge; count them there if that's reported.
+    pub(super) fn hints_on_line(&self, tab: usize, line: usize) -> Cow<'_, [InlayHintAt]> {
+        let tab = &self.tabs[tab];
+        let hints: &[InlayHintAt] = if self.settings.inlay_hints {
+            let from = tab.inlay_hints.partition_point(|hint| hint.line < line);
+            let to = tab.inlay_hints.partition_point(|hint| hint.line <= line);
+            &tab.inlay_hints[from..to]
+        } else {
+            &[]
+        };
+        let colors = self.settings.color_swatches
+            && tab
+                .document
+                .path
+                .as_deref()
+                .and_then(|path| path.extension()?.to_str())
+                .is_some_and(|ext| SWATCH_FILES.iter().any(|f| ext.eq_ignore_ascii_case(f)));
+        let text = tab.document.line(line);
+        if !colors || text.len() > 16_384 {
+            return Cow::Borrowed(hints);
         }
-        let hints = &self.tabs[tab].inlay_hints;
-        let from = hints.partition_point(|hint| hint.line < line);
-        let to = hints.partition_point(|hint| hint.line <= line);
-        &hints[from..to]
+        let found = lightline::color_theme::color_codes(text);
+        if found.is_empty() {
+            return Cow::Borrowed(hints);
+        }
+        let mut all = hints.to_vec();
+        all.extend(found.into_iter().map(|(byte, [r, g, b])| InlayHintAt {
+            line,
+            byte,
+            label: "  ".into(),
+            swatch: Some(u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16),
+        }));
+        all.sort_by_key(|hint| hint.byte);
+        Cow::Owned(all)
     }
 
     /// How far the hints of a screen row starting at `row_start` push `byte`
@@ -217,6 +255,7 @@ mod tests {
             line,
             byte,
             label: ": i32".into(),
+            swatch: None,
         }
     }
 
