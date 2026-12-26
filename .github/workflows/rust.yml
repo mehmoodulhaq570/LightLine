@@ -57,6 +57,12 @@ jobs:
             $llvm | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           }
 
+      # Without debugpy the debug::tests::debugpy_session_* tests skip silently.
+      - name: Install debugpy
+        run: |
+          python --version
+          python -m pip install debugpy==1.8.21
+          python -c "import debugpy; print(debugpy.__version__)"
       - name: Format
         run: cargo fmt --check
       - name: Build
