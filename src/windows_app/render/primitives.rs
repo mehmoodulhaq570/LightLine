@@ -201,6 +201,70 @@ impl App {
         }
     }
 
+    /// The soft shadow under a floating panel `card` whose corners are
+    /// `rounded_fill`'s `radius`. Drawn before the panel. It reaches
+    /// `SHADOW_SPREAD` past the card, `SHADOW_DROP` further down.
+    pub(in crate::windows_app) fn drop_shadow(&self, hdc: HDC, card: RECT, radius: i32) {
+        let (spread, drop) = (self.scale(SHADOW_SPREAD), self.scale(SHADOW_DROP));
+        let width = card.right - card.left + spread * 2;
+        let height = card.bottom - card.top + spread * 2;
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        unsafe {
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = width;
+            info.bmiHeader.biHeight = -height;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            let mut bits: *mut core::ffi::c_void = null_mut();
+            let bitmap =
+                CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if bitmap.is_null() || bits.is_null() {
+                return;
+            }
+            // Black with its own alpha, so premultiplied colour is zero.
+            let pixels =
+                std::slice::from_raw_parts_mut(bits as *mut u32, (width * height) as usize);
+            let size = (width - spread * 2, height - spread * 2);
+            for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
+                for (x, pixel) in row.iter_mut().enumerate() {
+                    let at = (x as i32 - spread, y as i32 - spread);
+                    let alpha = shadow_alpha(at, size, radius / 2, spread);
+                    *pixel = u32::from(alpha) << 24;
+                }
+            }
+            let dc = CreateCompatibleDC(hdc);
+            if !dc.is_null() {
+                let previous = SelectObject(dc, bitmap);
+                let blend = BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: 255,
+                    AlphaFormat: AC_SRC_ALPHA as u8,
+                };
+                AlphaBlend(
+                    hdc,
+                    card.left - spread,
+                    card.top - spread + drop,
+                    width,
+                    height,
+                    dc,
+                    0,
+                    0,
+                    width,
+                    height,
+                    blend,
+                );
+                SelectObject(dc, previous);
+                DeleteDC(dc);
+            }
+            DeleteObject(bitmap);
+        }
+    }
+
     // A rounded panel: 1px border in `edge` with `body` filled inside it.
     pub(in crate::windows_app) fn panel_card(
         &self,
@@ -1437,4 +1501,35 @@ pub(in crate::windows_app) fn safe_slice_range(s: &str, start: usize, end: usize
         en = st;
     }
     &s[st..en]
+}
+
+/// How dark the shadow is at pixel `(x, y)`, measured from the corner of a
+/// `width` by `height` card with corner radius `radius`: darkest under the
+/// card, fading to nothing `spread` pixels outside it.
+fn shadow_alpha((x, y): (i32, i32), (width, height): (i32, i32), radius: i32, spread: i32) -> u8 {
+    const DARKEST: f32 = 110.0;
+    let radius = radius.min(width / 2).min(height / 2).max(0) as f32;
+    let past = |at: i32, length: i32| {
+        let at = at as f32 + 0.5;
+        (radius - at).max(at - (length as f32 - radius)).max(0.0)
+    };
+    let outside = past(x, width).hypot(past(y, height)) - radius;
+    let fade = 1.0 - (outside / spread.max(1) as f32).clamp(0.0, 1.0);
+    (DARKEST * fade * fade).round() as u8
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::shadow_alpha;
+
+    #[test]
+    fn shadow_fades_from_the_card_out() {
+        let at = |x, y| shadow_alpha((x, y), (100, 60), 4, 12);
+        assert_eq!(at(50, 30), 110);
+        assert_eq!(at(-13, 30), 0);
+        assert_eq!(at(50, 72), 0);
+        assert!(at(-2, 30) > at(-8, 30));
+        // Rounded: a corner is further out than the edge beside it.
+        assert!(at(-4, -4) < at(-4, 30));
+    }
 }

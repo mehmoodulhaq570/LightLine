@@ -215,6 +215,9 @@ const AI_MIN_WIDTH: i32 = 300;
 // The 1 px line between the side panel, editor and terminal; they meet flat,
 // with square corners.
 const CARD_GAP: i32 = 1;
+/// How far a popup's shadow reaches, and how much lower than the popup it sits.
+const SHADOW_SPREAD: i32 = 12;
+const SHADOW_DROP: i32 = 4;
 const CARD_RADIUS: i32 = 0;
 const TRANSITION_MS: u128 = 150;
 // WM_TIMER id for the next session snapshot (see arm_recovery).

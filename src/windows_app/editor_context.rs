@@ -615,13 +615,7 @@ impl App {
             return;
         };
         let s = |value: i32| self.scale(value);
-        let shadow = RECT {
-            left: layout.menu.left + s(5),
-            top: layout.menu.top + s(6),
-            right: layout.menu.right + s(5),
-            bottom: layout.menu.bottom + s(6),
-        };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
+        self.drop_shadow(hdc, layout.menu, s(8));
         self.panel_card(
             hdc,
             layout.menu,

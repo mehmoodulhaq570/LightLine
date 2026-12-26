@@ -904,7 +904,7 @@ impl App {
             bottom: self.chrome_top(),
         }];
         if let Some(drop) = self.menu_drop(hwnd) {
-            let margin = self.scale(8);
+            let margin = self.scale(SHADOW_SPREAD + SHADOW_DROP);
             for panel in drop.list.iter().chain([&drop.menu]).chain(drop.sub.iter()) {
                 areas.push(RECT {
                     left: panel.rect.left - margin,
@@ -1618,13 +1618,7 @@ impl App {
     ) {
         let s = |value: i32| self.scale(value);
         let rect = panel.rect;
-        let shadow = RECT {
-            left: rect.left + s(4),
-            top: rect.top + s(5),
-            right: rect.right + s(4),
-            bottom: rect.bottom + s(5),
-        };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
+        self.drop_shadow(hdc, rect, s(8));
         self.panel_card(hdc, rect, s(8), self.theme.edge, self.theme.sidebar_bg);
         for separator in &panel.separators {
             Self::fill(hdc, *separator, self.theme.edge);

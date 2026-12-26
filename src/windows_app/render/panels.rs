@@ -621,43 +621,19 @@ impl App {
         let rows = self.quick_rows();
         let layout = self.quick_layout(hdc, rect.right, rows.len());
         let card = layout.card;
-        // A shadow GDI can draw: a darker band below and to the right.
-        let shade = blend(self.theme.shell_bg, ui(0, 0, 0), 0.6);
-        Self::fill(
-            hdc,
-            RECT {
-                left: card.left + s(3),
-                top: card.bottom - s(3),
-                right: card.right + s(3),
-                bottom: card.bottom + s(3),
-            },
-            shade,
-        );
-        Self::fill(
-            hdc,
-            RECT {
-                left: card.right - s(3),
-                top: card.top + s(4),
-                right: card.right + s(3),
-                bottom: card.bottom,
-            },
-            shade,
-        );
         let body = blend(self.theme.editor_bg, self.theme.active_bg, 0.45);
         // Square at the top, where it joins the input: the card starts
-        // higher and is clipped; its top edge is the line they share.
+        // higher and is clipped; its top edge is the line they share, and
+        // the shadow stays below it.
+        let joined = RECT {
+            top: card.top - s(8),
+            ..card
+        };
         let state = unsafe { SaveDC(hdc) };
+        unsafe { IntersectClipRect(hdc, 0, card.top, rect.right, rect.bottom) };
+        self.drop_shadow(hdc, joined, s(8));
         unsafe { IntersectClipRect(hdc, card.left, card.top, card.right, card.bottom) };
-        self.panel_card(
-            hdc,
-            RECT {
-                top: card.top - s(8),
-                ..card
-            },
-            s(6),
-            self.theme.blue,
-            body,
-        );
+        self.panel_card(hdc, joined, s(8), self.theme.blue, body);
         unsafe { RestoreDC(hdc, state) };
         Self::fill(
             hdc,
