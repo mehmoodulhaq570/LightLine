@@ -211,8 +211,68 @@ fn parse_rgba(hex: &str) -> Option<Rgba> {
     }
 }
 
+/// Each `#rgb`, `#rrggbb` and `rgb()` colour written in `line`: where it
+/// starts and its (red, green, blue).
+pub fn color_codes(line: &str) -> Vec<(usize, [u8; 3])> {
+    let bytes = line.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    let mut found = Vec::new();
+    for (at, _) in line.match_indices(['#', 'r']) {
+        let before = at.checked_sub(1).map(|i| bytes[i]);
+        let color = if bytes[at] == b'#' {
+            // `&#123;` is an HTML entity.
+            let digits = bytes[at + 1..].iter().take_while(|&&b| word(b)).count();
+            let hex = &line[at + 1..at + 1 + digits];
+            let all_hex = hex.bytes().all(|b| b.is_ascii_hexdigit());
+            let pair = |i: usize, len: usize| u8::from_str_radix(&hex[i..i + len], 16).ok();
+            match digits {
+                _ if before == Some(b'&') || !all_hex => None,
+                3 => (0..3)
+                    .map(|i| pair(i, 1).map(|v| v * 17))
+                    .collect::<Option<Vec<_>>>(),
+                6 => (0..3).map(|i| pair(i * 2, 2)).collect(),
+                _ => None,
+            }
+        } else if before.is_some_and(word) {
+            None
+        } else {
+            line[at..]
+                .strip_prefix("rgb(")
+                .and_then(|rest| rest.split_once(')'))
+                .and_then(|(inside, _)| {
+                    inside
+                        .split(',')
+                        .map(|part| part.trim().parse::<u8>().ok())
+                        .collect::<Option<Vec<_>>>()
+                })
+        };
+        if let Some(Ok(rgb)) = color.map(<[u8; 3]>::try_from) {
+            found.push((at, rgb));
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_written_colours_only() {
+        let found = super::color_codes("a: #f00; b: #6d4ae0; c: rgb(52, 211, 153);");
+        let colors: Vec<[u8; 3]> = found.iter().map(|&(_, rgb)| rgb).collect();
+        assert_eq!(colors, [[255, 0, 0], [0x6d, 0x4a, 0xe0], [52, 211, 153]]);
+        assert_eq!(found[0].0, 3);
+        for not_a_color in [
+            "&#123;",
+            "#include",
+            "#abcd",
+            "#add-row",
+            "argb(1,2,3)",
+            "rgb(1,2)",
+        ] {
+            assert!(super::color_codes(not_a_color).is_empty(), "{not_a_color}");
+        }
+    }
+
     use super::*;
     #[test]
     fn installed_themes_exclude_staging_and_backup_copies() {

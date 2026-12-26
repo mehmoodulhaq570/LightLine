@@ -297,6 +297,7 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
   "gitBlame": true,
   "codeLens": true,
   "todoHighlight": true,
+  "colorSwatches": true,
   "inlineDiagnostics": "errorsAndWarnings",
   "localHistory": true,
   "editorConfig": true,
@@ -332,6 +333,7 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
 | `codeLens` | Show **▶ Run** / **Debug** after `main` and **▶ Run test** after test functions (Rust, Python, Go, C/C++) |
 | `inlineDiagnostics` | Write each line's worst problem after it, from its language server: `"errorsAndWarnings"` (the default), `"errors"` or `"off"`. **+1** means the line has more; the full list is in Problems. Nothing is written after a line that fills the window |
 | `todoHighlight` | Colour `TODO`, `FIXME`, `HACK` and `NOTE` inside comments, each in its own colour on a faint tint, with a mark at their place on the scrollbar (on by default). **Find TODOs in Workspace** (Command Palette, or Edit menu) lists the ones in comments across the whole folder with Search in Files |
+| `colorSwatches` | A small square of the color before each `#rgb`, `#rrggbb` and `rgb()` code in style, markup, data and script files (on by default) |
 | `localHistory` | Keep a copy of a file each time it's saved, for [Local History](#local-history) |
 | `animations` | Ease the side panel and the bottom panel open and closed, fade in the button under the mouse, and fade in Quick Open, the menus and the editor's right-click menu. Short, and never while you type or while LightLine is idle. Windows' **Show animations** (Settings → Accessibility → Visual effects) turns it off too |
 | `smoothScrolling` | A mouse-wheel notch or Page Up/Down glides into place instead of jumping (off by default: a glide draws three frames where a jump draws one). Needs `animations` |

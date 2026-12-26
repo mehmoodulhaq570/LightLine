@@ -314,7 +314,7 @@ impl App {
             let x = self.line_prefix_width(hdc, doc, cursor.line, cursor.byte)
                 + self.hint_shift(
                     hdc,
-                    self.hints_on_line(tab, cursor.line),
+                    &self.hints_on_line(tab, cursor.line),
                     0,
                     cursor.byte,
                     false,

@@ -1459,7 +1459,7 @@ impl App {
             let mut x = (x - row_left).max(0);
             let mut on_hint = None;
             let mut shift = 0;
-            for hint in self.hints_on_line(self.tab_for_pane(pane), line) {
+            for hint in self.hints_on_line(self.tab_for_pane(pane), line).iter() {
                 if hint.byte < row_start || hint.byte > row_end {
                     continue;
                 }
