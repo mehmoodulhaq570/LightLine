@@ -218,9 +218,6 @@ const CARD_GAP: i32 = 1;
 /// Corners of rows and of popups, as `rounded_fill` takes them: 4 and 8 px.
 const ROW_ROUND: i32 = 8;
 const POPUP_ROUND: i32 = 16;
-/// Corners of rows and of popups, as `rounded_fill` takes them: 4 and 8 px.
-const ROW_ROUND: i32 = 8;
-const POPUP_ROUND: i32 = 16;
 const CARD_RADIUS: i32 = 0;
 const TRANSITION_MS: u128 = 150;
 // WM_TIMER id for the next session snapshot (see arm_recovery).

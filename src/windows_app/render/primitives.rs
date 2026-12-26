@@ -1,4 +1,5 @@
 use super::super::*;
+use super::blend;
 
 impl App {
     pub(in crate::windows_app) fn text_width(&self, hdc: HDC, text: &str) -> i32 {
