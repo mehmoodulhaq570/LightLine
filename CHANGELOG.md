@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
+- **A thinner editor scrollbar.** It has no track line, and the slider widens when you point at it or drag it.
 - **Popups stand out from the editor.** Menus, Quick Open, the Command Palette and the code actions list now have a lighter background than the editor, in every color theme.
 
 ## [v0.20.0] - 2026-12-23
