@@ -229,8 +229,20 @@ impl App {
             let pixels =
                 std::slice::from_raw_parts_mut(bits as *mut u32, (width * height) as usize);
             let size = (width - spread * 2, height - spread * 2);
+            // The card is drawn over the middle, so only the ring around
+            // that is worked out and blended: most of a popup is middle.
+            let hidden = RECT {
+                left: (spread + radius).min(width),
+                top: (spread + radius).min(height),
+                right: (width - spread - radius).max(0),
+                bottom: (height - spread - radius - drop).max(0),
+            };
             for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
+                let middle = (hidden.top..hidden.bottom).contains(&(y as i32));
                 for (x, pixel) in row.iter_mut().enumerate() {
+                    if middle && (hidden.left..hidden.right).contains(&(x as i32)) {
+                        continue;
+                    }
                     let at = (x as i32 - spread, y as i32 - spread);
                     let alpha = shadow_alpha(at, size, radius / 2, spread);
                     *pixel = u32::from(alpha) << 24;
@@ -245,19 +257,24 @@ impl App {
                     SourceConstantAlpha: 255,
                     AlphaFormat: AC_SRC_ALPHA as u8,
                 };
-                AlphaBlend(
-                    hdc,
-                    card.left - spread,
-                    card.top - spread + drop,
-                    width,
-                    height,
-                    dc,
-                    0,
-                    0,
-                    width,
-                    height,
-                    blend,
-                );
+                let (middle_top, middle_bottom) = (hidden.top, hidden.bottom.max(hidden.top));
+                let (middle_left, middle_right) = (hidden.left, hidden.right.max(hidden.left));
+                for (x, y, w, h) in [
+                    (0, 0, width, middle_top),
+                    (0, middle_bottom, width, height - middle_bottom),
+                    (0, middle_top, middle_left, middle_bottom - middle_top),
+                    (
+                        middle_right,
+                        middle_top,
+                        width - middle_right,
+                        middle_bottom - middle_top,
+                    ),
+                ] {
+                    if w > 0 && h > 0 {
+                        let (left, top) = (card.left - spread + x, card.top - spread + drop + y);
+                        AlphaBlend(hdc, left, top, w, h, dc, x, y, w, h, blend);
+                    }
+                }
                 SelectObject(dc, previous);
                 DeleteDC(dc);
             }
@@ -1507,7 +1524,7 @@ pub(in crate::windows_app) fn safe_slice_range(s: &str, start: usize, end: usize
 /// `width` by `height` card with corner radius `radius`: darkest under the
 /// card, fading to nothing `spread` pixels outside it.
 fn shadow_alpha((x, y): (i32, i32), (width, height): (i32, i32), radius: i32, spread: i32) -> u8 {
-    const DARKEST: f32 = 110.0;
+    const DARKEST: f32 = 170.0;
     let radius = radius.min(width / 2).min(height / 2).max(0) as f32;
     let past = |at: i32, length: i32| {
         let at = at as f32 + 0.5;
@@ -1525,7 +1542,7 @@ mod shadow_tests {
     #[test]
     fn shadow_fades_from_the_card_out() {
         let at = |x, y| shadow_alpha((x, y), (100, 60), 4, 12);
-        assert_eq!(at(50, 30), 110);
+        assert_eq!(at(50, 30), 170);
         assert_eq!(at(-13, 30), 0);
         assert_eq!(at(50, 72), 0);
         assert!(at(-2, 30) > at(-8, 30));
