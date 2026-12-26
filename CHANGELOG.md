@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- **Rows and tabs light up under the mouse.** Explorer files, Command Palette and Quick Open rows, and editor tabs now highlight when you point at them.
 - **Quick Open and the menus fade in.** Quick Open, the Command Palette, the menu bar menus and the editor's right-click menu now fade in over about a tenth of a second instead of popping up. A key press shows them in full at once. The `animations` setting turns this off.
 
 #### Changed

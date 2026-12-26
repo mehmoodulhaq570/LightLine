@@ -44,6 +44,11 @@ pub(super) enum Hot {
     Terminal(TerminalHot),
     // The Settings view's { } button or a setting's row (settings_panel.rs).
     Settings(SettingsHot),
+    // A row on screen in the Explorer or in Quick Open, and an editor tab,
+    // each counted from the first one shown.
+    Explorer(usize),
+    QuickRow(usize),
+    Tab(usize),
 }
 
 impl App {
@@ -55,9 +60,18 @@ impl App {
             || self.editor_context.is_some()
             || self.more_menu.is_some()
             || self.menu_bar.is_some()
-            || self.quick_open
         {
             return None;
+        }
+        if self.quick_open {
+            let layout = self.quick_layout_now(hwnd);
+            let shown = self.quick_count().saturating_sub(self.quick_first);
+            return layout
+                .rows
+                .iter()
+                .take(shown)
+                .position(|row| x >= row.left && x < row.right && y >= row.top && y < row.bottom)
+                .map(Hot::QuickRow);
         }
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client) };
@@ -101,6 +115,25 @@ impl App {
             && self.terminal_context_menu.is_none()
         {
             return self.terminal_hot_at(hwnd, x, y).map(Hot::Terminal);
+        }
+        if y < self.tab_strip_bottom() && x >= self.editor_left() {
+            let slot = ((x - self.editor_left()) / self.scale(TAB_WIDTH).max(1)) as usize;
+            return (slot < self.visible_tab_count(hwnd)
+                && self.tab_first + slot < self.tabs.len())
+            .then_some(Hot::Tab(slot));
+        }
+        if self.side_view == SideView::Files
+            && self.explorer_visible
+            && self.sidebar_width > 0
+            && self.explorer_input.is_none()
+            && x >= self.scale(RAIL)
+            && x < self.sidebar_right()
+            && y < client.bottom - self.scale(STATUS + 38)
+        {
+            let top = y - self.side_origin() - self.scale(EXPLORER_TOP);
+            let row = (top / self.scale(EXPLORER_ROW).max(1)) as usize;
+            return (top >= 0 && self.explorer_first_row + row < self.explorer_rows().len())
+                .then_some(Hot::Explorer(row));
         }
         if self.side_view == SideView::Review
             && self.explorer_visible
@@ -235,6 +268,25 @@ impl App {
                     top: rect.top + origin,
                     bottom: rect.bottom + origin,
                     ..rect
+                })
+            }
+            Hot::Explorer(row) => {
+                let top = self.side_origin() + self.scale(EXPLORER_TOP + row as i32 * EXPLORER_ROW);
+                Some(RECT {
+                    left: self.scale(RAIL),
+                    top,
+                    right: self.sidebar_right(),
+                    bottom: top + self.scale(EXPLORER_ROW),
+                })
+            }
+            Hot::QuickRow(row) => self.quick_layout_now(hwnd).rows.get(row).copied(),
+            Hot::Tab(slot) => {
+                let left = self.editor_left() + slot as i32 * self.scale(TAB_WIDTH);
+                Some(RECT {
+                    left,
+                    top: chrome_top,
+                    right: left + self.scale(TAB_WIDTH),
+                    bottom: self.tab_strip_bottom(),
                 })
             }
             rail => {

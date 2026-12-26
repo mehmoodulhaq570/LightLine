@@ -687,6 +687,9 @@ impl App {
             let middle = (row.top + row.bottom) / 2;
             if index == self.quick_selected {
                 Self::rounded_fill(hdc, *row, s(4), self.theme.select_bg);
+            } else if self.hot == Some(Hot::QuickRow(index - self.quick_first)) {
+                let lit = blend(body, self.theme.select_bg, 0.5);
+                Self::rounded_fill(hdc, *row, s(4), self.hot_color(body, lit));
             }
             let mut x = row.left + s(10);
             match &item.icon {

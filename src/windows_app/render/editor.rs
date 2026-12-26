@@ -992,6 +992,10 @@ impl App {
                         right: (left + tab_width).min(editor_card.right),
                         bottom: tab_strip_bottom,
                     };
+                    if index != self.active && self.hot == Some(Hot::Tab(slot)) {
+                        let lit = self.hot_color(self.theme.tab_bg, hover_fill());
+                        Self::fill(hdc, bounds, lit);
+                    }
                     if index == self.active {
                         Self::fill(hdc, bounds, self.theme.editor_bg);
                         Self::fill(
@@ -1383,6 +1387,21 @@ impl App {
                                     .path
                                     .as_deref()
                                     .is_some_and(|path| path == item.entry.path);
+                            if !selected
+                                && self.hot == Some(Hot::Explorer(row - self.explorer_first_row))
+                            {
+                                Self::rounded_fill(
+                                    hdc,
+                                    RECT {
+                                        left: self.scale(RAIL + 7),
+                                        top,
+                                        right: editor_left - self.scale(8),
+                                        bottom: top + self.scale(EXPLORER_ROW - 2),
+                                    },
+                                    self.scale(6),
+                                    self.hot_color(self.theme.sidebar_bg, hover_fill()),
+                                );
+                            }
                             if selected || is_being_renamed {
                                 let sel_rect = RECT {
                                     left: self.scale(RAIL + 7),
