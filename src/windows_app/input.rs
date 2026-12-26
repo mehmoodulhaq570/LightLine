@@ -2041,7 +2041,9 @@ impl App {
                 && !self.claude_review
                 && self.claude_answer_diff.is_none()
             {
-                self.open_diff_line(hwnd, y);
+                if !self.stage_button_click(hwnd, x, y) {
+                    self.open_diff_line(hwnd, y);
+                }
             } else if !self.compare_header_click(hwnd, x, y) && self.history_compare.is_some() {
                 self.history_diff_click(hwnd, y);
             }

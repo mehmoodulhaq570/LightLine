@@ -1197,6 +1197,61 @@ pub fn hunk_unified_diff(path: &Path, hunk: &DiffHunk) -> String {
     patch
 }
 
+/// Stages the `index`th changed block of `path`, as the unstaged diff view
+/// shows them. `before` and `after` are that block's lines on screen: a file
+/// that changed since is refused. Git's own hunk is applied, so line endings
+/// stay as they are.
+pub fn stage_block(
+    root: &Path,
+    path: &Path,
+    index: usize,
+    before: &[&str],
+    after: &[&str],
+) -> Result<(), String> {
+    let output = git_command(
+        root,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--unified=0",
+            "--",
+        ],
+    )
+    .arg(path)
+    .output()
+    .map_err(|error| format!("Could not start Git: {error}"))?;
+    if !output.status.success() {
+        return Err(git_failure(&output));
+    }
+    let diff = String::from_utf8(output.stdout)
+        .map_err(|_| "Only UTF-8 files can be staged in parts".to_owned())?;
+    let mut header = String::new();
+    let mut hunks: Vec<String> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("@@ ") {
+            hunks.push(line.to_owned());
+        } else if let Some(hunk) = hunks.last_mut() {
+            hunk.push_str(line);
+        } else {
+            header.push_str(line);
+        }
+    }
+    let side = |hunk: &str, sign: char| -> Vec<String> {
+        hunk.lines()
+            .filter_map(|line| line.strip_prefix(sign).map(str::to_owned))
+            .collect()
+    };
+    let hunk = hunks
+        .get(index)
+        .filter(|hunk| side(hunk, '-') == before && side(hunk, '+') == after)
+        .ok_or("The file changed since this diff. Open it again.")?;
+    git_apply_patch(root, &format!("{header}{hunk}"), true)
+}
+
 /// Stages an individual diff hunk into Git's index using a synthesized unified diff.
 pub fn stage_hunk(root: &Path, relative_path: &Path, hunk: &DiffHunk) -> Result<(), String> {
     let patch = hunk_unified_diff(relative_path, hunk);
@@ -2491,6 +2546,25 @@ mod tests {
 
     use std::sync::Arc;
     use std::sync::mpsc;
+
+    #[test]
+    fn stages_one_changed_block() {
+        let root = temp_dir("stage-block");
+        let git = |args: &[&str]| git_output(&root, args).unwrap();
+        git(&["init", "--quiet"]);
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@example.com"]);
+        fs::write(root.join("a.txt"), "1\n2\n3\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "--quiet", "-m", "x"]);
+        fs::write(root.join("a.txt"), "one\n2\nthree\n").unwrap();
+        let path = Path::new("a.txt");
+        assert!(stage_block(&root, path, 1, &["old"], &["three"]).is_err());
+        stage_block(&root, path, 1, &["3"], &["three"]).unwrap();
+        assert_eq!(git(&["show", ":a.txt"]), "1\n2\nthree\n");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn temp_dir(label: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(

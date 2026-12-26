@@ -997,6 +997,82 @@ impl App {
         self.status = format!("Line {number} of {label}");
     }
 
+    /// Whether the diff view shows a tracked file's unstaged changes, whose
+    /// blocks can be staged one at a time.
+    pub(super) fn can_stage_blocks(&self) -> bool {
+        self.review_file.is_some()
+            && !self.review_staged
+            && self.compare_header(0).is_none()
+            // A new file has no old side at all: it is staged whole.
+            && self.diff_rows.iter().any(|row| row.before_number.is_some())
+    }
+
+    pub(super) fn starts_block(&self, index: usize) -> bool {
+        self.diff_rows[index].changed && (index == 0 || !self.diff_rows[index - 1].changed)
+    }
+
+    /// Where the Stage button of the block starting on the row at `y` goes.
+    pub(super) fn stage_button(&self, right: i32, y: i32) -> RECT {
+        RECT {
+            left: right - self.scale(70),
+            top: y,
+            right: right - self.scale(18),
+            bottom: y + self.line_height,
+        }
+    }
+
+    /// A click on a block's Stage button; true when it was one.
+    pub(super) fn stage_button_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+        let top = self.editor_top() + self.scale(43);
+        if !self.can_stage_blocks() || y < top || self.line_height <= 0 {
+            return false;
+        }
+        let row = (y - top) / self.line_height;
+        let index = self.diff_first + row as usize;
+        let button = self.stage_button(self.editor_right(hwnd), top + row * self.line_height);
+        if index >= self.diff_rows.len()
+            || !self.starts_block(index)
+            || x < button.left
+            || x >= button.right
+        {
+            return false;
+        }
+        let (Some((root, _)), Some(path)) = (self.git_paths(), self.review_file.clone()) else {
+            return false;
+        };
+        if self.git_busy {
+            self.status = "Waiting for the current Git command".into();
+            return true;
+        }
+        self.finish_background_save(hwnd);
+        let block = (0..index).filter(|&i| self.starts_block(i)).count();
+        let rows: Vec<&DiffRow> = self.diff_rows[index..]
+            .iter()
+            .take_while(|row| row.changed)
+            .collect();
+        let before: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.before_number.is_some())
+            .map(|row| row.before.as_str())
+            .collect();
+        let after: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.after_number.is_some())
+            .map(|row| row.after.as_str())
+            .collect();
+        match workflow::stage_block(&root, &path, block, &before, &after) {
+            Ok(()) => {
+                let first = self.diff_first;
+                self.show_diff(hwnd, path, false);
+                self.refresh_git();
+                self.diff_first = first;
+                self.status = "Staged the block".into();
+            }
+            Err(error) => self.error(hwnd, &error),
+        }
+        true
+    }
+
     pub(super) fn git_toggle_row(&mut self, hwnd: HWND, index: usize) {
         match self.git_rows().into_iter().nth(index) {
             Some(GitRow::Change { staged, change }) if staged => {
