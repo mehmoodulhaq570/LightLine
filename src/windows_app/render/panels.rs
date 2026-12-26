@@ -516,6 +516,27 @@ impl App {
                     bottom,
                 },
             );
+            if stageable && self.starts_block(index) {
+                let rect = self.stage_button(right, y);
+                if rect.bottom <= bottom {
+                    self.panel_card(
+                        hdc,
+                        rect,
+                        self.scale(4),
+                        self.theme.blue,
+                        self.theme.editor_bg,
+                    );
+                    let width = self.text_width(hdc, "Stage");
+                    self.label_mid(
+                        hdc,
+                        "Stage",
+                        (rect.left + rect.right - width) / 2,
+                        (rect.top + rect.bottom) / 2,
+                        self.theme.text,
+                        rect,
+                    );
+                }
+            }
         }
         unsafe { SelectObject(hdc, self.ui_font) };
         if self.diff_rows.is_empty() {
@@ -542,27 +563,6 @@ impl App {
                     bottom,
                 },
             );
-            if stageable && self.starts_block(index) {
-                let rect = self.stage_button(right, y);
-                if rect.bottom <= bottom {
-                    self.panel_card(
-                        hdc,
-                        rect,
-                        self.scale(4),
-                        self.theme.blue,
-                        self.theme.editor_bg,
-                    );
-                    let width = self.text_width(hdc, "Stage");
-                    self.label_mid(
-                        hdc,
-                        "Stage",
-                        (rect.left + rect.right - width) / 2,
-                        (rect.top + rect.bottom) / 2,
-                        self.theme.text,
-                        rect,
-                    );
-                }
-            }
         }
     }
 
