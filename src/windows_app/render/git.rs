@@ -137,26 +137,21 @@ impl App {
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |since| since.as_secs() as i64);
-                    let text = format!(
-                        "{}  \u{b7}  {} file{}, {}",
-                        stash.message,
+                    let files = format!(
+                        "{} file{} \u{b7} {}",
                         stash.files,
                         if stash.files == 1 { "" } else { "s" },
                         workflow::short_age(stash.time, now),
                     );
-                    let middle = (rect.top + rect.bottom) / 2;
-                    let text_clip = RECT {
+                    let left = rect.left + self.scale(14);
+                    let first = rect.top + (button.top - rect.top) / 2;
+                    let middle = (button.top + button.bottom) / 2;
+                    self.label_mid(hdc, &stash.message, left, first, self.theme.text, rect);
+                    let files_clip = RECT {
                         right: button.left - self.scale(6),
                         ..rect
                     };
-                    self.label_mid(
-                        hdc,
-                        &text,
-                        rect.left + self.scale(14),
-                        middle,
-                        self.theme.text,
-                        text_clip,
-                    );
+                    self.label_mid(hdc, &files, left, middle, self.theme.muted, files_clip);
                     self.panel_card(
                         hdc,
                         button,

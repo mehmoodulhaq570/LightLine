@@ -98,7 +98,9 @@ impl GitRow {
     pub(super) fn height(&self) -> i32 {
         match self {
             Self::Header { .. } => ROW_HEADER,
-            Self::Change { .. } | Self::Stash(_) | Self::Note(_) => ROW_CHANGE,
+            Self::Change { .. } | Self::Note(_) => ROW_CHANGE,
+            // Its message, then its files and age beside Bring Back.
+            Self::Stash(_) => ROW_CHANGE * 2,
             Self::Commit { .. }
             | Self::CommitInfo(_)
             | Self::CommitFile { .. }
@@ -620,7 +622,7 @@ impl App {
         let right = right - self.scale(8);
         RECT {
             left: right - self.scale(82),
-            top: rect.top + self.scale(2),
+            top: rect.top + self.scale(ROW_CHANGE + 2),
             right,
             bottom: rect.bottom - self.scale(2),
         }
