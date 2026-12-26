@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.21.0] - 2026-12-26
+
+### Highlights
+
+- **Rows and tabs light up** under the mouse.
+- **Quick Open and the menus fade in** instead of popping up.
+- **Popups stand out from the editor**, with one corner style.
+- **A thinner editor scrollbar** that widens when you use it.
+
 #### Added
 
 - **Rows and tabs light up under the mouse.** Explorer files, Command Palette and Quick Open rows, and editor tabs now highlight when you point at them.
@@ -19,6 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One corner style.** Highlighted rows now have the same small rounding everywhere, and popups a larger one.
 - **A thinner editor scrollbar.** It has no track line, and the slider widens when you point at it or drag it.
 - **Popups stand out from the editor.** Menus, Quick Open, the Command Palette and the code actions list now have a lighter background than the editor, in every color theme.
+
+#### Performance
+
+Compared with v0.20.0 on the same PC, release builds, before the release. No slowdown found.
+
+| Median | v0.20.0 | v0.21.0 |
+| --- | --- | --- |
+| Startup, Rust file (20 launches) | 62 ms | 62 ms |
+| Startup, Markdown file (20 launches) | 57 ms | 57 ms |
+| Typing in Rust, CPU cycles per key (5 runs) | 5.8 M | 5.9 M |
+| Typing in a Markdown code block, cycles per key (5 runs) | 9.4 M | 9.6 M |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
+
+**Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.20.0] - 2026-12-23
 
