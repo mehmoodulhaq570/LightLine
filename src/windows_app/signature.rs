@@ -185,7 +185,13 @@ impl App {
             return;
         };
         let s = |value: i32| self.scale(value);
-        self.panel_card(hdc, outer, s(6), self.theme.edge, self.theme.sidebar_bg);
+        self.panel_card(
+            hdc,
+            outer,
+            s(POPUP_ROUND),
+            self.theme.edge,
+            self.theme.sidebar_bg,
+        );
         // Put back afterwards: what's painted next expects its own font.
         let previous = unsafe { SelectObject(hdc, self.font) };
         let label = &card.help.label;

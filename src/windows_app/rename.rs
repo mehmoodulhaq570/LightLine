@@ -164,8 +164,14 @@ impl App {
             right: card.right + s(4),
             bottom: card.bottom + s(5),
         };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(hdc, card, s(8), self.theme.edge, self.theme.sidebar_bg);
+        Self::rounded_fill(hdc, shadow, s(POPUP_ROUND), ui(3, 8, 18));
+        self.panel_card(
+            hdc,
+            card,
+            s(POPUP_ROUND),
+            self.theme.edge,
+            self.theme.sidebar_bg,
+        );
         unsafe { SelectObject(hdc, self.ui_font) };
         self.paint_find_field(
             hdc,

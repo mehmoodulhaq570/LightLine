@@ -502,12 +502,18 @@ impl App {
             right: menu.right + s(4),
             bottom: menu.bottom + s(5),
         };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(hdc, menu, s(8), self.popup_edge(), self.popup_bg());
+        Self::rounded_fill(hdc, shadow, s(POPUP_ROUND), ui(3, 8, 18));
+        self.panel_card(
+            hdc,
+            menu,
+            s(POPUP_ROUND),
+            self.popup_edge(),
+            self.popup_bg(),
+        );
         unsafe { SelectObject(hdc, self.ui_font) };
         for (index, (action, row)) in layout.rows.iter().enumerate() {
             if highlighted == Some(index) {
-                Self::rounded_fill(hdc, *row, s(6), self.theme.select_bg);
+                Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);
             }
             let (label, shortcut) = self.more_label(*action);
             let counted;

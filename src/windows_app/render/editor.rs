@@ -1398,7 +1398,7 @@ impl App {
                                         right: editor_left - self.scale(8),
                                         bottom: top + self.scale(EXPLORER_ROW - 2),
                                     },
-                                    self.scale(6),
+                                    self.scale(ROW_ROUND),
                                     self.hot_color(self.theme.sidebar_bg, hover_fill()),
                                 );
                             }
@@ -1412,7 +1412,7 @@ impl App {
                                 self.panel_card(
                                     hdc,
                                     sel_rect,
-                                    self.scale(6),
+                                    self.scale(ROW_ROUND),
                                     if is_being_renamed {
                                         self.theme.blue
                                     } else {
