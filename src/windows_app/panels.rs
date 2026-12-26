@@ -253,6 +253,18 @@ impl App {
         }
     }
 
+    /// `quick_layout` for the window as it is, outside a paint.
+    pub(super) fn quick_layout_now(&self, hwnd: HWND) -> QuickLayout {
+        unsafe {
+            let mut client = RECT::default();
+            GetClientRect(hwnd, &mut client);
+            let hdc = GetDC(hwnd);
+            let layout = self.quick_layout(hdc, client.right, self.quick_count());
+            ReleaseDC(hwnd, hdc);
+            layout
+        }
+    }
+
     /// Quick Open's left and right edges, centred on the window.
     fn quick_span(&self, client_right: i32) -> (i32, i32) {
         let s = |value: i32| self.scale(value);

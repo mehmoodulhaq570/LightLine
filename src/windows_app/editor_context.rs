@@ -621,13 +621,13 @@ impl App {
             right: layout.menu.right + s(5),
             bottom: layout.menu.bottom + s(6),
         };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
+        Self::rounded_fill(hdc, shadow, s(POPUP_ROUND), ui(3, 8, 18));
         self.panel_card(
             hdc,
             layout.menu,
-            s(8),
+            s(POPUP_ROUND),
             self.theme.violet,
-            self.theme.sidebar_bg,
+            self.popup_bg(),
         );
 
         for element in layout.elements {
@@ -732,10 +732,10 @@ impl App {
         let highlighted = enabled && menu.highlighted == Some(action);
         if highlighted {
             if action == EditorContextAction::FixError {
-                self.gradient_card(hdc, rect, s(6), ui(35, 39, 96), ui(29, 34, 79));
-                self.card_outline(hdc, rect, s(6), ui(72, 65, 160));
+                self.gradient_card(hdc, rect, s(ROW_ROUND), ui(35, 39, 96), ui(29, 34, 79));
+                self.card_outline(hdc, rect, s(ROW_ROUND), ui(72, 65, 160));
             } else {
-                Self::rounded_fill(hdc, rect, s(6), self.theme.active_bg);
+                Self::rounded_fill(hdc, rect, s(ROW_ROUND), self.theme.select_bg);
             }
         }
         let icon_color = if enabled {

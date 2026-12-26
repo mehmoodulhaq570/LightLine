@@ -1090,32 +1090,28 @@ impl App {
             self.paint_sticky(hdc, pane, sticky, left, right);
             // The minimap goes over the text's right end, like the scrollbar.
             self.paint_minimap(hdc, hwnd, pane);
-            // The scrollbar goes over the text: a track with a thin edge, and
-            // the slider, lighter under the mouse and lighter still held.
+            // The scrollbar goes over the text: a thin slider with no visible
+            // track, wider and lighter under the mouse.
             if let Some((track, slider)) = self.scrollbar(hwnd, pane) {
-                let edge = self.scale(1).max(1);
                 Self::fill(hdc, track, self.theme.editor_bg);
-                Self::fill(
-                    hdc,
-                    RECT {
-                        right: track.left + edge,
-                        ..track
-                    },
-                    self.theme.edge,
-                );
-                let strength = if self.scrollbar_grab.is_some() && pane == self.focused_pane {
-                    0.45
+                // Thin until it is pointed at or held.
+                let held = self.scrollbar_grab.is_some() && pane == self.focused_pane;
+                let (strength, width, gap) = if held {
+                    (0.45, 10, 2)
                 } else if self.scrollbar_hover == Some(pane) {
-                    0.3
+                    (0.35, 10, 2)
                 } else {
-                    0.2
+                    (0.18, 6, 3)
                 };
-                Self::fill(
+                let right = slider.right - self.scale(gap);
+                Self::rounded_fill(
                     hdc,
                     RECT {
-                        left: track.left + edge,
+                        left: right - self.scale(width),
+                        right,
                         ..slider
                     },
+                    self.scale(width),
                     blend(self.theme.editor_bg, self.theme.text, strength),
                 );
                 // TODO markers along the track (todo_highlight.rs).

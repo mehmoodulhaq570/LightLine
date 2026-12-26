@@ -694,7 +694,13 @@ impl App {
             s(7),
             ui(4, 9, 18),
         );
-        self.panel_card(hdc, menu, s(6), self.theme.edge, self.theme.sidebar_bg);
+        self.panel_card(
+            hdc,
+            menu,
+            s(POPUP_ROUND),
+            self.theme.edge,
+            self.theme.sidebar_bg,
+        );
         let title = if self.terminal_profile_defaults_open {
             "SELECT DEFAULT PROFILE"
         } else {
@@ -716,7 +722,7 @@ impl App {
             let available = self.terminal_profile_shell_available(*shell);
             let is_default = *shell == default_shell;
             if is_default {
-                Self::rounded_fill(hdc, *row, s(4), self.theme.select_bg);
+                Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);
             }
             let icon = RECT {
                 left: row.left + s(9),

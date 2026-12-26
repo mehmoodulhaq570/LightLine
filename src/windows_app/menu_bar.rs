@@ -1541,16 +1541,22 @@ impl App {
                     let (title, access, _) = MENUS[index];
                     let focused = self.menu_bar_focus == Some(index);
                     let color = if open == Some(index) {
-                        Self::rounded_fill(hdc, *rect, s(6), self.theme.select_bg);
+                        Self::rounded_fill(hdc, *rect, s(ROW_ROUND), self.theme.select_bg);
                         self.theme.text
                     } else if focused {
-                        self.panel_card(hdc, *rect, s(6), self.theme.blue, self.theme.select_bg);
+                        self.panel_card(
+                            hdc,
+                            *rect,
+                            s(ROW_ROUND),
+                            self.theme.blue,
+                            self.theme.select_bg,
+                        );
                         self.theme.text
                     } else if self.hot == Some(Hot::MenuTitle(index)) {
                         Self::rounded_fill(
                             hdc,
                             *rect,
-                            s(6),
+                            s(ROW_ROUND),
                             self.hot_color(self.theme.tab_bg, hover_fill()),
                         );
                         self.theme.text
@@ -1570,14 +1576,20 @@ impl App {
             Titles::Compact(button) => {
                 let lit = open.is_some() || self.menu_bar_focus.is_some();
                 if self.menu_bar_focus.is_some() {
-                    self.panel_card(hdc, button, s(6), self.theme.blue, self.theme.select_bg);
+                    self.panel_card(
+                        hdc,
+                        button,
+                        s(ROW_ROUND),
+                        self.theme.blue,
+                        self.theme.select_bg,
+                    );
                 } else if lit {
-                    Self::rounded_fill(hdc, button, s(6), self.theme.select_bg);
+                    Self::rounded_fill(hdc, button, s(ROW_ROUND), self.theme.select_bg);
                 } else if self.hot == Some(Hot::MenuButton) {
                     Self::rounded_fill(
                         hdc,
                         button,
-                        s(6),
+                        s(ROW_ROUND),
                         self.hot_color(self.theme.tab_bg, hover_fill()),
                     );
                 }
@@ -1624,18 +1636,24 @@ impl App {
             right: rect.right + s(4),
             bottom: rect.bottom + s(5),
         };
-        Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(hdc, rect, s(8), self.theme.edge, self.theme.sidebar_bg);
+        Self::rounded_fill(hdc, shadow, s(POPUP_ROUND), ui(3, 8, 18));
+        self.panel_card(
+            hdc,
+            rect,
+            s(POPUP_ROUND),
+            self.popup_edge(),
+            self.popup_bg(),
+        );
         for separator in &panel.separators {
-            Self::fill(hdc, *separator, self.theme.edge);
+            Self::fill(hdc, *separator, self.popup_edge());
         }
-        let disabled = mix(self.theme.muted, self.theme.sidebar_bg, 0.4);
+        let disabled = mix(self.theme.muted, self.popup_bg(), 0.4);
         for &(index, row) in &panel.rows {
             let Some(Some(line)) = lines.get(index) else {
                 continue;
             };
             if highlighted == Some(index) && line.enabled {
-                Self::rounded_fill(hdc, row, s(6), self.theme.select_bg);
+                Self::rounded_fill(hdc, row, s(ROW_ROUND), self.theme.select_bg);
             }
             let middle = (row.top + row.bottom) / 2;
             let (text, muted) = if line.enabled {

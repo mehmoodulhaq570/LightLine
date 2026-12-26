@@ -302,7 +302,13 @@ impl App {
             return;
         };
         let s = |value: i32| self.scale(value);
-        self.panel_card(hdc, outer, s(8), self.theme.edge, self.theme.sidebar_bg);
+        self.panel_card(
+            hdc,
+            outer,
+            s(POPUP_ROUND),
+            self.popup_edge(),
+            self.popup_bg(),
+        );
         unsafe { SelectObject(hdc, self.ui_font) };
         let end = (menu.first + ROWS).min(menu.actions.len());
         for (row, index) in (menu.first..end).enumerate() {
@@ -315,7 +321,7 @@ impl App {
                 bottom: top + s(ROW),
             };
             if index == menu.selected {
-                Self::rounded_fill(hdc, line, s(6), self.theme.select_bg);
+                Self::rounded_fill(hdc, line, s(ROW_ROUND), self.theme.select_bg);
             }
             let middle = top + s(ROW) / 2;
             let tag = kind_tag(&action.kind);
