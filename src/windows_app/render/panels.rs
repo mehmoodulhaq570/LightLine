@@ -257,6 +257,12 @@ impl App {
                 hdc,
                 &if self.search_cancel.is_some() {
                     "SEARCHING...".to_owned()
+                } else if self
+                    .search_results
+                    .first()
+                    .is_some_and(|hit| !hit.caller.is_empty())
+                {
+                    self.calls_header.clone()
                 } else {
                     format!("{} RESULTS", self.search_results.len())
                 },
@@ -288,13 +294,19 @@ impl App {
                         self.theme.select_bg,
                     );
                 }
+                let place = format!(
+                    "{}:{}",
+                    hit.path.file_name().unwrap_or_default().to_string_lossy(),
+                    hit.line + 1
+                );
+                let (title, detail) = if hit.caller.is_empty() {
+                    (place, hit.preview.clone())
+                } else {
+                    (hit.caller.clone(), format!("{place} · {}", hit.preview))
+                };
                 Self::label(
                     hdc,
-                    &format!(
-                        "{}:{}",
-                        hit.path.file_name().unwrap_or_default().to_string_lossy(),
-                        hit.line + 1
-                    ),
+                    &title,
                     left + self.scale(14),
                     top,
                     self.theme.text,
@@ -302,7 +314,7 @@ impl App {
                 );
                 Self::label(
                     hdc,
-                    &hit.preview,
+                    &detail,
                     left + self.scale(14),
                     top + self.scale(19),
                     self.theme.muted,

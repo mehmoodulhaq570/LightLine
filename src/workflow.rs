@@ -389,6 +389,8 @@ pub struct SearchHit {
     pub byte: usize,
     pub preview: String,
     pub context: Vec<(usize, String)>,
+    /// The function, in a call hierarchy list; empty otherwise.
+    pub caller: String,
 }
 
 /// One changed file, as reported by `git status --porcelain=v2`.
@@ -765,6 +767,7 @@ fn search_file(
         }
         if let Some((byte, _)) = matcher.matches(line).find(|&(byte, _)| keep(line, byte)) {
             hits.push(SearchHit {
+                caller: String::new(),
                 path: path.to_path_buf(),
                 line: line_index,
                 byte,

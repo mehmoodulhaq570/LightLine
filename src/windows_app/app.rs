@@ -1184,6 +1184,8 @@ pub(super) struct App {
     pub(super) project_query: String,
     pub(super) search_options: lightline::text_search::SearchOptions,
     pub(super) search_results: Vec<SearchHit>,
+    /// Shown above the results while they are a call hierarchy list.
+    pub(super) calls_header: String,
     pub(super) search_cancel: Option<Arc<AtomicBool>>,
     // The Search panel's replacement; typing goes there while
     // `search_input && replace_focus`.
@@ -1931,6 +1933,7 @@ impl App {
             project_query: String::new(),
             search_options: Default::default(),
             search_results: Vec::new(),
+            calls_header: String::new(),
             search_cancel: None,
             search_replacement: String::new(),
             replace_focus: false,

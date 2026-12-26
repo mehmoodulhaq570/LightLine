@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Call hierarchy.** Shift+Alt+H lists the functions that call the one under the cursor. Show Outgoing Calls lists the functions it calls. Both are in the Go menu and need a language server that supports it.
+
 ## [v0.21.0] - 2026-12-26
 
 ### Highlights

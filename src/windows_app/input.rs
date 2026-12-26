@@ -891,6 +891,10 @@ impl App {
             self.organize_imports(hwnd);
             return true;
         }
+        if shift && alt && !ctrl && key == 0x48 {
+            self.show_calls(hwnd, false);
+            return true;
+        }
         // A completion popup, when open, captures navigation and commit keys
         // before they reach the editor; any other key dismisses it first.
         if self.completion_active() {
