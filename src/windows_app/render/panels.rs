@@ -643,7 +643,7 @@ impl App {
             },
             shade,
         );
-        let body = blend(self.theme.editor_bg, self.theme.active_bg, 0.45);
+        let body = self.popup_bg();
         // Square at the top, where it joins the input: the card starts
         // higher and is clipped; its top edge is the line they share.
         let state = unsafe { SaveDC(hdc) };

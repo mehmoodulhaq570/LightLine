@@ -622,13 +622,7 @@ impl App {
             bottom: layout.menu.bottom + s(6),
         };
         Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(
-            hdc,
-            layout.menu,
-            s(8),
-            self.theme.violet,
-            self.theme.sidebar_bg,
-        );
+        self.panel_card(hdc, layout.menu, s(8), self.theme.violet, self.popup_bg());
 
         for element in layout.elements {
             match element.kind {
@@ -735,7 +729,7 @@ impl App {
                 self.gradient_card(hdc, rect, s(6), ui(35, 39, 96), ui(29, 34, 79));
                 self.card_outline(hdc, rect, s(6), ui(72, 65, 160));
             } else {
-                Self::rounded_fill(hdc, rect, s(6), self.theme.active_bg);
+                Self::rounded_fill(hdc, rect, s(6), self.theme.select_bg);
             }
         }
         let icon_color = if enabled {

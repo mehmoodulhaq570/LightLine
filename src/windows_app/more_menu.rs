@@ -503,7 +503,7 @@ impl App {
             bottom: menu.bottom + s(5),
         };
         Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(hdc, menu, s(8), self.theme.edge, self.theme.sidebar_bg);
+        self.panel_card(hdc, menu, s(8), self.popup_edge(), self.popup_bg());
         unsafe { SelectObject(hdc, self.ui_font) };
         for (index, (action, row)) in layout.rows.iter().enumerate() {
             if highlighted == Some(index) {

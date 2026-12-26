@@ -1625,11 +1625,11 @@ impl App {
             bottom: rect.bottom + s(5),
         };
         Self::rounded_fill(hdc, shadow, s(9), ui(3, 8, 18));
-        self.panel_card(hdc, rect, s(8), self.theme.edge, self.theme.sidebar_bg);
+        self.panel_card(hdc, rect, s(8), self.popup_edge(), self.popup_bg());
         for separator in &panel.separators {
-            Self::fill(hdc, *separator, self.theme.edge);
+            Self::fill(hdc, *separator, self.popup_edge());
         }
-        let disabled = mix(self.theme.muted, self.theme.sidebar_bg, 0.4);
+        let disabled = mix(self.theme.muted, self.popup_bg(), 0.4);
         for &(index, row) in &panel.rows {
             let Some(Some(line)) = lines.get(index) else {
                 continue;

@@ -201,6 +201,17 @@ impl App {
         }
     }
 
+    /// The body of a popup (menus, Quick Open, code actions): a step
+    /// lighter than the editor, so it stands apart from the text under it.
+    pub(in crate::windows_app) fn popup_bg(&self) -> u32 {
+        blend(self.theme.active_bg, self.theme.text, 0.03)
+    }
+
+    /// A popup's border where it has no accent colour.
+    pub(in crate::windows_app) fn popup_edge(&self) -> u32 {
+        blend(self.popup_bg(), self.theme.text, 0.14)
+    }
+
     // A rounded panel: 1px border in `edge` with `body` filled inside it.
     pub(in crate::windows_app) fn panel_card(
         &self,
