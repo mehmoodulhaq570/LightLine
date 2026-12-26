@@ -1724,6 +1724,23 @@ fn formatted_offset(old: &str, span: (usize, usize, &str), offset: usize) -> usi
     from + at
 }
 
+/// A search row for a place the language server named. The file may not be
+/// open in any tab, so its line is read from disk.
+fn location_hit(location: &lsp::Location) -> Option<SearchHit> {
+    let path = lsp::uri_to_path(&location.uri)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let line_number = location.range.start.line as usize;
+    let line_text = text.lines().nth(line_number).unwrap_or("");
+    Some(SearchHit {
+        byte: lsp::utf16_to_byte(line_text, location.range.start.character),
+        path,
+        line: line_number,
+        preview: line_text.trim().chars().take(110).collect(),
+        context: Vec::new(),
+        caller: String::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1855,21 +1872,4 @@ mod tests {
         assert_eq!(problem_counts(diagnostics.iter()), (3, 2));
         assert_eq!(problem_counts([].iter()), (0, 0));
     }
-}
-
-/// A search row for a place the language server named. The file may not be
-/// open in any tab, so its line is read from disk.
-fn location_hit(location: &lsp::Location) -> Option<SearchHit> {
-    let path = lsp::uri_to_path(&location.uri)?;
-    let text = std::fs::read_to_string(&path).ok()?;
-    let line_number = location.range.start.line as usize;
-    let line_text = text.lines().nth(line_number).unwrap_or("");
-    Some(SearchHit {
-        byte: lsp::utf16_to_byte(line_text, location.range.start.character),
-        path,
-        line: line_number,
-        preview: line_text.trim().chars().take(110).collect(),
-        context: Vec::new(),
-        caller: String::new(),
-    })
 }
