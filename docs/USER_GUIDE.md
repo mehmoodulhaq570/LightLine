@@ -83,8 +83,10 @@ Arrow movement, Backspace and Delete treat combining characters and joined emoji
 - **Branch row**: the branch and how far it is ahead or behind, with **Pull**, **Push** and **Fetch** buttons at the right. They run Git in the Output pane, where you see its output and can answer a password prompt. The status bar says when Git finished or failed, and the panel updates. The row also says when the branch is **not published**, **diverged**, has **no remote**, or the repository is in a **detached** HEAD. Push on a branch that isn't published runs `git push -u` to the remote.
 - **No repository**: if the folder isn't a Git repository, the panel says so and the button becomes **Initialize Repository**. If Git isn't installed, the panel says how to get it.
 - **Conflicts**: files with merge conflicts are listed with **!**. Commit is refused until they are resolved, and staging a file that still has conflict markers asks first.
-- **··· in the header**: Commit, Refresh, Pull, Push, Fetch, Stage All Changes, Unstage All Changes and Discard All Changes, which asks first.
+- **··· in the header**: Commit, Refresh, Pull, Push, Fetch, Stage All Changes, Unstage All Changes, Discard All Changes, which asks first, and Stash Changes.
+- **Stash**: **Stash Changes** sets all your work aside, new files included. A message typed in the box names it. It is listed under **STASHED**; **Bring Back** (or `Space`) restores it. If it conflicts with newer changes, Git keeps the stash.
 - **Files**: each changed file shows its name, its folder, and a letter for the change: **M** modified, **A** added, **U** untracked, **D** deleted, **R** renamed, **!** in conflict. Click a file to see its diff. Point at it (or select it with the keyboard) for **Open File**, **Discard Changes** and **Stage** or **Unstage**. Pointing at a section's title shows **Stage All**, **Unstage All** or **Discard All**.
+- **Part of a file**: in the diff of unstaged changes, each changed block has its own **Stage** button, so a commit can take some changes and leave the rest.
 - **History**: the latest commits, newest first, on a graph line, with their age. A commit type such as `feat(ai):` is shown dimmed so the rest of the subject stands out. Each tag is a line above its commit (◇ **v0.16.0**, and how long ago), so you can see what went into each release. Other branches are small pills before the age, with a cloud when the branch is the same on the remote; a long name keeps its last part. The branch you're on is named on the branch row. Click a commit to list the files it changed (lines added and removed); click a file to see the change in the diff view (Esc closes it). Point at a commit for a card with its author, when it was made, its whole message, its branches and tags, its hash, and how many files and lines it changed. Right-click a commit for **Open Changes**, **Copy Commit Hash** and **Copy Commit Message**, or a file for **Open Changes**, **Open File** and **Copy Path**. **Load 50 more** at the end goes back up to 1,000 commits. Commits not pushed yet have a hollow amber dot. After a fetch, the commits waiting to be pulled are listed first, with hollow green dots. The file button in the HISTORY header shows only the commits that changed the file you're editing, and follows you as you switch tabs; click it again for the whole branch.
 
 ### Merge conflicts
@@ -150,6 +152,7 @@ Quick Open and **Search** (`Ctrl+Shift+F`) leave out what Git ignores: the patte
 | `Tab` / `Shift+Tab` | Indent (spaces to the next tab stop) / outdent; with several lines selected, indent or outdent them all |
 | `F1` | Show documentation for the symbol at the cursor |
 | `F12` / `Shift+F12` | Go to definition / find all references |
+| `Shift+Alt+H` | Show incoming calls (outgoing calls: Go menu) |
 | `F2` | Rename the symbol at the cursor everywhere it's used (see [Rename Symbol](#rename-symbol)) |
 | `Ctrl+.` | Quick fixes and refactorings at the cursor or selection (see [Quick Fixes](#quick-fixes-and-refactorings)) |
 | `Ctrl+P`, then `@` | Go to a function, type or other symbol in this file; type to filter, `Enter` jumps |
@@ -296,6 +299,7 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
   "gitBlame": true,
   "codeLens": true,
   "todoHighlight": true,
+  "colorSwatches": true,
   "inlineDiagnostics": "errorsAndWarnings",
   "localHistory": true,
   "editorConfig": true,
@@ -331,6 +335,7 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
 | `codeLens` | Show **▶ Run** / **Debug** after `main` and **▶ Run test** after test functions (Rust, Python, Go, C/C++) |
 | `inlineDiagnostics` | Write each line's worst problem after it, from its language server: `"errorsAndWarnings"` (the default), `"errors"` or `"off"`. **+1** means the line has more; the full list is in Problems. Nothing is written after a line that fills the window |
 | `todoHighlight` | Colour `TODO`, `FIXME`, `HACK` and `NOTE` inside comments, each in its own colour on a faint tint, with a mark at their place on the scrollbar (on by default). **Find TODOs in Workspace** (Command Palette, or Edit menu) lists the ones in comments across the whole folder with Search in Files |
+| `colorSwatches` | A small square of the color before each `#rgb`, `#rrggbb` and `rgb()` code in style, markup, data and script files (on by default) |
 | `localHistory` | Keep a copy of a file each time it's saved, for [Local History](#local-history) |
 | `animations` | Ease the side panel and the bottom panel open and closed, fade in the button under the mouse, and fade in Quick Open, the menus and the editor's right-click menu. Short, and never while you type or while LightLine is idle. Windows' **Show animations** (Settings → Accessibility → Visual effects) turns it off too |
 | `smoothScrolling` | A mouse-wheel notch or Page Up/Down glides into place instead of jumping (off by default: a glide draws three frames where a jump draws one). Needs `animations` |

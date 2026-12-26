@@ -35,6 +35,7 @@ pub(super) enum GitRow {
         change: Change,
         staged: bool,
     },
+    Stash(workflow::Stash),
     /// A commit; `incoming` when it's on the upstream and not here yet.
     Commit {
         entry: CommitEntry,
@@ -89,6 +90,7 @@ impl GitAbsent {
 pub(super) enum GitSection {
     Staged,
     Changes,
+    Stashed,
     History,
 }
 
@@ -97,6 +99,8 @@ impl GitRow {
         match self {
             Self::Header { .. } => ROW_HEADER,
             Self::Change { .. } | Self::Note(_) => ROW_CHANGE,
+            // Its message, then its files and age beside Bring Back.
+            Self::Stash(_) => ROW_CHANGE * 2,
             Self::Commit { .. }
             | Self::CommitInfo(_)
             | Self::CommitFile { .. }
@@ -111,7 +115,11 @@ impl GitRow {
     fn selectable(&self) -> bool {
         matches!(
             self,
-            Self::Change { .. } | Self::Commit { .. } | Self::CommitFile { .. } | Self::LoadMore
+            Self::Change { .. }
+                | Self::Stash(_)
+                | Self::Commit { .. }
+                | Self::CommitFile { .. }
+                | Self::LoadMore
         )
     }
 }
@@ -327,6 +335,7 @@ impl App {
         self.history = state.history;
         self.git_outgoing = state.outgoing;
         self.git_incoming = state.incoming;
+        self.git_stashes = state.stashes;
         self.changes = state.changes;
         self.forget_git_hot_row(hwnd);
         // Keep the selection inside the list after a refresh shrinks it, and
@@ -409,6 +418,16 @@ impl App {
                     change: change.clone(),
                     staged: false,
                 }));
+            }
+        }
+        if !self.git_stashes.is_empty() {
+            rows.push(GitRow::Header {
+                title: "STASHED",
+                count: self.git_stashes.len(),
+                section: GitSection::Stashed,
+            });
+            if !self.git_stash_collapsed {
+                rows.extend(self.git_stashes.iter().cloned().map(GitRow::Stash));
             }
         }
         if !self.history.is_empty() || self.git_history_query.path.is_some() {
@@ -598,6 +617,17 @@ impl App {
         }
     }
 
+    /// A stash row's Bring Back button.
+    pub(super) fn stash_button(&self, right: i32, rect: RECT) -> RECT {
+        let right = right - self.scale(8);
+        RECT {
+            left: right - self.scale(82),
+            top: rect.top + self.scale(ROW_CHANGE + 2),
+            right,
+            bottom: rect.bottom - self.scale(2),
+        }
+    }
+
     /// A section header's buttons, right to left: Unstage All on Staged
     /// Changes; Stage All, then Discard All on Changes.
     pub(super) fn git_header_actions(
@@ -690,9 +720,13 @@ impl App {
                 .into_iter()
                 .find(|(_, _, button)| contains(button, x, y))
                 .map_or(GitHit::ToggleSection(*section), |(hit, _, _)| hit),
-            GitRow::Commit { .. } | GitRow::CommitFile { .. } | GitRow::LoadMore => {
-                GitHit::Row(index)
+            GitRow::Stash(_) if contains(&self.stash_button(right, rect), x, y) => {
+                GitHit::Toggle(index)
             }
+            GitRow::Stash(_)
+            | GitRow::Commit { .. }
+            | GitRow::CommitFile { .. }
+            | GitRow::LoadMore => GitHit::Row(index),
             GitRow::Clean
             | GitRow::Note(_)
             | GitRow::CommitInfo(_)
@@ -870,6 +904,7 @@ impl App {
         match section {
             GitSection::Staged => self.git_staged_collapsed,
             GitSection::Changes => self.git_changes_collapsed,
+            GitSection::Stashed => self.git_stash_collapsed,
             GitSection::History => self.git_history_collapsed,
         }
     }
@@ -878,6 +913,7 @@ impl App {
         let collapsed = match section {
             GitSection::Staged => &mut self.git_staged_collapsed,
             GitSection::Changes => &mut self.git_changes_collapsed,
+            GitSection::Stashed => &mut self.git_stash_collapsed,
             GitSection::History => &mut self.git_history_collapsed,
         };
         *collapsed = !*collapsed;
@@ -997,7 +1033,87 @@ impl App {
         self.status = format!("Line {number} of {label}");
     }
 
+    /// Whether the diff view shows a tracked file's unstaged changes, whose
+    /// blocks can be staged one at a time.
+    pub(super) fn can_stage_blocks(&self) -> bool {
+        self.review_file.is_some()
+            && !self.review_staged
+            && self.compare_header(0).is_none()
+            // A new file has no old side at all: it is staged whole.
+            && self.diff_rows.iter().any(|row| row.before_number.is_some())
+    }
+
+    pub(super) fn starts_block(&self, index: usize) -> bool {
+        self.diff_rows[index].changed && (index == 0 || !self.diff_rows[index - 1].changed)
+    }
+
+    /// Where the Stage button of the block starting on the row at `y` goes.
+    pub(super) fn stage_button(&self, right: i32, y: i32) -> RECT {
+        RECT {
+            left: right - self.scale(70),
+            top: y,
+            right: right - self.scale(18),
+            bottom: y + self.line_height,
+        }
+    }
+
+    /// A click on a block's Stage button; true when it was one.
+    pub(super) fn stage_button_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+        let top = self.editor_top() + self.scale(43);
+        if !self.can_stage_blocks() || y < top || self.line_height <= 0 {
+            return false;
+        }
+        let row = (y - top) / self.line_height;
+        let index = self.diff_first + row as usize;
+        let button = self.stage_button(self.editor_right(hwnd), top + row * self.line_height);
+        if index >= self.diff_rows.len()
+            || !self.starts_block(index)
+            || x < button.left
+            || x >= button.right
+        {
+            return false;
+        }
+        let (Some((root, _)), Some(path)) = (self.git_paths(), self.review_file.clone()) else {
+            return false;
+        };
+        if self.git_busy {
+            self.status = "Waiting for the current Git command".into();
+            return true;
+        }
+        self.finish_background_save(hwnd);
+        let block = (0..index).filter(|&i| self.starts_block(i)).count();
+        let rows: Vec<&DiffRow> = self.diff_rows[index..]
+            .iter()
+            .take_while(|row| row.changed)
+            .collect();
+        let before: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.before_number.is_some())
+            .map(|row| row.before.as_str())
+            .collect();
+        let after: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.after_number.is_some())
+            .map(|row| row.after.as_str())
+            .collect();
+        match workflow::stage_block(&root, &path, block, &before, &after) {
+            Ok(()) => {
+                let first = self.diff_first;
+                self.show_diff(hwnd, path, false);
+                self.refresh_git();
+                self.diff_first = first;
+                self.status = "Staged the block".into();
+            }
+            Err(error) => self.error(hwnd, &error),
+        }
+        true
+    }
+
     pub(super) fn git_toggle_row(&mut self, hwnd: HWND, index: usize) {
+        if let Some(GitRow::Stash(stash)) = self.git_rows().into_iter().nth(index) {
+            self.git_write(hwnd, GitAction::StashPop(stash.oid));
+            return;
+        }
         match self.git_rows().into_iter().nth(index) {
             Some(GitRow::Change { staged, change }) if staged => {
                 self.git_write(hwnd, GitAction::Unstage(vec![change.path]));
@@ -1086,6 +1202,16 @@ impl App {
             (vec![change.path], Vec::new())
         };
         self.git_write(hwnd, GitAction::Discard { paths, untracked });
+    }
+
+    pub(super) fn git_stash(&mut self, hwnd: HWND) {
+        // Git answers "nothing to save" as a success.
+        if self.changes.is_empty() {
+            self.status = "No changes to stash".into();
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            return;
+        }
+        self.git_write(hwnd, GitAction::Stash);
     }
 
     pub(super) fn git_stage_all(&mut self, hwnd: HWND) {
@@ -1196,6 +1322,8 @@ impl App {
             GitAction::Unstage(paths) => stage_text("Unstaging", paths),
             GitAction::Discard { .. } => "Discarding changes...".into(),
             GitAction::Commit => "Committing...".into(),
+            GitAction::Stash => "Stashing changes...".into(),
+            GitAction::StashPop(_) => "Bringing the stash back...".into(),
         };
         self.git_busy = true;
         let tx = self.worker_tx.clone();
@@ -1207,6 +1335,8 @@ impl App {
                     workflow::discard(&root, paths, untracked)
                 }
                 GitAction::Commit => workflow::commit(&root, &message),
+                GitAction::Stash => workflow::stash_push(&root, &message),
+                GitAction::StashPop(oid) => workflow::stash_pop(&root, oid),
             };
             tx.send(WorkerMessage::GitWrite(action, result));
         });
@@ -1228,8 +1358,11 @@ impl App {
                     GitAction::Unstage(paths) => stage_text("Unstaged", paths),
                     GitAction::Discard { .. } => "Changes discarded".into(),
                     GitAction::Commit => "Committed".into(),
+                    GitAction::Stash => "Changes stashed".into(),
+                    GitAction::StashPop(_) => "Stash brought back".into(),
                 };
-                if matches!(action, GitAction::Commit) {
+                // The message box names a stash too.
+                if matches!(action, GitAction::Commit | GitAction::Stash) {
                     self.commit_message.clear();
                 }
                 self.status = status;

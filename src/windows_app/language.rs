@@ -563,40 +563,60 @@ impl App {
                         self.status = "No references found".into();
                         continue;
                     }
-                    // References can span files that aren't open in any tab,
-                    // so their preview text is read straight from disk rather
-                    // than reusing document state the way the search panel's
-                    // own results do.
-                    let hits: Vec<SearchHit> = locations
-                        .iter()
-                        .filter_map(|location| {
-                            let path = lsp::uri_to_path(&location.uri)?;
-                            let text = std::fs::read_to_string(&path).ok()?;
-                            let line_number = location.range.start.line as usize;
-                            let line_text = text.lines().nth(line_number).unwrap_or("");
-                            let byte =
-                                lsp::utf16_to_byte(line_text, location.range.start.character);
-                            Some(SearchHit {
-                                path,
-                                line: line_number,
-                                byte,
-                                preview: line_text.trim().chars().take(110).collect(),
-                                context: Vec::new(),
-                            })
-                        })
-                        .collect();
+                    let hits: Vec<SearchHit> = locations.iter().filter_map(location_hit).collect();
                     self.status = format!(
                         "{} reference{} found",
                         hits.len(),
                         if hits.len() == 1 { "" } else { "s" }
                     );
-                    self.search_results = hits;
-                    self.panel_selected = 0;
-                    self.panel_first = 0;
-                    self.welcome = false;
-                    self.side_view = SideView::Search;
-                    self.set_sidebar_visible(hwnd, true);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    self.show_location_hits(hwnd, hits);
+                }
+                LspEvent::Calls {
+                    language,
+                    id,
+                    uri,
+                    version,
+                    outgoing,
+                    name,
+                    result,
+                } => {
+                    let Some(target) = self.references_target.take().filter(|target| {
+                        target.language == language
+                            && target.id == id
+                            && target.uri == uri
+                            && target.version == version
+                    }) else {
+                        continue;
+                    };
+                    let index = self.tab_for_pane(target.pane);
+                    if self.tabs[index].lsp_version != version {
+                        continue;
+                    }
+                    let calls = match result {
+                        Ok(calls) => calls,
+                        Err(reason) => {
+                            self.status = reason;
+                            continue;
+                        }
+                    };
+                    let hits: Vec<SearchHit> = calls
+                        .into_iter()
+                        .filter_map(|(caller, location)| {
+                            Some(SearchHit {
+                                caller,
+                                ..location_hit(&location)?
+                            })
+                        })
+                        .collect();
+                    let what = match (outgoing, hits.len()) {
+                        (false, 1) => "caller of",
+                        (false, _) => "callers of",
+                        (true, 1) => "call from",
+                        (true, _) => "calls from",
+                    };
+                    self.status = format!("{} {what} {name}", hits.len());
+                    self.calls_header = format!("{} {} {name}", hits.len(), what.to_uppercase());
+                    self.show_location_hits(hwnd, hits);
                 }
                 LspEvent::Format {
                     language,
@@ -1115,7 +1135,26 @@ impl App {
         }
     }
 
+    fn show_location_hits(&mut self, hwnd: HWND, hits: Vec<SearchHit>) {
+        self.search_results = hits;
+        self.panel_selected = 0;
+        self.panel_first = 0;
+        self.welcome = false;
+        self.side_view = SideView::Search;
+        self.set_sidebar_visible(hwnd, true);
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
     pub(super) fn find_references(&mut self, hwnd: HWND) {
+        self.ask_about_symbol(hwnd, None);
+    }
+
+    pub(super) fn show_calls(&mut self, hwnd: HWND, outgoing: bool) {
+        self.ask_about_symbol(hwnd, Some(outgoing));
+    }
+
+    /// Find All References (`calls` is None) or a call hierarchy list.
+    fn ask_about_symbol(&mut self, hwnd: HWND, calls: Option<bool>) {
         let pane = self.focused_pane;
         let pos = self.view().cursor;
         let index = self.tab_for_pane(pane);
@@ -1141,14 +1180,25 @@ impl App {
         };
         self.request_id += 1;
         let id = self.request_id;
-        if self.tab_lsp(index).is_some_and(|client| {
-            client.send(LspCommand::References {
+        let command = match calls {
+            None => LspCommand::References {
                 id,
                 uri: uri.clone(),
                 version,
                 position,
-            })
-        }) {
+            },
+            Some(outgoing) => LspCommand::Calls {
+                id,
+                uri: uri.clone(),
+                version,
+                position,
+                outgoing,
+            },
+        };
+        if self
+            .tab_lsp(index)
+            .is_some_and(|client| client.send(command))
+        {
             self.references_target = Some(NavTarget {
                 language,
                 id,
@@ -1157,7 +1207,11 @@ impl App {
                 pane,
                 caret: self.view().cursor,
             });
-            self.status = self.asked_server("Finding references...");
+            self.status = self.asked_server(if calls.is_some() {
+                "Finding calls..."
+            } else {
+                "Finding references..."
+            });
         }
     }
 
@@ -1668,6 +1722,23 @@ fn formatted_offset(old: &str, span: (usize, usize, &str), offset: usize) -> usi
         at += skipped + expected.len_utf8();
     }
     from + at
+}
+
+/// A search row for a place the language server named. The file may not be
+/// open in any tab, so its line is read from disk.
+fn location_hit(location: &lsp::Location) -> Option<SearchHit> {
+    let path = lsp::uri_to_path(&location.uri)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let line_number = location.range.start.line as usize;
+    let line_text = text.lines().nth(line_number).unwrap_or("");
+    Some(SearchHit {
+        byte: lsp::utf16_to_byte(line_text, location.range.start.character),
+        path,
+        line: line_number,
+        preview: line_text.trim().chars().take(110).collect(),
+        context: Vec::new(),
+        caller: String::new(),
+    })
 }
 
 #[cfg(test)]

@@ -48,6 +48,8 @@ pub struct Settings {
     pub code_lens: bool,
     /// Colour TODO, FIXME, HACK and NOTE in comments.
     pub todo_highlight: bool,
+    /// A small square of the colour before each colour code.
+    pub color_swatches: bool,
     /// Write the worst problem's message after its line. Saved as
     /// `inlineDiagnostics`: "off", "errors" or "errorsAndWarnings".
     pub inline_diagnostics: InlineDiagnostics,
@@ -134,6 +136,7 @@ impl Default for Settings {
             git_blame: true,
             code_lens: true,
             todo_highlight: true,
+            color_swatches: true,
             inline_diagnostics: InlineDiagnostics::ErrorsAndWarnings,
             local_history: true,
             editor_config: true,
@@ -308,6 +311,9 @@ impl Settings {
         }
         if let Some(b) = value.get("todoHighlight").and_then(|v| v.as_bool()) {
             settings.todo_highlight = b;
+        }
+        if let Some(b) = value.get("colorSwatches").and_then(|v| v.as_bool()) {
+            settings.color_swatches = b;
         }
         if let Some(mode) = value
             .get("inlineDiagnostics")
@@ -548,6 +554,10 @@ impl Settings {
             serde_json::Value::Bool(self.todo_highlight),
         );
         obj.insert(
+            "colorSwatches".into(),
+            serde_json::Value::Bool(self.color_swatches),
+        );
+        obj.insert(
             "inlineDiagnostics".into(),
             serde_json::Value::String(self.inline_diagnostics.key().into()),
         );
@@ -771,6 +781,7 @@ const OWN_KEYS: &[&str] = &[
     "linkedTagRename",
     "pathCompletion",
     "todoHighlight",
+    "colorSwatches",
     "inlineDiagnostics",
     "localHistory",
     "editorConfig",

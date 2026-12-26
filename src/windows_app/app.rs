@@ -199,6 +199,9 @@ pub(super) enum GitAction {
         untracked: Vec<PathBuf>,
     },
     Commit,
+    Stash,
+    /// The stash's commit.
+    StashPop(String),
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -1184,6 +1187,8 @@ pub(super) struct App {
     pub(super) project_query: String,
     pub(super) search_options: lightline::text_search::SearchOptions,
     pub(super) search_results: Vec<SearchHit>,
+    /// Shown above the results while they are a call hierarchy list.
+    pub(super) calls_header: String,
     pub(super) search_cancel: Option<Arc<AtomicBool>>,
     // The Search panel's replacement; typing goes there while
     // `search_input && replace_focus`.
@@ -1260,6 +1265,8 @@ pub(super) struct App {
     pub(super) git_staged_collapsed: bool,
     pub(super) git_changes_collapsed: bool,
     pub(super) git_history_collapsed: bool,
+    pub(super) git_stashes: Vec<workflow::Stash>,
+    pub(super) git_stash_collapsed: bool,
     /// What History lists (how many, which file) and what it knows
     /// (git_history.rs): the opened commit, the commits it was asked about,
     /// the commit whose card shows, and what's to push and to pull.
@@ -1931,6 +1938,7 @@ impl App {
             project_query: String::new(),
             search_options: Default::default(),
             search_results: Vec::new(),
+            calls_header: String::new(),
             search_cancel: None,
             search_replacement: String::new(),
             replace_focus: false,
@@ -1988,6 +1996,8 @@ impl App {
             git_staged_collapsed: false,
             git_changes_collapsed: false,
             git_history_collapsed: false,
+            git_stashes: Vec::new(),
+            git_stash_collapsed: false,
             git_history_query: workflow::HistoryQuery::default(),
             git_open_commit: None,
             git_commits: Default::default(),

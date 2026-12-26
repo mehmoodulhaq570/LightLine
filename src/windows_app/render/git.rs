@@ -127,6 +127,48 @@ impl App {
                         selected,
                     );
                 }
+                GitRow::Stash(stash) => {
+                    if selected {
+                        Self::fill(hdc, rect, self.theme.select_bg);
+                    } else if hot {
+                        Self::fill(hdc, rect, self.git_hover_fill());
+                    }
+                    let button = self.stash_button(rect.right, rect);
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |since| since.as_secs() as i64);
+                    let files = format!(
+                        "{} file{} \u{b7} {}",
+                        stash.files,
+                        if stash.files == 1 { "" } else { "s" },
+                        workflow::short_age(stash.time, now),
+                    );
+                    let left = rect.left + self.scale(14);
+                    let first = rect.top + (button.top - rect.top) / 2;
+                    let middle = (button.top + button.bottom) / 2;
+                    self.label_mid(hdc, &stash.message, left, first, self.theme.text, rect);
+                    let files_clip = RECT {
+                        right: button.left - self.scale(6),
+                        ..rect
+                    };
+                    self.label_mid(hdc, &files, left, middle, self.theme.muted, files_clip);
+                    self.panel_card(
+                        hdc,
+                        button,
+                        self.scale(4),
+                        self.theme.blue,
+                        self.theme.editor_bg,
+                    );
+                    let width = self.text_width(hdc, "Bring Back");
+                    self.label_mid(
+                        hdc,
+                        "Bring Back",
+                        (button.left + button.right - width) / 2,
+                        middle,
+                        self.theme.text,
+                        button,
+                    );
+                }
                 GitRow::Commit { entry, incoming } => self.paint_git_commit(
                     hdc,
                     rect,

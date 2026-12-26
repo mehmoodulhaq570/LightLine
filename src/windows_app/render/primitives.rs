@@ -496,7 +496,7 @@ impl App {
             let x = code_left - self.scroll_x(self.focused_pane)
                 + indent
                 + self.text_width(hdc, prefix)
-                + self.hint_shift(hdc, hints, row_start, cursor.byte, false);
+                + self.hint_shift(hdc, &hints, row_start, cursor.byte, false);
             SelectObject(hdc, old);
             ReleaseDC(hwnd, hdc);
             let y = self.editor_top() + row * self.line_height;

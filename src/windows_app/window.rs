@@ -536,8 +536,9 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 return 0;
             }
             let routed = key == VK_F10 as u32
-                // Shift+Alt+F (Format Document), Shift+Alt+O (Organize Imports).
-                || (shift && (key == 0x46 || key == 0x4F))
+                // Shift+Alt+F (Format Document), Shift+Alt+O (Organize Imports),
+                // Shift+Alt+H (Show Incoming Calls).
+                || (shift && matches!(key, 0x46 | 0x48 | 0x4F))
                 // Alt+Enter: Replace All in the find box.
                 || (key == VK_RETURN as u32 && app.find_mode)
                 // Alt+C, Alt+W, Alt+R: the find box's and Search panel's toggles.

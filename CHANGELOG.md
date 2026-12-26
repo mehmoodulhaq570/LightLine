@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Call hierarchy.** Shift+Alt+H lists the functions that call the one under the cursor. Show Outgoing Calls lists the functions it calls. Both are in the Go menu and need a language server that supports it.
+- **Color swatches.** A small square of the color appears before `#rgb`, `#rrggbb` and `rgb()` codes in CSS, HTML, JSON, TOML, YAML, SVG, JavaScript, TypeScript and Vue files. Turn it off with `colorSwatches`.
+- **Stage part of a file.** In the diff of a file's unstaged changes, each changed block has its own Stage button.
+- **Git stash.** Stash Changes (the Source Control ··· menu) sets your work aside, new files included, named by the commit message box if you typed one. Stashes are listed under STASHED with a Bring Back button.
+
 ## [v0.21.0] - 2026-12-26
 
 ### Highlights
