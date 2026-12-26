@@ -472,6 +472,16 @@ pub struct RepoState {
     /// Commits on the upstream that HEAD doesn't have yet (up to 50), newest
     /// first. Known only after a fetch: LightLine never fetches by itself.
     pub incoming: Vec<CommitEntry>,
+    /// Work set aside with `git stash`, newest first.
+    pub stashes: Vec<Stash>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stash {
+    pub oid: String,
+    pub time: i64,
+    pub message: String,
+    pub files: usize,
 }
 
 impl RepoState {
@@ -1405,7 +1415,59 @@ pub fn repo_state(root: &Path, history: &HistoryQuery) -> Result<RepoState, Stri
     state.remotes = git_output(root, &["remote"])
         .map(|text| text.lines().map(str::to_owned).collect())
         .unwrap_or_default();
+    state.stashes = stashes(root);
     Ok(state)
+}
+
+// The newest 20: each one's files take a Git call of their own.
+fn stashes(root: &Path) -> Vec<Stash> {
+    let list = git_output(
+        root,
+        &["stash", "list", "-n", "20", "--format=%H%x00%ct%x00%gs"],
+    )
+    .unwrap_or_default();
+    list.lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\0');
+            let (oid, time, subject) = (fields.next()?, fields.next()?, fields.next()?);
+            let files = git_output(
+                root,
+                &["stash", "show", "--include-untracked", "--name-only", oid],
+            )
+            .map_or(0, |names| names.lines().count());
+            // "On main: message" or "WIP on main: 1a2b3c4 last commit".
+            let message = match subject.split_once(": ") {
+                Some((branch, message)) if branch.starts_with("On ") => message,
+                _ => subject,
+            };
+            Some(Stash {
+                oid: oid.to_owned(),
+                time: time.parse().unwrap_or(0),
+                message: message.to_owned(),
+                files,
+            })
+        })
+        .collect()
+}
+
+/// Sets every change aside, new files included.
+pub fn stash_push(root: &Path, message: &str) -> Result<(), String> {
+    let mut args = vec!["stash", "push", "--include-untracked"];
+    if !message.trim().is_empty() {
+        args.extend(["-m", message.trim()]);
+    }
+    git_output(root, &args).map(|_| ())
+}
+
+/// Puts a stash's changes back and drops it. Git keeps it on a conflict.
+/// Found by its commit: `stash@{n}` shifts when another is made elsewhere.
+pub fn stash_pop(root: &Path, oid: &str) -> Result<(), String> {
+    let list = git_output(root, &["stash", "list", "--format=%H"])?;
+    let index = list
+        .lines()
+        .position(|line| line == oid)
+        .ok_or("That stash is gone. Refresh Source Control.")?;
+    git_output(root, &["stash", "pop", &format!("stash@{{{index}}}")]).map(|_| ())
 }
 
 /// Parse `git status --branch --porcelain=v2 -z`. Records are NUL separated,
@@ -2546,6 +2608,29 @@ mod tests {
 
     use std::sync::Arc;
     use std::sync::mpsc;
+
+    #[test]
+    fn stash_sets_work_aside_and_brings_it_back() {
+        let root = temp_dir("stash");
+        let git = |args: &[&str]| git_output(&root, args).unwrap();
+        git(&["init", "--quiet"]);
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@example.com"]);
+        fs::write(root.join("a.txt"), "1\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "--quiet", "-m", "x"]);
+        fs::write(root.join("a.txt"), "2\n").unwrap();
+        fs::write(root.join("new.txt"), "n\n").unwrap();
+        stash_push(&root, "half done").unwrap();
+        let list = stashes(&root);
+        assert_eq!((list[0].message.as_str(), list[0].files), ("half done", 2));
+        assert!(!root.join("new.txt").exists());
+        stash_pop(&root, &list[0].oid).unwrap();
+        assert!(root.join("new.txt").exists());
+        assert!(stashes(&root).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn stages_one_changed_block() {

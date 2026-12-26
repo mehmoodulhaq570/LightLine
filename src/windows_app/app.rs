@@ -199,6 +199,9 @@ pub(super) enum GitAction {
         untracked: Vec<PathBuf>,
     },
     Commit,
+    Stash,
+    /// The stash's commit.
+    StashPop(String),
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -1262,6 +1265,8 @@ pub(super) struct App {
     pub(super) git_staged_collapsed: bool,
     pub(super) git_changes_collapsed: bool,
     pub(super) git_history_collapsed: bool,
+    pub(super) git_stashes: Vec<workflow::Stash>,
+    pub(super) git_stash_collapsed: bool,
     /// What History lists (how many, which file) and what it knows
     /// (git_history.rs): the opened commit, the commits it was asked about,
     /// the commit whose card shows, and what's to push and to pull.
@@ -1991,6 +1996,8 @@ impl App {
             git_staged_collapsed: false,
             git_changes_collapsed: false,
             git_history_collapsed: false,
+            git_stashes: Vec::new(),
+            git_stash_collapsed: false,
             git_history_query: workflow::HistoryQuery::default(),
             git_open_commit: None,
             git_commits: Default::default(),

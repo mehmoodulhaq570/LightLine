@@ -33,6 +33,7 @@ enum MoreAction {
     GitStageAll,
     GitUnstageAll,
     GitDiscardAll,
+    GitStash,
     // History (git_history.rs).
     GitOpenCommit,
     GitCopyHash,
@@ -112,6 +113,7 @@ impl App {
                     MoreAction::GitStageAll,
                     MoreAction::GitUnstageAll,
                     MoreAction::GitDiscardAll,
+                    MoreAction::GitStash,
                 ];
             }
             Some(MenuAnchor::Extensions(_)) => {
@@ -203,6 +205,7 @@ impl App {
             MoreAction::GitStageAll => ("Stage All Changes", ""),
             MoreAction::GitUnstageAll => ("Unstage All Changes", ""),
             MoreAction::GitDiscardAll => ("Discard All Changes", ""),
+            MoreAction::GitStash => ("Stash Changes", ""),
             MoreAction::GitOpenCommit => ("Open Changes", ""),
             MoreAction::GitCopyHash => ("Copy Commit Hash", ""),
             MoreAction::GitCopyMessage => ("Copy Commit Message", ""),
@@ -449,6 +452,7 @@ impl App {
             MoreAction::GitStageAll => self.git_stage_all(hwnd),
             MoreAction::GitUnstageAll => self.git_unstage_all(hwnd),
             MoreAction::GitDiscardAll => self.git_discard_all(hwnd),
+            MoreAction::GitStash => self.git_stash(hwnd),
             MoreAction::GitOpenCommit
             | MoreAction::GitCopyHash
             | MoreAction::GitCopyMessage
