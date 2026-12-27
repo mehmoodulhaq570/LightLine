@@ -236,7 +236,7 @@ impl App {
             return;
         };
         let rect = layout.rect;
-        if unsafe { RectVisible(hdc, &rect) } == 0 {
+        if !GdiCanvas(hdc).visible(rect) {
             return;
         }
         let width = rect.right - rect.left;

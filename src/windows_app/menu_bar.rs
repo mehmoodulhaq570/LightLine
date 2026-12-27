@@ -666,12 +666,12 @@ impl App {
         }
         let widths: Vec<i32> = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let widths = MENUS
                 .iter()
                 .map(|(title, _, _)| self.text_width(hdc, title))
                 .collect();
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             widths
         };
@@ -840,7 +840,7 @@ impl App {
         let top = self.chrome_top() - s(2);
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let (list, menu_left, menu_top) = match self.menu_titles(hwnd) {
                 Titles::Full(rects) => {
                     let title = rects.get(state.open).copied().unwrap_or_default();
@@ -894,7 +894,7 @@ impl App {
                 }
                 Some(panel)
             });
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             Some(Drop { list, menu, sub })
         }

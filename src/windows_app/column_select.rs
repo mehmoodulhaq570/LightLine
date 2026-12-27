@@ -85,9 +85,9 @@ impl App {
         let row = layout.row_of(byte);
         let x = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(hdc, &doc.line(line)[layout.start(row)..byte]);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
         };
@@ -141,7 +141,7 @@ impl App {
         let doc = &self.tabs[tab].document;
         let carets: Vec<Caret> = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let carets = rows
                 .iter()
                 .map(|&(line, row)| {
@@ -163,7 +163,7 @@ impl App {
                     }
                 })
                 .collect();
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             carets
         };

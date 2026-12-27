@@ -102,9 +102,9 @@ impl App {
         );
         let prefix_width = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(hdc, prefix);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
         };

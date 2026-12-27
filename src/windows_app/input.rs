@@ -1495,7 +1495,7 @@ impl App {
             + layout.indent(row, self.char_width);
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let (row_start, row_end) = (layout.start(row), layout.end(row, text.len()));
             // Inlay hints before the click aren't text: their widths come
             // off, and a click on one is at its place.
@@ -1521,7 +1521,7 @@ impl App {
             let byte = on_hint.unwrap_or_else(|| {
                 self.nearest_byte(hdc, text, (row_start, row_end), layout.is_last(row), x)
             });
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             Pos { line, byte }
         }

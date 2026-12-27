@@ -376,9 +376,9 @@ impl App {
         let s = |value: i32| self.scale(value);
         let width = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let width = self.text_width(hdc, text);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
         } + s(20);
@@ -529,17 +529,15 @@ impl App {
         };
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, card, s(6), self.theme.edge, self.theme.sidebar_bg);
-        unsafe {
-            let old = SelectObject(hdc, self.ui_font);
-            self.label_mid(
-                hdc,
-                text,
-                card.left + s(10),
-                (card.top + card.bottom) / 2,
-                self.theme.text,
-                card,
-            );
-            SelectObject(hdc, old);
-        }
+        let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        self.label_mid(
+            hdc,
+            text,
+            card.left + s(10),
+            (card.top + card.bottom) / 2,
+            self.theme.text,
+            card,
+        );
+        GdiCanvas(hdc).use_font(old);
     }
 }

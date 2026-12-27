@@ -311,9 +311,9 @@ impl App {
     fn ai_measure(&self, hwnd: HWND, text: &str) -> i32 {
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let width = self.text_width(hdc, text);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
         }
@@ -326,7 +326,7 @@ impl App {
         let mut best = (start, x.abs());
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             for (index, ch) in line.char_indices() {
                 let after = index + ch.len_utf8();
                 let distance = (self.text_width(hdc, &line[..after]) - x).abs();
@@ -334,7 +334,7 @@ impl App {
                     best = (start + after, distance);
                 }
             }
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
         }
         best.0

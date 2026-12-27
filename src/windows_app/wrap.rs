@@ -396,7 +396,7 @@ impl App {
         }
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let text = doc.line(line);
             let x = layout.indent(row, self.char_width)
                 + self.text_width(hdc, &text[layout.start(row)..byte]);
@@ -413,7 +413,7 @@ impl App {
                 target.is_last(target_row),
                 x - target.indent(target_row, self.char_width),
             );
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             Pos {
                 line: target_line,

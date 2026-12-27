@@ -217,9 +217,7 @@ impl App {
             },
             self.scale(14),
         );
-        unsafe {
-            SelectObject(hdc, old_font);
-        }
+        GdiCanvas(hdc).use_font(old_font);
     }
 
     // The open list, drawn over everything else.

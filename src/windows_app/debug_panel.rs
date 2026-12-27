@@ -198,9 +198,9 @@ impl App {
             Some(hdc) => self.text_width(hdc, link),
             None => unsafe {
                 let hdc = GetDC(null_mut());
-                let old = SelectObject(hdc, self.ui_font);
+                let old = GdiCanvas(hdc).swap_font(self.ui_font);
                 let width = self.text_width(hdc, link);
-                SelectObject(hdc, old);
+                GdiCanvas(hdc).use_font(old);
                 ReleaseDC(null_mut(), hdc);
                 width
             },
@@ -524,9 +524,9 @@ impl App {
             DebugRow::Breakpoint { tab, line } => {
                 let remove = unsafe {
                     let hdc = GetDC(null_mut());
-                    let old = SelectObject(hdc, self.ui_font);
+                    let old = GdiCanvas(hdc).swap_font(self.ui_font);
                     let rect = self.debug_breakpoint_remove(rect, hdc, *line);
-                    SelectObject(hdc, old);
+                    GdiCanvas(hdc).use_font(old);
                     ReleaseDC(null_mut(), hdc);
                     rect
                 };

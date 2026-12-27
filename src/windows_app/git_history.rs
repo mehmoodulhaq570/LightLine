@@ -490,14 +490,14 @@ impl App {
         // Wrap with the fonts the card is drawn in.
         let (subject, body) = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.semibold_font);
+            let old = GdiCanvas(hdc).swap_font(self.semibold_font);
             let subject = clamp_lines(self.wrapped(hdc, &subject_text, inner), CARD_SUBJECT_LINES);
-            SelectObject(hdc, self.small_font);
+            GdiCanvas(hdc).use_font(self.small_font);
             let body = match &note {
                 Some(error) => self.wrapped(hdc, error, inner),
                 None => clamp_lines(self.wrapped(hdc, &body_text, inner), CARD_BODY_LINES),
             };
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             (subject, body)
         };

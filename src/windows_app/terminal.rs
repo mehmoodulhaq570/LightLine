@@ -750,9 +750,9 @@ impl App {
     pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(HDC) -> T) -> T {
         unsafe {
             let hdc = GetDC(null_mut());
-            let old = SelectObject(hdc, font);
+            let old = GdiCanvas(hdc).swap_font(font);
             let result = f(hdc);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(null_mut(), hdc);
             result
         }
@@ -1736,9 +1736,9 @@ impl App {
         }
         unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(hdc, "M");
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width.max(1)
         }

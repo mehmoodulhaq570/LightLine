@@ -607,7 +607,7 @@ impl App {
         };
         let row = first + ((y - rect.top - self.scale(7)).max(0) / line_height) as usize;
         let dc = unsafe { GetDC(hwnd) };
-        let previous = unsafe { SelectObject(dc, self.ui_font) };
+        let previous = GdiCanvas(dc).swap_font(self.ui_font);
         let caret_width = self.text_width(dc, &field.text[field.line_start()..field.cursor]);
         let offset = if active {
             (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
@@ -633,10 +633,8 @@ impl App {
             }
             start += line.len() + 1;
         }
-        unsafe {
-            SelectObject(dc, previous);
-            ReleaseDC(hwnd, dc);
-        }
+        GdiCanvas(dc).use_font(previous);
+        unsafe { ReleaseDC(hwnd, dc) };
         result
     }
 
@@ -771,10 +769,8 @@ impl App {
         let layout = self.run_config_layout(hwnd);
         let s = |v| self.scale(v);
         let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd, &mut client);
-            SelectObject(hdc, self.ui_font);
-        }
+        unsafe { GetClientRect(hwnd, &mut client) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(
             hdc,
@@ -850,16 +846,8 @@ impl App {
                 rect,
             );
         }
-        let clipped = unsafe { SaveDC(hdc) };
-        unsafe {
-            IntersectClipRect(
-                hdc,
-                layout.list.left,
-                layout.list.top,
-                layout.list.right,
-                layout.list.bottom,
-            );
-        }
+        let clipped = GdiCanvas(hdc).save();
+        GdiCanvas(hdc).clip(layout.list);
         for index in panel.list_first..=panel.saved.configurations.len() {
             let y = layout.list.top + (index - panel.list_first) as i32 * s(36);
             if y >= layout.list.bottom {
@@ -902,19 +890,9 @@ impl App {
                 rect,
             );
         }
-        unsafe {
-            RestoreDC(hdc, clipped);
-        }
-        let clipped = unsafe { SaveDC(hdc) };
-        unsafe {
-            IntersectClipRect(
-                hdc,
-                layout.body.left,
-                layout.body.top,
-                layout.body.right,
-                layout.body.bottom,
-            );
-        }
+        GdiCanvas(hdc).restore(clipped);
+        let clipped = GdiCanvas(hdc).save();
+        GdiCanvas(hdc).clip(layout.body);
         let labels = [
             "Name",
             "Entry file · blank uses active file",
@@ -954,10 +932,8 @@ impl App {
                 right: rect.right - s(10),
                 bottom: rect.bottom - s(5),
             };
-            let saved = unsafe { SaveDC(hdc) };
-            unsafe {
-                IntersectClipRect(hdc, inner.left, inner.top, inner.right, inner.bottom);
-            }
+            let saved = GdiCanvas(hdc).save();
+            GdiCanvas(hdc).clip(inner);
             let line_height = s(21).max(1);
             let visible = ((inner.bottom - inner.top) / line_height).max(1) as usize;
             let cursor_line = field.text[..field.cursor]
@@ -1048,13 +1024,9 @@ impl App {
                     );
                 }
             }
-            unsafe {
-                RestoreDC(hdc, saved);
-            }
+            GdiCanvas(hdc).restore(saved);
         }
-        unsafe {
-            RestoreDC(hdc, clipped);
-        }
+        GdiCanvas(hdc).restore(clipped);
         if !panel.error.is_empty() {
             Self::label(
                 hdc,

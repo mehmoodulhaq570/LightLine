@@ -987,7 +987,7 @@ impl App {
         let mut client = RECT::default();
         unsafe {
             GetClientRect(hwnd, &mut client);
-            SelectObject(hdc, self.ui_font);
+            GdiCanvas(hdc).use_font(self.ui_font);
         }
         Self::fill(
             hdc,

@@ -310,7 +310,7 @@ impl App {
         }
         let x = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.font);
+            let old = GdiCanvas(hdc).swap_font(self.font);
             let x = self.line_prefix_width(hdc, doc, cursor.line, cursor.byte)
                 + self.hint_shift(
                     hdc,
@@ -319,7 +319,7 @@ impl App {
                     cursor.byte,
                     false,
                 );
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             x
         };
