@@ -449,6 +449,17 @@ impl App {
                     self.theme.status_bg
                 },
             );
+            // Throwaway: one changed pixel, to prove the screenshot check fails.
+            Self::fill(
+                hdc,
+                RECT {
+                    left: 3,
+                    top: editor_bottom + 3,
+                    right: 4,
+                    bottom: editor_bottom + 4,
+                },
+                0x0000ff,
+            );
             Self::fill(
                 hdc,
                 RECT {
