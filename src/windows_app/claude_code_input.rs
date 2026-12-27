@@ -996,27 +996,30 @@ impl App {
             self.theme.editor_bg,
         );
         hits.claude_menu = Some(card);
-        let saved = unsafe { SaveDC(hdc) };
-        unsafe {
-            IntersectClipRect(hdc, card.left, card.top + 1, card.right, card.bottom - 1);
-            SelectObject(hdc, self.ui_font);
-        }
+        let c = GdiCanvas(hdc);
+        let saved = c.save();
+        c.clip(RECT {
+            top: card.top + 1,
+            bottom: card.bottom - 1,
+            ..card
+        });
+        c.use_font(self.ui_font);
         let list = RECT {
             left: card.left + s(1),
             top: card.top + s(4),
             right: card.right - s(1),
             bottom: card.top + s(4) + list_height,
         };
-        let mut inner = (fixed_from > 0).then(|| unsafe {
-            let inner = SaveDC(hdc);
-            IntersectClipRect(hdc, list.left, list.top, list.right, list.bottom);
+        let mut inner = (fixed_from > 0).then(|| {
+            let inner = c.save();
+            c.clip(list);
             inner
         });
         let mut y = list.top - scroll;
         for (index, entry) in rows.iter().enumerate() {
             if index == fixed_from {
                 if let Some(inner) = inner.take() {
-                    unsafe { RestoreDC(hdc, inner) };
+                    c.restore(inner);
                 }
                 y = list.bottom;
             }
@@ -1135,7 +1138,7 @@ impl App {
             hits.claude_rows.push((hit, entry.item.clone()));
         }
         if let Some(inner) = inner {
-            unsafe { RestoreDC(hdc, inner) };
+            c.restore(inner);
         }
         if scrolls {
             let track = RECT {
@@ -1167,7 +1170,7 @@ impl App {
             hits.claude_track = Some(track);
             hits.claude_thumb = Some(thumb);
         }
-        unsafe { RestoreDC(hdc, saved) };
+        c.restore(saved);
     }
 
     // The menu's footer: a line, the provider in use, and "Change provider ›".

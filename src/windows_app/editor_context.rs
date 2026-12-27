@@ -840,92 +840,62 @@ impl App {
         color: u32,
     ) {
         let s = |value: i32| self.scale(value);
-        unsafe {
-            let pen = CreatePen(PS_SOLID, s(1).max(1), color);
-            if pen.is_null() {
-                return;
+        let (c, width) = (GdiCanvas(hdc), s(1).max(1));
+        // Offsets are scaled as positive numbers and then subtracted, as
+        // s(-n) can round to a different pixel than -s(n).
+        let rect = |left_off: i32, top: i32, right_off: i32, bottom: i32| RECT {
+            left: left + left_off,
+            top: center_y + top,
+            right: left + right_off,
+            bottom: center_y + bottom,
+        };
+        match action {
+            EditorContextAction::Cut => {
+                c.stroke_ellipse(rect(0, -s(7), s(7), 0), color, width);
+                c.stroke_ellipse(rect(0, s(1), s(7), s(8)), color, width);
+                c.line(
+                    (left + s(6), center_y - s(1)),
+                    (left + s(17), center_y + s(7)),
+                    color,
+                    width,
+                );
+                c.line(
+                    (left + s(6), center_y + s(1)),
+                    (left + s(17), center_y - s(7)),
+                    color,
+                    width,
+                );
             }
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            match action {
-                EditorContextAction::Cut => {
-                    Ellipse(hdc, left, center_y - s(7), left + s(7), center_y);
-                    Ellipse(hdc, left, center_y + s(1), left + s(7), center_y + s(8));
-                    MoveToEx(hdc, left + s(6), center_y - s(1), null_mut());
-                    LineTo(hdc, left + s(17), center_y + s(7));
-                    MoveToEx(hdc, left + s(6), center_y + s(1), null_mut());
-                    LineTo(hdc, left + s(17), center_y - s(7));
-                }
-                EditorContextAction::Copy => {
-                    Rectangle(
-                        hdc,
-                        left + s(2),
-                        center_y - s(8),
-                        left + s(14),
-                        center_y + s(5),
-                    );
-                    Rectangle(
-                        hdc,
-                        left + s(6),
-                        center_y - s(4),
-                        left + s(18),
-                        center_y + s(9),
-                    );
-                }
-                EditorContextAction::Paste => {
-                    Rectangle(
-                        hdc,
-                        left + s(3),
-                        center_y - s(7),
-                        left + s(17),
-                        center_y + s(9),
-                    );
-                    Rectangle(
-                        hdc,
-                        left + s(7),
-                        center_y - s(10),
-                        left + s(13),
-                        center_y - s(5),
-                    );
-                }
-                EditorContextAction::SelectAll => {
-                    SelectObject(hdc, old_pen);
-                    DeleteObject(pen);
-                    let dotted = CreatePen(PS_DOT, s(1).max(1), color);
-                    let prior = SelectObject(hdc, dotted);
-                    Rectangle(
-                        hdc,
-                        left + s(1),
-                        center_y - s(9),
-                        left + s(18),
-                        center_y + s(9),
-                    );
-                    SelectObject(hdc, prior);
-                    DeleteObject(dotted);
-                    SelectObject(hdc, old_brush);
-                    return;
-                }
-                EditorContextAction::CommandPalette => {
-                    RoundRect(
-                        hdc,
-                        left,
-                        center_y - s(9),
-                        left + s(20),
-                        center_y + s(9),
-                        s(4),
-                        s(4),
-                    );
-                    MoveToEx(hdc, left + s(4), center_y - s(3), null_mut());
-                    LineTo(hdc, left + s(8), center_y);
-                    LineTo(hdc, left + s(4), center_y + s(3));
-                    MoveToEx(hdc, left + s(10), center_y + s(4), null_mut());
-                    LineTo(hdc, left + s(16), center_y + s(4));
-                }
-                _ => {}
+            EditorContextAction::Copy => {
+                c.stroke_rect(rect(s(2), -s(8), s(14), s(5)), color, width);
+                c.stroke_rect(rect(s(6), -s(4), s(18), s(9)), color, width);
             }
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(pen);
+            EditorContextAction::Paste => {
+                c.stroke_rect(rect(s(3), -s(7), s(17), s(9)), color, width);
+                c.stroke_rect(rect(s(7), -s(10), s(13), -s(5)), color, width);
+            }
+            EditorContextAction::SelectAll => {
+                c.dotted_rect(rect(s(1), -s(9), s(18), s(9)), color, width);
+            }
+            EditorContextAction::CommandPalette => {
+                c.stroke_round_rect(rect(0, -s(9), s(20), s(9)), s(4), color, width);
+                c.polyline(
+                    &[
+                        (left + s(4), center_y - s(3)),
+                        (left + s(8), center_y),
+                        (left + s(4), center_y + s(3)),
+                    ],
+                    color,
+                    width,
+                );
+                c.line(
+                    (left + s(10), center_y + s(4)),
+                    (left + s(16), center_y + s(4)),
+                    color,
+                    width,
+                );
+            }
+            _ => {}
         }
     }
 }

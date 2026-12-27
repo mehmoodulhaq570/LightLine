@@ -72,6 +72,17 @@ pub(super) trait Canvas: Copy {
     /// Draws `text` with its top left at `x`, `y`, cut off outside `clip`.
     fn text(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str, clip: RECT);
 
+    /// `text` for text already in UTF-16, as laid-out Markdown keeps it.
+    fn text_wide(
+        self,
+        x: i32,
+        y: i32,
+        font: Option<Self::Font>,
+        color: u32,
+        text: &[u16],
+        clip: RECT,
+    );
+
     /// Draws `text` with its top left at `x`, `y`, cut off only by the clip.
     fn text_unclipped(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str);
 
@@ -85,6 +96,13 @@ pub(super) trait Canvas: Copy {
 
     /// The outline of `rect`, `width` pixels wide, inside it.
     fn stroke_rect(self, rect: RECT, color: u32, width: i32);
+
+    /// The dotted outline of `rect`, `width` pixels wide, inside it.
+    fn dotted_rect(self, rect: RECT, color: u32, width: i32);
+
+    /// The outline of `rect` with corners rounded by an ellipse `corner`
+    /// pixels across, `width` pixels wide (GDI's `RoundRect`).
+    fn stroke_round_rect(self, rect: RECT, corner: i32, color: u32, width: i32);
 
     /// The outline of the ellipse inside `rect`, `width` pixels wide.
     fn stroke_ellipse(self, rect: RECT, color: u32, width: i32);
@@ -117,6 +135,9 @@ pub(super) trait Canvas: Copy {
     /// The width and height of `text` drawn in one line.
     fn measure(self, font: Option<Self::Font>, text: &str) -> (i32, i32);
 
+    /// `measure` for text already in UTF-16.
+    fn measure_wide(self, font: Option<Self::Font>, text: &[u16]) -> (i32, i32);
+
     /// How wide each start of `text` is: `widths[byte]` for every byte
     /// offset 0..=len (inside a character, the width before it), with a
     /// tab as `tab` spaces. Empty if the backend can't measure.
@@ -137,7 +158,7 @@ const BRUSH_CACHE: usize = 64;
 
 thread_local! {
     static BRUSHES: RefCell<Vec<(u32, HBRUSH)>> = const { RefCell::new(Vec::new()) };
-    static PENS: RefCell<Vec<((u32, i32), HPEN)>> = const { RefCell::new(Vec::new()) };
+    static PENS: RefCell<Vec<((u32, i32, bool), HPEN)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Up to this many solid pens stay alive for reuse; lines use few colors.
@@ -146,20 +167,27 @@ const PEN_CACHE: usize = 16;
 /// A solid pen of `color`, `width` pixels wide, kept like `brush` keeps
 /// brushes. Selected only within one call.
 fn pen(color: u32, width: i32) -> HPEN {
+    styled_pen(color, width, false)
+}
+
+/// `pen`, or a dotted one when `dotted`.
+fn styled_pen(color: u32, width: i32, dotted: bool) -> HPEN {
+    let key = (color, width, dotted);
     PENS.with(|cell| {
         let mut pens = cell.borrow_mut();
-        if let Some(&(_, pen)) = pens.iter().find(|(key, _)| *key == (color, width)) {
+        if let Some(&(_, pen)) = pens.iter().find(|(cached, _)| *cached == key) {
             return pen;
         }
         if pens.len() >= PEN_CACHE {
             let (_, oldest) = pens.remove(0);
             unsafe { DeleteObject(oldest) };
         }
-        let pen = unsafe { CreatePen(PS_SOLID, width, color) };
+        let style = if dotted { PS_DOT } else { PS_SOLID };
+        let pen = unsafe { CreatePen(style, width, color) };
         // A failed pen (GDI out of handles) is not kept, so a later paint
         // tries again.
         if !pen.is_null() {
-            pens.push(((color, width), pen));
+            pens.push((key, pen));
         }
         pen
     })
@@ -348,6 +376,10 @@ impl Canvas for GdiCanvas {
 
     fn text(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &str, clip: RECT) {
         let chars: Vec<u16> = text.encode_utf16().collect();
+        self.text_wide(x, y, font, color, &chars, clip);
+    }
+
+    fn text_wide(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &[u16], clip: RECT) {
         self.with_font(font, || unsafe {
             SetTextColor(self.0, color);
             ExtTextOutW(
@@ -356,8 +388,8 @@ impl Canvas for GdiCanvas {
                 y,
                 ETO_CLIPPED,
                 &clip,
-                chars.as_ptr(),
-                chars.len() as u32,
+                text.as_ptr(),
+                text.len() as u32,
                 null(),
             );
         });
@@ -393,6 +425,30 @@ impl Canvas for GdiCanvas {
     fn stroke_rect(self, rect: RECT, color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             Rectangle(self.0, rect.left, rect.top, rect.right, rect.bottom);
+        });
+    }
+
+    fn dotted_rect(self, rect: RECT, color: u32, width: i32) {
+        unsafe {
+            let old_pen = SelectObject(self.0, styled_pen(color, width, true));
+            let old_brush = SelectObject(self.0, GetStockObject(NULL_BRUSH));
+            Rectangle(self.0, rect.left, rect.top, rect.right, rect.bottom);
+            SelectObject(self.0, old_brush);
+            SelectObject(self.0, old_pen);
+        }
+    }
+
+    fn stroke_round_rect(self, rect: RECT, corner: i32, color: u32, width: i32) {
+        self.with_pen(color, width, || unsafe {
+            RoundRect(
+                self.0,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                corner,
+                corner,
+            );
         });
     }
 
@@ -468,9 +524,13 @@ impl Canvas for GdiCanvas {
 
     fn measure(self, font: Option<HFONT>, text: &str) -> (i32, i32) {
         let utf16: Vec<u16> = text.encode_utf16().collect();
+        self.measure_wide(font, &utf16)
+    }
+
+    fn measure_wide(self, font: Option<HFONT>, text: &[u16]) -> (i32, i32) {
         let mut size = SIZE::default();
         self.with_font(font, || unsafe {
-            GetTextExtentPoint32W(self.0, utf16.as_ptr(), utf16.len() as i32, &mut size);
+            GetTextExtentPoint32W(self.0, text.as_ptr(), text.len() as i32, &mut size);
         });
         (size.cx, size.cy)
     }

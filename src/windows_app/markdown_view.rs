@@ -1602,38 +1602,36 @@ impl App {
         let scroll = preview.scroll.get().clamp(0, max_scroll);
         preview.scroll.set(scroll);
         let (origin_x, origin_y) = (bounds.left + pad, bounds.top + banner_height + pad - scroll);
-        unsafe {
-            let saved = SaveDC(hdc);
-            IntersectClipRect(hdc, bounds.left, bounds.top, bounds.right, bounds.bottom);
-            SetBkMode(hdc, TRANSPARENT as i32);
-            self.paint_markdown_items(
-                hdc,
-                layout,
-                fonts,
-                &state.images,
-                (origin_x, origin_y),
-                bounds,
-                None,
-            );
-            if let Some((bar, button)) = banner {
-                self.paint_markdown_banner(hdc, bar, button, layout.blocked);
-            }
-            if state.blocks.is_empty() {
-                SelectObject(hdc, self.ui_font);
-                let message = "Nothing to preview yet";
-                let x =
-                    bounds.left + (bounds.right - bounds.left - self.text_width(hdc, message)) / 2;
-                Self::label(
-                    hdc,
-                    message,
-                    x.max(bounds.left),
-                    bounds.top + (bounds.bottom - bounds.top) * 2 / 5,
-                    self.theme.muted,
-                    bounds,
-                );
-            }
-            RestoreDC(hdc, saved);
+        let c = GdiCanvas(hdc);
+        let saved = c.save();
+        c.clip(bounds);
+        c.transparent_text();
+        self.paint_markdown_items(
+            hdc,
+            layout,
+            fonts,
+            &state.images,
+            (origin_x, origin_y),
+            bounds,
+            None,
+        );
+        if let Some((bar, button)) = banner {
+            self.paint_markdown_banner(hdc, bar, button, layout.blocked);
         }
+        if state.blocks.is_empty() {
+            c.use_font(self.ui_font);
+            let message = "Nothing to preview yet";
+            let x = bounds.left + (bounds.right - bounds.left - self.text_width(hdc, message)) / 2;
+            Self::label(
+                hdc,
+                message,
+                x.max(bounds.left),
+                bounds.top + (bounds.bottom - bounds.top) * 2 / 5,
+                self.theme.muted,
+                bounds,
+            );
+        }
+        c.restore(saved);
     }
 
     // Paints a laid-out document with its origin at `origin`, clipped to
@@ -1649,162 +1647,148 @@ impl App {
         bounds: RECT,
         selection: Option<((usize, usize), (usize, usize))>,
     ) {
-        unsafe {
-            let visible = |top: i32, bottom: i32| {
-                bottom + origin_y >= bounds.top && top + origin_y <= bounds.bottom
-            };
-            let shift = |rect: &RECT| RECT {
-                left: rect.left + origin_x,
-                top: rect.top + origin_y,
-                right: rect.right + origin_x,
-                bottom: rect.bottom + origin_y,
-            };
-            // Which piece of text this is, counting only text.
-            let mut piece = 0;
-            for item in &layout.items {
-                if matches!(item, Item::Text { .. }) {
-                    piece += 1;
+        let visible = |top: i32, bottom: i32| {
+            bottom + origin_y >= bounds.top && top + origin_y <= bounds.bottom
+        };
+        let shift = |rect: &RECT| RECT {
+            left: rect.left + origin_x,
+            top: rect.top + origin_y,
+            right: rect.right + origin_x,
+            bottom: rect.bottom + origin_y,
+        };
+        // Which piece of text this is, counting only text.
+        let mut piece = 0;
+        for item in &layout.items {
+            if matches!(item, Item::Text { .. }) {
+                piece += 1;
+            }
+            match item {
+                Item::Fill { rect, tone } if visible(rect.top, rect.bottom) => {
+                    Self::fill(hdc, shift(rect), self.tone(*tone));
                 }
-                match item {
-                    Item::Fill { rect, tone } if visible(rect.top, rect.bottom) => {
-                        Self::fill(hdc, shift(rect), self.tone(*tone));
-                    }
-                    Item::Text {
-                        x,
-                        y,
-                        width,
-                        font,
-                        tone,
-                        text,
-                        clip_right,
-                        underline,
-                        strike,
-                        ..
-                    } if visible(*y, *y + fonts.height(*font)) => {
-                        let (x, y) = (x + origin_x, y + origin_y);
-                        let height = fonts.height(*font);
-                        let color = self.tone(*tone);
-                        SelectObject(hdc, fonts.handle(*font));
-                        SetTextColor(hdc, color);
-                        let clip = RECT {
-                            left: bounds.left,
-                            top: y,
-                            right: (clip_right + origin_x).min(bounds.right),
-                            bottom: y + height,
-                        };
-                        if let Some((start, end)) =
-                            selection.and_then(|range| selected_span(range, piece - 1, text.len()))
-                        {
-                            let at = |offset: usize| {
-                                let mut size = SIZE::default();
-                                if offset > 0 {
-                                    GetTextExtentPoint32W(
-                                        hdc,
-                                        text.as_ptr(),
-                                        offset as i32,
-                                        &mut size,
-                                    );
-                                }
-                                x + size.cx
-                            };
-                            Self::fill(
-                                hdc,
-                                RECT {
-                                    left: at(start),
-                                    top: y,
-                                    right: at(end).min(clip.right),
-                                    bottom: y + height,
-                                },
-                                self.theme.select_bg,
-                            );
-                        }
-                        ExtTextOutW(
-                            hdc,
-                            x,
-                            y,
-                            ETO_CLIPPED,
-                            &clip,
-                            text.as_ptr(),
-                            text.len() as u32,
-                            null(),
-                        );
-                        let line = self.scale(1).max(1);
-                        let right = (x + width).min(clip.right);
-                        if *underline {
-                            let under = y + height - line;
-                            Self::fill(
-                                hdc,
-                                RECT {
-                                    left: x,
-                                    top: under,
-                                    right,
-                                    bottom: under + line,
-                                },
-                                color,
-                            );
-                        }
-                        if *strike {
-                            let middle = y + height / 2;
-                            Self::fill(
-                                hdc,
-                                RECT {
-                                    left: x,
-                                    top: middle,
-                                    right,
-                                    bottom: middle + line,
-                                },
-                                color,
-                            );
-                        }
-                    }
-                    Item::Image { rect, key } if visible(rect.top, rect.bottom) => {
-                        if let Some(Some(image)) = images.get(key) {
-                            image.draw(hdc, shift(rect));
-                        }
-                    }
-                    Item::Check { rect, checked } if visible(rect.top, rect.bottom) => {
-                        let rect = shift(rect);
-                        let line = self.scale(1).max(1);
-                        let color = if *checked {
-                            self.theme.blue
-                        } else {
-                            self.theme.muted
-                        };
-                        if *checked {
-                            Self::fill(hdc, rect, color);
-                            let size = rect.right - rect.left;
-                            let pen = CreatePen(PS_SOLID, (size / 7).max(1), self.theme.editor_bg);
-                            let old_pen = SelectObject(hdc, pen);
-                            MoveToEx(hdc, rect.left + size / 5, rect.top + size / 2, null_mut());
-                            LineTo(hdc, rect.left + size * 2 / 5, rect.bottom - size / 4);
-                            LineTo(hdc, rect.right - size / 5, rect.top + size / 4);
-                            SelectObject(hdc, old_pen);
-                            DeleteObject(pen);
-                        } else {
-                            for edge in [
-                                RECT {
-                                    bottom: rect.top + line,
-                                    ..rect
-                                },
-                                RECT {
-                                    top: rect.bottom - line,
-                                    ..rect
-                                },
-                                RECT {
-                                    right: rect.left + line,
-                                    ..rect
-                                },
-                                RECT {
-                                    left: rect.right - line,
-                                    ..rect
-                                },
-                            ] {
-                                Self::fill(hdc, edge, color);
+                Item::Text {
+                    x,
+                    y,
+                    width,
+                    font,
+                    tone,
+                    text,
+                    clip_right,
+                    underline,
+                    strike,
+                    ..
+                } if visible(*y, *y + fonts.height(*font)) => {
+                    let (x, y) = (x + origin_x, y + origin_y);
+                    let height = fonts.height(*font);
+                    let color = self.tone(*tone);
+                    let c = GdiCanvas(hdc);
+                    c.use_font(fonts.handle(*font));
+                    let clip = RECT {
+                        left: bounds.left,
+                        top: y,
+                        right: (clip_right + origin_x).min(bounds.right),
+                        bottom: y + height,
+                    };
+                    if let Some((start, end)) =
+                        selection.and_then(|range| selected_span(range, piece - 1, text.len()))
+                    {
+                        let at = |offset: usize| {
+                            x + if offset > 0 {
+                                c.measure_wide(None, &text[..offset]).0
+                            } else {
+                                0
                             }
+                        };
+                        Self::fill(
+                            hdc,
+                            RECT {
+                                left: at(start),
+                                top: y,
+                                right: at(end).min(clip.right),
+                                bottom: y + height,
+                            },
+                            self.theme.select_bg,
+                        );
+                    }
+                    c.text_wide(x, y, None, color, text, clip);
+                    let line = self.scale(1).max(1);
+                    let right = (x + width).min(clip.right);
+                    if *underline {
+                        let under = y + height - line;
+                        Self::fill(
+                            hdc,
+                            RECT {
+                                left: x,
+                                top: under,
+                                right,
+                                bottom: under + line,
+                            },
+                            color,
+                        );
+                    }
+                    if *strike {
+                        let middle = y + height / 2;
+                        Self::fill(
+                            hdc,
+                            RECT {
+                                left: x,
+                                top: middle,
+                                right,
+                                bottom: middle + line,
+                            },
+                            color,
+                        );
+                    }
+                }
+                Item::Image { rect, key } if visible(rect.top, rect.bottom) => {
+                    if let Some(Some(image)) = images.get(key) {
+                        image.draw(hdc, shift(rect));
+                    }
+                }
+                Item::Check { rect, checked } if visible(rect.top, rect.bottom) => {
+                    let rect = shift(rect);
+                    let line = self.scale(1).max(1);
+                    let color = if *checked {
+                        self.theme.blue
+                    } else {
+                        self.theme.muted
+                    };
+                    if *checked {
+                        Self::fill(hdc, rect, color);
+                        let size = rect.right - rect.left;
+                        GdiCanvas(hdc).polyline(
+                            &[
+                                (rect.left + size / 5, rect.top + size / 2),
+                                (rect.left + size * 2 / 5, rect.bottom - size / 4),
+                                (rect.right - size / 5, rect.top + size / 4),
+                            ],
+                            self.theme.editor_bg,
+                            (size / 7).max(1),
+                        );
+                    } else {
+                        for edge in [
+                            RECT {
+                                bottom: rect.top + line,
+                                ..rect
+                            },
+                            RECT {
+                                top: rect.bottom - line,
+                                ..rect
+                            },
+                            RECT {
+                                right: rect.left + line,
+                                ..rect
+                            },
+                            RECT {
+                                left: rect.right - line,
+                                ..rect
+                            },
+                        ] {
+                            Self::fill(hdc, edge, color);
                         }
                     }
-                    _ => {}
                 }
+                _ => {}
             }
         }
     }
@@ -2197,21 +2181,20 @@ impl App {
         let (Some(fonts), Some(layout)) = (fonts.as_ref(), state.layout.as_ref()) else {
             return;
         };
-        unsafe {
-            let saved = SaveDC(hdc);
-            IntersectClipRect(hdc, bounds.left, bounds.top, bounds.right, bounds.bottom);
-            SetBkMode(hdc, TRANSPARENT as i32);
-            self.paint_markdown_items(
-                hdc,
-                layout,
-                fonts,
-                &HashMap::new(),
-                origin,
-                bounds,
-                selection,
-            );
-            RestoreDC(hdc, saved);
-        }
+        let c = GdiCanvas(hdc);
+        let saved = c.save();
+        c.clip(bounds);
+        c.transparent_text();
+        self.paint_markdown_items(
+            hdc,
+            layout,
+            fonts,
+            &HashMap::new(),
+            origin,
+            bounds,
+            selection,
+        );
+        c.restore(saved);
     }
 }
 
