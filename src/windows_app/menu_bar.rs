@@ -1536,7 +1536,7 @@ impl App {
         let s = |value: i32| self.scale(value);
         let open = self.menu_bar.as_ref().map(|state| state.open);
         let label = mix(self.theme.muted, self.theme.text, 0.35);
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         match self.menu_titles(hwnd) {
             Titles::Full(rects) => {
                 // Quick Open's input covers the titles it reaches; they're
@@ -1701,7 +1701,7 @@ impl App {
         let Some(drop) = self.menu_drop(hwnd) else {
             return;
         };
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         if let Some(list) = &drop.list {
             self.paint_menu_panel(hdc, list, &Self::title_lines(), Some(state.open));
         }

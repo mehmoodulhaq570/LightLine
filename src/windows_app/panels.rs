@@ -226,7 +226,7 @@ impl App {
         };
         let mut modes = Vec::new();
         if !self.language_pick && self.history_pick.is_none() {
-            let old = unsafe { SelectObject(hdc, self.small_font) };
+            let old = GdiCanvas(hdc).swap_font(self.small_font);
             let mut x = left + s(6);
             for (prefix, name) in QUICK_MODES {
                 let width = self.text_width(hdc, &format!("{prefix}  {name}")) + s(14);
@@ -241,7 +241,7 @@ impl App {
                 ));
                 x += width + s(2);
             }
-            unsafe { SelectObject(hdc, old) };
+            GdiCanvas(hdc).use_font(old);
         }
         QuickLayout {
             card: RECT {

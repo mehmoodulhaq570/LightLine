@@ -1840,7 +1840,7 @@ impl App {
             },
             self.theme.edge,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let message = format!(
             "{blocked} web image{} not shown: LightLine only goes online when you allow it.",
             if blocked == 1 { " is" } else { "s are" }

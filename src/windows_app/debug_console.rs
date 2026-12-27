@@ -199,7 +199,7 @@ impl App {
         let s = |value: i32| self.scale(value);
         let tab_text = " ".repeat(self.settings.tab_size);
         if self.debug_console.count() == 0 && !self.debug_prompt_shown() {
-            unsafe { SelectObject(hdc, self.ui_font) };
+            GdiCanvas(hdc).use_font(self.ui_font);
             Self::label(
                 hdc,
                 "Output from the debugger shows here while a debug session runs (F5); \
@@ -211,7 +211,7 @@ impl App {
             );
             return;
         }
-        unsafe { SelectObject(hdc, self.font) };
+        GdiCanvas(hdc).use_font(self.font);
         let first = self.debug_console_first(body);
         let rows = self.debug_console_rows(body);
         let text_right = RECT {

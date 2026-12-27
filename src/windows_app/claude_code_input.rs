@@ -785,7 +785,7 @@ impl App {
         self.card_outline(hdc, plus, s(5), self.theme.edge);
         self.glyph_in(hdc, DebugGlyph::Plus, self.theme.text, plus, s(12));
         hits.claude_plus = Some(plus);
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         // The mode (or the project access), in its colour.
         let (label, color) = if self.claude_code_on() {
             let mode = self.claude_mode();
@@ -873,7 +873,7 @@ impl App {
         }
         self.paint_mic(hdc, mic);
         hits.claude_mic = Some(mic);
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     // A microphone drawn with shapes: Segoe UI has no glyph for it.
@@ -1044,7 +1044,7 @@ impl App {
             let middle = (rect.top + rect.bottom) / 2;
             match &entry.item {
                 ClaudeItem::Header => {
-                    unsafe { SelectObject(hdc, self.small_font) };
+                    GdiCanvas(hdc).use_font(self.small_font);
                     self.label_mid(
                         hdc,
                         &entry.label.to_uppercase(),
@@ -1053,7 +1053,7 @@ impl App {
                         self.theme.muted,
                         rect,
                     );
-                    unsafe { SelectObject(hdc, self.ui_font) };
+                    GdiCanvas(hdc).use_font(self.ui_font);
                     continue;
                 }
                 ClaudeItem::Effort(_) => {
@@ -1093,7 +1093,7 @@ impl App {
                 self.theme.text
             };
             self.label_mid(hdc, &entry.label, label_left, label_mid, label_color, rect);
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             if two_lines {
                 self.label_ellipsis(
                     hdc,
@@ -1131,7 +1131,7 @@ impl App {
                     },
                 );
             }
-            unsafe { SelectObject(hdc, self.ui_font) };
+            GdiCanvas(hdc).use_font(self.ui_font);
             hits.claude_rows.push((hit, entry.item.clone()));
         }
         if let Some(inner) = inner {
@@ -1212,7 +1212,7 @@ impl App {
             self.theme.text,
             inner,
         );
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let chevron = s(12);
         let width = self.text_width(hdc, &entry.detail);
         let chevron_left = inner.right - s(6) - chevron;
@@ -1240,7 +1240,7 @@ impl App {
             },
             chevron,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     // Auto, Low … Max as one row of buttons.
@@ -1254,7 +1254,7 @@ impl App {
             bottom: rect.bottom - s(3),
         };
         let width = (inner.right - inner.left) / levels.len() as i32;
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         self.card_outline(hdc, inner, s(5), self.theme.edge);
         for (index, level) in levels.iter().enumerate() {
             let cell = RECT {
@@ -1287,7 +1287,7 @@ impl App {
             );
             rows.push((cell, ClaudeItem::Effort(level)));
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 }
 

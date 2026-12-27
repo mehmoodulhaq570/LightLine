@@ -85,7 +85,7 @@ impl App {
                 tone,
             );
         }
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let text_top = y + (self.line_height - self.text_height(hdc)) / 2;
         let extra = (more > 0).then(|| format!("  +{more}"));
         let extra_width = extra
@@ -115,7 +115,7 @@ impl App {
             Self::label(hdc, extra, end, text_top, self.theme.muted, row_clip);
             end += extra_width;
         }
-        unsafe { SelectObject(hdc, self.font) };
+        GdiCanvas(hdc).use_font(self.font);
         end.min(right)
     }
 }

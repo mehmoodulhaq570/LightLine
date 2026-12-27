@@ -462,7 +462,7 @@ impl App {
         let (button, _) = self.extension_action(hdc, rect, index, true);
         let right = button.left - s(8);
         let left = rect.left + s(EXTENSION_INDENT + 36) + s(10);
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let width = |text: &str| self.text_width(hdc, text);
         let gap = s(5);
         let kind = ext.category().label().to_string();

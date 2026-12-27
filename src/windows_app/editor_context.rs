@@ -646,7 +646,7 @@ impl App {
                     self.theme.edge,
                 ),
                 ContextElementKind::Section(label) => {
-                    unsafe { SelectObject(hdc, self.ui_font) };
+                    GdiCanvas(hdc).use_font(self.ui_font);
                     self.label_mid(
                         hdc,
                         label,
@@ -680,7 +680,7 @@ impl App {
             bottom: rect.top + s(47),
         };
         Self::rounded_fill(hdc, icon, s(17), color);
-        unsafe { SelectObject(hdc, self.brand_font) };
+        GdiCanvas(hdc).use_font(self.brand_font);
         let mark = "!";
         self.label_mid(
             hdc,
@@ -704,7 +704,7 @@ impl App {
             self.theme.text,
             clip,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let detail = if problem.detail.is_empty() {
             format!("Line {}", problem.line)
         } else {
@@ -755,7 +755,7 @@ impl App {
             self.draw_context_action_icon(hdc, action, icon_left, center_y, icon_color);
         }
 
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let label = action_label(action, menu);
         let text_color = if enabled {
             self.theme.text

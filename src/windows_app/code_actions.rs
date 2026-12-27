@@ -309,7 +309,7 @@ impl App {
             self.popup_edge(),
             self.popup_bg(),
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let end = (menu.first + ROWS).min(menu.actions.len());
         for (row, index) in (menu.first..end).enumerate() {
             let action = &menu.actions[index];

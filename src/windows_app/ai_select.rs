@@ -158,7 +158,7 @@ impl App {
         entry: &ChatEntry,
         width: i32,
     ) -> Vec<TextPiece> {
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let line_height = self.text_height(hdc) + self.scale(4);
         let wrap = width * 85 / 100 - 2 * self.scale(11);
         self.wrap_lines(hdc, &entry.text, wrap)

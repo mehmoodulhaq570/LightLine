@@ -78,7 +78,7 @@ impl App {
     }
 
     pub(super) fn paint_option_toggles(&self, hdc: HDC, field: RECT, options: SearchOptions) {
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         for (index, rect) in self.option_toggles(field).into_iter().enumerate() {
             let on = is_on(options, index);
             if on {
