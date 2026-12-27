@@ -514,7 +514,7 @@ impl App {
             self.popup_edge(),
             self.popup_bg(),
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         for (index, (action, row)) in layout.rows.iter().enumerate() {
             if highlighted == Some(index) {
                 Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);

@@ -96,7 +96,7 @@ impl App {
         };
         let s = |value: i32| self.scale(value);
         let rows = self.problem_rows();
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         if rows.is_empty() {
             Self::label(
                 hdc,

@@ -513,7 +513,7 @@ impl App {
             self.theme.edge,
             self.theme.sidebar_bg,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
 
         self.paint_find_field(
             hdc,

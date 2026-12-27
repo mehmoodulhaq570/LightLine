@@ -14,8 +14,8 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 0.3b | Windows screenshot check in CI, proven to fail on a 1-pixel change | **merged** | #225 | Proven in #226 (closed): caught 1 changed pixel in all 5 views, all views stable |
 | 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | **merged** | #228 | Pixel-identical; no slowdown; exe −0.015% |
 | 1.2 | Code area onto `Canvas` | **merged** | #230, #231 | 1.2a code pane, sticky lines, minimap; 1.2b `editor.rs` drawing (its paint entry moves in 2.2). Pixel-identical, no slowdown |
-| 1.3 | Rest of `render/` onto `Canvas` | open | #232–#234 | 1.3a **merged** (#232): panel fonts, terminal clip, shell icons. 1.3b **merged** (#233): AI panel fonts, chat clip. 1.3c **merged** (#234): shapes (ellipse, outlined polygon, arc, pie) for AI logos and Powerline; a review caught a 1 px Llama icon shift, fixed before merge. 1.3d: wrapped text (hover), letter spacing (Welcome), code pane visibility checks. Left: Welcome logo (DrawIconEx), with images in Step 3 |
-| 1.4 | Remaining drawing files onto `Canvas` | todo | | |
+| 1.3 | Rest of `render/` onto `Canvas` | **merged** | #232–#235 | Panel fonts, terminal clip and shell icons; AI panel; shapes (ellipse, outlined polygon, arc, pie) for AI logos and Powerline, where a review caught a 1 px Llama icon shift before merge; wrapped text, letter spacing, code pane checks. Left in `render/`: the Welcome logo (`DrawIconEx`), with images in Step 3 |
+| 1.4 | Remaining files, signature sweep | open | | 1.4a/b: font switches in 19 files; context menu icons, Markdown preview, Claude Code menu (adds dotted/rounded outlines, UTF-16 text). Next: dialogs, settings, run config, image view, the rest; then `hdc: HDC` → canvas |
 | 2.1 | Input events | todo | | |
 | 2.2 | Redraw, timers, wakeups | todo | | |
 | 2.3 | Dialogs without nested loops | todo | | |

@@ -904,7 +904,7 @@ impl App {
     pub(super) fn paint_settings_panel(&self, hdc: HDC, left: i32, _right: i32, bottom: i32) {
         let s = |value: i32| self.scale(value);
         let right = self.sidebar_right();
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let json = self.settings_json_button(right);
         let json_hot = self.hot == Some(Hot::Settings(SettingsHot::Json));
         if json_hot {
@@ -947,7 +947,7 @@ impl App {
             let Some(setting) = row_setting(row) else {
                 match row {
                     Row::Heading(title) => {
-                        unsafe { SelectObject(hdc, self.small_font) };
+                        GdiCanvas(hdc).use_font(self.small_font);
                         self.label_mid(
                             hdc,
                             title,
@@ -956,7 +956,7 @@ impl App {
                             self.theme.muted,
                             rect,
                         );
-                        unsafe { SelectObject(hdc, self.ui_font) };
+                        GdiCanvas(hdc).use_font(self.ui_font);
                     }
                     Row::NoMatch => {
                         self.label_mid(
@@ -1082,7 +1082,7 @@ impl App {
                 .filter(|(_, row)| row_setting(*row).is_some())
                 .count();
             let count = format!("{shown} of {}", setting_count());
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             let width = self.text_width(hdc, &count);
             self.label_mid(
                 hdc,
@@ -1092,7 +1092,7 @@ impl App {
                 self.theme.muted,
                 field,
             );
-            unsafe { SelectObject(hdc, self.ui_font) };
+            GdiCanvas(hdc).use_font(self.ui_font);
             text_right -= width + s(8);
         }
         let clip = RECT {
@@ -1147,13 +1147,13 @@ impl App {
         let text_left = icon.right + s(6);
         self.label_mid(hdc, text, text_left, middle, self.theme.sky, row);
         let note = "for everything else";
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let width = self.text_width(hdc, note);
         let note_left = row.right - s(12) - width;
         if note_left > text_left + self.text_width(hdc, text) + s(16) {
             self.label_mid(hdc, note, note_left, middle, self.theme.muted, row);
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     // An on/off switch filling `switch`; off is an outline on `background`.

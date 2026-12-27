@@ -1722,9 +1722,9 @@ impl App {
     }
 
     pub(super) fn refresh_terminal_cell_width(&mut self, hdc: HDC) {
-        let old = unsafe { SelectObject(hdc, self.font) };
+        let old = GdiCanvas(hdc).swap_font(self.font);
         let width = self.text_width(hdc, "M");
-        unsafe { SelectObject(hdc, old) };
+        GdiCanvas(hdc).use_font(old);
         if width > 0 {
             self.cell_width = width;
         }

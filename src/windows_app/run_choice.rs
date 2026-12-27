@@ -187,7 +187,7 @@ impl App {
             return;
         };
         let name = self.run_choice_name(&root);
-        let old_font = unsafe { SelectObject(hdc, self.ui_font) };
+        let old_font = GdiCanvas(hdc).swap_font(self.ui_font);
         self.panel_card(
             hdc,
             button,

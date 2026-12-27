@@ -193,7 +193,7 @@ impl App {
             self.theme.sidebar_bg,
         );
         // Put back afterwards: what's painted next expects its own font.
-        let previous = unsafe { SelectObject(hdc, self.font) };
+        let previous = GdiCanvas(hdc).swap_font(self.font);
         let label = &card.help.label;
         let (start, end) = card.help.active.unwrap_or((label.len(), label.len()));
         let clip = RECT {
@@ -230,6 +230,6 @@ impl App {
                 self.theme.sky,
             );
         }
-        unsafe { SelectObject(hdc, previous) };
+        GdiCanvas(hdc).use_font(previous);
     }
 }
