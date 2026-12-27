@@ -1897,9 +1897,12 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    // A server edit as ((line, character), (line, character), new text).
+    type ServerEdit<'a> = ((u32, u32), (u32, u32), &'a str);
+
     // Applies `edits` to a document holding `text`, as Format Document and
     // workspace edits do, and returns the result.
-    fn apply_server_edits(text: &str, edits: &[((u32, u32), (u32, u32), &str)]) -> String {
+    fn apply_server_edits(text: &str, edits: &[ServerEdit]) -> String {
         let mut doc = Document::new();
         doc.seed(text);
         let position = |(line, character): (u32, u32)| LspPosition { line, character };
