@@ -53,7 +53,8 @@ jobs:
           mkdir -p shots
           cd ../rel
           start=$(date +%s%N)
-          wine lightline.exe > ../wine.log 2>&1 &
+          # Wine's own desktop gives LightLine focus without a window manager.
+          wine explorer /desktop=LightLineTest,1600x1000 lightline.exe > ../wine.log 2>&1 &
           for i in $(seq 1 60); do
             id=$(xdotool search --name 'LightLine' 2>/dev/null | head -1)
             [ -n "$id" ] && break
@@ -64,7 +65,8 @@ jobs:
           sleep 6
           import -window root "$GITHUB_WORKSPACE/shots/1-start.png"
           if [ -n "$id" ]; then
-            xdotool windowactivate --sync "$id" || true
+            xdotool mousemove 800 400 click 1 || true
+            sleep 1
             xdotool key ctrl+End
             xdotool type --delay 40 '// typed under Wine: äöü € {}'
             sleep 2
@@ -82,6 +84,16 @@ jobs:
           pgrep -af lightline || echo "LightLine is not running"
           cp ../wine.log "$GITHUB_WORKSPACE/shots/wine.log"
           tail -40 ../wine.log
+          # This session can read logs but not artifacts: print each
+          # screenshot, shrunk, as base64 between markers.
+          cd "$GITHUB_WORKSPACE/shots"
+          for f in *.png; do
+            convert "$f" -resize 1280x -quality 82 "${f%.png}.jpg"
+            echo "=====BEGIN $f"
+            base64 -w 0 "${f%.png}.jpg"
+            echo
+            echo "=====END $f"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
