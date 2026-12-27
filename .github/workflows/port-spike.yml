@@ -1,0 +1,41 @@
+# Experiments for the Linux and macOS port (docs/port/PLAN.md, Step 0).
+# They don't build or test LightLine itself and gate nothing.
+name: Port experiments
+
+on:
+  push:
+    branches: ["claude/port-**"]
+    paths:
+      - tools/port-spike/**
+      - .github/workflows/port-spike.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  text:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+
+      - name: Install a monospace font (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq fonts-dejavu-core >/dev/null
+
+      - name: Build
+        run: cargo build --release --locked --manifest-path tools/port-spike/Cargo.toml
+
+      - name: Text drawing speed
+        shell: bash
+        run: tools/port-spike/target/release/port-spike src/lsp.rs
