@@ -26,7 +26,8 @@ use winit::window::{Window, WindowId};
 
 #[derive(Debug)]
 enum Wake {
-    Worker(Instant),
+    /// Sent at, and the phase whose worker sent it.
+    Worker(Instant, Phase),
     IdleOver,
 }
 
@@ -93,7 +94,8 @@ struct App {
     key_seconds: u64,
     keys: Vec<String>,
     ime: Vec<String>,
-    latencies: Vec<f64>,
+    latencies: Vec<(Phase, f64)>,
+    idle_causes: Vec<String>,
     worker_events_during_dialog: usize,
     timer_due: Option<Instant>,
     timer_ticks: usize,
@@ -106,13 +108,13 @@ impl App {
         self.phase = phase;
         self.phase_started = Instant::now();
         match phase {
-            Phase::Waker => self.start_worker(200, Duration::from_millis(5)),
+            Phase::Waker => self.start_worker(200, Duration::from_millis(5), Phase::Waker),
             Phase::Dialog => {
                 let attributes = Window::default_attributes()
                     .with_title("PortEvents dialog")
                     .with_inner_size(winit::dpi::LogicalSize::new(360.0, 140.0));
                 self.dialog = event_loop.create_window(attributes).ok();
-                self.start_worker(50, Duration::from_millis(10));
+                self.start_worker(50, Duration::from_millis(10), Phase::Dialog);
             }
             Phase::Timer => self.timer_due = Some(Instant::now() + Duration::from_millis(530)),
             Phase::Idle => {
@@ -131,11 +133,14 @@ impl App {
         }
     }
 
-    fn start_worker(&self, count: usize, gap: Duration) {
+    fn start_worker(&self, count: usize, gap: Duration, phase: Phase) {
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             for _ in 0..count {
-                if proxy.send_event(Wake::Worker(Instant::now())).is_err() {
+                if proxy
+                    .send_event(Wake::Worker(Instant::now(), phase))
+                    .is_err()
+                {
                     break;
                 }
                 std::thread::sleep(gap);
@@ -156,18 +161,28 @@ impl App {
         if !self.ime.is_empty() {
             out.push_str(&format!("\n**IME events:** {}\n", self.ime.join(", ")));
         }
-        self.latencies.sort_by(f64::total_cmp);
-        let median = self
-            .latencies
-            .get(self.latencies.len() / 2)
-            .copied()
-            .unwrap_or(f64::NAN);
-        let worst = self.latencies.last().copied().unwrap_or(f64::NAN);
+        let spread = |phase: Phase| {
+            let mut times: Vec<f64> = self
+                .latencies
+                .iter()
+                .filter(|(from, _)| *from == phase)
+                .map(|(_, time)| *time)
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let median = times.get(times.len() / 2).copied().unwrap_or(f64::NAN);
+            let worst = times.last().copied().unwrap_or(f64::NAN);
+            // The second worst: one slow event when a window opens is
+            // the window's cost, not the waker's.
+            let next = times.iter().rev().nth(1).copied().unwrap_or(f64::NAN);
+            format!("{median:.0} µs / {next:.0} µs / {worst:.0} µs")
+        };
+        let (median, worst) = (spread(Phase::Waker), spread(Phase::Dialog));
         out.push_str(&format!(
             "\n| Check | Result |\n| --- | --- |\n\
              | Worker wakeups received | {} of 250 |\n\
-             | Wakeup latency, median / worst | {:.0} µs / {:.0} µs |\n\
-             | Worker events handled while the dialog was open | {} of 50 |\n\
+             | Wakeup latency, median / 2nd worst / worst | {} |\n\
+             | Same, while the dialog opens | {} |\n\
+             | Dialog worker events handled with the dialog open | {} of 50 |\n\
              | Dialog window opened | {} |\n\
              | Caret timer ticks in its 2 s (expect 3–4) | {} |\n\
              | Loop wakeups in 3 s idle (must be 0) | {} |\n",
@@ -179,6 +194,12 @@ impl App {
             self.timer_ticks,
             self.idle_wakeups,
         ));
+        if !self.idle_causes.is_empty() {
+            out.push_str(&format!(
+                "\nWhat woke the idle loop: {}\n",
+                self.idle_causes.join(", ")
+            ));
+        }
         let _ = self.report.send(out);
     }
 }
@@ -187,6 +208,7 @@ impl ApplicationHandler<Wake> for App {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if self.phase == Phase::Idle && !matches!(cause, StartCause::Init) {
             self.idle_wakeups += 1;
+            self.idle_causes.push(format!("{cause:?}"));
         }
         if let StartCause::ResumeTimeReached { .. } = cause {
             if self.phase == Phase::Timer {
@@ -226,9 +248,10 @@ impl ApplicationHandler<Wake> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {
         match event {
-            Wake::Worker(sent) => {
-                self.latencies.push(sent.elapsed().as_secs_f64() * 1e6);
-                if self.phase == Phase::Dialog {
+            Wake::Worker(sent, from) => {
+                self.latencies
+                    .push((from, sent.elapsed().as_secs_f64() * 1e6));
+                if from == Phase::Dialog && self.dialog.is_some() {
                     self.worker_events_during_dialog += 1;
                 }
             }
@@ -241,6 +264,9 @@ impl ApplicationHandler<Wake> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.phase == Phase::Idle {
+            self.idle_causes.push(format!("{event:?}"));
+        }
         match event {
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers,
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -314,6 +340,7 @@ fn main() {
         timer_due: None,
         timer_ticks: 0,
         idle_wakeups: 0,
+        idle_causes: Vec::new(),
         report,
     };
     event_loop.run_app(&mut app).expect("run the event loop");
