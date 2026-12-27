@@ -5,9 +5,6 @@ name: Speed check
 # Shared runners are noisy: compare the two columns, not numbers from another run or PC.
 on:
   workflow_dispatch:
-  # Lets the workflow run before it is on main.
-  push:
-    branches: [ci/speed-check]
 
 permissions:
   contents: read
