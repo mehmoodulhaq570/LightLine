@@ -5,22 +5,18 @@ impl App {
     pub(in crate::windows_app) fn text_width(&self, hdc: HDC, text: &str) -> i32 {
         // Code is measured with its file's tab width: the pane being drawn
         // sets it (`measure_tab_width`), else the active file's.
-        let utf16: Vec<u16> = if text.contains('\t') {
+        let canvas = GdiCanvas(hdc);
+        if text.contains('\t') {
             let width = self
                 .measure_tab_width
                 .get()
                 .unwrap_or_else(|| self.tab_width_for(self.active));
-            text.replace('\t', &" ".repeat(width))
-                .encode_utf16()
-                .collect()
+            canvas
+                .measure(None, &text.replace('\t', &" ".repeat(width)))
+                .0
         } else {
-            text.encode_utf16().collect()
-        };
-        let mut size = SIZE::default();
-        unsafe {
-            GetTextExtentPoint32W(hdc, utf16.as_ptr(), utf16.len() as i32, &mut size);
+            canvas.measure(None, text).0
         }
-        size.cx
     }
 
     /// How wide each start of `text` is, as `text_width` measures it, from
@@ -32,52 +28,13 @@ impl App {
             .measure_tab_width
             .get()
             .unwrap_or_else(|| self.tab_width_for(self.active));
-        let mut units: Vec<u16> = Vec::with_capacity(text.len());
-        // For each byte offset, how many UTF-16 units come before it.
-        let mut before: Vec<usize> = Vec::with_capacity(text.len() + 1);
-        for ch in text.chars() {
-            before.extend(std::iter::repeat_n(units.len(), ch.len_utf8()));
-            if ch == '\t' {
-                units.extend(std::iter::repeat_n(b' ' as u16, tab));
-            } else {
-                units.extend_from_slice(ch.encode_utf16(&mut [0; 2]));
-            }
-        }
-        before.push(units.len());
-        if units.is_empty() {
-            return before.iter().map(|_| 0).collect();
-        }
-        let mut extents = vec![0i32; units.len()];
-        let mut size = SIZE::default();
-        let measured = unsafe {
-            GetTextExtentExPointW(
-                hdc,
-                units.as_ptr(),
-                units.len() as i32,
-                0,
-                null_mut(),
-                extents.as_mut_ptr(),
-                &mut size,
-            )
-        };
-        if measured == 0 {
-            return Vec::new();
-        }
-        before
-            .into_iter()
-            .map(|count| if count == 0 { 0 } else { extents[count - 1] })
-            .collect()
+        GdiCanvas(hdc).prefix_widths(None, text, tab)
     }
 
     // Height of the currently selected font's text, so rows can center their
     // label instead of relying on a hand-tuned offset per font size.
     pub(in crate::windows_app) fn text_height(&self, hdc: HDC) -> i32 {
-        let sample: Vec<u16> = "Ag".encode_utf16().collect();
-        let mut size = SIZE::default();
-        unsafe {
-            GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, &mut size);
-        }
-        size.cy
+        GdiCanvas(hdc).measure(None, "Ag").1
     }
 
     /// A side panel's section heading after its chevron: the title in
@@ -908,31 +865,11 @@ impl App {
     }
 
     pub(in crate::windows_app) fn fill(hdc: HDC, rect: RECT, color: u32) {
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            FillRect(hdc, &rect, brush);
-            DeleteObject(brush);
-        }
+        GdiCanvas(hdc).fill(rect, color);
     }
 
     pub(in crate::windows_app) fn rounded_fill(hdc: HDC, rect: RECT, radius: i32, color: u32) {
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            let old_brush = SelectObject(hdc, brush);
-            let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
-            RoundRect(
-                hdc,
-                rect.left,
-                rect.top,
-                rect.right,
-                rect.bottom,
-                radius,
-                radius,
-            );
-            SelectObject(hdc, old_pen);
-            SelectObject(hdc, old_brush);
-            DeleteObject(brush);
-        }
+        GdiCanvas(hdc).rounded_fill(rect, radius, color);
     }
 
     pub(in crate::windows_app) fn label(
@@ -943,20 +880,7 @@ impl App {
         color: u32,
         clip: RECT,
     ) {
-        unsafe {
-            let chars: Vec<u16> = text.encode_utf16().collect();
-            SetTextColor(hdc, color);
-            ExtTextOutW(
-                hdc,
-                x,
-                y,
-                ETO_CLIPPED,
-                &clip,
-                chars.as_ptr(),
-                chars.len() as u32,
-                null(),
-            );
-        }
+        GdiCanvas(hdc).text(x, y, None, color, text, clip);
     }
 
     // Like `label`, but trims from the end and appends an ellipsis instead of
@@ -1040,34 +964,7 @@ impl App {
     /// loop it replaces measured the text again for each character it cut,
     /// which added up on a list of long commit subjects.
     pub(in crate::windows_app) fn fitting_prefix(hdc: HDC, text: &str, budget: i32) -> usize {
-        let utf16: Vec<u16> = text.encode_utf16().collect();
-        let mut fit = 0i32;
-        let mut size = SIZE::default();
-        let measured = unsafe {
-            GetTextExtentExPointW(
-                hdc,
-                utf16.as_ptr(),
-                utf16.len() as i32,
-                budget.max(0),
-                &mut fit,
-                null_mut(),
-                &mut size,
-            )
-        };
-        if measured == 0 {
-            return 0;
-        }
-        // `fit` counts UTF-16 units; end on the last whole character inside.
-        let mut units = 0usize;
-        let mut end = 0usize;
-        for (byte, ch) in text.char_indices() {
-            units += ch.len_utf16();
-            if units > fit.max(0) as usize {
-                break;
-            }
-            end = byte + ch.len_utf8();
-        }
-        end
+        GdiCanvas(hdc).fitting_prefix(None, text, budget)
     }
 
     /// Draws `glyph` in `color`, `size` pixels square, centred in `rect`.

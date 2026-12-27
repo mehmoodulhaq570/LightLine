@@ -56,6 +56,7 @@ for f, res, args in [
     f.restype, f.argtypes = res, args
 
 SHOT_MESSAGE = 0x8000 + 95
+SCROLL_CHECK_MESSAGE = 0x8000 + 97  # scroll_blit.rs: pixels a wheel scroll left stale
 WIDTH, HEIGHT = 1400, 900
 
 DESK = u.CreateDesktopW("llshots", None, None, 0, 0x10000000, None)
@@ -160,6 +161,19 @@ def capture(exe, repo, out_prefix):
                 return None  # an older build: the message isn't handled
             assert answer > 0, "SHOT_MESSAGE failed for %s" % name
             written.append(name)
+        # Wheel scrolling moves rows inside the backbuffer instead of
+        # redrawing them; after a few notches each way nothing may differ
+        # from a full redraw.
+        key(hwnd, 0x1B, False, False)  # Esc
+        key(hwnd, 0x09, True, False)  # Ctrl+Tab, back to the Rust file
+        key(hwnd, 0x24, True, False)  # Ctrl+Home
+        stale = []
+        for delta in (-120, -120, -120, 120, -360, 240):
+            u.SendMessageW(hwnd, 0x020A, (delta & 0xFFFF) << 16, (450 << 16) | 700)  # WM_MOUSEWHEEL
+            time.sleep(0.3)
+            stale.append(u.SendMessageW(hwnd, SCROLL_CHECK_MESSAGE, 0, 0))
+        with open(out_prefix + ".scroll", "w") as f:
+            f.write(" ".join(map(str, stale)))
         return written
     finally:
         k.TerminateProcess(pi.process, 0)
@@ -236,6 +250,11 @@ def main():
             png(os.path.join(out, "%s-head.png" % view), head[0], head[1], head[2])
         if noise:
             png(os.path.join(out, "%s-base-again.png" % view), again[0], again[1], again[2])
+    scroll = {name: open(os.path.join(out, name + ".scroll")).read() for name in runs}
+    lines.append("")
+    lines.append("Wheel scroll check (stale pixels after each notch, must all be 0): base %s, PR %s"
+                 % (scroll["base"], scroll["head"]))
+    scroll_bad = any(int(n) != 0 for n in scroll["head"].split())
     report = "\n".join(lines)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -245,7 +264,9 @@ def main():
     if unstable:
         print("Some views differ between two runs of the same build: the check can't judge them.")
         return 2
-    return 1 if changed else 0
+    if scroll_bad:
+        print("Wheel scrolling left pixels that differ from a full redraw.")
+    return 1 if changed or scroll_bad else 0
 
 
 if __name__ == "__main__":
