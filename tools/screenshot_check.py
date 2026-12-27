@@ -56,6 +56,7 @@ for f, res, args in [
     f.restype, f.argtypes = res, args
 
 SHOT_MESSAGE = 0x8000 + 95
+SCROLL_CHECK_MESSAGE = 0x8000 + 97  # scroll_blit.rs: pixels a wheel scroll left stale
 WIDTH, HEIGHT = 1400, 900
 
 DESK = u.CreateDesktopW("llshots", None, None, 0, 0x10000000, None)
@@ -131,7 +132,8 @@ def capture(exe, repo, out_prefix):
     written, or None when the build has no SHOT_MESSAGE hook."""
     root = tempfile.mkdtemp(prefix="llshot-")
     ws, profile = workspace(repo, root)
-    env = dict(os.environ, APPDATA=profile, LIGHTLINE_SHOT_PATH=out_prefix)
+    env = dict(os.environ, APPDATA=profile, LIGHTLINE_SHOT_PATH=out_prefix,
+               LIGHTLINE_SCROLL_CHECK_LOG=out_prefix + ".scrolllog")
     block = "".join("%s=%s\0" % item for item in env.items()) + "\0"
     si, pi = SI(cb=C.sizeof(SI), desktop="llshots"), PI()
     started = time.perf_counter()
@@ -154,12 +156,38 @@ def capture(exe, repo, out_prefix):
                     for ch in step[1]:
                         u.SendMessageW(hwnd, 0x102, ord(ch), 1)  # WM_CHAR
                 time.sleep(0.3)
-            time.sleep(1)
-            answer = u.SendMessageW(hwnd, SHOT_MESSAGE, number, 0)
-            if answer == 0 and number == 0:
-                return None  # an older build: the message isn't handled
-            assert answer > 0, "SHOT_MESSAGE failed for %s" % name
+            # Shot until two in a row match, so a status message that is
+            # still coming or going (a language server starting) settles.
+            path, previous = "%s.%d.raw" % (out_prefix, number), None
+            for _ in range(8):
+                time.sleep(1)
+                answer = u.SendMessageW(hwnd, SHOT_MESSAGE, number, 0)
+                if answer == 0 and number == 0:
+                    return None  # an older build: the message isn't handled
+                assert answer > 0, "SHOT_MESSAGE failed for %s" % name
+                with open(path, "rb") as f:
+                    shot = f.read()
+                if shot == previous:
+                    break
+                previous = shot
             written.append(name)
+        # Wheel scrolling moves rows inside the backbuffer instead of
+        # redrawing them; after a few notches each way nothing may differ
+        # from a full redraw.
+        key(hwnd, 0x1B, False, False)  # Esc
+        key(hwnd, 0x09, True, False)  # Ctrl+Tab, back to the Rust file
+        key(hwnd, 0x24, True, False)  # Ctrl+Home
+        stale = []
+        for delta in (-120, -120, -120, 120, -360, 240):
+            u.SendMessageW(hwnd, 0x020A, (delta & 0xFFFF) << 16, (450 << 16) | 700)  # WM_MOUSEWHEEL
+            time.sleep(0.3)
+            stale.append(u.SendMessageW(hwnd, SCROLL_CHECK_MESSAGE, 0, 0))
+            if stale[-1] and os.path.exists(out_prefix + ".scrolllog"):
+                with open(out_prefix + ".scrolllog") as f:
+                    print("%s: notch %d left %d stale px: %s" % (os.path.basename(out_prefix), len(stale),
+                                                                stale[-1], f.read()), flush=True)
+        with open(out_prefix + ".scroll", "w") as f:
+            f.write(" ".join(map(str, stale)))
         return written
     finally:
         k.TerminateProcess(pi.process, 0)
@@ -236,6 +264,13 @@ def main():
             png(os.path.join(out, "%s-head.png" % view), head[0], head[1], head[2])
         if noise:
             png(os.path.join(out, "%s-base-again.png" % view), again[0], again[1], again[2])
+    scroll = {name: open(os.path.join(out, name + ".scroll")).read() for name in runs}
+    lines.append("")
+    lines.append("Wheel scroll check (stale pixels after each notch; the PR may not leave more than the base): base %s, PR %s"
+                 % (scroll["base"], scroll["head"]))
+    # Judged against the base: a PR mustn't leave more stale pixels than
+    # the code it changes (a count both builds share predates the PR).
+    scroll_bad = any(int(h) > int(b) for h, b in zip(scroll["head"].split(), scroll["base"].split()))
     report = "\n".join(lines)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -245,7 +280,9 @@ def main():
     if unstable:
         print("Some views differ between two runs of the same build: the check can't judge them.")
         return 2
-    return 1 if changed else 0
+    if scroll_bad:
+        print("Wheel scrolling left more stale pixels than the base build does.")
+    return 1 if changed or scroll_bad else 0
 
 
 if __name__ == "__main__":
