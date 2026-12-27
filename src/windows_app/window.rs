@@ -93,6 +93,10 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
     if msg == scroll_blit::SCROLL_CHECK_MESSAGE {
         return scroll_blit::check_for_test(hwnd, cell);
     }
+    #[cfg(debug_assertions)]
+    if msg == scroll_blit::SHOT_MESSAGE {
+        return scroll_blit::shot_for_test(hwnd, cell, wparam);
+    }
     let Ok(mut app) = cell.try_borrow_mut() else {
         return if msg == WM_CLOSE {
             0
