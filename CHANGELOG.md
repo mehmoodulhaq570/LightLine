@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Changed
+
+- **Code is drawn once.** Each line used to be drawn in the plain text color and then again, piece by piece, in its syntax colors. Now each piece is drawn once, in its own color, so colored text no longer has a faint edge of the plain color around it, and redrawing a line takes fewer drawing calls.
+
 #### Fixed
 
 - **Typing with AltGr.** On keyboard layouts that use AltGr (German, French, Polish, Spanish and others), characters such as `@`, `{`, `}`, `[`, `]`, `\`, `~`, `€` and `ą`, `ś`, `ż` are now typed. Before, they were dropped, and some ran a shortcut instead: on a Polish keyboard AltGr+A selected everything and AltGr+S saved, and on a German one AltGr+0 reset the zoom.
