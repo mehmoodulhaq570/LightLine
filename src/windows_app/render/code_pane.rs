@@ -27,16 +27,15 @@ impl App {
         let row = self.scale(28);
         let top =
             bounds.top + ((bounds.bottom - bounds.top) - row * lines.len() as i32).max(0) * 2 / 5;
-        unsafe {
-            let saved = SaveDC(hdc);
-            for (index, (text, font, color)) in lines.into_iter().enumerate() {
-                SelectObject(hdc, font);
-                let width = self.text_width(hdc, text);
-                let x = (bounds.left + (bounds.right - bounds.left - width) / 2).max(bounds.left);
-                Self::label(hdc, text, x, top + row * index as i32, color, bounds);
-            }
-            RestoreDC(hdc, saved);
+        let c = GdiCanvas(hdc);
+        let saved = c.save();
+        for (index, (text, font, color)) in lines.into_iter().enumerate() {
+            c.use_font(font);
+            let width = self.text_width(hdc, text);
+            let x = (bounds.left + (bounds.right - bounds.left - width) / 2).max(bounds.left);
+            Self::label(hdc, text, x, top + row * index as i32, color, bounds);
         }
+        c.restore(saved);
     }
 
     pub(in crate::windows_app) fn paint_code_pane(
@@ -45,7 +44,7 @@ impl App {
         hwnd: HWND,
         pane: usize,
         bounds: RECT,
-        selection_bg: HBRUSH,
+        selection_bg: u32,
     ) {
         // The card ends a gap above the status bar (or the terminal's top
         // edge): nothing is drawn in that gap.
@@ -93,8 +92,14 @@ impl App {
             return;
         }
         unsafe {
-            let saved = SaveDC(hdc);
-            IntersectClipRect(hdc, left, self.editor_top(), right, bottom);
+            let c = GdiCanvas(hdc);
+            let saved = c.save();
+            c.clip(RECT {
+                left,
+                top: self.editor_top(),
+                right,
+                bottom,
+            });
             let tab = &self.tabs[self.tab_for_pane(pane)];
             let doc = &tab.document;
             let view = self.view_for_pane(pane);
@@ -125,12 +130,9 @@ impl App {
                 )
                 .collect();
             let visible = self.visible_lines(hwnd) + 1;
-            SelectObject(hdc, self.font);
+            c.use_font(self.font);
             let space_width = self.text_width(hdc, " ").max(1);
-            let guide_brush = CreateSolidBrush(self.theme.edge);
-            let git_added_brush = CreateSolidBrush(self.theme.green);
-            let git_mod_brush = CreateSolidBrush(self.theme.blue);
-            let git_del_brush = CreateSolidBrush(self.theme.error);
+            let guide_color = self.theme.edge;
             let git_diff = doc.path.as_ref().and_then(|p| self.git_diff_cache.get(p));
             // The line a paused debug session stopped on in this file, marked
             // like VS Code: a yellow arrow in the breakpoint column and a
@@ -188,8 +190,7 @@ impl App {
             // The caret's block's guide is drawn brighter (bracket_colors.rs).
             let active_guide = self.active_guide(pane);
             let guide_unit = self.guide_unit(pane);
-            let active_guide_brush =
-                CreateSolidBrush(blend(self.theme.editor_bg, self.theme.muted, 0.85));
+            let active_guide_color = blend(self.theme.editor_bg, self.theme.muted, 0.85);
             // Sticky scroll's pinned lines, drawn over the top rows after
             // them: the rows they cover entirely aren't drawn at all. A wheel
             // notch redraws that strip, so those rows were drawn and then
@@ -404,7 +405,6 @@ impl App {
                     // Draws `from..to` of this row in `color`, in pieces
                     // that leave room for the hints inside it.
                     let draw_text = |from: usize, to: usize, color: u32, clip: &RECT| {
-                        SetTextColor(hdc, color);
                         let mut piece_start = from;
                         let cuts = row_hints
                             .iter()
@@ -417,17 +417,7 @@ impl App {
                             }
                             let text = safe_slice_range(source, piece_start, cut)
                                 .replace('\t', &" ".repeat(tab_width));
-                            let chars: Vec<u16> = text.encode_utf16().collect();
-                            ExtTextOutW(
-                                hdc,
-                                x_after(piece_start),
-                                y,
-                                ETO_CLIPPED,
-                                clip,
-                                chars.as_ptr(),
-                                chars.len() as u32,
-                                null(),
-                            );
+                            c.text(x_after(piece_start), y, None, color, &text, *clip);
                             piece_start = cut;
                         }
                     };
@@ -451,15 +441,11 @@ impl App {
                     }
                     if row == 0 {
                         let number = format!("{}", index + 1);
-                        let num: Vec<u16> = number.encode_utf16().collect();
-                        SetTextColor(
-                            hdc,
-                            if index == view.cursor.line {
-                                self.theme.line_number_active
-                            } else {
-                                self.theme.line_number
-                            },
-                        );
+                        let number_color = if index == view.cursor.line {
+                            self.theme.line_number_active
+                        } else {
+                            self.theme.line_number
+                        };
                         // The number lane is last and right-aligned, after the
                         // folding and breakpoint controls.
                         let number_right =
@@ -470,15 +456,13 @@ impl App {
                             right: number_right,
                             bottom,
                         };
-                        ExtTextOutW(
-                            hdc,
+                        c.text(
                             number_right - self.text_width(hdc, &number),
                             y,
-                            ETO_CLIPPED,
-                            &number_clip,
-                            num.as_ptr(),
-                            num.len() as u32,
-                            null(),
+                            None,
+                            number_color,
+                            &number,
+                            number_clip,
                         );
                         // Breakpoint dots use the anti-aliased SVG path so
                         // their small circles stay clean at every DPI scale.
@@ -539,18 +523,17 @@ impl App {
                                 guide.level == level && (guide.start..=guide.end).contains(&index)
                             });
                             if guide_x >= code_left && guide_x < right {
-                                FillRect(
-                                    hdc,
-                                    &RECT {
+                                c.fill(
+                                    RECT {
                                         left: guide_x,
                                         top: y,
                                         right: guide_x + 1,
                                         bottom: row_bottom,
                                     },
                                     if active {
-                                        active_guide_brush
+                                        active_guide_color
                                     } else {
-                                        guide_brush
+                                        guide_color
                                     },
                                 );
                             }
@@ -559,23 +542,22 @@ impl App {
                     if let Some(diff) = git_diff {
                         let gutter_edge = left + self.scale(GUTTER) - self.scale(3);
                         let bar = if diff.added.contains(&index) {
-                            Some(git_added_brush)
+                            Some(self.theme.green)
                         } else if diff.modified.contains(&index) {
-                            Some(git_mod_brush)
+                            Some(self.theme.blue)
                         } else {
                             None
                         };
                         // The bar runs down every row of a wrapped line.
-                        if let Some(brush) = bar {
-                            FillRect(
-                                hdc,
-                                &RECT {
+                        if let Some(bar_color) = bar {
+                            c.fill(
+                                RECT {
                                     left: gutter_edge,
                                     top: y,
                                     right: gutter_edge + self.scale(3),
                                     bottom: row_bottom,
                                 },
-                                brush,
+                                bar_color,
                             );
                         }
                         if row == 0 && diff.deleted.contains(&index) {
@@ -590,11 +572,7 @@ impl App {
                                     y: y + self.scale(6),
                                 },
                             ];
-                            let old_brush = SelectObject(hdc, git_del_brush);
-                            let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
-                            Polygon(hdc, pts.as_ptr(), 3);
-                            SelectObject(hdc, old_pen);
-                            SelectObject(hdc, old_brush);
+                            c.polygon(&pts, self.theme.error);
                         }
                     }
                     for &(from, to) in &line_occurrences {
@@ -623,9 +601,8 @@ impl App {
                             let x1 = x_after(from).max(code_left);
                             let x2 = x_to(to) + if past_end { self.scale(8) } else { 0 };
                             if x2 > x1 && x1 < right {
-                                FillRect(
-                                    hdc,
-                                    &RECT {
+                                c.fill(
+                                    RECT {
                                         left: x1,
                                         top: y,
                                         right: x2.min(right),
@@ -836,29 +813,21 @@ impl App {
                         let pill_w = self.scale(22);
                         let pill_h = self.scale(13);
                         let pill_y = y + (self.line_height - pill_h) / 2;
-                        let pill_bg = CreateSolidBrush(self.theme.active_bg);
-                        FillRect(
-                            hdc,
-                            &RECT {
+                        c.fill(
+                            RECT {
                                 left: pill_x,
                                 top: pill_y,
                                 right: pill_x + pill_w,
                                 bottom: pill_y + pill_h,
                             },
-                            pill_bg,
+                            self.theme.active_bg,
                         );
-                        DeleteObject(pill_bg);
-                        SetTextColor(hdc, self.theme.line_number_active);
-                        let dots: Vec<u16> = "...".encode_utf16().collect();
-                        ExtTextOutW(
-                            hdc,
+                        c.text_unclipped(
                             pill_x + self.scale(3),
                             pill_y - self.scale(1),
-                            0,
-                            null(),
-                            dots.as_ptr(),
-                            dots.len() as u32,
-                            null(),
+                            None,
+                            self.theme.line_number_active,
+                            "...",
                         );
                     }
                     for at in &pair_at {
@@ -976,34 +945,24 @@ impl App {
                 index = next;
                 first_row = 0;
             }
-            DeleteObject(guide_brush);
-            DeleteObject(active_guide_brush);
-            DeleteObject(git_added_brush);
-            DeleteObject(git_mod_brush);
-            DeleteObject(git_del_brush);
             // Bracket matching: highlight the matching bracket pair.
             if !pair_marks.is_empty() {
-                let match_brush = CreateSolidBrush(ui(60, 80, 120));
                 for &(x, y, width, bracket, color) in &pair_marks {
                     if x < right && x >= code_left {
-                        FillRect(
-                            hdc,
-                            &RECT {
+                        c.fill(
+                            RECT {
                                 left: x,
                                 top: y,
                                 right: (x + width).min(right),
                                 bottom: (y + self.line_height).min(bottom),
                             },
-                            match_brush,
+                            ui(60, 80, 120),
                         );
                         // The fill paints over the bracket the row drew:
                         // draw it again on top, in its color.
-                        SetTextColor(hdc, color);
-                        let chars: Vec<u16> = bracket.encode_utf16().collect();
-                        TextOutW(hdc, x, y, chars.as_ptr(), chars.len() as i32);
+                        c.text_unclipped(x, y, None, color, &bracket);
                     }
                 }
-                DeleteObject(match_brush);
             }
             // Other carets (multiple cursors) don't blink: the caret-only
             // repaint reaches just the main one.
@@ -1014,7 +973,6 @@ impl App {
                 && pane == self.focused_pane
                 && !view.extra.is_empty()
             {
-                let caret_brush = CreateSolidBrush(self.theme.cursor);
                 for caret in &view.extra {
                     let cursor = doc.clamp(caret.cursor);
                     if doc.is_line_hidden(cursor.line) {
@@ -1041,19 +999,17 @@ impl App {
                         + self.hint_shift(hdc, &hints, row_start, cursor.byte, false);
                     let y = self.editor_top() + row as i32 * self.line_height;
                     if y < bottom && x < right && x >= code_left {
-                        FillRect(
-                            hdc,
-                            &RECT {
+                        c.fill(
+                            RECT {
                                 left: x,
                                 top: y,
                                 right: x + self.scale(2).max(2),
                                 bottom: (y + self.line_height).min(bottom),
                             },
-                            caret_brush,
+                            self.theme.cursor,
                         );
                     }
                 }
-                DeleteObject(caret_brush);
             }
             if self.focused
                 && self.caret_on
@@ -1088,22 +1044,18 @@ impl App {
                     None => (right, bottom),
                 };
                 if y < bottom && x < right && x >= code_left {
-                    let caret = CreateSolidBrush(self.theme.cursor);
-                    FillRect(
-                        hdc,
-                        &RECT {
+                    c.fill(
+                        RECT {
                             left: x,
                             top: y,
                             right: x + self.scale(2).max(2),
                             bottom: (y + self.line_height).min(bottom),
                         },
-                        caret,
+                        self.theme.cursor,
                     );
-                    DeleteObject(caret);
                     if let Some(ghost) = &self.ghost_text {
                         let active_tab = self.tab_for_pane(pane);
                         if ghost.tab == active_tab && ghost.pos == cursor {
-                            SetTextColor(hdc, self.theme.muted);
                             let first_line = ghost.text.lines().next().unwrap_or("");
                             let display = if ghost.text.contains('\n') {
                                 format!("{first_line} ...")
@@ -1112,8 +1064,7 @@ impl App {
                             };
                             let ghost_x = x + self.scale(2).max(2);
                             if ghost_x < right && !display.is_empty() {
-                                let chars: Vec<u16> = display.encode_utf16().collect();
-                                TextOutW(hdc, ghost_x, y, chars.as_ptr(), chars.len() as i32);
+                                c.text_unclipped(ghost_x, y, None, self.theme.muted, &display);
                             }
                         }
                     }
@@ -1151,7 +1102,7 @@ impl App {
                 // TODO markers along the track (todo_highlight.rs).
                 self.paint_todo_marks(hdc, hwnd, pane, track);
             }
-            RestoreDC(hdc, saved);
+            c.restore(saved);
         }
     }
 

@@ -329,9 +329,7 @@ impl App {
             } else {
                 Self::fill(hdc, dirty, self.theme.editor_bg);
             }
-            let selection_bg = CreateSolidBrush(self.theme.select_bg);
-            self.paint_code_pane(hdc, hwnd, pane, bounds, selection_bg);
-            DeleteObject(selection_bg);
+            self.paint_code_pane(hdc, hwnd, pane, bounds, self.theme.select_bg);
             if edges {
                 if self.split_visible {
                     self.paint_pane_divider(hdc, hwnd, code_bottom);
@@ -798,7 +796,7 @@ impl App {
             let tab_strip_bottom = self.tab_strip_bottom();
             let card_bottom = editor_bottom - gap;
             let card_radius = self.scale(CARD_RADIUS);
-            let selection_bg = CreateSolidBrush(self.theme.select_bg);
+            let selection_bg = self.theme.select_bg;
             // The backdrop the cards float on. The rail stays flush to the
             // window edge; only the side panel and editor become cards.
             Self::fill(hdc, rect, self.theme.shell_bg);
@@ -1657,7 +1655,6 @@ impl App {
                 }
             }
             self.paint_status_bar(hdc, rect, editor_bottom);
-            DeleteObject(selection_bg);
             DeleteObject(tab_bg);
             DeleteObject(active_bg);
             if let Some(transition) = &self.transition {

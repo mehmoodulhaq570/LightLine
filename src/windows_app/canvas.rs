@@ -16,6 +16,31 @@ use super::*;
 /// What every platform's drawing surface offers. Colors are 0x00BBGGRR.
 pub(super) trait Canvas: Copy {
     type Font: Copy;
+    /// What `save` hands back for `restore`.
+    type Saved;
+
+    /// Remembers the clip and drawing state, for `restore`.
+    fn save(self) -> Self::Saved;
+
+    /// Puts back the state `save` remembered.
+    fn restore(self, saved: Self::Saved);
+
+    /// Narrows the clip to `rect`, until `restore`.
+    fn clip(self, rect: RECT);
+
+    /// Whether any of `rect` is inside the clip.
+    fn visible(self, rect: RECT) -> bool;
+
+    /// Whether all of `rect` is inside the clip.
+    fn fully_visible(self, rect: RECT) -> bool;
+
+    /// Makes `font` the one `None` draws and measures with. A bridge for
+    /// callers that still pass `None`; it goes away by Step 1.4.
+    fn use_font(self, font: Self::Font);
+
+    /// Text no longer fills its background. A bridge like `use_font`: the
+    /// other backends draw text over what is there anyway.
+    fn transparent_text(self);
 
     /// Fills `rect` with `color`.
     fn fill(self, rect: RECT, color: u32);
@@ -26,6 +51,12 @@ pub(super) trait Canvas: Copy {
 
     /// Draws `text` with its top left at `x`, `y`, cut off outside `clip`.
     fn text(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str, clip: RECT);
+
+    /// Draws `text` with its top left at `x`, `y`, cut off only by the clip.
+    fn text_unclipped(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str);
+
+    /// Fills the polygon through `points` with `color`, without an outline.
+    fn polygon(self, points: &[POINT], color: u32);
 
     /// The width and height of `text` drawn in one line.
     fn measure(self, font: Option<Self::Font>, text: &str) -> (i32, i32);
@@ -88,6 +119,47 @@ impl GdiCanvas {
 
 impl Canvas for GdiCanvas {
     type Font = HFONT;
+    type Saved = i32;
+
+    fn save(self) -> i32 {
+        unsafe { SaveDC(self.0) }
+    }
+
+    fn restore(self, saved: i32) {
+        unsafe { RestoreDC(self.0, saved) };
+    }
+
+    fn clip(self, rect: RECT) {
+        unsafe { IntersectClipRect(self.0, rect.left, rect.top, rect.right, rect.bottom) };
+    }
+
+    fn visible(self, rect: RECT) -> bool {
+        unsafe { RectVisible(self.0, &rect) != 0 }
+    }
+
+    fn fully_visible(self, rect: RECT) -> bool {
+        unsafe {
+            let clip = CreateRectRgn(0, 0, 0, 0);
+            let wanted = CreateRectRgnIndirect(&rect);
+            let whole = match GetClipRgn(self.0, clip) {
+                // No clip region: everything is drawn.
+                0 => true,
+                1 => CombineRgn(wanted, wanted, clip, RGN_DIFF) == NULLREGION,
+                _ => false,
+            };
+            DeleteObject(clip);
+            DeleteObject(wanted);
+            whole
+        }
+    }
+
+    fn use_font(self, font: HFONT) {
+        unsafe { SelectObject(self.0, font) };
+    }
+
+    fn transparent_text(self) {
+        unsafe { SetBkMode(self.0, TRANSPARENT as i32) };
+    }
 
     fn fill(self, rect: RECT, color: u32) {
         unsafe { FillRect(self.0, &rect, brush(color)) };
@@ -126,6 +198,24 @@ impl Canvas for GdiCanvas {
                 null(),
             );
         });
+    }
+
+    fn text_unclipped(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &str) {
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        self.with_font(font, || unsafe {
+            SetTextColor(self.0, color);
+            TextOutW(self.0, x, y, chars.as_ptr(), chars.len() as i32);
+        });
+    }
+
+    fn polygon(self, points: &[POINT], color: u32) {
+        unsafe {
+            let old_brush = SelectObject(self.0, brush(color));
+            let old_pen = SelectObject(self.0, GetStockObject(NULL_PEN));
+            Polygon(self.0, points.as_ptr(), points.len() as i32);
+            SelectObject(self.0, old_pen);
+            SelectObject(self.0, old_brush);
+        }
     }
 
     fn measure(self, font: Option<HFONT>, text: &str) -> (i32, i32) {

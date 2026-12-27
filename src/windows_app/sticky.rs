@@ -127,12 +127,11 @@ impl App {
             right,
             bottom: top + height + edge,
         };
-        unsafe {
-            if RectVisible(hdc, &strip) == 0 {
-                return;
-            }
-            SetBkMode(hdc, TRANSPARENT as i32);
+        let c = GdiCanvas(hdc);
+        if !c.visible(strip) {
+            return;
         }
+        c.transparent_text();
         let tab = &self.tabs[self.tab_for_pane(pane)];
         let doc = &tab.document;
         let code_left = left + self.scale(GUTTER + PAD);
@@ -159,7 +158,6 @@ impl App {
             let y = top + slot as i32 * self.line_height;
             let number = (line + 1).to_string();
             let number_right = left + self.scale(GUTTER) - self.scale(GUTTER_NUMBER_RIGHT_INSET);
-            let wide: Vec<u16> = number.encode_utf16().collect();
             let source = doc.line(line);
             let clip = RECT {
                 left: code_left,
@@ -169,41 +167,23 @@ impl App {
             };
             let draw = |from: usize, to: usize, color: u32| {
                 let text = safe_slice_range(source, from, to).replace('\t', &tab_text);
-                let wide: Vec<u16> = text.encode_utf16().collect();
                 let x = code_left - self.scroll_x(pane)
                     + self.text_width(hdc, safe_slice_range(source, 0, from));
-                unsafe {
-                    SetTextColor(hdc, color);
-                    ExtTextOutW(
-                        hdc,
-                        x,
-                        y,
-                        ETO_CLIPPED,
-                        &clip,
-                        wide.as_ptr(),
-                        wide.len() as u32,
-                        null(),
-                    );
-                }
+                c.text(x, y, None, color, &text, clip);
             };
-            unsafe {
-                SetTextColor(hdc, self.theme.line_number);
-                ExtTextOutW(
-                    hdc,
-                    number_right - self.text_width(hdc, &number),
-                    y,
-                    ETO_CLIPPED,
-                    &RECT {
-                        left,
-                        top: y,
-                        right: number_right,
-                        bottom: y + self.line_height,
-                    },
-                    wide.as_ptr(),
-                    wide.len() as u32,
-                    null(),
-                );
-            }
+            c.text(
+                number_right - self.text_width(hdc, &number),
+                y,
+                None,
+                self.theme.line_number,
+                &number,
+                RECT {
+                    left,
+                    top: y,
+                    right: number_right,
+                    bottom: y + self.line_height,
+                },
+            );
             draw(0, source.len(), self.theme.text);
             if let Some(syntax) = tab.syntax.as_ref().filter(|_| source.len() <= 16_384) {
                 for span in syntax.spans(doc, line) {
