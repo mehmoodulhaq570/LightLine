@@ -361,7 +361,7 @@ impl App {
         // An extension on LightLine's list ends line 1 with its badge, which
         // keeps its room; the version gives way first when the name is long.
         let badge = ext.listed.map(|_| {
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             self.text_width(hdc, "LightLine") + s(8)
         });
         // The version on this PC; with an update, "1.0.0 → " and the new
@@ -376,14 +376,14 @@ impl App {
         let version_width = if shown.is_empty() {
             0
         } else {
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             if update {
                 self.text_width(hdc, &arrow) + self.text_width(hdc, &ext.version)
             } else {
                 self.text_width(hdc, shown)
             }
         };
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let room = limit.right - text_left;
         let natural = self.text_width(hdc, title);
         // With an update, the versions are what the row is about: the badge
@@ -412,7 +412,7 @@ impl App {
                 ..rect
             },
         );
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let small_top = |n: i32| line(n) + s(1);
         let mut x = text_left + title_width + s(6);
         if show_version && !shown.is_empty() {
@@ -584,7 +584,7 @@ impl App {
                 action,
             );
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     /// The extension's icon, by the same rules for every extension: a color
@@ -744,7 +744,7 @@ impl App {
             blend(self.theme.edge, hue, 0.35),
             blend(self.theme.sidebar_bg, hue, 0.22),
         );
-        unsafe { SelectObject(hdc, self.brand_font) };
+        GdiCanvas(hdc).use_font(self.brand_font);
         let width = self.text_width(hdc, &letters);
         self.label_mid(
             hdc,
@@ -754,7 +754,7 @@ impl App {
             blend(hue, self.theme.text, 0.35),
             icon,
         );
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
     }
 }
 

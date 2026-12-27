@@ -628,7 +628,7 @@ impl App {
         let name_middle = head.top + s(18);
         self.label_mid(hdc, name, text_left, name_middle, self.theme.text, clip);
         let name_width = self.text_width(hdc, name);
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let version = format!("v{VERSION}");
         let chip = RECT {
             left: text_left + name_width + s(10),
@@ -647,7 +647,7 @@ impl App {
                 chip,
             );
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         self.label_ellipsis(
             hdc,
             "A fast, light code editor. Everything here is one click or one key away.",
@@ -661,7 +661,7 @@ impl App {
             return;
         };
         self.card_outline(hdc, pill, (pill.bottom - pill.top) / 2, self.theme.edge);
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let lead = "Started in ";
         let value = format!("{ms} ms");
         let dot = s(7);
@@ -720,7 +720,7 @@ impl App {
             if hovered && !matches!(row.kind, RowKind::Link(_)) {
                 Self::rounded_fill(hdc, rect, s(4), self.theme.active_bg);
             }
-            unsafe { SelectObject(hdc, self.ui_font) };
+            GdiCanvas(hdc).use_font(self.ui_font);
             match row.kind {
                 RowKind::Start(index) => {
                     let (label, key, glyph, _) = START[index];
@@ -732,7 +732,7 @@ impl App {
                         middle - s(8),
                         s(16),
                     );
-                    unsafe { SelectObject(hdc, self.small_font) };
+                    GdiCanvas(hdc).use_font(self.small_font);
                     let key_width = self.text_width(hdc, key);
                     self.label_mid(
                         hdc,
@@ -742,7 +742,7 @@ impl App {
                         self.theme.muted,
                         inside,
                     );
-                    unsafe { SelectObject(hdc, self.ui_font) };
+                    GdiCanvas(hdc).use_font(self.ui_font);
                     self.label_ellipsis(
                         hdc,
                         label,
@@ -808,7 +808,7 @@ impl App {
         }
 
         if let Some((left, top)) = layout.foot {
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             Self::label(
                 hdc,
                 "Ctrl+Shift+H brings this page back.",
@@ -857,7 +857,7 @@ impl App {
         let right = if hovered {
             row.rect.right - s(32)
         } else {
-            unsafe { SelectObject(hdc, self.small_font) };
+            GdiCanvas(hdc).use_font(self.small_font);
             let age = recent_age(path);
             let width = self.text_width(hdc, &age);
             self.label_mid(
@@ -868,7 +868,7 @@ impl App {
                 self.theme.muted,
                 inside,
             );
-            unsafe { SelectObject(hdc, self.ui_font) };
+            GdiCanvas(hdc).use_font(self.ui_font);
             inside.right - width - s(12)
         };
         let name = path.file_name().map_or_else(
@@ -934,7 +934,7 @@ impl App {
             ..row.rect
         };
         let middle = (inside.top + inside.bottom) / 2;
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let key_right = if key.is_empty() {
             inside.right
         } else {
@@ -969,7 +969,7 @@ impl App {
             right: key_right,
             ..inside
         };
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         if layout.compact_steps {
             self.label_ellipsis(
                 hdc,
@@ -982,7 +982,7 @@ impl App {
             return;
         }
         self.label_ellipsis(hdc, title, text_left, middle - s(18), self.theme.text, clip);
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         self.label_ellipsis(hdc, about, text_left, middle + s(1), self.theme.muted, clip);
     }
 
@@ -1003,7 +1003,7 @@ impl App {
             },
             self.theme.edge,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         let middle = (layout.status_top + rect.bottom) / 2;
         let left_text = match &self.workspace_branch {
             Some(branch) => format!("Ready  \u{2022}  {branch}"),

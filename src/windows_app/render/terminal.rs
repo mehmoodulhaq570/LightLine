@@ -22,12 +22,16 @@ impl App {
         // its full height from its eased top, and cut off at the status bar.
         let top = bottom - self.terminal_panel();
         let full_bottom = top + self.scale(self.terminal_height);
-        unsafe {
-            let saved = SaveDC(hdc);
-            IntersectClipRect(hdc, left, top, right, bottom);
-            self.paint_terminal_panel(hwnd, hdc, left, right, top, full_bottom);
-            RestoreDC(hdc, saved);
-        }
+        let c = GdiCanvas(hdc);
+        let saved = c.save();
+        c.clip(RECT {
+            left,
+            top,
+            right,
+            bottom,
+        });
+        self.paint_terminal_panel(hwnd, hdc, left, right, top, full_bottom);
+        c.restore(saved);
     }
 
     fn paint_terminal_panel(
@@ -142,7 +146,7 @@ impl App {
         } else {
             None
         };
-        let old_font = unsafe { SelectObject(hdc, self.font) };
+        let old_font = GdiCanvas(hdc).swap_font(self.font);
         let clip = RECT {
             left,
             top: header_bottom,
@@ -243,9 +247,9 @@ impl App {
                     if is_powerline_separator(ch) {
                         Self::paint_powerline(hdc, ch, cell_rect, foreground);
                     } else if let Some(font) = symbol_font {
-                        unsafe { SelectObject(hdc, font) };
+                        GdiCanvas(hdc).use_font(font);
                         Self::label(hdc, &cell.text, cell_rect.left, y, foreground, clip);
-                        unsafe { SelectObject(hdc, self.font) };
+                        GdiCanvas(hdc).use_font(self.font);
                     }
                 }
                 if run.chars().any(|ch| ch != ' ') {
@@ -337,7 +341,7 @@ impl App {
         let s = |v: i32| self.scale(v);
         let header_bottom = layout.header_bottom;
         let middle = (layout.problems.top + header_bottom) / 2;
-        let old = unsafe { SelectObject(hdc, self.small_font) };
+        let old = GdiCanvas(hdc).swap_font(self.small_font);
         let (errors, warnings) = self.problem_counts();
         let tabs = [
             (layout.problems, "PROBLEMS", TerminalTab::Problems),
@@ -387,7 +391,7 @@ impl App {
                 );
             }
         }
-        unsafe { SelectObject(hdc, old) };
+        GdiCanvas(hdc).use_font(old);
 
         // Output: what's running beside Stop, or how the last run ended (the
         // status bar says that only for a few seconds).
@@ -706,7 +710,7 @@ impl App {
         } else {
             "NEW TERMINAL"
         };
-        let old_font = unsafe { SelectObject(hdc, self.small_font) };
+        let old_font = GdiCanvas(hdc).swap_font(self.small_font);
         Self::label(
             hdc,
             title,
@@ -715,7 +719,7 @@ impl App {
             self.theme.muted,
             menu,
         );
-        unsafe { SelectObject(hdc, old_font) };
+        GdiCanvas(hdc).use_font(old_font);
 
         let default_shell = self.settings.default_terminal_profile;
         for (shell, row) in &layout.shell_rows {
@@ -866,39 +870,24 @@ impl App {
         };
         self.panel_card(hdc, icon, s(3), border, background);
 
-        unsafe {
-            let pen = CreatePen(PS_SOLID, s(2).max(1), glyph);
-            let old_pen = SelectObject(hdc, pen);
-            let left = icon.left;
-            let top = icon.top;
-            match shell {
-                ShellKind::PowerShell => {
-                    MoveToEx(hdc, left + s(5), top + s(5), null_mut());
-                    LineTo(hdc, left + s(9), top + s(9));
-                    LineTo(hdc, left + s(5), top + s(13));
-                    MoveToEx(hdc, left + s(10), top + s(13), null_mut());
-                    LineTo(hdc, left + s(15), top + s(13));
-                }
-                ShellKind::CommandPrompt => {
-                    MoveToEx(hdc, left + s(4), top + s(6), null_mut());
-                    LineTo(hdc, left + s(8), top + s(9));
-                    LineTo(hdc, left + s(4), top + s(12));
-                    MoveToEx(hdc, left + s(10), top + s(12), null_mut());
-                    LineTo(hdc, left + s(15), top + s(12));
-                }
-                ShellKind::Wsl => {
-                    MoveToEx(hdc, left + s(4), top + s(5), null_mut());
-                    LineTo(hdc, left + s(8), top + s(9));
-                    LineTo(hdc, left + s(4), top + s(13));
-                    MoveToEx(hdc, left + s(10), top + s(13), null_mut());
-                    LineTo(hdc, left + s(15), top + s(13));
-                    MoveToEx(hdc, left + s(4), top + s(3), null_mut());
-                    LineTo(hdc, left + s(15), top + s(3));
-                }
-                ShellKind::GitBash => {}
+        let (c, width) = (GdiCanvas(hdc), s(2).max(1));
+        let at = |x: i32, y: i32| (icon.left + s(x), icon.top + s(y));
+        let stroke = |points: &[(i32, i32)]| c.polyline(points, glyph, width);
+        match shell {
+            ShellKind::PowerShell => {
+                stroke(&[at(5, 5), at(9, 9), at(5, 13)]);
+                stroke(&[at(10, 13), at(15, 13)]);
             }
-            SelectObject(hdc, old_pen);
-            DeleteObject(pen);
+            ShellKind::CommandPrompt => {
+                stroke(&[at(4, 6), at(8, 9), at(4, 12)]);
+                stroke(&[at(10, 12), at(15, 12)]);
+            }
+            ShellKind::Wsl => {
+                stroke(&[at(4, 5), at(8, 9), at(4, 13)]);
+                stroke(&[at(10, 13), at(15, 13)]);
+                stroke(&[at(4, 3), at(15, 3)]);
+            }
+            ShellKind::GitBash => {}
         }
     }
 }

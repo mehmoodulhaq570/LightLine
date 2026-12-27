@@ -813,7 +813,7 @@ impl App {
         // Branch labels as pills before the age, right to left, each at
         // most 118 px. Tags are the release line above the row, and the
         // checked-out branch is named on the branch row.
-        let old_font = unsafe { SelectObject(hdc, self.small_font) };
+        let old_font = GdiCanvas(hdc).swap_font(self.small_font);
         for git_ref in entry.refs.iter().filter(|git_ref| {
             matches!(
                 git_ref.kind,
@@ -830,7 +830,7 @@ impl App {
             self.paint_git_ref_pill(hdc, left, middle, git_ref, width, folder, background);
             text_right = left - self.scale(6);
         }
-        unsafe { SelectObject(hdc, old_font) };
+        GdiCanvas(hdc).use_font(old_font);
         // "feat(ai):" dimmed, so the eye lands on what changed.
         let limit = RECT {
             right: text_right,
@@ -1138,7 +1138,7 @@ impl App {
             right: rect.right - s(CARD_PAD),
             bottom: rect.bottom,
         };
-        let old = unsafe { SelectObject(hdc, self.small_font) };
+        let old = GdiCanvas(hdc).swap_font(self.small_font);
 
         // Who and when, beside a round badge with their initials.
         let mut top = rect.top + s(CARD_TOP);
@@ -1164,7 +1164,7 @@ impl App {
             inner,
         );
         let text_left = left + badge + s(9);
-        unsafe { SelectObject(hdc, self.semibold_font) };
+        GdiCanvas(hdc).use_font(self.semibold_font);
         self.label_ellipsis(
             hdc,
             &card.author,
@@ -1173,7 +1173,7 @@ impl App {
             self.theme.text,
             inner,
         );
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         self.label_ellipsis(
             hdc,
             &card.when,
@@ -1185,7 +1185,7 @@ impl App {
         top += s(CARD_HEADER + 4);
 
         // The subject, its "feat(git):" dimmed as in the list.
-        unsafe { SelectObject(hdc, self.semibold_font) };
+        GdiCanvas(hdc).use_font(self.semibold_font);
         let line_top = |top: i32, line: i32, hdc: HDC| top + (s(line) - self.text_height(hdc)) / 2;
         for (index, line) in card.subject.iter().enumerate() {
             let y = line_top(top, CARD_SUBJECT_LINE, hdc);
@@ -1195,10 +1195,10 @@ impl App {
                 && let Some(split) = conventional_prefix(line)
             {
                 let (prefix, after) = line.split_at(split);
-                unsafe { SelectObject(hdc, self.ui_font) };
+                GdiCanvas(hdc).use_font(self.ui_font);
                 Self::label(hdc, prefix, x, y, blend(self.theme.muted, face, 0.2), inner);
                 x += self.text_width(hdc, prefix);
-                unsafe { SelectObject(hdc, self.semibold_font) };
+                GdiCanvas(hdc).use_font(self.semibold_font);
                 rest = after;
             }
             self.label_ellipsis(hdc, rest, x, y, self.theme.text, inner);
@@ -1209,7 +1209,7 @@ impl App {
         }
 
         // The body, dimmer.
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         if !card.body.is_empty() {
             top += s(6);
             let ink = blend(self.theme.text, self.theme.muted, 0.55);
@@ -1330,7 +1330,7 @@ impl App {
             blend(self.theme.muted, shade, 0.35),
             inner,
         );
-        unsafe { SelectObject(hdc, old) };
+        GdiCanvas(hdc).use_font(old);
     }
 
     fn paint_git_scrollbar(
