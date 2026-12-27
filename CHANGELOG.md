@@ -28,6 +28,8 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 #### Fixed
 
 - **Typing with AltGr.** On keyboard layouts that use AltGr (German, French, Polish, Spanish and others), characters such as `@`, `{`, `}`, `[`, `]`, `\`, `~`, `€` and `ą`, `ś`, `ż` are now typed. Before, they were dropped, and some ran a shortcut instead: on a Polish keyboard AltGr+A selected everything and AltGr+S saved, and on a German one AltGr+0 reset the zoom.
+- **Edits from a language server in the right order.** When a server sends several edits starting at the same place, they're now applied in the order it sent them, as the protocol requires. Before, two imports added at the top of a file could land swapped, and an insertion just before a replaced piece of text could be deleted with it. This affected Format Document, Rename and quick fixes.
+- **Undo after Format Document.** One Ctrl+Z now undoes the whole format. Before, it undid the server's edits one at a time.
 - **Matching bracket from a closing bracket.** With the caret on `)`, `]` or `}`, the highlight now marks the bracket it closes. Before, it marked the character just before the closing bracket, or nothing for an empty pair like `()`.
 
 ## [v0.22.0] - 2026-12-27

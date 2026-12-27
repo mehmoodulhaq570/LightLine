@@ -647,9 +647,12 @@ impl App {
                     }
                     let cursor = self.view().cursor;
                     // Each replace_range re-syncs the server incrementally.
+                    // One Ctrl+Z undoes the whole format, not each edit.
+                    self.doc_mut().begin_group();
                     for (start, end, text) in resolve_edits(self.doc(), &edits) {
                         self.replace_range(start, end, &text);
                     }
+                    self.doc_mut().end_group();
                     let restored = {
                         let doc = self.doc();
                         Pos {
@@ -1566,7 +1569,10 @@ impl App {
 
 // A language server's edits to `doc` as document positions, resolved against
 // its text before any of them is applied, last first: applying them in this
-// order leaves the positions of those still to apply valid.
+// order leaves the positions of those still to apply valid. Edits starting
+// at the same place go in the server's order (as LSP says), so they are
+// applied last one first: two imports inserted at the top keep their order,
+// and an insertion before a replacement isn't replaced with it.
 pub(super) fn resolve_edits(doc: &Document, edits: &[lsp::TextEdit]) -> Vec<(Pos, Pos, String)> {
     let at = |position: LspPosition| {
         let line = (position.line as usize).min(doc.line_count().saturating_sub(1));
@@ -1575,15 +1581,16 @@ pub(super) fn resolve_edits(doc: &Document, edits: &[lsp::TextEdit]) -> Vec<(Pos
             byte: lsp::utf16_to_byte(doc.line(line), position.character),
         }
     };
-    let mut resolved: Vec<(Pos, Pos, String)> = edits
+    let mut resolved: Vec<(usize, (Pos, Pos, String))> = edits
         .iter()
         .map(|edit| {
             let text = edit.text.replace("\r\n", "\n").replace('\r', "\n");
             (at(edit.range.start), at(edit.range.end), text)
         })
+        .enumerate()
         .collect();
-    resolved.sort_by_key(|edit| std::cmp::Reverse(edit.0));
-    resolved
+    resolved.sort_by_key(|(order, edit)| std::cmp::Reverse((edit.0, *order)));
+    resolved.into_iter().map(|(_, edit)| edit).collect()
 }
 
 // (errors, warnings) among `diagnostics`; hints and information aren't counted.
@@ -1766,6 +1773,50 @@ mod tests {
             Some(root.join("solo"))
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // Applies `edits` to a document holding `text`, as Format Document and
+    // workspace edits do, and returns the result.
+    fn apply_server_edits(text: &str, edits: &[((u32, u32), (u32, u32), &str)]) -> String {
+        let mut doc = Document::new();
+        doc.seed(text);
+        let position = |(line, character): (u32, u32)| LspPosition { line, character };
+        let edits: Vec<lsp::TextEdit> = edits
+            .iter()
+            .map(|&(start, end, text)| lsp::TextEdit {
+                range: LspRange {
+                    start: position(start),
+                    end: position(end),
+                },
+                text: text.into(),
+            })
+            .collect();
+        for (start, end, text) in resolve_edits(&doc, &edits) {
+            doc.replace(start, end, &text);
+        }
+        doc.text()
+    }
+
+    #[test]
+    fn server_edits_at_one_place_keep_their_order() {
+        // Two imports inserted at the top of the file.
+        assert_eq!(
+            apply_server_edits(
+                "fn x",
+                &[((0, 0), (0, 0), "use a;\n"), ((0, 0), (0, 0), "use b;\n")]
+            ),
+            "use a;\nuse b;\nfn x"
+        );
+        // An insertion, then a replacement starting at the same place.
+        assert_eq!(
+            apply_server_edits("foobaz", &[((0, 3), (0, 3), "("), ((0, 3), (0, 6), "bar")]),
+            "foo(bar"
+        );
+        // Edits in any order, at different places, all land.
+        assert_eq!(
+            apply_server_edits("a b\nc", &[((1, 0), (1, 1), "C"), ((0, 0), (0, 1), "A")]),
+            "A b\nC"
+        );
     }
 
     #[test]
