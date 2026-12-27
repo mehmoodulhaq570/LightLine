@@ -190,8 +190,12 @@ impl App {
         let minimap = self.minimap_rect(hwnd, pane);
         // It ends on a row boundary: rows scrolled in at the bottom then fill
         // whole rows, and only one row (cut by the corners) is drawn below.
+        // The card's 1 px bottom edge stays out of it, or a pane whose
+        // height is a whole number of rows would move the edge with the
+        // rows and leave a line behind (the strip below draws it again).
         let top = self.editor_top();
-        let rows = (bottom - self.scale(CARD_RADIUS) - top) / self.line_height.max(1);
+        let edge = self.scale(1).max(1);
+        let rows = (bottom - edge - self.scale(CARD_RADIUS) - top) / self.line_height.max(1);
         let area = RECT {
             left: self.pane_left(hwnd, pane),
             top,
