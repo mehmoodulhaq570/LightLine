@@ -629,57 +629,39 @@ impl App {
     fn paint_powerline(hdc: HDC, ch: char, cell: RECT, color: u32) {
         let (l, t, r, b) = (cell.left, cell.top, cell.right, cell.bottom);
         let mid = (t + b) / 2;
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            let pen = CreatePen(PS_SOLID, 1, color);
-            let old_brush = SelectObject(hdc, brush);
-            let old_pen = SelectObject(hdc, pen);
-            match ch {
-                '\u{E0B0}' => {
-                    let points = [
-                        POINT { x: l, y: t },
-                        POINT { x: r, y: mid },
-                        POINT { x: l, y: b },
-                    ];
-                    Polygon(hdc, points.as_ptr(), 3);
-                }
-                '\u{E0B2}' => {
-                    let points = [
-                        POINT { x: r, y: t },
-                        POINT { x: l, y: mid },
-                        POINT { x: r, y: b },
-                    ];
-                    Polygon(hdc, points.as_ptr(), 3);
-                }
-                '\u{E0B1}' => {
-                    MoveToEx(hdc, l, t, null_mut());
-                    LineTo(hdc, r - 1, mid);
-                    LineTo(hdc, l - 1, b);
-                }
-                '\u{E0B3}' => {
-                    MoveToEx(hdc, r - 1, t, null_mut());
-                    LineTo(hdc, l, mid);
-                    LineTo(hdc, r, b);
-                }
-                // Half circles: the right half of an ellipse twice the cell's
-                // width, and the left half.
-                '\u{E0B4}' => {
-                    Pie(hdc, l - (r - l), t, r, b, l, b, l, t);
-                }
-                '\u{E0B6}' => {
-                    Pie(hdc, l, t, r + (r - l), b, r, t, r, b);
-                }
-                '\u{E0B5}' => {
-                    Arc(hdc, l - (r - l), t, r, b, l, b, l, t);
-                }
-                _ => {
-                    Arc(hdc, l, t, r + (r - l), b, r, t, r, b);
-                }
+        let c = GdiCanvas(hdc);
+        let paint = (Some(color), Some((color, 1)));
+        let wide = |left: i32, right: i32| RECT {
+            left,
+            top: t,
+            right,
+            bottom: b,
+        };
+        match ch {
+            '\u{E0B0}' => {
+                let points = [
+                    POINT { x: l, y: t },
+                    POINT { x: r, y: mid },
+                    POINT { x: l, y: b },
+                ];
+                c.shape(&points, paint.0, paint.1);
             }
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
+            '\u{E0B2}' => {
+                let points = [
+                    POINT { x: r, y: t },
+                    POINT { x: l, y: mid },
+                    POINT { x: r, y: b },
+                ];
+                c.shape(&points, paint.0, paint.1);
+            }
+            '\u{E0B1}' => c.polyline(&[(l, t), (r - 1, mid), (l - 1, b)], color, 1),
+            '\u{E0B3}' => c.polyline(&[(r - 1, t), (l, mid), (r, b)], color, 1),
+            // Half circles: the right half of an ellipse twice the cell's
+            // width, and the left half.
+            '\u{E0B4}' => c.pie(wide(l - (r - l), r), (l, b), (l, t), paint.0, paint.1),
+            '\u{E0B6}' => c.pie(wide(l, r + (r - l)), (r, t), (r, b), paint.0, paint.1),
+            '\u{E0B5}' => c.arc(wide(l - (r - l), r), (l, b), (l, t), color, 1),
+            _ => c.arc(wide(l, r + (r - l)), (r, t), (r, b), color, 1),
         }
     }
 
