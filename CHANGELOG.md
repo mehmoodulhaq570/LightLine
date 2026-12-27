@@ -9,12 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0] - 2026-12-27
+
+### Highlights
+
+- **Call hierarchy:** see which functions call the one under the cursor (Shift+Alt+H), and which ones it calls.
+- **Color swatches** before color codes in CSS, HTML, JSON and other files.
+- **Stage one changed block** of a file instead of the whole file.
+- **Git stash:** set your work aside and bring it back later.
+
 #### Added
 
 - **Call hierarchy.** Shift+Alt+H lists the functions that call the one under the cursor. Show Outgoing Calls lists the functions it calls. Both are in the Go menu and need a language server that supports it.
 - **Color swatches.** A small square of the color appears before `#rgb`, `#rrggbb` and `rgb()` codes in CSS, HTML, JSON, TOML, YAML, SVG, JavaScript, TypeScript and Vue files. Turn it off with `colorSwatches`.
 - **Stage part of a file.** In the diff of a file's unstaged changes, each changed block has its own Stage button.
 - **Git stash.** Stash Changes (the Source Control ··· menu) sets your work aside, new files included, named by the commit message box if you typed one. Stashes are listed under STASHED with a Bring Back button.
+
+#### Performance
+
+Compared with v0.21.0 on one GitHub Windows runner, release builds, taking turns (speed check run 51996332597). No slowdown found.
+
+| Median | v0.21.0 | v0.22.0 |
+| --- | --- | --- |
+| Startup, Rust file (20 launches) | 26.5 ms | 26.3 ms |
+| Startup, Markdown file (20 launches) | 25.0 ms | 25.3 ms |
+| Typing in Rust, CPU cycles per key (5 runs) | 5.0 M | 5.0 M |
+| Typing in a Markdown code block, cycles per key (5 runs) | 3.1 M | 3.1 M |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
+
+The runner is faster than the PC used for earlier releases, so these numbers can't be compared with older tables.
+
+**Downloads:** `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs and `SHA256SUMS.txt`. Still unsigned: check the file against `SHA256SUMS.txt`, then choose **More info** → **Run anyway** if SmartScreen warns.
 
 ## [v0.21.0] - 2026-12-26
 
