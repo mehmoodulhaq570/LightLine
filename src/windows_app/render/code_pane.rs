@@ -960,7 +960,7 @@ impl App {
                         );
                         // The fill paints over the bracket the row drew:
                         // draw it again on top, in its color.
-                        c.text_unclipped(x, y, None, color, &bracket);
+                        c.text_unclipped(x, y, None, color, bracket);
                     }
                 }
             }
