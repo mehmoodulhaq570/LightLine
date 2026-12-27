@@ -13,6 +13,7 @@ Everything the [README](../README.md) leaves out: every shortcut, every setting,
 - [Extensions and themes](#extensions-and-themes)
 - [Installing and uninstalling](#installing-and-uninstalling)
 - [Verifying a download](#verifying-a-download)
+- [Running on Linux with Wine](#running-on-linux-with-wine)
 
 ---
 
@@ -559,3 +560,27 @@ Get-FileHash .\lightline.exe -Algorithm SHA256
 The result must match the `lightline.exe` line in `SHA256SUMS.txt` exactly. For the ARM64 build, the installer or a ZIP, run it with that file's name instead. If they differ, delete the download.
 
 LightLine isn't code-signed yet, so the first time you run it, Windows SmartScreen may say **"Windows protected your PC"**. If the checksum matches, click **More info**, check that the app is `lightline.exe`, and click **Run anyway**. Don't turn SmartScreen off, and don't continue if Windows reports malware rather than an unrecognized app.
+
+## Running on Linux with Wine
+
+LightLine is made for Windows, but the Windows `lightline.exe` also runs on Linux under [Wine](https://www.winehq.org). This isn't officially supported. It was tried with LightLine v0.22.0 and Wine 9.0 on Ubuntu 24.04.
+
+To try it on Ubuntu or Debian:
+
+```bash
+sudo dpkg --add-architecture i386
+sudo apt update
+sudo apt install wine64 wine32:i386
+wine lightline.exe
+```
+
+LightLine keeps its settings and session in Wine's profile, under `~/.wine/drive_c/users/<you>/AppData/Roaming/LightLine`. Your Linux files are on drive `Z:`, so `/home/you/project` is `Z:\home\you\project`.
+
+**What works:** opening a folder, the file tree, tabs and session restore, editing and code colors, typing accented letters and symbols, and the Command Palette.
+
+**What doesn't:**
+
+- **The terminal.** It starts PowerShell, which isn't there under Wine, so it closes right away.
+- **Language servers, Git, formatters and running code.** LightLine looks for Windows programs on Wine's `PATH`, not the Linux ones you have installed. Without them, editing still works, with no completions or problems.
+
+Not tried yet: the file dialogs and macOS (where Wine is available through CrossOver or community builds).
