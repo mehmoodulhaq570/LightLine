@@ -177,6 +177,7 @@ def capture(exe, repo, out_prefix):
         key(hwnd, 0x1B, False, False)  # Esc
         key(hwnd, 0x09, True, False)  # Ctrl+Tab, back to the Rust file
         key(hwnd, 0x24, True, False)  # Ctrl+Home
+        time.sleep(1)  # the tab switch's crossfade finishes first
         stale = []
         for delta in (-120, -120, -120, 120, -360, 240):
             u.SendMessageW(hwnd, 0x020A, (delta & 0xFFFF) << 16, (450 << 16) | 700)  # WM_MOUSEWHEEL
