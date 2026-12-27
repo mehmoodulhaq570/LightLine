@@ -96,6 +96,8 @@ pub(super) fn shot_for_test(hwnd: HWND, cell: &RefCell<App>, number: WPARAM) -> 
     let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
         return -1;
     };
+    // The caret steady on, so a blink doesn't show as a change.
+    cell.borrow_mut().caret_on = true;
     unsafe {
         InvalidateRect(hwnd, null(), 0);
         UpdateWindow(hwnd);
