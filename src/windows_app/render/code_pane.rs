@@ -1192,71 +1192,89 @@ impl App {
             '}' => ('{', '}', false),
             _ => ('(', ')', true),
         };
-        // Scan for the matching bracket, tracking nesting depth.
-        let mut depth: i32 = 0;
-        let mut match_pos: Option<(usize, usize)> = None;
-        if forward {
-            let mut scan_line = cursor_line;
-            let mut scan_start = byte;
-            'outer_fwd: while scan_line < doc.line_count() && scan_line < cursor_line + 500 {
-                let text = doc.line(scan_line);
-                let scan_text = if scan_start < text.len() && text.is_char_boundary(scan_start) {
-                    &text[scan_start..]
-                } else {
-                    ""
-                };
-                for (i, c) in scan_text.char_indices() {
-                    let abs = scan_start + i;
-                    if c == open {
-                        depth += 1;
-                    }
-                    if c == close {
-                        depth -= 1;
-                    }
-                    if depth == 0 {
-                        match_pos = Some((scan_line, abs));
-                        break 'outer_fwd;
-                    }
-                }
-                scan_line += 1;
-                scan_start = 0;
-            }
-        } else {
-            let mut scan_line = cursor_line;
-            let mut first = true;
-            'outer_bwd: loop {
-                let text = doc.line(scan_line);
-                let end = if first { byte } else { text.len() };
-                first = false;
-                let bwd_text = safe_slice_prefix(text, end);
-                // From the bracket back: stops at the match, not walking
-                // the whole start of a long line first.
-                for (i, c) in bwd_text.char_indices().rev() {
-                    if c == close {
-                        depth += 1;
-                    }
-                    if c == open {
-                        depth -= 1;
-                    }
-                    if depth == 0 {
-                        match_pos = Some((scan_line, i));
-                        break 'outer_bwd;
-                    }
-                }
-                if scan_line == 0 || cursor_line - scan_line > 500 {
-                    break;
-                }
-                scan_line -= 1;
-            }
-        }
-        Some((
-            Pos {
-                line: cursor_line,
-                byte,
-            },
-            match_pos.map(|(line, byte)| Pos { line, byte }),
-        ))
+        let at = Pos {
+            line: cursor_line,
+            byte,
+        };
+        Some((at, matching_bracket(doc, at, open, close, forward)))
     }
+}
+
+/// Where the bracket matching the one at `at` is, found within 500 lines:
+/// scanning on from an opening bracket (`forward`) or back from a closing
+/// one, counting nested pairs of `open` and `close`.
+fn matching_bracket(
+    doc: &Document,
+    at: Pos,
+    open: char,
+    close: char,
+    forward: bool,
+) -> Option<Pos> {
+    let (cursor_line, byte) = (at.line, at.byte);
+    let mut depth: i32 = 0;
+    let mut match_pos: Option<(usize, usize)> = None;
+    if forward {
+        let mut scan_line = cursor_line;
+        let mut scan_start = byte;
+        'outer_fwd: while scan_line < doc.line_count() && scan_line < cursor_line + 500 {
+            let text = doc.line(scan_line);
+            let scan_text = if scan_start < text.len() && text.is_char_boundary(scan_start) {
+                &text[scan_start..]
+            } else {
+                ""
+            };
+            for (i, c) in scan_text.char_indices() {
+                let abs = scan_start + i;
+                if c == open {
+                    depth += 1;
+                }
+                if c == close {
+                    depth -= 1;
+                }
+                if depth == 0 {
+                    match_pos = Some((scan_line, abs));
+                    break 'outer_fwd;
+                }
+            }
+            scan_line += 1;
+            scan_start = 0;
+        }
+    } else {
+        let mut scan_line = cursor_line;
+        let mut first = true;
+        'outer_bwd: loop {
+            let text = doc.line(scan_line);
+            // Up to and including the closing bracket itself, which
+            // starts the count: left out, the first character before it
+            // was taken for its match.
+            let end = if first {
+                byte + close.len_utf8()
+            } else {
+                text.len()
+            };
+            first = false;
+            let bwd_text = safe_slice_prefix(text, end);
+            // From the bracket back: stops at the match, not walking
+            // the whole start of a long line first.
+            for (i, c) in bwd_text.char_indices().rev() {
+                if c == close {
+                    depth += 1;
+                }
+                if c == open {
+                    depth -= 1;
+                }
+                if depth == 0 {
+                    match_pos = Some((scan_line, i));
+                    break 'outer_bwd;
+                }
+            }
+            if scan_line == 0 || cursor_line - scan_line > 500 {
+                break;
+            }
+            scan_line -= 1;
+        }
+    }
+    match_pos.map(|(line, byte)| Pos { line, byte })
 }
 
 /// Clears `App::measure_tab_width` when a pane is done being drawn, however
@@ -1266,5 +1284,62 @@ struct MeasureTabWidth<'a>(&'a std::cell::Cell<Option<usize>>);
 impl Drop for MeasureTabWidth<'_> {
     fn drop(&mut self) {
         self.0.set(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(text: &str) -> Document {
+        let mut doc = Document::new();
+        doc.seed(text);
+        doc
+    }
+
+    fn at(line: usize, byte: usize) -> Pos {
+        Pos { line, byte }
+    }
+
+    #[test]
+    fn a_closing_bracket_finds_its_opening_one() {
+        let text = doc("foo(a)");
+        assert_eq!(
+            matching_bracket(&text, at(0, 5), '(', ')', false),
+            Some(at(0, 3))
+        );
+        let empty = doc("()");
+        assert_eq!(
+            matching_bracket(&empty, at(0, 1), '(', ')', false),
+            Some(at(0, 0))
+        );
+    }
+
+    #[test]
+    fn a_closing_bracket_skips_the_pairs_inside_it() {
+        let text = doc("f(g(x))");
+        assert_eq!(
+            matching_bracket(&text, at(0, 6), '(', ')', false),
+            Some(at(0, 1))
+        );
+        let lines = doc("fn main() {\n    if x { y(); }\n}");
+        assert_eq!(
+            matching_bracket(&lines, at(2, 0), '{', '}', false),
+            Some(at(0, 10))
+        );
+    }
+
+    #[test]
+    fn an_opening_bracket_finds_its_closing_one() {
+        let text = doc("f(g(x))");
+        assert_eq!(
+            matching_bracket(&text, at(0, 1), '(', ')', true),
+            Some(at(0, 6))
+        );
+        let lines = doc("[\n  [1],\n]");
+        assert_eq!(
+            matching_bracket(&lines, at(0, 0), '[', ']', true),
+            Some(at(2, 0))
+        );
     }
 }
