@@ -144,7 +144,11 @@ fn pen(color: u32, width: i32) -> HPEN {
             unsafe { DeleteObject(oldest) };
         }
         let pen = unsafe { CreatePen(PS_SOLID, width, color) };
-        pens.push(((color, width), pen));
+        // A failed pen (GDI out of handles) is not kept, so a later paint
+        // tries again.
+        if !pen.is_null() {
+            pens.push(((color, width), pen));
+        }
         pen
     })
 }
@@ -163,7 +167,9 @@ fn brush(color: u32) -> HBRUSH {
             unsafe { DeleteObject(oldest) };
         }
         let brush = unsafe { CreateSolidBrush(color) };
-        brushes.push((color, brush));
+        if !brush.is_null() {
+            brushes.push((color, brush));
+        }
         brush
     })
 }

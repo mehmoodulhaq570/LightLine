@@ -1303,8 +1303,11 @@ impl App {
             // Meta/Llama infinity mark, also standalone.
             ring(around(-s(10), -s(6), 0, s(6)));
             ring(around(0, -s(6), s(10), s(6)));
-            c.line(at(-5, -4), at(5, 4), mark, width);
-            c.line(at(-5, 4), at(5, -4), mark, width);
+            // Offsets scaled as positive numbers: s(-5) rounds to a
+            // different pixel than -s(5).
+            let (dx, dy) = (s(5), s(4));
+            c.line((cx - dx, cy - dy), (cx + dx, cy + dy), mark, width);
+            c.line((cx - dx, cy + dy), (cx + dx, cy - dy), mark, width);
         } else if cloud {
             // Generic cloud provider mark.
             ring(around(-s(7), -s(2), s(7), s(6)));
