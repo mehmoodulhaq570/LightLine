@@ -156,9 +156,12 @@ pub(super) struct GdiCanvas(pub(super) HDC);
 /// dozen colors; blends and hover tints add more, so the oldest go first.
 const BRUSH_CACHE: usize = 64;
 
+/// A cached pen: its color, width, and whether it is dotted.
+type PenKey = (u32, i32, bool);
+
 thread_local! {
     static BRUSHES: RefCell<Vec<(u32, HBRUSH)>> = const { RefCell::new(Vec::new()) };
-    static PENS: RefCell<Vec<((u32, i32, bool), HPEN)>> = const { RefCell::new(Vec::new()) };
+    static PENS: RefCell<Vec<(PenKey, HPEN)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Up to this many solid pens stay alive for reuse; lines use few colors.
