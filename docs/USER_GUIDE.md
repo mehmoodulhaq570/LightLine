@@ -583,4 +583,4 @@ LightLine keeps its settings and session in Wine's profile, under `~/.wine/drive
 - **The terminal.** It starts PowerShell, which isn't there under Wine, so it closes right away.
 - **Language servers, Git, formatters and running code.** LightLine looks for Windows programs on Wine's `PATH`, not the Linux ones you have installed. Without them, editing still works, with no completions or problems.
 
-Not tried yet: the file dialogs, and macOS (where Wine is available through CrossOver or community builds).
+Not tried yet: the file dialogs and macOS (where Wine is available through CrossOver or community builds).
