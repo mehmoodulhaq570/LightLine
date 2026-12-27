@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Code is drawn once.** Each line used to be drawn in the plain text color and then again, piece by piece, in its syntax colors. Now each piece is drawn once, in its own color, so colored text no longer has a faint edge of the plain color around it, and redrawing a line takes fewer drawing calls.
 
+#### Performance
+
+Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, release builds, taking turns (speed check run 52146417131). No slowdown found. Typing costs a little less CPU, but the ranges of the two builds overlap, so treat that as a small gain at most.
+
+| Median (min–max) | v0.22.0 | This change |
+| --- | --- | --- |
+| Startup, Rust file (20 launches) | 30.8 ms | 30.6 ms |
+| Startup, Markdown file (20 launches) | 28.6 ms | 29.0 ms |
+| Typing in Rust, CPU cycles per key (5 runs) | 6.1 M (5.0–6.5) | 5.4 M (5.2–6.4) |
+| Typing in a Markdown code block, cycles per key (5 runs) | 3.3 M (3.2–3.9) | 3.2 M (3.0–3.6) |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
+
 #### Fixed
 
 - **Typing with AltGr.** On keyboard layouts that use AltGr (German, French, Polish, Spanish and others), characters such as `@`, `{`, `}`, `[`, `]`, `\`, `~`, `€` and `ą`, `ś`, `ż` are now typed. Before, they were dropped, and some ran a shortcut instead: on a Polish keyboard AltGr+A selected everything and AltGr+S saved, and on a German one AltGr+0 reset the zoom.
