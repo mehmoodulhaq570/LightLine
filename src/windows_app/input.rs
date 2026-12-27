@@ -28,6 +28,40 @@ fn is_editor_navigation_or_edit_key(key: u32) -> bool {
         || key == VK_DELETE as u32
 }
 
+/// Whether `key`, pressed with the modifiers held now (Ctrl and Alt among
+/// them), types a character on the keyboard layout in use. Windows reports
+/// AltGr as Ctrl+Alt, so on German, French or Polish layouts these keys are
+/// text that arrives as WM_CHAR, not Ctrl shortcuts.
+fn altgr_types_text(key: u32) -> bool {
+    unsafe {
+        let mut state = [0u8; 256];
+        if GetKeyboardState(state.as_mut_ptr()) == 0 {
+            return false;
+        }
+        let layout = GetKeyboardLayout(0);
+        let scan = MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, layout);
+        let mut out = [0u16; 8];
+        // Flag 4 leaves the keyboard's state alone: a dead key pressed
+        // before stays pending for the WM_CHAR this key makes.
+        let count = ToUnicodeEx(
+            key,
+            scan,
+            state.as_ptr(),
+            out.as_mut_ptr(),
+            out.len() as i32,
+            4,
+            layout,
+        );
+        is_typed_text(count, out[0])
+    }
+}
+
+/// From ToUnicodeEx's result: a character (or a dead key, -1) that isn't a
+/// control code. Layouts without AltGr give nothing or Ctrl's control codes.
+fn is_typed_text(count: i32, first: u16) -> bool {
+    count != 0 && first >= 0x20 && first != 0x7f
+}
+
 pub(super) fn decode_utf16_input(pending_high: &mut Option<u16>, unit: u16) -> Option<char> {
     if (0xd800..=0xdbff).contains(&unit) {
         *pending_high = Some(unit);
@@ -50,6 +84,11 @@ impl App {
         let ctrl = self.modifier_down(VK_CONTROL);
         let shift = self.modifier_down(VK_SHIFT);
         let alt = self.modifier_down(VK_MENU);
+        // AltGr+Q is `@` on a German keyboard and AltGr+A is `ą` on a Polish
+        // one: typed text (WM_CHAR), not Ctrl+Q or Ctrl+A.
+        if ctrl && alt && self.replayed_modifiers.is_none() && altgr_types_text(key) {
+            return false;
+        }
         if self.menu_bar_key(hwnd, key, ctrl) {
             return true;
         }
@@ -1115,7 +1154,11 @@ impl App {
         if self.run_choice.is_some() {
             return;
         }
-        if unsafe { GetKeyState(VK_CONTROL as i32) } < 0 {
+        // A Ctrl shortcut's character isn't typed. Ctrl with Alt is AltGr
+        // (see `altgr_types_text`): its `@`, `{` or `ą` is text.
+        if unsafe { GetKeyState(VK_CONTROL as i32) } < 0
+            && unsafe { GetKeyState(VK_MENU as i32) } >= 0
+        {
             return;
         }
         if self.run_config_panel.is_some() {
@@ -2654,6 +2697,19 @@ mod shortcut_tests {
         // No rules of its own: LightLine's apply.
         let plain = EditingRules::default();
         assert_eq!(newline_text("x:", true, "  ", Some(&plain)), "\n  ");
+    }
+
+    #[test]
+    fn altgr_characters_count_as_typed_text() {
+        // `@`, `{` and `ą`, and a dead key (-1) such as AltGr+` on some layouts.
+        assert!(is_typed_text(1, '@' as u16));
+        assert!(is_typed_text(1, '{' as u16));
+        assert!(is_typed_text(1, 0x0105));
+        assert!(is_typed_text(-1, '`' as u16));
+        // No character on this layout, or Ctrl's control codes.
+        assert!(!is_typed_text(0, 0));
+        assert!(!is_typed_text(1, 0x01));
+        assert!(!is_typed_text(1, 0x7f));
     }
 
     #[test]

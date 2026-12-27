@@ -372,22 +372,27 @@ impl App {
                     // Where `byte` of this row is drawn: before any hint at
                     // it (the caret, the end of a range)... Bytes before the
                     // anchor are off the left edge.
+                    // How wide the row's text from `anchor` to `byte` is:
+                    // measured once for all that shows (one GDI call), and
+                    // looked up for each piece drawn or range marked.
+                    let widths =
+                        self.prefix_widths(hdc, safe_slice_range(source, anchor, shown_end));
+                    let width_to = |byte: usize| match widths.get(byte - anchor) {
+                        Some(&width) => width,
+                        None => self.text_width(hdc, safe_slice_range(source, anchor, byte)),
+                    };
                     let x_of = |byte: usize| {
                         if byte < anchor {
                             return anchor_left;
                         }
-                        anchor_left
-                            + self.text_width(hdc, safe_slice_range(source, anchor, byte))
-                            + hints_before(byte, false)
+                        anchor_left + width_to(byte) + hints_before(byte, false)
                     };
                     // ...and after it (text from `byte`).
                     let x_after = |byte: usize| {
                         if byte < anchor {
                             return anchor_left;
                         }
-                        anchor_left
-                            + self.text_width(hdc, safe_slice_range(source, anchor, byte))
-                            + hints_before(byte, true)
+                        anchor_left + width_to(byte) + hints_before(byte, true)
                     };
                     // Where a range ending at `byte` stops: the right edge
                     // when `byte` is past the text that shows.
@@ -637,7 +642,59 @@ impl App {
                         right,
                         bottom,
                     };
-                    draw_text(anchor, shown_end, self.theme.text, &clip);
+                    // TODO, FIXME, HACK and NOTE on a faint tint of their
+                    // colour, under the text; the tint is left out where the
+                    // text is selected.
+                    for &(start, end, kind) in &todos {
+                        let (from, to) = (start.max(anchor), end.min(shown_end));
+                        if from >= to {
+                            continue;
+                        }
+                        let selected = line_selections
+                            .iter()
+                            .any(|&(s, e, past)| s < to && (e > from || past));
+                        if !selected {
+                            let x1 = x_after(from).max(code_left);
+                            let x2 = x_to(to).min(right);
+                            if x2 > x1 {
+                                Self::fill(
+                                    hdc,
+                                    RECT {
+                                        left: x1,
+                                        top: y + self.scale(2),
+                                        right: x2,
+                                        bottom: (y + self.line_height - self.scale(2)).min(bottom),
+                                    },
+                                    self.todo_tint(kind),
+                                );
+                            }
+                        }
+                    }
+                    // The text, drawn once in runs of one color: the syntax
+                    // colors, then marker words, then bracket pair colors,
+                    // each over the one before. Drawing the row in the plain
+                    // color and then each colored piece over it cost a call
+                    // per span on top of the row's own, and left the plain
+                    // color's anti-aliased edges showing under the colors.
+                    let layers: Vec<(usize, usize, u32)> = spans
+                        .iter()
+                        .map(|span| (span.start, span.end, self.theme.syntax(span.color)))
+                        .chain(
+                            todos
+                                .iter()
+                                .map(|&(start, end, kind)| (start, end, self.todo_color(kind))),
+                        )
+                        .chain(
+                            bracket_colors
+                                .iter()
+                                .map(|&(byte, color)| (byte, byte + 1, color)),
+                        )
+                        .collect();
+                    for (from, to, color) in
+                        color_runs(source, anchor, shown_end, self.theme.text, &layers)
+                    {
+                        draw_text(from, to, color, &clip);
+                    }
                     // The hints themselves, muted on a faint background.
                     let mut drawn_at: Option<(usize, i32)> = None;
                     for (hint, width) in row_hints.iter().zip(&hint_widths) {
@@ -803,53 +860,6 @@ impl App {
                             dots.len() as u32,
                             null(),
                         );
-                    }
-                    for span in &spans {
-                        // The part of the span on this row.
-                        let (from, to) = (span.start.max(anchor), span.end.min(shown_end));
-                        if from >= to {
-                            continue;
-                        }
-                        // self.theme is the single resolved source for these
-                        // -- Theme::with_overrides already folded in any
-                        // settings.json "colors" override once, at startup,
-                        // instead of re-checking a HashMap on every span of
-                        // every repaint.
-                        draw_text(from, to, self.theme.syntax(span.color), &clip);
-                    }
-                    // Marker words on a faint tint of their colour; the
-                    // tint is left out where the text is selected.
-                    for &(start, end, kind) in &todos {
-                        let (from, to) = (start.max(anchor), end.min(shown_end));
-                        if from >= to {
-                            continue;
-                        }
-                        let selected = line_selections
-                            .iter()
-                            .any(|&(s, e, past)| s < to && (e > from || past));
-                        if !selected {
-                            let x1 = x_after(from).max(code_left);
-                            let x2 = x_to(to).min(right);
-                            if x2 > x1 {
-                                Self::fill(
-                                    hdc,
-                                    RECT {
-                                        left: x1,
-                                        top: y + self.scale(2),
-                                        right: x2,
-                                        bottom: (y + self.line_height - self.scale(2)).min(bottom),
-                                    },
-                                    self.todo_tint(kind),
-                                );
-                            }
-                        }
-                        draw_text(from, to, self.todo_color(kind), &clip);
-                    }
-                    // Brackets in their pair's color, over the text color.
-                    for &(byte, color) in &bracket_colors {
-                        if byte >= anchor && byte < shown_end {
-                            draw_text(byte, byte + 1, color, &clip);
-                        }
                     }
                     for at in &pair_at {
                         let byte = at.byte;
@@ -1192,71 +1202,130 @@ impl App {
             '}' => ('{', '}', false),
             _ => ('(', ')', true),
         };
-        // Scan for the matching bracket, tracking nesting depth.
-        let mut depth: i32 = 0;
-        let mut match_pos: Option<(usize, usize)> = None;
-        if forward {
-            let mut scan_line = cursor_line;
-            let mut scan_start = byte;
-            'outer_fwd: while scan_line < doc.line_count() && scan_line < cursor_line + 500 {
-                let text = doc.line(scan_line);
-                let scan_text = if scan_start < text.len() && text.is_char_boundary(scan_start) {
-                    &text[scan_start..]
-                } else {
-                    ""
-                };
-                for (i, c) in scan_text.char_indices() {
-                    let abs = scan_start + i;
-                    if c == open {
-                        depth += 1;
-                    }
-                    if c == close {
-                        depth -= 1;
-                    }
-                    if depth == 0 {
-                        match_pos = Some((scan_line, abs));
-                        break 'outer_fwd;
-                    }
-                }
-                scan_line += 1;
-                scan_start = 0;
-            }
-        } else {
-            let mut scan_line = cursor_line;
-            let mut first = true;
-            'outer_bwd: loop {
-                let text = doc.line(scan_line);
-                let end = if first { byte } else { text.len() };
-                first = false;
-                let bwd_text = safe_slice_prefix(text, end);
-                // From the bracket back: stops at the match, not walking
-                // the whole start of a long line first.
-                for (i, c) in bwd_text.char_indices().rev() {
-                    if c == close {
-                        depth += 1;
-                    }
-                    if c == open {
-                        depth -= 1;
-                    }
-                    if depth == 0 {
-                        match_pos = Some((scan_line, i));
-                        break 'outer_bwd;
-                    }
-                }
-                if scan_line == 0 || cursor_line - scan_line > 500 {
-                    break;
-                }
-                scan_line -= 1;
-            }
-        }
-        Some((
-            Pos {
-                line: cursor_line,
-                byte,
-            },
-            match_pos.map(|(line, byte)| Pos { line, byte }),
-        ))
+        let at = Pos {
+            line: cursor_line,
+            byte,
+        };
+        Some((at, matching_bracket(doc, at, open, close, forward)))
     }
+}
+
+/// Where the bracket matching the one at `at` is, found within 500 lines:
+/// scanning on from an opening bracket (`forward`) or back from a closing
+/// one, counting nested pairs of `open` and `close`.
+fn matching_bracket(
+    doc: &Document,
+    at: Pos,
+    open: char,
+    close: char,
+    forward: bool,
+) -> Option<Pos> {
+    let (cursor_line, byte) = (at.line, at.byte);
+    let mut depth: i32 = 0;
+    let mut match_pos: Option<(usize, usize)> = None;
+    if forward {
+        let mut scan_line = cursor_line;
+        let mut scan_start = byte;
+        'outer_fwd: while scan_line < doc.line_count() && scan_line < cursor_line + 500 {
+            let text = doc.line(scan_line);
+            let scan_text = if scan_start < text.len() && text.is_char_boundary(scan_start) {
+                &text[scan_start..]
+            } else {
+                ""
+            };
+            for (i, c) in scan_text.char_indices() {
+                let abs = scan_start + i;
+                if c == open {
+                    depth += 1;
+                }
+                if c == close {
+                    depth -= 1;
+                }
+                if depth == 0 {
+                    match_pos = Some((scan_line, abs));
+                    break 'outer_fwd;
+                }
+            }
+            scan_line += 1;
+            scan_start = 0;
+        }
+    } else {
+        let mut scan_line = cursor_line;
+        let mut first = true;
+        'outer_bwd: loop {
+            let text = doc.line(scan_line);
+            // Up to and including the closing bracket itself, which
+            // starts the count: left out, the first character before it
+            // was taken for its match.
+            let end = if first {
+                byte + close.len_utf8()
+            } else {
+                text.len()
+            };
+            first = false;
+            let bwd_text = safe_slice_prefix(text, end);
+            // From the bracket back: stops at the match, not walking
+            // the whole start of a long line first.
+            for (i, c) in bwd_text.char_indices().rev() {
+                if c == close {
+                    depth += 1;
+                }
+                if c == open {
+                    depth -= 1;
+                }
+                if depth == 0 {
+                    match_pos = Some((scan_line, i));
+                    break 'outer_bwd;
+                }
+            }
+            if scan_line == 0 || cursor_line - scan_line > 500 {
+                break;
+            }
+            scan_line -= 1;
+        }
+    }
+    match_pos.map(|(line, byte)| Pos { line, byte })
+}
+
+/// The colors `source[from..to]` is drawn in, as (start, end, color) runs
+/// in order: `base`, with each of `layers` (start, end, color, in bytes of
+/// `source`) painted over the ones before it. Spaces and tabs take the color
+/// of the text before them, which looks the same and keeps the runs, and so
+/// the calls that draw them, few.
+fn color_runs(
+    source: &str,
+    from: usize,
+    to: usize,
+    base: u32,
+    layers: &[(usize, usize, u32)],
+) -> Vec<(usize, usize, u32)> {
+    let to = to.min(source.len());
+    if from >= to {
+        return Vec::new();
+    }
+    if layers.is_empty() {
+        return vec![(from, to, base)];
+    }
+    let mut colors = vec![base; to - from];
+    for &(start, end, color) in layers {
+        let (start, end) = (start.max(from), end.min(to));
+        if start < end {
+            colors[start - from..end - from].fill(color);
+        }
+    }
+    let bytes = &source.as_bytes()[from..to];
+    let mut runs: Vec<(usize, usize, u32)> = Vec::new();
+    for (offset, &color) in colors.iter().enumerate() {
+        let byte = from + offset;
+        let blank = matches!(bytes[offset], b' ' | b'\t');
+        match runs.last_mut() {
+            Some(run) if run.2 == color || blank => run.1 = byte + 1,
+            // A run starts only where a character does.
+            Some(run) if !source.is_char_boundary(byte) => run.1 = byte + 1,
+            _ => runs.push((byte, byte + 1, color)),
+        }
+    }
+    runs
 }
 
 /// Clears `App::measure_tab_width` when a pane is done being drawn, however
@@ -1266,5 +1335,108 @@ struct MeasureTabWidth<'a>(&'a std::cell::Cell<Option<usize>>);
 impl Drop for MeasureTabWidth<'_> {
     fn drop(&mut self) {
         self.0.set(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(text: &str) -> Document {
+        let mut doc = Document::new();
+        doc.seed(text);
+        doc
+    }
+
+    fn at(line: usize, byte: usize) -> Pos {
+        Pos { line, byte }
+    }
+
+    #[test]
+    fn a_row_is_drawn_in_one_run_per_color() {
+        const TEXT: u32 = 1;
+        const KEYWORD: u32 = 2;
+        const NAME: u32 = 3;
+        // "fn" and "main" colored, the space between them kept with "fn".
+        let source = "fn main()";
+        let runs = color_runs(
+            source,
+            0,
+            source.len(),
+            TEXT,
+            &[(0, 2, KEYWORD), (3, 7, NAME)],
+        );
+        assert_eq!(runs, vec![(0, 3, KEYWORD), (3, 7, NAME), (7, 9, TEXT)]);
+    }
+
+    #[test]
+    fn later_layers_are_drawn_over_earlier_ones() {
+        let source = "// TODO: x";
+        // A comment, its marker word, then a bracket color over one byte.
+        let runs = color_runs(
+            source,
+            0,
+            source.len(),
+            1,
+            &[(0, 10, 2), (3, 7, 3), (9, 10, 4)],
+        );
+        assert_eq!(runs, vec![(0, 3, 2), (3, 7, 3), (7, 9, 2), (9, 10, 4)]);
+    }
+
+    #[test]
+    fn color_runs_cover_only_what_shows_and_whole_characters() {
+        let source = "a \u{e9}b c";
+        // Only bytes 2..5 show: "\u{e9}" (two bytes) and "b".
+        let runs = color_runs(source, 2, 5, 1, &[(4, 5, 2)]);
+        assert_eq!(runs, vec![(2, 4, 1), (4, 5, 2)]);
+        // Spans past what shows are cut to it, and nothing shows: no runs.
+        assert_eq!(color_runs(source, 3, 3, 1, &[(0, 7, 2)]), vec![]);
+        // Leading blanks start a run of the plain color.
+        assert_eq!(
+            color_runs("  x", 0, 3, 1, &[(2, 3, 2)]),
+            vec![(0, 2, 1), (2, 3, 2)]
+        );
+    }
+
+    #[test]
+    fn a_closing_bracket_finds_its_opening_one() {
+        let text = doc("foo(a)");
+        assert_eq!(
+            matching_bracket(&text, at(0, 5), '(', ')', false),
+            Some(at(0, 3))
+        );
+        let empty = doc("()");
+        assert_eq!(
+            matching_bracket(&empty, at(0, 1), '(', ')', false),
+            Some(at(0, 0))
+        );
+    }
+
+    #[test]
+    fn a_closing_bracket_skips_the_pairs_inside_it() {
+        let text = doc("f(g(x))");
+        assert_eq!(
+            matching_bracket(&text, at(0, 6), '(', ')', false),
+            Some(at(0, 1))
+        );
+        let lines = doc("fn main() {\n    if x { y(); }\n}");
+        assert_eq!(
+            matching_bracket(&lines, at(2, 0), '{', '}', false),
+            Some(at(0, 10))
+        );
+    }
+
+    #[test]
+    fn an_opening_bracket_finds_its_closing_one() {
+        let text = doc("f(g(x))");
+        assert_eq!(
+            matching_bracket(&text, at(0, 1), '(', ')', true),
+            Some(at(0, 6))
+        );
+        let lines = doc("[\n  [1],\n]");
+        assert_eq!(
+            matching_bracket(&lines, at(0, 0), '[', ']', true),
+            Some(at(2, 0))
+        );
     }
 }

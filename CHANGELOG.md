@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Auto-import from completions.** Choosing a suggestion for a name from another module or package also adds the `use`, `import` or `#include` line it needs, as the language server says. Works with rust-analyzer, Pyright, gopls, clangd and typescript-language-server. One Ctrl+Z takes back the name and its import. With TypeScript and JavaScript the import arrives a moment after the name, as its own undo step, and is skipped if you've typed on by then.
+
+#### Changed
+
+- **Code is drawn once.** Each line used to be drawn in the plain text color and then again, piece by piece, in its syntax colors. Now each piece is drawn once, in its own color, so colored text no longer has a faint edge of the plain color around it, and redrawing a line takes fewer drawing calls.
+
+#### Performance
+
+Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, release builds, taking turns (speed check run 52146417131). No slowdown found. Typing costs a little less CPU, but the ranges of the two builds overlap, so treat that as a small gain at most.
+
+| Median (min–max) | v0.22.0 | This change |
+| --- | --- | --- |
+| Startup, Rust file (20 launches) | 30.8 ms | 30.6 ms |
+| Startup, Markdown file (20 launches) | 28.6 ms | 29.0 ms |
+| Typing in Rust, CPU cycles per key (5 runs) | 6.1 M (5.0–6.5) | 5.4 M (5.2–6.4) |
+| Typing in a Markdown code block, cycles per key (5 runs) | 3.3 M (3.2–3.9) | 3.2 M (3.0–3.6) |
+| Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
+
+#### Fixed
+
+- **Typing with AltGr.** On keyboard layouts that use AltGr (German, French, Polish, Spanish and others), characters such as `@`, `{`, `}`, `[`, `]`, `\`, `~`, `€` and `ą`, `ś`, `ż` are now typed. Before, they were dropped, and some ran a shortcut instead: on a Polish keyboard AltGr+A selected everything and AltGr+S saved, and on a German one AltGr+0 reset the zoom.
+- **Edits from a language server in the right order.** When a server sends several edits starting at the same place, they're now applied in the order it sent them, as the protocol requires. Before, two imports added at the top of a file could land swapped, and an insertion just before a replaced piece of text could be deleted with it. This affected Format Document, Rename and quick fixes.
+- **Undo after Format Document.** One Ctrl+Z now undoes the whole format. Before, it undid the server's edits one at a time.
+- **Matching bracket from a closing bracket.** With the caret on `)`, `]` or `}`, the highlight now marks the bracket it closes. Before, it marked the character just before the closing bracket, or nothing for an empty pair like `()`.
+
 ## [v0.22.0] - 2026-12-27
 
 ### Highlights

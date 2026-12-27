@@ -1311,6 +1311,7 @@ pub(super) struct App {
     pub(super) format_target: Option<NavTarget>,
     pub(super) request_id: u64,
     pub(super) completion_request: Option<CompletionRequest>,
+    pub(super) completion_resolve: Option<CompletionResolve>,
     pub(super) completion: Option<CompletionPopup>,
     // A path being typed waits for its folder to be read: document,
     // change serial, caret and folder (path_complete.rs).
@@ -1531,6 +1532,19 @@ pub(super) struct HoverCard {
 // Tracks an in-flight textDocument/completion request. The replace range and
 // caret anchor are captured at trigger time so the popup can be positioned and
 // applied even though the reply arrives asynchronously through poll_lsp.
+// A chosen completion's completionItem/resolve under way: its other edits
+// (an import) are made when they come back, if the file hasn't changed since
+// the item went in. Those edits are in the file as it was before it; only
+// ones that end at or before `start`, where the item went, still apply.
+pub(super) struct CompletionResolve {
+    pub(super) language: LspLanguage,
+    pub(super) id: u64,
+    pub(super) uri: String,
+    pub(super) version: i32,
+    pub(super) document: u64,
+    pub(super) start: Pos,
+}
+
 pub(super) struct CompletionRequest {
     pub(super) language: LspLanguage,
     pub(super) id: u64,
@@ -2035,6 +2049,7 @@ impl App {
             format_target: None,
             request_id: 5000,
             completion_request: None,
+            completion_resolve: None,
             completion: None,
             path_pending: None,
             path_rules: HashMap::new(),

@@ -106,6 +106,8 @@ pub(super) fn path_items(
                 snippet: false,
                 edit_start: None,
                 edit_end: None,
+                extra_edits: Vec::new(),
+                resolve: None,
             })
         })
         .take(MAX_ITEMS)

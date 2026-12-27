@@ -271,6 +271,12 @@ pub struct CompletionItem {
     // prefix it tracked when the request was made.
     pub edit_start: Option<Position>,
     pub edit_end: Option<Position>,
+    // Other edits to make with it, such as the import a name from another
+    // module needs (additionalTextEdits), in the document as it was asked.
+    pub extra_edits: Vec<TextEdit>,
+    // The item as the server sent it, when it may still have such edits to
+    // give: sent back with completionItem/resolve once it's chosen.
+    pub resolve: Option<Value>,
 }
 
 pub enum Command {
@@ -328,6 +334,15 @@ pub enum Command {
         uri: String,
         version: i32,
         position: Position,
+    },
+    /// completionItem/resolve for a chosen item (`CompletionItem::resolve`),
+    /// for the edits it comes with; `version` is the file's after it was
+    /// inserted.
+    ResolveCompletion {
+        id: u64,
+        uri: String,
+        version: i32,
+        item: Value,
     },
     Rename {
         id: u64,
@@ -447,6 +462,15 @@ pub enum Event {
         uri: String,
         version: i32,
         items: Vec<CompletionItem>,
+    },
+    /// A chosen completion's other edits (its import), from
+    /// completionItem/resolve; empty when it has none.
+    CompletionResolved {
+        language: Language,
+        id: u64,
+        uri: String,
+        version: i32,
+        edits: Vec<TextEdit>,
     },
     /// The edits per file, or why the server won't rename.
     Rename {
@@ -580,6 +604,8 @@ struct Pending {
     calls_prepare: HashMap<u64, (PendingHover, bool)>,
     calls: HashMap<u64, (PendingHover, bool, String)>,
     completions: HashMap<u64, PendingHover>,
+    // completionItem/resolve requests: the file's uri and version.
+    resolves: HashMap<u64, (String, i32)>,
     renames: HashMap<u64, PendingHover>,
     code_actions: HashMap<u64, PendingHover>,
     symbols: HashMap<u64, PendingHover>,
@@ -1625,6 +1651,20 @@ fn run_server(
                         &events,
                         &wake,
                     );
+                } else if let Some((uri, version)) = pending.resolves.remove(&id) {
+                    emit(
+                        Event::CompletionResolved {
+                            language: config.language,
+                            id,
+                            uri,
+                            version,
+                            edits: message
+                                .get("result")
+                                .map_or_else(Vec::new, additional_edits),
+                        },
+                        &events,
+                        &wake,
+                    );
                 } else if let Some(request) = pending.completions.remove(&id) {
                     let items = parse_completion(&message);
                     emit(
@@ -1923,6 +1963,15 @@ fn send_command(
             let request = completion_request(id, &request_state);
             pending.completions.insert(id, request_state);
             request
+        }
+        Command::ResolveCompletion {
+            id,
+            uri,
+            version,
+            item,
+        } => {
+            pending.resolves.insert(id, (uri, version));
+            json!({"jsonrpc":"2.0","id":id,"method":"completionItem/resolve","params":item})
         }
         Command::Rename {
             id,
@@ -2668,10 +2717,25 @@ fn parse_completion(message: &Value) -> Vec<CompletionItem> {
                 snippet,
                 edit_start,
                 edit_end,
+                extra_edits: additional_edits(item),
+                // Only an item the server marked for resolving (`data`) and
+                // that came without other edits can gain some there.
+                resolve: (item.get("data").is_some() && item.get("additionalTextEdits").is_none())
+                    .then(|| item.clone()),
             })
         })
         .take(300)
         .collect()
+}
+
+// A completion item's additionalTextEdits: the import a name from another
+// module needs, a qualifying path, and the like.
+fn additional_edits(item: &Value) -> Vec<TextEdit> {
+    item.get("additionalTextEdits")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |edits| {
+            edits.iter().filter_map(parse_text_edit).take(100).collect()
+        })
 }
 
 /// A snippet expanded to the text to insert, with its tab stops: (number,
@@ -3410,6 +3474,41 @@ mod tests {
             expand_snippet("${1:a} $1", "", "").1,
             [(1, 0, 1), (0, 2, 2)]
         );
+    }
+
+    #[test]
+    fn completion_items_bring_their_imports() {
+        // rust-analyzer, Pyright, gopls and clangd send the import with the
+        // item; typescript-language-server marks the item for resolving.
+        let items = parse_completion(&json!({"result":[
+            {"label":"HashMap","insertText":"HashMap","additionalTextEdits":[
+                {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},
+                 "newText":"use std::collections::HashMap;\n"}
+            ],"data":{"id":1}},
+            {"label":"readFile","insertText":"readFile","data":{"entryNames":["readFile"]}},
+            {"label":"len","insertText":"len"}
+        ]}));
+        assert_eq!(items[0].extra_edits.len(), 1);
+        assert_eq!(
+            items[0].extra_edits[0].text,
+            "use std::collections::HashMap;\n"
+        );
+        // Already has its edits: nothing to ask for.
+        assert!(items[0].resolve.is_none());
+        assert!(items[1].extra_edits.is_empty());
+        assert_eq!(
+            items[1].resolve.as_ref().and_then(|item| item.get("label")),
+            Some(&json!("readFile"))
+        );
+        assert!(items[2].extra_edits.is_empty() && items[2].resolve.is_none());
+        // completionItem/resolve's answer is the item, with the edits.
+        let resolved = json!({
+            "label":"readFile",
+            "additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},
+             "newText":"import { readFile } from \"fs\";\n"}]
+        });
+        assert_eq!(additional_edits(&resolved).len(), 1);
+        assert!(additional_edits(&json!(null)).is_empty());
     }
 
     #[test]

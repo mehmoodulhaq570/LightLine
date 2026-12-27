@@ -647,9 +647,12 @@ impl App {
                     }
                     let cursor = self.view().cursor;
                     // Each replace_range re-syncs the server incrementally.
+                    // One Ctrl+Z undoes the whole format, not each edit.
+                    self.doc_mut().begin_group();
                     for (start, end, text) in resolve_edits(self.doc(), &edits) {
                         self.replace_range(start, end, &text);
                     }
+                    self.doc_mut().end_group();
                     let restored = {
                         let doc = self.doc();
                         Pos {
@@ -719,6 +722,15 @@ impl App {
                         self.server_declined(root, message);
                         self.say(message);
                     }
+                }
+                LspEvent::CompletionResolved {
+                    language,
+                    id,
+                    uri,
+                    version,
+                    edits,
+                } => {
+                    self.finish_completion_resolve(hwnd, (language, id, uri, version), edits);
                 }
                 LspEvent::Completion {
                     language,
@@ -1543,16 +1555,129 @@ impl App {
             && item.kind == super::path_complete::FOLDER_KIND;
         self.completion = None;
         self.completion_request = None;
+        self.completion_resolve = None;
+        // The item's other edits (the import a name from another module
+        // needs), in the file as it is now: those before the item stay where
+        // they are once it's in. One Ctrl+Z undoes the item and its import.
+        let extra: Vec<(Pos, Pos, String)> = resolve_edits(self.doc(), &item.extra_edits)
+            .into_iter()
+            .filter(|(_, edit_end, _)| *edit_end <= start)
+            .collect();
+        self.doc_mut().begin_group();
         if item.snippet {
             self.insert_snippet(hwnd, start, end, &item.insert);
+        } else {
+            let text = item.insert.replace("\r\n", "\n").replace('\r', "\n");
+            self.replace_range(start, end, &text);
+        }
+        self.make_extra_edits(extra);
+        self.doc_mut().end_group();
+        // A server that gives those edits only for the chosen item is asked
+        // for them now (typescript-language-server's imports).
+        if item.extra_edits.is_empty()
+            && let Some(raw) = item.resolve
+        {
+            self.resolve_completion(raw, start);
+        }
+        if item.snippet {
             return;
         }
-        let text = item.insert.replace("\r\n", "\n").replace('\r', "\n");
-        self.replace_range(start, end, &text);
         self.keep_cursor_visible(hwnd);
         if folder_chosen {
             self.suggest_paths(hwnd);
         }
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    // Makes `edits` (last first, all before the caret's edit) in the active
+    // tab, keeping the caret and selection on the text they were on.
+    fn make_extra_edits(&mut self, edits: Vec<(Pos, Pos, String)>) {
+        if edits.is_empty() {
+            return;
+        }
+        let mut cursor = self.view().cursor;
+        let mut anchor = self.view().selection_anchor;
+        for (start, end, text) in edits {
+            self.replace_range(start, end, &text);
+            let inserted = self.view().cursor;
+            cursor = super::app::remap_position(cursor, start, end, inserted);
+            anchor = anchor.map(|pos| super::app::remap_position(pos, start, end, inserted));
+        }
+        let doc = self.doc();
+        let (cursor, anchor) = (doc.clamp(cursor), anchor.map(|pos| doc.clamp(pos)));
+        self.view_mut().cursor = cursor;
+        self.view_mut().selection_anchor = anchor;
+    }
+
+    // Sends completionItem/resolve for `item`, just inserted at `start` in
+    // the active tab.
+    fn resolve_completion(&mut self, item: serde_json::Value, start: Pos) {
+        let tab = self.tab();
+        let (Some(language), Some(path)) = (tab.lsp_language, tab.document.path.as_deref()) else {
+            return;
+        };
+        if !tab.lsp_opened {
+            return;
+        }
+        let uri = lsp::file_uri(path);
+        let (version, document) = (tab.lsp_version, tab.document.id());
+        self.request_id += 1;
+        let id = self.request_id;
+        let sent = self.tab_lsp(self.active).is_some_and(|client| {
+            client.send(LspCommand::ResolveCompletion {
+                id,
+                uri: uri.clone(),
+                version,
+                item,
+            })
+        });
+        if sent {
+            self.completion_resolve = Some(super::app::CompletionResolve {
+                language,
+                id,
+                uri,
+                version,
+                document,
+                start,
+            });
+        }
+    }
+
+    // A chosen completion's other edits came back (resolve_completion): made,
+    // as their own undo step, when the file is as it was left.
+    fn finish_completion_resolve(
+        &mut self,
+        hwnd: HWND,
+        (language, id, uri, version): (LspLanguage, u64, String, i32),
+        edits: Vec<lsp::TextEdit>,
+    ) {
+        let Some(pending) = self.completion_resolve.take().filter(|pending| {
+            pending.language == language
+                && pending.id == id
+                && pending.uri == uri
+                && pending.version == version
+        }) else {
+            return;
+        };
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.document.id() == pending.document)
+        else {
+            return;
+        };
+        let tab = &self.tabs[index];
+        if tab.lsp_language != Some(language) || tab.lsp_version != version || edits.is_empty() {
+            return;
+        }
+        let resolved: Vec<(Pos, Pos, String)> = resolve_edits(&tab.document, &edits)
+            .into_iter()
+            .filter(|(_, edit_end, _)| *edit_end <= pending.start)
+            .collect();
+        if resolved.is_empty() {
+            return;
+        }
+        self.apply_edits_to_tab(index, resolved);
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
@@ -1566,7 +1691,10 @@ impl App {
 
 // A language server's edits to `doc` as document positions, resolved against
 // its text before any of them is applied, last first: applying them in this
-// order leaves the positions of those still to apply valid.
+// order leaves the positions of those still to apply valid. Edits starting
+// at the same place go in the server's order (as LSP says), so they are
+// applied last one first: two imports inserted at the top keep their order,
+// and an insertion before a replacement isn't replaced with it.
 pub(super) fn resolve_edits(doc: &Document, edits: &[lsp::TextEdit]) -> Vec<(Pos, Pos, String)> {
     let at = |position: LspPosition| {
         let line = (position.line as usize).min(doc.line_count().saturating_sub(1));
@@ -1575,15 +1703,16 @@ pub(super) fn resolve_edits(doc: &Document, edits: &[lsp::TextEdit]) -> Vec<(Pos
             byte: lsp::utf16_to_byte(doc.line(line), position.character),
         }
     };
-    let mut resolved: Vec<(Pos, Pos, String)> = edits
+    let mut resolved: Vec<(usize, (Pos, Pos, String))> = edits
         .iter()
         .map(|edit| {
             let text = edit.text.replace("\r\n", "\n").replace('\r', "\n");
             (at(edit.range.start), at(edit.range.end), text)
         })
+        .enumerate()
         .collect();
-    resolved.sort_by_key(|edit| std::cmp::Reverse(edit.0));
-    resolved
+    resolved.sort_by_key(|(order, edit)| std::cmp::Reverse((edit.0, *order)));
+    resolved.into_iter().map(|(_, edit)| edit).collect()
 }
 
 // (errors, warnings) among `diagnostics`; hints and information aren't counted.
@@ -1766,6 +1895,53 @@ mod tests {
             Some(root.join("solo"))
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // A server edit as ((line, character), (line, character), new text).
+    type ServerEdit<'a> = ((u32, u32), (u32, u32), &'a str);
+
+    // Applies `edits` to a document holding `text`, as Format Document and
+    // workspace edits do, and returns the result.
+    fn apply_server_edits(text: &str, edits: &[ServerEdit]) -> String {
+        let mut doc = Document::new();
+        doc.seed(text);
+        let position = |(line, character): (u32, u32)| LspPosition { line, character };
+        let edits: Vec<lsp::TextEdit> = edits
+            .iter()
+            .map(|&(start, end, text)| lsp::TextEdit {
+                range: LspRange {
+                    start: position(start),
+                    end: position(end),
+                },
+                text: text.into(),
+            })
+            .collect();
+        for (start, end, text) in resolve_edits(&doc, &edits) {
+            doc.replace(start, end, &text);
+        }
+        doc.text()
+    }
+
+    #[test]
+    fn server_edits_at_one_place_keep_their_order() {
+        // Two imports inserted at the top of the file.
+        assert_eq!(
+            apply_server_edits(
+                "fn x",
+                &[((0, 0), (0, 0), "use a;\n"), ((0, 0), (0, 0), "use b;\n")]
+            ),
+            "use a;\nuse b;\nfn x"
+        );
+        // An insertion, then a replacement starting at the same place.
+        assert_eq!(
+            apply_server_edits("foobaz", &[((0, 3), (0, 3), "("), ((0, 3), (0, 6), "bar")]),
+            "foo(bar"
+        );
+        // Edits in any order, at different places, all land.
+        assert_eq!(
+            apply_server_edits("a b\nc", &[((1, 0), (1, 1), "C"), ((0, 0), (0, 1), "A")]),
+            "A b\nC"
+        );
     }
 
     #[test]
