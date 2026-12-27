@@ -28,6 +28,10 @@ pub(super) trait Canvas: Copy {
     /// Narrows the clip to `rect`, until `restore`.
     fn clip(self, rect: RECT);
 
+    /// Draws from here on with (`x`, `y`) where (0, 0) was, until
+    /// `restore`. Absolute, not added to an earlier origin.
+    fn set_origin(self, x: i32, y: i32);
+
     /// Whether any of `rect` is inside the clip.
     fn visible(self, rect: RECT) -> bool;
 
@@ -55,6 +59,16 @@ pub(super) trait Canvas: Copy {
     /// Draws `text` with its top left at `x`, `y`, cut off only by the clip.
     fn text_unclipped(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str);
 
+    /// A line from `from` to `to`, `width` pixels wide, without its last
+    /// pixel (as GDI's `LineTo` draws it).
+    fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32);
+
+    /// The outline of `rect`, `width` pixels wide, inside it.
+    fn stroke_rect(self, rect: RECT, color: u32, width: i32);
+
+    /// The outline of the ellipse inside `rect`, `width` pixels wide.
+    fn stroke_ellipse(self, rect: RECT, color: u32, width: i32);
+
     /// Fills the polygon through `points` with `color`, without an outline.
     fn polygon(self, points: &[POINT], color: u32);
 
@@ -81,6 +95,28 @@ const BRUSH_CACHE: usize = 64;
 
 thread_local! {
     static BRUSHES: RefCell<Vec<(u32, HBRUSH)>> = const { RefCell::new(Vec::new()) };
+    static PENS: RefCell<Vec<((u32, i32), HPEN)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Up to this many solid pens stay alive for reuse; lines use few colors.
+const PEN_CACHE: usize = 16;
+
+/// A solid pen of `color`, `width` pixels wide, kept like `brush` keeps
+/// brushes. Selected only within one call.
+fn pen(color: u32, width: i32) -> HPEN {
+    PENS.with(|cell| {
+        let mut pens = cell.borrow_mut();
+        if let Some(&(_, pen)) = pens.iter().find(|(key, _)| *key == (color, width)) {
+            return pen;
+        }
+        if pens.len() >= PEN_CACHE {
+            let (_, oldest) = pens.remove(0);
+            unsafe { DeleteObject(oldest) };
+        }
+        let pen = unsafe { CreatePen(PS_SOLID, width, color) };
+        pens.push(((color, width), pen));
+        pen
+    })
 }
 
 /// A solid brush of `color`, kept for the next fill of the same color.
@@ -103,6 +139,18 @@ fn brush(color: u32) -> HBRUSH {
 }
 
 impl GdiCanvas {
+    /// Runs `draw` with a `color` pen `width` wide and no fill selected,
+    /// then puts the previous pen and brush back.
+    fn with_pen(self, color: u32, width: i32, draw: impl FnOnce()) {
+        unsafe {
+            let old_pen = SelectObject(self.0, pen(color, width));
+            let old_brush = SelectObject(self.0, GetStockObject(NULL_BRUSH));
+            draw();
+            SelectObject(self.0, old_brush);
+            SelectObject(self.0, old_pen);
+        }
+    }
+
     /// Runs `draw` with `font` selected, then puts the previous font back.
     fn with_font<T>(self, font: Option<HFONT>, draw: impl FnOnce() -> T) -> T {
         match font {
@@ -131,6 +179,10 @@ impl Canvas for GdiCanvas {
 
     fn clip(self, rect: RECT) {
         unsafe { IntersectClipRect(self.0, rect.left, rect.top, rect.right, rect.bottom) };
+    }
+
+    fn set_origin(self, x: i32, y: i32) {
+        unsafe { SetViewportOrgEx(self.0, x, y, null_mut()) };
     }
 
     fn visible(self, rect: RECT) -> bool {
@@ -205,6 +257,25 @@ impl Canvas for GdiCanvas {
         self.with_font(font, || unsafe {
             SetTextColor(self.0, color);
             TextOutW(self.0, x, y, chars.as_ptr(), chars.len() as i32);
+        });
+    }
+
+    fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32) {
+        self.with_pen(color, width, || unsafe {
+            MoveToEx(self.0, from.0, from.1, null_mut());
+            LineTo(self.0, to.0, to.1);
+        });
+    }
+
+    fn stroke_rect(self, rect: RECT, color: u32, width: i32) {
+        self.with_pen(color, width, || unsafe {
+            Rectangle(self.0, rect.left, rect.top, rect.right, rect.bottom);
+        });
+    }
+
+    fn stroke_ellipse(self, rect: RECT, color: u32, width: i32) {
+        self.with_pen(color, width, || unsafe {
+            Ellipse(self.0, rect.left, rect.top, rect.right, rect.bottom);
         });
     }
 

@@ -201,13 +201,15 @@ impl App {
         let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
         let (health_left, health_right, middle, ready_x) = unsafe {
             let hdc = GetDC(hwnd);
-            let old = SelectObject(hdc, self.small_font);
+            let c = GdiCanvas(hdc);
+            let saved = c.save();
+            c.use_font(self.small_font);
             let left = self.status_left(hdc);
             let (health_left, left_info_right) = (left.health_left, left.health_right);
             let ready_x = self.status_ready_x(hdc, rect);
             let middle =
                 self.status_language_control(hdc, rect, editor_bottom, left_info_right, ready_x);
-            SelectObject(hdc, old);
+            c.restore(saved);
             ReleaseDC(hwnd, hdc);
             (health_left, left_info_right, middle, ready_x)
         };
@@ -237,24 +239,21 @@ impl App {
         let size = s(16);
         let x = button.left + (button.right - button.left - size) / 2;
         let y = button.top + (button.bottom - button.top - size) / 2;
-        unsafe {
-            let pen = CreatePen(PS_SOLID, (s(3) / 2).max(1), self.theme.muted);
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Rectangle(hdc, x + s(1), y + s(2), x + s(16), y + s(15));
-            MoveToEx(hdc, x + s(8), y + s(2), null_mut());
-            LineTo(hdc, x + s(8), y + s(15));
-            for row in [5, 8, 11] {
-                MoveToEx(hdc, x + s(3), y + s(row), null_mut());
-                LineTo(hdc, x + s(6), y + s(row));
-            }
-            Ellipse(hdc, x + s(9), y + s(4), x + s(14), y + s(9));
-            MoveToEx(hdc, x + s(13), y + s(8), null_mut());
-            LineTo(hdc, x + s(15), y + s(12));
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(pen);
+        let c = GdiCanvas(hdc);
+        let (color, width) = (self.theme.muted, (s(3) / 2).max(1));
+        let rect = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+            left: x + s(left),
+            top: y + s(top),
+            right: x + s(right),
+            bottom: y + s(bottom),
+        };
+        c.stroke_rect(rect(1, 2, 16, 15), color, width);
+        c.line((x + s(8), y + s(2)), (x + s(8), y + s(15)), color, width);
+        for row in [5, 8, 11] {
+            c.line((x + s(3), y + s(row)), (x + s(6), y + s(row)), color, width);
         }
+        c.stroke_ellipse(rect(9, 4, 14, 9), color, width);
+        c.line((x + s(13), y + s(8)), (x + s(15), y + s(12)), color, width);
     }
 
     // When everything to redraw lies inside the focused pane (a caret blink,
@@ -322,24 +321,22 @@ impl App {
             return false;
         }
         let card = self.editor_card(hwnd, editor_bottom);
-        unsafe {
-            if edges {
-                Self::fill(hdc, dirty, self.theme.shell_bg);
-                self.paint_editor_card_body(hdc, card);
-            } else {
-                Self::fill(hdc, dirty, self.theme.editor_bg);
+        if edges {
+            Self::fill(hdc, dirty, self.theme.shell_bg);
+            self.paint_editor_card_body(hdc, card);
+        } else {
+            Self::fill(hdc, dirty, self.theme.editor_bg);
+        }
+        self.paint_code_pane(hdc, hwnd, pane, bounds, self.theme.select_bg);
+        if edges {
+            if self.split_visible {
+                self.paint_pane_divider(hdc, hwnd, code_bottom);
             }
-            self.paint_code_pane(hdc, hwnd, pane, bounds, self.theme.select_bg);
-            if edges {
-                if self.split_visible {
-                    self.paint_pane_divider(hdc, hwnd, code_bottom);
-                }
-                self.card_outline(hdc, card, self.scale(CARD_RADIUS), self.theme.card_edge);
-            }
-            SelectObject(hdc, self.ui_font);
-            if RectVisible(hdc, &status) != 0 {
-                self.paint_status_bar(hdc, window, editor_bottom);
-            }
+            self.card_outline(hdc, card, self.scale(CARD_RADIUS), self.theme.card_edge);
+        }
+        GdiCanvas(hdc).use_font(self.ui_font);
+        if GdiCanvas(hdc).visible(status) {
+            self.paint_status_bar(hdc, window, editor_bottom);
         }
         self.paint_search_preview(hdc, bounds.left, bounds.right, code_bottom);
         self.faded(hdc, motion::POPUP_QUICK, || {
@@ -430,212 +427,207 @@ impl App {
     // down: background, branch, problem counts, position and the last
     // status message.
     fn paint_status_bar(&self, hdc: HDC, rect: RECT, editor_bottom: i32) {
-        unsafe {
-            Self::fill(
+        Self::fill(
+            hdc,
+            RECT {
+                left: 0,
+                top: editor_bottom,
+                right: rect.right,
+                bottom: rect.bottom,
+            },
+            if self.debug_session_shown() {
+                // Amber while debugging, as in VS Code, so a session is
+                // visible with the Run & Debug panel closed.
+                blend(self.theme.status_bg, ui(245, 166, 35), 0.22)
+            } else {
+                self.theme.status_bg
+            },
+        );
+        Self::fill(
+            hdc,
+            RECT {
+                left: 0,
+                top: editor_bottom,
+                right: rect.right,
+                bottom: editor_bottom + self.scale(1).max(1),
+            },
+            self.theme.edge,
+        );
+        let c = GdiCanvas(hdc);
+        c.use_font(self.small_font);
+        // The status bar's contents; its background is filled above.
+        if c.visible(RECT {
+            left: 0,
+            top: editor_bottom,
+            right: rect.right,
+            bottom: rect.bottom,
+        }) {
+            // Durable repository health stays on the left; editor-specific
+            // details sit on the right beside the Ready indicator.
+            let bar = RECT {
+                top: editor_bottom,
+                ..rect
+            };
+            let middle = (bar.top + bar.bottom) / 2;
+            let icon = self.scale(14);
+            let icon_at = |x: i32| RECT {
+                left: x,
+                right: x + icon,
+                ..bar
+            };
+            let left = self.status_left(hdc);
+            self.glyph_in(
                 hdc,
-                RECT {
-                    left: 0,
-                    top: editor_bottom,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                },
-                if self.debug_session_shown() {
-                    // Amber while debugging, as in VS Code, so a session is
-                    // visible with the Run & Debug panel closed.
-                    blend(self.theme.status_bg, ui(245, 166, 35), 0.22)
+                DebugGlyph::Branch,
+                self.theme.text,
+                icon_at(left.branch_x),
+                icon,
+            );
+            self.label_mid(
+                hdc,
+                &left.branch,
+                left.branch_text_x,
+                middle,
+                self.theme.text,
+                rect,
+            );
+            let (errors, warnings) = self.problem_counts();
+            self.glyph_in(
+                hdc,
+                DebugGlyph::Error,
+                if errors > 0 {
+                    self.theme.error
                 } else {
-                    self.theme.status_bg
+                    self.theme.muted
                 },
+                icon_at(left.health_left),
+                icon,
             );
-            Self::fill(
+            self.label_mid(
                 hdc,
-                RECT {
-                    left: 0,
-                    top: editor_bottom,
-                    right: rect.right,
-                    bottom: editor_bottom + self.scale(1).max(1),
-                },
-                self.theme.edge,
+                &left.errors,
+                left.error_text_x,
+                middle,
+                self.theme.muted,
+                rect,
             );
-            SelectObject(hdc, self.small_font);
-            // The status bar's contents; its background is filled above.
-            if RectVisible(
+            self.glyph_in(
                 hdc,
-                &RECT {
-                    left: 0,
-                    top: editor_bottom,
-                    right: rect.right,
-                    bottom: rect.bottom,
+                DebugGlyph::Warning,
+                if warnings > 0 {
+                    self.theme.warning
+                } else {
+                    self.theme.muted
                 },
-            ) != 0
-            {
-                // Durable repository health stays on the left; editor-specific
-                // details sit on the right beside the Ready indicator.
-                let bar = RECT {
-                    top: editor_bottom,
-                    ..rect
-                };
-                let middle = (bar.top + bar.bottom) / 2;
-                let icon = self.scale(14);
-                let icon_at = |x: i32| RECT {
-                    left: x,
-                    right: x + icon,
-                    ..bar
-                };
-                let left = self.status_left(hdc);
-                self.glyph_in(
-                    hdc,
-                    DebugGlyph::Branch,
-                    self.theme.text,
-                    icon_at(left.branch_x),
-                    icon,
-                );
-                self.label_mid(
-                    hdc,
-                    &left.branch,
-                    left.branch_text_x,
-                    middle,
-                    self.theme.text,
-                    rect,
-                );
-                let (errors, warnings) = self.problem_counts();
-                self.glyph_in(
-                    hdc,
-                    DebugGlyph::Error,
-                    if errors > 0 {
-                        self.theme.error
-                    } else {
-                        self.theme.muted
-                    },
-                    icon_at(left.health_left),
-                    icon,
-                );
-                self.label_mid(
-                    hdc,
-                    &left.errors,
-                    left.error_text_x,
-                    middle,
-                    self.theme.muted,
-                    rect,
-                );
-                self.glyph_in(
-                    hdc,
-                    DebugGlyph::Warning,
-                    if warnings > 0 {
-                        self.theme.warning
-                    } else {
-                        self.theme.muted
-                    },
-                    icon_at(left.warning_x),
-                    icon,
-                );
-                self.label_mid(
-                    hdc,
-                    &left.warnings,
-                    left.warning_text_x,
-                    middle,
-                    self.theme.muted,
-                    rect,
-                );
-                let left_info_right = left.health_right;
+                icon_at(left.warning_x),
+                icon,
+            );
+            self.label_mid(
+                hdc,
+                &left.warnings,
+                left.warning_text_x,
+                middle,
+                self.theme.muted,
+                rect,
+            );
+            let left_info_right = left.health_right;
 
-                let ready_x = self.status_ready_x(hdc, rect);
-                let dot = self.scale(8);
-                let (ready_label, ready_color) = self.status_ready_label();
-                self.icons.draw_glyph(
+            let ready_x = self.status_ready_x(hdc, rect);
+            let dot = self.scale(8);
+            let (ready_label, ready_color) = self.status_ready_label();
+            self.icons.draw_glyph(
+                hdc,
+                DebugGlyph::GutterDot,
+                ready_color,
+                ready_x,
+                middle - dot / 2,
+                dot,
+            );
+            self.label_mid(
+                hdc,
+                &ready_label,
+                ready_x + self.scale(14),
+                middle,
+                self.theme.text,
+                rect,
+            );
+
+            // Middle info: Ln, Col, Spaces, Encoding, Language. The language
+            // name is a real clickable control (see status_language_control),
+            // so it's drawn in the accent color used for other clickable
+            // labels instead of blending into the plain muted text.
+            // With no file open there is no document to describe, so the
+            // status message may use the space up to the Ready indicator.
+            let mid_x = if self.tab().is_placeholder() || self.tab().markdown.is_some() {
+                ready_x
+            } else {
+                let line = self.status_language_control(
                     hdc,
-                    DebugGlyph::GutterDot,
-                    ready_color,
+                    rect,
+                    editor_bottom,
+                    left_info_right,
                     ready_x,
-                    middle - dot / 2,
-                    dot,
                 );
+                let label_clip = RECT {
+                    left: line.mid_x,
+                    top: editor_bottom,
+                    right: line.clip_right,
+                    bottom: rect.bottom,
+                };
+                let link = ui(80, 160, 220);
+                let muted = self.theme.muted;
+                self.label_mid(hdc, &line.position, line.mid_x, middle, muted, label_clip);
+                let indent_color = if line.indent_from_file { link } else { muted };
+                let indent_x = line.indent_rect.left;
                 self.label_mid(
                     hdc,
-                    &ready_label,
-                    ready_x + self.scale(14),
+                    &line.indent,
+                    indent_x,
                     middle,
-                    self.theme.text,
-                    rect,
+                    indent_color,
+                    label_clip,
                 );
-
-                // Middle info: Ln, Col, Spaces, Encoding, Language. The language
-                // name is a real clickable control (see status_language_control),
-                // so it's drawn in the accent color used for other clickable
-                // labels instead of blending into the plain muted text.
-                // With no file open there is no document to describe, so the
-                // status message may use the space up to the Ready indicator.
-                let mid_x = if self.tab().is_placeholder() || self.tab().markdown.is_some() {
-                    ready_x
-                } else {
-                    let line = self.status_language_control(
-                        hdc,
-                        rect,
-                        editor_bottom,
-                        left_info_right,
-                        ready_x,
-                    );
-                    let label_clip = RECT {
-                        left: line.mid_x,
-                        top: editor_bottom,
-                        right: line.clip_right,
-                        bottom: rect.bottom,
-                    };
-                    let link = ui(80, 160, 220);
-                    let muted = self.theme.muted;
-                    self.label_mid(hdc, &line.position, line.mid_x, middle, muted, label_clip);
-                    let indent_color = if line.indent_from_file { link } else { muted };
-                    let indent_x = line.indent_rect.left;
+                self.label_mid(hdc, &line.rest, line.rest_x, middle, muted, label_clip);
+                let language = self.language_name();
+                let language_x = line.language_rect.left;
+                self.label_mid(hdc, &language, language_x, middle, link, label_clip);
+                line.mid_x
+            };
+            // What the last action reported ("Formatted with ...", "WSL is not
+            // available ..."), shown for a few seconds in the free space
+            // between the problem counts and the cursor info.
+            if let Some(message) = self.fresh_status() {
+                let left = left_info_right + self.scale(24);
+                let right = mid_x - self.scale(16);
+                if right > left + self.scale(40) {
+                    let lower = message.to_ascii_lowercase();
+                    let failed = [
+                        "fail",
+                        "error",
+                        "not available",
+                        "could not",
+                        "skipped",
+                        "invalid",
+                    ]
+                    .iter()
+                    .any(|word| lower.contains(word));
                     self.label_mid(
                         hdc,
-                        &line.indent,
-                        indent_x,
+                        message,
+                        left,
                         middle,
-                        indent_color,
-                        label_clip,
-                    );
-                    self.label_mid(hdc, &line.rest, line.rest_x, middle, muted, label_clip);
-                    let language = self.language_name();
-                    let language_x = line.language_rect.left;
-                    self.label_mid(hdc, &language, language_x, middle, link, label_clip);
-                    line.mid_x
-                };
-                // What the last action reported ("Formatted with ...", "WSL is not
-                // available ..."), shown for a few seconds in the free space
-                // between the problem counts and the cursor info.
-                if let Some(message) = self.fresh_status() {
-                    let left = left_info_right + self.scale(24);
-                    let right = mid_x - self.scale(16);
-                    if right > left + self.scale(40) {
-                        let lower = message.to_ascii_lowercase();
-                        let failed = [
-                            "fail",
-                            "error",
-                            "not available",
-                            "could not",
-                            "skipped",
-                            "invalid",
-                        ]
-                        .iter()
-                        .any(|word| lower.contains(word));
-                        self.label_mid(
-                            hdc,
-                            message,
+                        if failed {
+                            self.theme.error
+                        } else {
+                            self.theme.muted
+                        },
+                        RECT {
                             left,
-                            middle,
-                            if failed {
-                                self.theme.error
-                            } else {
-                                self.theme.muted
-                            },
-                            RECT {
-                                left,
-                                top: editor_bottom,
-                                right,
-                                bottom: rect.bottom,
-                            },
-                        );
-                    }
+                            top: editor_bottom,
+                            right,
+                            bottom: rect.bottom,
+                        },
+                    );
                 }
             }
         }
@@ -860,8 +852,7 @@ impl App {
             }
             let editor_card = self.editor_card(hwnd, editor_bottom);
             self.paint_editor_card_body(hdc, editor_card);
-            let tab_bg = CreateSolidBrush(self.theme.tab_bg);
-            let active_bg = CreateSolidBrush(self.theme.active_bg);
+            let c = GdiCanvas(hdc);
             // Tab strip rides the card's rounded top, so it is drawn as a
             // rounded fill clipped to the strip's height.
             Self::rounded_fill(
@@ -875,15 +866,14 @@ impl App {
                 card_radius,
                 self.theme.tab_bg,
             );
-            FillRect(
-                hdc,
-                &RECT {
+            c.fill(
+                RECT {
                     left: editor_left + self.scale(1).max(1),
                     top: tab_strip_bottom - card_radius,
                     right: editor_card.right - self.scale(1).max(1),
                     bottom: tab_strip_bottom,
                 },
-                tab_bg,
+                self.theme.tab_bg,
             );
             // The breadcrumbs sit on the editor's own background; a line
             // under the tab strip, which the active tab covers, as VS Code.
@@ -933,7 +923,7 @@ impl App {
                         .map(|part| part.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "Editor".into());
                     let crumb_middle = tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT) / 2;
-                    SelectObject(hdc, self.small_font);
+                    c.use_font(self.small_font);
                     self.label_mid(
                         hdc,
                         &format!("{}  \u{203a}  {}", path_part, self.tab_label(tab_index)),
@@ -951,7 +941,7 @@ impl App {
                             bottom: self.editor_top(),
                         },
                     );
-                    SelectObject(hdc, self.ui_font);
+                    c.use_font(self.ui_font);
                     for (rect, glyph) in [
                         (split_rect, DebugGlyph::SplitEditor),
                         (more_rect, DebugGlyph::More),
@@ -1048,31 +1038,25 @@ impl App {
                         }
                     }
                     let label = self.tab_label(index);
-                    let mut chars: Vec<u16> = label.encode_utf16().collect();
-                    SetTextColor(
-                        hdc,
-                        if index == self.active {
-                            self.theme.text
-                        } else {
-                            self.theme.muted
-                        },
-                    );
+                    let label_color = if index == self.active {
+                        self.theme.text
+                    } else {
+                        self.theme.muted
+                    };
                     let clip = RECT {
                         left: left + self.scale(37),
                         top: chrome_top,
                         right: (left + tab_width - self.scale(30)).min(editor_card.right),
                         bottom: tab_strip_bottom,
                     };
-                    fit_with_ellipsis(hdc, &mut chars, clip.right - clip.left);
-                    ExtTextOutW(
-                        hdc,
+                    let shown = fit_with_ellipsis(c, &label, clip.right - clip.left);
+                    c.text(
                         clip.left,
                         chrome_top + (self.scale(TAB_HEIGHT) - self.text_height(hdc)) / 2,
-                        ETO_CLIPPED,
-                        &clip,
-                        chars.as_ptr(),
-                        chars.len() as u32,
-                        null(),
+                        None,
+                        label_color,
+                        &shown,
+                        clip,
                     );
                     self.glyph_in(
                         hdc,
@@ -1140,10 +1124,11 @@ impl App {
                 right: self.scale(RAIL),
                 bottom: editor_bottom,
             }) {
-                let rail_state = SaveDC(hdc);
-                SetViewportOrgEx(hdc, 0, chrome_top, null_mut());
+                let c = GdiCanvas(hdc);
+                let rail_state = c.save();
+                c.set_origin(0, chrome_top);
                 self.paint_rail(hdc, editor_bottom - chrome_top);
-                RestoreDC(hdc, rail_state);
+                c.restore(rail_state);
             }
             if shows(RECT {
                 left: self.scale(RAIL) + gap,
@@ -1151,19 +1136,19 @@ impl App {
                 right: self.sidebar_right(),
                 bottom: card_bottom,
             }) {
-                let sidebar_state = SaveDC(hdc);
+                let c = GdiCanvas(hdc);
+                let sidebar_state = c.save();
                 // Clip the side panel to its card so its contents cannot spill
                 // into the gap between the cards.
-                IntersectClipRect(
-                    hdc,
-                    self.scale(RAIL) + gap,
-                    chrome_top,
-                    self.sidebar_right(),
-                    card_bottom,
-                );
+                c.clip(RECT {
+                    left: self.scale(RAIL) + gap,
+                    top: chrome_top,
+                    right: self.sidebar_right(),
+                    bottom: card_bottom,
+                });
                 // The panel's header is laid out 40 px tall; drawn from
                 // side_origin, the clip above hides its top 5 px.
-                SetViewportOrgEx(hdc, 0, self.side_origin(), null_mut());
+                c.set_origin(0, self.side_origin());
                 let sidebar_bottom = card_bottom - self.side_origin();
                 if self.sidebar_width > 0 && self.side_view != SideView::Files {
                     self.paint_side_panel(hdc, self.sidebar_right(), sidebar_bottom);
@@ -1571,7 +1556,7 @@ impl App {
                         }
                     }
                 }
-                RestoreDC(hdc, sidebar_state);
+                GdiCanvas(hdc).restore(sidebar_state);
             }
             if self.showing_diff() {
                 self.paint_diff(hdc, editor_left, editor_card.right, code_bottom);
@@ -1655,8 +1640,6 @@ impl App {
                 }
             }
             self.paint_status_bar(hdc, rect, editor_bottom);
-            DeleteObject(tab_bg);
-            DeleteObject(active_bg);
             if let Some(transition) = &self.transition {
                 let elapsed = transition.started.elapsed().as_millis();
                 if elapsed < TRANSITION_MS
@@ -1693,7 +1676,7 @@ impl App {
                     KillTimer(hwnd, 3);
                 }
             }
-            SelectObject(hdc, self.ui_font);
+            GdiCanvas(hdc).use_font(self.ui_font);
             self.faded(hdc, motion::POPUP_QUICK, || {
                 self.paint_quick_open(hdc, rect)
             });
@@ -1754,61 +1737,32 @@ pub(in crate::windows_app) struct StatusMiddle {
     pub language_rect: RECT,
 }
 
-/// Shortens `chars` to fit `max` pixels in the font selected into `hdc`,
+/// Shortens `text` to fit `max` pixels in the canvas's current font,
 /// ending in "…" when something was cut, so a long name never runs under a
 /// button beside it.
-fn fit_with_ellipsis(hdc: HDC, chars: &mut Vec<u16>, max: i32) {
-    const ELLIPSIS: u16 = 0x2026;
-    unsafe {
-        let mut size = SIZE::default();
-        GetTextExtentPoint32W(hdc, chars.as_ptr(), chars.len() as i32, &mut size);
-        if size.cx <= max {
-            return;
-        }
-        let mut dots = SIZE::default();
-        GetTextExtentPoint32W(hdc, &ELLIPSIS, 1, &mut dots);
-        let mut fit = 0;
-        GetTextExtentExPointW(
-            hdc,
-            chars.as_ptr(),
-            chars.len() as i32,
-            (max - dots.cx).max(0),
-            &mut fit,
-            null_mut(),
-            &mut size,
-        );
-        chars.truncate(fit.max(0) as usize);
-        // Never leave half of a surrogate pair before the dots.
-        if chars.last().is_some_and(|c| (0xD800..0xDC00).contains(c)) {
-            chars.pop();
-        }
-        chars.push(ELLIPSIS);
+fn fit_with_ellipsis(c: GdiCanvas, text: &str, max: i32) -> String {
+    const ELLIPSIS: &str = "\u{2026}";
+    if c.measure(None, text).0 <= max {
+        return text.to_string();
     }
+    let dots = c.measure(None, ELLIPSIS).0;
+    let end = c.fitting_prefix(None, text, (max - dots).max(0));
+    format!("{}{ELLIPSIS}", &text[..end])
 }
 
 #[cfg(test)]
 mod fit_tests {
     use super::*;
 
-    fn width(hdc: HDC, chars: &[u16]) -> i32 {
-        let mut size = SIZE::default();
-        unsafe { GetTextExtentPoint32W(hdc, chars.as_ptr(), chars.len() as i32, &mut size) };
-        size.cx
-    }
-
     #[test]
     fn a_long_name_is_cut_with_dots_and_a_short_one_is_not() {
         unsafe {
             let hdc = GetDC(null_mut());
-            let mut long: Vec<u16> = "ARCHITECTURE-of-the-whole-thing.md"
-                .encode_utf16()
-                .collect();
-            fit_with_ellipsis(hdc, &mut long, 100);
-            assert_eq!(long.last(), Some(&0x2026));
-            assert!(width(hdc, &long) <= 100);
-            let mut short: Vec<u16> = "a.md".encode_utf16().collect();
-            fit_with_ellipsis(hdc, &mut short, 100);
-            assert_eq!(String::from_utf16_lossy(&short), "a.md");
+            let c = GdiCanvas(hdc);
+            let long = fit_with_ellipsis(c, "ARCHITECTURE-of-the-whole-thing.md", 100);
+            assert!(long.ends_with('\u{2026}'));
+            assert!(c.measure(None, &long).0 <= 100);
+            assert_eq!(fit_with_ellipsis(c, "a.md", 100), "a.md");
             ReleaseDC(null_mut(), hdc);
         }
     }
