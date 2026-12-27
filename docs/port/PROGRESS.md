@@ -14,7 +14,7 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 0.3b | Windows screenshot check in CI, proven to fail on a 1-pixel change | **merged** | #225 | Proven in #226 (closed): caught 1 changed pixel in all 5 views, all views stable |
 | 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | **merged** | #228 | Pixel-identical; no slowdown; exe −0.015% |
 | 1.2 | Code area onto `Canvas` | **merged** | #230, #231 | 1.2a code pane, sticky lines, minimap; 1.2b `editor.rs` drawing (its paint entry moves in 2.2). Pixel-identical, no slowdown |
-| 1.3 | Rest of `render/` onto `Canvas` | open | | 1.3a: panel fonts, terminal clip and shell icons. Next: AI panel, Powerline shapes, wrapped text (hover), Welcome icons |
+| 1.3 | Rest of `render/` onto `Canvas` | open | #232 | 1.3a **merged** (#232): panel fonts, terminal clip and shell icons. 1.3b: AI panel fonts and chat clip. Next: AI panel, Powerline shapes, wrapped text (hover), Welcome icons |
 | 1.4 | Remaining drawing files onto `Canvas` | todo | | |
 | 2.1 | Input events | todo | | |
 | 2.2 | Redraw, timers, wakeups | todo | | |
