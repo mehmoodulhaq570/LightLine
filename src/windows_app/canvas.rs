@@ -50,6 +50,18 @@ pub(super) trait Canvas: Copy {
     /// other backends draw text over what is there anyway.
     fn transparent_text(self);
 
+    /// Adds `pixels` between letters of the text drawn from here on, until
+    /// set back to 0.
+    fn letter_spacing(self, pixels: i32);
+
+    /// The height `text` takes in `font` when wrapped at word breaks to
+    /// `width` pixels.
+    fn wrapped_height(self, font: Option<Self::Font>, text: &str, width: i32) -> i32;
+
+    /// Draws `text` in `color`, wrapped at word breaks to fit `rect`'s width,
+    /// from its top left.
+    fn wrapped_text(self, rect: RECT, font: Option<Self::Font>, color: u32, text: &str);
+
     /// Fills `rect` with `color`.
     fn fill(self, rect: RECT, color: u32);
 
@@ -267,6 +279,45 @@ impl Canvas for GdiCanvas {
 
     fn swap_font(self, font: HFONT) -> HFONT {
         unsafe { SelectObject(self.0, font) as HFONT }
+    }
+
+    fn letter_spacing(self, pixels: i32) {
+        unsafe { SetTextCharacterExtra(self.0, pixels) };
+    }
+
+    fn wrapped_height(self, font: Option<HFONT>, text: &str, width: i32) -> i32 {
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: 0,
+        };
+        self.with_font(font, || unsafe {
+            DrawTextW(
+                self.0,
+                chars.as_ptr(),
+                chars.len() as i32,
+                &mut rect,
+                DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
+            );
+        });
+        rect.bottom
+    }
+
+    fn wrapped_text(self, rect: RECT, font: Option<HFONT>, color: u32, text: &str) {
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = rect;
+        self.with_font(font, || unsafe {
+            SetTextColor(self.0, color);
+            DrawTextW(
+                self.0,
+                chars.as_ptr(),
+                chars.len() as i32,
+                &mut rect,
+                DT_WORDBREAK | DT_NOPREFIX,
+            );
+        });
     }
 
     fn transparent_text(self) {

@@ -687,10 +687,9 @@ impl App {
 
     fn paint_welcome_rows(&self, hdc: HDC, layout: &WelcomeLayout, hot: Option<usize>) {
         let s = |value: i32| self.scale(value);
-        unsafe {
-            SelectObject(hdc, self.small_font);
-            SetTextCharacterExtra(hdc, s(1));
-        }
+        let c = GdiCanvas(hdc);
+        c.use_font(self.small_font);
+        c.letter_spacing(s(1));
         for (label, left, top) in &layout.sections {
             Self::label(
                 hdc,
@@ -706,7 +705,7 @@ impl App {
                 },
             );
         }
-        unsafe { SetTextCharacterExtra(hdc, 0) };
+        c.letter_spacing(0);
 
         for row in &layout.rows {
             let hovered = hot.is_some_and(|index| index == row.target || Some(index) == row.forget);
