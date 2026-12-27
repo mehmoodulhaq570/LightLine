@@ -723,6 +723,15 @@ impl App {
                         self.say(message);
                     }
                 }
+                LspEvent::CompletionResolved {
+                    language,
+                    id,
+                    uri,
+                    version,
+                    edits,
+                } => {
+                    self.finish_completion_resolve(hwnd, (language, id, uri, version), edits);
+                }
                 LspEvent::Completion {
                     language,
                     id,
@@ -1546,16 +1555,129 @@ impl App {
             && item.kind == super::path_complete::FOLDER_KIND;
         self.completion = None;
         self.completion_request = None;
+        self.completion_resolve = None;
+        // The item's other edits (the import a name from another module
+        // needs), in the file as it is now: those before the item stay where
+        // they are once it's in. One Ctrl+Z undoes the item and its import.
+        let extra: Vec<(Pos, Pos, String)> = resolve_edits(self.doc(), &item.extra_edits)
+            .into_iter()
+            .filter(|(_, edit_end, _)| *edit_end <= start)
+            .collect();
+        self.doc_mut().begin_group();
         if item.snippet {
             self.insert_snippet(hwnd, start, end, &item.insert);
+        } else {
+            let text = item.insert.replace("\r\n", "\n").replace('\r', "\n");
+            self.replace_range(start, end, &text);
+        }
+        self.make_extra_edits(extra);
+        self.doc_mut().end_group();
+        // A server that gives those edits only for the chosen item is asked
+        // for them now (typescript-language-server's imports).
+        if item.extra_edits.is_empty()
+            && let Some(raw) = item.resolve
+        {
+            self.resolve_completion(raw, start);
+        }
+        if item.snippet {
             return;
         }
-        let text = item.insert.replace("\r\n", "\n").replace('\r', "\n");
-        self.replace_range(start, end, &text);
         self.keep_cursor_visible(hwnd);
         if folder_chosen {
             self.suggest_paths(hwnd);
         }
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+
+    // Makes `edits` (last first, all before the caret's edit) in the active
+    // tab, keeping the caret and selection on the text they were on.
+    fn make_extra_edits(&mut self, edits: Vec<(Pos, Pos, String)>) {
+        if edits.is_empty() {
+            return;
+        }
+        let mut cursor = self.view().cursor;
+        let mut anchor = self.view().selection_anchor;
+        for (start, end, text) in edits {
+            self.replace_range(start, end, &text);
+            let inserted = self.view().cursor;
+            cursor = super::app::remap_position(cursor, start, end, inserted);
+            anchor = anchor.map(|pos| super::app::remap_position(pos, start, end, inserted));
+        }
+        let doc = self.doc();
+        let (cursor, anchor) = (doc.clamp(cursor), anchor.map(|pos| doc.clamp(pos)));
+        self.view_mut().cursor = cursor;
+        self.view_mut().selection_anchor = anchor;
+    }
+
+    // Sends completionItem/resolve for `item`, just inserted at `start` in
+    // the active tab.
+    fn resolve_completion(&mut self, item: serde_json::Value, start: Pos) {
+        let tab = self.tab();
+        let (Some(language), Some(path)) = (tab.lsp_language, tab.document.path.as_deref()) else {
+            return;
+        };
+        if !tab.lsp_opened {
+            return;
+        }
+        let uri = lsp::file_uri(path);
+        let (version, document) = (tab.lsp_version, tab.document.id());
+        self.request_id += 1;
+        let id = self.request_id;
+        let sent = self.tab_lsp(self.active).is_some_and(|client| {
+            client.send(LspCommand::ResolveCompletion {
+                id,
+                uri: uri.clone(),
+                version,
+                item,
+            })
+        });
+        if sent {
+            self.completion_resolve = Some(super::app::CompletionResolve {
+                language,
+                id,
+                uri,
+                version,
+                document,
+                start,
+            });
+        }
+    }
+
+    // A chosen completion's other edits came back (resolve_completion): made,
+    // as their own undo step, when the file is as it was left.
+    fn finish_completion_resolve(
+        &mut self,
+        hwnd: HWND,
+        (language, id, uri, version): (LspLanguage, u64, String, i32),
+        edits: Vec<lsp::TextEdit>,
+    ) {
+        let Some(pending) = self.completion_resolve.take().filter(|pending| {
+            pending.language == language
+                && pending.id == id
+                && pending.uri == uri
+                && pending.version == version
+        }) else {
+            return;
+        };
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.document.id() == pending.document)
+        else {
+            return;
+        };
+        let tab = &self.tabs[index];
+        if tab.lsp_language != Some(language) || tab.lsp_version != version || edits.is_empty() {
+            return;
+        }
+        let resolved: Vec<(Pos, Pos, String)> = resolve_edits(&tab.document, &edits)
+            .into_iter()
+            .filter(|(_, edit_end, _)| *edit_end <= pending.start)
+            .collect();
+        if resolved.is_empty() {
+            return;
+        }
+        self.apply_edits_to_tab(index, resolved);
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 

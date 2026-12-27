@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **Auto-import from completions.** Choosing a suggestion for a name from another module or package also adds the `use`, `import` or `#include` line it needs, as the language server says. Works with rust-analyzer, Pyright, gopls, clangd and typescript-language-server. One Ctrl+Z takes back the name and its import. With TypeScript and JavaScript the import arrives a moment after the name, as its own undo step, and is skipped if you've typed on by then.
+
 #### Changed
 
 - **Code is drawn once.** Each line used to be drawn in the plain text color and then again, piece by piece, in its syntax colors. Now each piece is drawn once, in its own color, so colored text no longer has a faint edge of the plain color around it, and redrawing a line takes fewer drawing calls.

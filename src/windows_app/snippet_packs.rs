@@ -111,6 +111,8 @@ impl App {
                     snippet: true,
                     edit_start: Some(start),
                     edit_end: Some(end),
+                    extra_edits: Vec::new(),
+                    resolve: None,
                 }
             })
             .collect();
@@ -278,6 +280,8 @@ mod tests {
             snippet: false,
             edit_start: None,
             edit_end: None,
+            extra_edits: Vec::new(),
+            resolve: None,
         }
     }
 
