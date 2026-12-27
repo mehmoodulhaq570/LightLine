@@ -39,3 +39,56 @@ jobs:
       - name: Text drawing speed
         shell: bash
         run: tools/port-spike/target/release/port-spike src/lsp.rs
+
+  events:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+
+      - name: Install a virtual screen and key tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xdotool x11-xkb-utils libxkbcommon-x11-0 >/dev/null
+
+      - name: Build
+        run: cargo build --release --locked --manifest-path tools/port-spike/Cargo.toml --bin events
+
+      # Types into the window: plain text and Ctrl+S on a US layout, then on a
+      # German one AltGr+Q (@) and a dead key (´ then e = é).
+      - name: Events (Linux, keys typed with xdotool)
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          export DISPLAY=:99
+          sleep 2
+          setxkbmap us
+          tools/port-spike/target/release/events 8 > events.out &
+          app=$!
+          for i in $(seq 1 50); do grep -q READY events.out && break; sleep 0.2; done
+          id=$(xdotool search --sync --name '^PortEvents$' | head -1)
+          xdotool windowfocus --sync "$id"
+          sleep 0.5
+          xdotool type --delay 60 hello
+          xdotool key ctrl+s
+          setxkbmap de
+          sleep 0.3
+          xdotool keydown ISO_Level3_Shift key q keyup ISO_Level3_Shift
+          xdotool key dead_acute e
+          setxkbmap us
+          wait $app
+          cat events.out
+
+      - name: Events (macOS, no key driver)
+        if: runner.os == 'macOS'
+        run: tools/port-spike/target/release/events 1

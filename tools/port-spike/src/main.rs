@@ -53,6 +53,12 @@ fn main() {
     );
 
     let mut report = Report::default();
+    let busiest = busiest_row(&lines, rows);
+    report.note(format!(
+        "Keystroke row: line {}, {} characters",
+        FIRST_LINE + busiest + 1,
+        lines[FIRST_LINE + busiest].chars().count()
+    ));
     report.note(format!(
         "{} rows of {} ({} lines), {}x{} px, {} px font",
         rows,
@@ -150,6 +156,13 @@ pub fn color_runs(line: &str) -> Vec<(usize, usize, u32)> {
         runs.push((start, i, color));
     }
     runs
+}
+
+/// The visible row with the longest line: the one typing costs most on.
+pub fn busiest_row(lines: &[String], rows: usize) -> usize {
+    (0..rows)
+        .max_by_key(|row| lines[FIRST_LINE + row].len())
+        .unwrap_or(0)
 }
 
 /// The line as typing changes it: one character inserted, or not.
@@ -317,7 +330,7 @@ fn skia_run(lines: &[String], rows: usize, font_file: Option<&str>, report: &mut
             skia.shaped.clear();
             skia.paint_rows(lines, FIRST_LINE, 0..rows, shaping);
         });
-        let row = 20;
+        let row = busiest_row(lines, rows);
         let line_index = FIRST_LINE + row;
         report.time(name, "keystroke (1 row)", 400, |round| {
             let text = typed(&lines[line_index], round);

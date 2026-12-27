@@ -3,7 +3,8 @@
 //! GetTextExtentExPointW per row, a ClearType Consolas font.
 
 use super::{
-    BACKGROUND, FIRST_LINE, GUTTER_COLOR, HEIGHT, LINE_PX, Report, WIDTH, color_runs, typed,
+    BACKGROUND, FIRST_LINE, GUTTER_COLOR, HEIGHT, LINE_PX, Report, WIDTH, busiest_row, color_runs,
+    typed,
 };
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{RECT, SIZE};
@@ -74,7 +75,7 @@ pub fn run(lines: &[String], rows: usize, report: &mut Report) {
         }
         unsafe { GdiFlush() };
     });
-    let row = 20;
+    let row = busiest_row(lines, rows);
     let line_index = FIRST_LINE + row;
     report.time(name, "keystroke (1 row)", 400, |round| {
         let text = typed(&lines[line_index], round);
