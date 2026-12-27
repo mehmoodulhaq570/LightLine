@@ -202,7 +202,7 @@ impl App {
     /// too (for drawing the text from `byte`, which goes after them).
     pub(super) fn hint_shift(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         hints: &[InlayHintAt],
         row_start: usize,
         byte: usize,

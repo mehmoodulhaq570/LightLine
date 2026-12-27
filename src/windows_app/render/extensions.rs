@@ -14,7 +14,7 @@ impl App {
     /// use, extensions 62 px and other rows 22 px.
     pub(in crate::windows_app) fn paint_extensions_panel(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         bottom: i32,
@@ -23,7 +23,7 @@ impl App {
         let layout = self.extensions_layout(left, right, Some(hdc));
         // Hover repaints one row; rows outside the update region are skipped.
         let mut update = RECT::default();
-        unsafe { GetClipBox(hdc, &mut update) };
+        unsafe { GetClipBox(hdc.0, &mut update) };
         let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_extensions_icon_button(
@@ -78,7 +78,7 @@ impl App {
 
     fn paint_extensions_icon_button(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         button: ExtensionsButton,
         glyph: DebugGlyph,
@@ -95,7 +95,7 @@ impl App {
         self.glyph_in(hdc, glyph, color, rect, self.scale(16));
     }
 
-    fn paint_extensions_search(&self, hdc: HDC, layout: &ExtensionsLayout) {
+    fn paint_extensions_search(&self, hdc: Dc, layout: &ExtensionsLayout) {
         let s = |value: i32| self.scale(value);
         let rect = layout.search;
         let focused = self.extensions_search_active && self.focused;
@@ -182,7 +182,7 @@ impl App {
         self.glyph_in(hdc, glyph, color, layout.search_action, size);
     }
 
-    fn paint_extensions_chip(&self, hdc: HDC, rect: RECT, index: usize) {
+    fn paint_extensions_chip(&self, hdc: Dc, rect: RECT, index: usize) {
         let Some((filter, label, _)) = ExtensionsFilter::PILLS.get(index) else {
             return;
         };
@@ -212,7 +212,7 @@ impl App {
         );
     }
 
-    fn paint_extension_row(&self, hdc: HDC, row: &ExtensionRow, rect: RECT, hot: bool, clip: RECT) {
+    fn paint_extension_row(&self, hdc: Dc, row: &ExtensionRow, rect: RECT, hot: bool, clip: RECT) {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         let limit = RECT {
@@ -321,7 +321,7 @@ impl App {
 
     /// An extension: icon, name and version, description, publisher and
     /// kind, and its one button.
-    fn paint_extension(&self, hdc: HDC, rect: RECT, index: usize, hot: bool) {
+    fn paint_extension(&self, hdc: Dc, rect: RECT, index: usize, hot: bool) {
         let Some(ext) = self.extensions.get(index) else {
             return;
         };
@@ -361,7 +361,7 @@ impl App {
         // An extension on LightLine's list ends line 1 with its badge, which
         // keeps its room; the version gives way first when the name is long.
         let badge = ext.listed.map(|_| {
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             self.text_width(hdc, "LightLine") + s(8)
         });
         // The version on this PC; with an update, "1.0.0 → " and the new
@@ -376,14 +376,14 @@ impl App {
         let version_width = if shown.is_empty() {
             0
         } else {
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             if update {
                 self.text_width(hdc, &arrow) + self.text_width(hdc, &ext.version)
             } else {
                 self.text_width(hdc, shown)
             }
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let room = limit.right - text_left;
         let natural = self.text_width(hdc, title);
         // With an update, the versions are what the row is about: the badge
@@ -412,7 +412,7 @@ impl App {
                 ..rect
             },
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let small_top = |n: i32| line(n) + s(1);
         let mut x = text_left + title_width + s(6);
         if show_version && !shown.is_empty() {
@@ -584,7 +584,7 @@ impl App {
                 action,
             );
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     /// The extension's icon, by the same rules for every extension: a color
@@ -593,7 +593,7 @@ impl App {
     /// extensions show its mark for their kind (own_icons.rs). Prettier shows its
     /// own logo (offset bars in its colors) in the same style, and Dracula and
     /// Material, known before they're installed, look as they will after.
-    fn paint_extension_icon(&self, hdc: HDC, icon: RECT, ext: &Extension) {
+    fn paint_extension_icon(&self, hdc: Dc, icon: RECT, ext: &Extension) {
         let s = |value: i32| self.scale(value);
         // LightLine's own extensions carry its mark, installed or not.
         if let Some(own) = OwnIcon::for_extension(ext)
@@ -668,7 +668,7 @@ impl App {
 
     /// A color theme's tile: its background with three short lines of "code"
     /// in its colors.
-    fn paint_swatch(&self, hdc: HDC, icon: RECT, background: u32, edge: u32, lines: &[u32; 3]) {
+    fn paint_swatch(&self, hdc: Dc, icon: RECT, background: u32, edge: u32, lines: &[u32; 3]) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, icon, s(6), edge, background);
         let middle = (icon.top + icon.bottom) / 2;
@@ -689,7 +689,7 @@ impl App {
     }
 
     /// Prettier's logo in the tiles' style: its offset bars in its colors.
-    fn paint_prettier_tile(&self, hdc: HDC, icon: RECT) {
+    fn paint_prettier_tile(&self, hdc: Dc, icon: RECT) {
         let s = |value: i32| self.scale(value);
         let background = ui(26, 43, 52);
         self.panel_card(
@@ -725,7 +725,7 @@ impl App {
 
     /// Initials on one of eight hues picked from the id: a tile that's the
     /// same every time for the same extension.
-    fn paint_monogram(&self, hdc: HDC, icon: RECT, id: &str) {
+    fn paint_monogram(&self, hdc: Dc, icon: RECT, id: &str) {
         let (letters, hue) = monogram(id);
         let hue = [
             self.theme.blue,
@@ -744,7 +744,7 @@ impl App {
             blend(self.theme.edge, hue, 0.35),
             blend(self.theme.sidebar_bg, hue, 0.22),
         );
-        GdiCanvas(hdc).use_font(self.brand_font);
+        hdc.use_font(self.brand_font);
         let width = self.text_width(hdc, &letters);
         self.label_mid(
             hdc,
@@ -754,7 +754,7 @@ impl App {
             blend(hue, self.theme.text, 0.35),
             icon,
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
     }
 }
 

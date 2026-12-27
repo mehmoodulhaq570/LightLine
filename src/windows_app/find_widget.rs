@@ -493,7 +493,7 @@ impl App {
         true
     }
 
-    pub(super) fn paint_find_widget(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_find_widget(&self, hdc: Dc, hwnd: HWND) {
         let Some(layout) = self.find_layout(hwnd) else {
             return;
         };
@@ -513,7 +513,7 @@ impl App {
             self.theme.edge,
             self.theme.sidebar_bg,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
 
         self.paint_find_field(
             hdc,
@@ -570,7 +570,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_find_field(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         text: &str,
         placeholder: &str,

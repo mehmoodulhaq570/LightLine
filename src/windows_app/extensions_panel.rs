@@ -150,7 +150,7 @@ impl App {
         &self,
         left: i32,
         right: i32,
-        hdc: Option<HDC>,
+        hdc: Option<Dc>,
     ) -> ExtensionsLayout {
         let s = |value: i32| self.scale(value);
         let header = |offset: i32| RECT {
@@ -212,14 +212,14 @@ impl App {
 
     /// Runs `f` with `hdc`, or with a screen DC holding the UI font when
     /// there's none (hit testing outside a paint).
-    pub(super) fn with_ui_dc<T>(&self, hdc: Option<HDC>, f: impl FnOnce(HDC) -> T) -> T {
+    pub(super) fn with_ui_dc<T>(&self, hdc: Option<Dc>, f: impl FnOnce(Dc) -> T) -> T {
         if let Some(hdc) = hdc {
             return f(hdc);
         }
         unsafe {
             let hdc = GetDC(null_mut());
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let result = f(hdc);
+            let result = f(GdiCanvas(hdc));
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(null_mut(), hdc);
             result
@@ -452,7 +452,7 @@ impl App {
     /// click "Set up". When it doesn't fit, the kind gives way, then the
     /// program's name is cut, so "Set up" always shows. Paint and clicks
     /// both use it.
-    pub(super) fn setup_line(&self, hdc: HDC, rect: RECT, index: usize) -> Option<SetupLine> {
+    pub(super) fn setup_line(&self, hdc: Dc, rect: RECT, index: usize) -> Option<SetupLine> {
         let ext = self.extensions.get(index)?;
         if !ext.installed || ext.installing {
             return None;
@@ -462,7 +462,7 @@ impl App {
         let (button, _) = self.extension_action(hdc, rect, index, true);
         let right = button.left - s(8);
         let left = rect.left + s(EXTENSION_INDENT + 36) + s(10);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let width = |text: &str| self.text_width(hdc, text);
         let gap = s(5);
         let kind = ext.category().label().to_string();
@@ -517,7 +517,7 @@ impl App {
 
     pub(super) fn extension_action(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         index: usize,
         hot: bool,
@@ -985,7 +985,7 @@ impl App {
 
     /// Where the INSTALLED header's "Update all" is, with two or more
     /// updates: the end of its right-hand label.
-    pub(super) fn update_all_link(&self, hdc: HDC, rect: RECT, updates: usize) -> Option<RECT> {
+    pub(super) fn update_all_link(&self, hdc: Dc, rect: RECT, updates: usize) -> Option<RECT> {
         if updates < 2 {
             return None;
         }

@@ -13,7 +13,7 @@ impl App {
     pub(in crate::windows_app) fn paint_terminal(
         &mut self,
         hwnd: HWND,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         bottom: i32,
@@ -22,7 +22,7 @@ impl App {
         // its full height from its eased top, and cut off at the status bar.
         let top = bottom - self.terminal_panel();
         let full_bottom = top + self.scale(self.terminal_height);
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(RECT {
             left,
@@ -37,7 +37,7 @@ impl App {
     fn paint_terminal_panel(
         &mut self,
         hwnd: HWND,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         top: i32,
@@ -146,7 +146,7 @@ impl App {
         } else {
             None
         };
-        let old_font = GdiCanvas(hdc).swap_font(self.font);
+        let old_font = hdc.swap_font(self.font);
         let clip = RECT {
             left,
             top: header_bottom,
@@ -247,9 +247,9 @@ impl App {
                     if is_powerline_separator(ch) {
                         Self::paint_powerline(hdc, ch, cell_rect, foreground);
                     } else if let Some(font) = symbol_font {
-                        GdiCanvas(hdc).use_font(font);
+                        hdc.use_font(font);
                         Self::label(hdc, &cell.text, cell_rect.left, y, foreground, clip);
-                        GdiCanvas(hdc).use_font(self.font);
+                        hdc.use_font(self.font);
                     }
                 }
                 if run.chars().any(|ch| ch != ' ') {
@@ -294,7 +294,7 @@ impl App {
             }
         }
         unsafe {
-            SelectObject(hdc, old_font);
+            SelectObject(hdc.0, old_font);
         }
         if let Some((_, menu)) = self.terminal_context_menu {
             Self::rounded_fill(hdc, menu, s(4), self.theme.card_edge);
@@ -337,11 +337,11 @@ impl App {
 
     /// The header: four tabs in the small font (PROBLEMS with its count
     /// badge), a line under the open one, and the toolbar at the right.
-    fn paint_terminal_header(&self, hdc: HDC, layout: &TerminalHeaderLayout) {
+    fn paint_terminal_header(&self, hdc: Dc, layout: &TerminalHeaderLayout) {
         let s = |v: i32| self.scale(v);
         let header_bottom = layout.header_bottom;
         let middle = (layout.problems.top + header_bottom) / 2;
-        let old = GdiCanvas(hdc).swap_font(self.small_font);
+        let old = hdc.swap_font(self.small_font);
         let (errors, warnings) = self.problem_counts();
         let tabs = [
             (layout.problems, "PROBLEMS", TerminalTab::Problems),
@@ -391,7 +391,7 @@ impl App {
                 );
             }
         }
-        GdiCanvas(hdc).use_font(old);
+        hdc.use_font(old);
 
         // Output: what's running beside Stop, or how the last run ended (the
         // status bar says that only for a few seconds).
@@ -524,7 +524,7 @@ impl App {
 
     /// The shells, one 22 px row each: its shell's icon, its name, how it
     /// ended if it has, and a 🗑 under the mouse.
-    fn paint_shell_list(&self, hdc: HDC, list: RECT) {
+    fn paint_shell_list(&self, hdc: Dc, list: RECT) {
         let s = |v: i32| self.scale(v);
         Self::fill(
             hdc,
@@ -626,10 +626,10 @@ impl App {
     /// A Powerline separator drawn as a shape filling its cell, so the
     /// prompt's segments join without a Nerd Font: solid and thin arrows
     /// (U+E0B0–E0B3) and half circles (U+E0B4–E0B7).
-    fn paint_powerline(hdc: HDC, ch: char, cell: RECT, color: u32) {
+    fn paint_powerline(hdc: Dc, ch: char, cell: RECT, color: u32) {
         let (l, t, r, b) = (cell.left, cell.top, cell.right, cell.bottom);
         let mid = (t + b) / 2;
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let paint = (Some(color), Some((color, 1)));
         let wide = |left: i32, right: i32| RECT {
             left,
@@ -665,7 +665,7 @@ impl App {
         }
     }
 
-    fn paint_terminal_profile_menu(&self, hdc: HDC, left: i32, right: i32, top: i32, bottom: i32) {
+    fn paint_terminal_profile_menu(&self, hdc: Dc, left: i32, right: i32, top: i32, bottom: i32) {
         let s = |v: i32| self.scale(v);
         let layout = self.terminal_profile_menu_layout(left, right, top, bottom);
         let menu = layout.rect;
@@ -692,7 +692,7 @@ impl App {
         } else {
             "NEW TERMINAL"
         };
-        let old_font = GdiCanvas(hdc).swap_font(self.small_font);
+        let old_font = hdc.swap_font(self.small_font);
         Self::label(
             hdc,
             title,
@@ -701,7 +701,7 @@ impl App {
             self.theme.muted,
             menu,
         );
-        GdiCanvas(hdc).use_font(old_font);
+        hdc.use_font(old_font);
 
         let default_shell = self.settings.default_terminal_profile;
         for (shell, row) in &layout.shell_rows {
@@ -818,7 +818,7 @@ impl App {
 
     fn paint_terminal_profile_shell_icon(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         shell: ShellKind,
         icon: RECT,
         available: bool,
@@ -852,7 +852,7 @@ impl App {
         };
         self.panel_card(hdc, icon, s(3), border, background);
 
-        let (c, width) = (GdiCanvas(hdc), s(2).max(1));
+        let (c, width) = (hdc, s(2).max(1));
         let at = |x: i32, y: i32| (icon.left + s(x), icon.top + s(y));
         let stroke = |points: &[(i32, i32)]| c.polyline(points, glyph, width);
         match shell {

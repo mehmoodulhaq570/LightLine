@@ -192,14 +192,14 @@ impl App {
     }
 
     /// Where the status line's link is, if it has one.
-    pub(super) fn debug_link_rect(&self, layout: &DebugLayout, hdc: Option<HDC>) -> Option<RECT> {
+    pub(super) fn debug_link_rect(&self, layout: &DebugLayout, hdc: Option<Dc>) -> Option<RECT> {
         let link = self.debug_status().link?;
         let width = match hdc {
             Some(hdc) => self.text_width(hdc, link),
             None => unsafe {
                 let hdc = GetDC(null_mut());
                 let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                let width = self.text_width(hdc, link);
+                let width = self.text_width(GdiCanvas(hdc), link);
                 GdiCanvas(hdc).use_font(old);
                 ReleaseDC(null_mut(), hdc);
                 width
@@ -477,7 +477,7 @@ impl App {
     }
 
     /// Where a breakpoint row's line number ends and its ✕ sits.
-    pub(super) fn debug_breakpoint_remove(&self, rect: RECT, hdc: HDC, line: usize) -> RECT {
+    pub(super) fn debug_breakpoint_remove(&self, rect: RECT, hdc: Dc, line: usize) -> RECT {
         let number = self.text_width(hdc, &(line + 1).to_string());
         let right = rect.right - self.scale(8) - number - self.scale(6);
         RECT {
@@ -525,7 +525,7 @@ impl App {
                 let remove = unsafe {
                     let hdc = GetDC(null_mut());
                     let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                    let rect = self.debug_breakpoint_remove(rect, hdc, *line);
+                    let rect = self.debug_breakpoint_remove(rect, GdiCanvas(hdc), *line);
                     GdiCanvas(hdc).use_font(old);
                     ReleaseDC(null_mut(), hdc);
                     rect

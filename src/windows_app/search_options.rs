@@ -77,8 +77,8 @@ impl App {
             .position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
 
-    pub(super) fn paint_option_toggles(&self, hdc: HDC, field: RECT, options: SearchOptions) {
-        GdiCanvas(hdc).use_font(self.ui_font);
+    pub(super) fn paint_option_toggles(&self, hdc: Dc, field: RECT, options: SearchOptions) {
+        hdc.use_font(self.ui_font);
         for (index, rect) in self.option_toggles(field).into_iter().enumerate() {
             let on = is_on(options, index);
             if on {

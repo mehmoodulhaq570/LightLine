@@ -1506,11 +1506,11 @@ impl App {
                 if hint.byte < row_start || hint.byte > row_end {
                     continue;
                 }
-                let left = self.text_width(hdc, &text[row_start..hint.byte]) + shift;
+                let left = self.text_width(GdiCanvas(hdc), &text[row_start..hint.byte]) + shift;
                 if x < left {
                     break;
                 }
-                let width = self.text_width(hdc, &hint.label);
+                let width = self.text_width(GdiCanvas(hdc), &hint.label);
                 if x < left + width {
                     on_hint = Some(hint.byte);
                     break;
@@ -1519,7 +1519,13 @@ impl App {
             }
             x -= shift;
             let byte = on_hint.unwrap_or_else(|| {
-                self.nearest_byte(hdc, text, (row_start, row_end), layout.is_last(row), x)
+                self.nearest_byte(
+                    GdiCanvas(hdc),
+                    text,
+                    (row_start, row_end),
+                    layout.is_last(row),
+                    x,
+                )
             });
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
@@ -1683,7 +1689,7 @@ impl App {
             let count = self.quick_count();
             let layout = unsafe {
                 let hdc = GetDC(hwnd);
-                let layout = self.quick_layout(hdc, rect.right, count);
+                let layout = self.quick_layout(GdiCanvas(hdc), rect.right, count);
                 ReleaseDC(hwnd, hdc);
                 layout
             };

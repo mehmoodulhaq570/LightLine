@@ -766,7 +766,7 @@ impl App {
 
     /// The controls under the text: +, the mode on the left; the effort,
     /// the model and the microphone on the right, before Send at `send_left`.
-    pub(super) fn paint_claude_footer(&self, hdc: HDC, input: RECT, row_mid: i32, send_left: i32) {
+    pub(super) fn paint_claude_footer(&self, hdc: Dc, input: RECT, row_mid: i32, send_left: i32) {
         let s = |value: i32| self.scale(value);
         let open = self.ai.claude_menu;
         let lit = blend(self.theme.editor_bg, self.theme.violet, 0.25);
@@ -785,7 +785,7 @@ impl App {
         self.card_outline(hdc, plus, s(5), self.theme.edge);
         self.glyph_in(hdc, DebugGlyph::Plus, self.theme.text, plus, s(12));
         hits.claude_plus = Some(plus);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         // The mode (or the project access), in its colour.
         let (label, color) = if self.claude_code_on() {
             let mode = self.claude_mode();
@@ -873,11 +873,11 @@ impl App {
         }
         self.paint_mic(hdc, mic);
         hits.claude_mic = Some(mic);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     // A microphone drawn with shapes: Segoe UI has no glyph for it.
-    fn paint_mic(&self, hdc: HDC, rect: RECT) {
+    fn paint_mic(&self, hdc: Dc, rect: RECT) {
         let s = |value: i32| self.scale(value);
         let color = self.theme.muted;
         let cx = (rect.left + rect.right) / 2;
@@ -925,7 +925,7 @@ impl App {
     }
 
     /// The open menu (or the / list) above the question box.
-    pub(super) fn paint_claude_menu(&self, hdc: HDC, composer: RECT, top_limit: i32) {
+    pub(super) fn paint_claude_menu(&self, hdc: Dc, composer: RECT, top_limit: i32) {
         let rows = self.claude_menu_rows();
         let mut hits = self.ai.hits.borrow_mut();
         hits.claude_rows.clear();
@@ -996,7 +996,7 @@ impl App {
             self.theme.editor_bg,
         );
         hits.claude_menu = Some(card);
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(RECT {
             top: card.top + 1,
@@ -1047,7 +1047,7 @@ impl App {
             let middle = (rect.top + rect.bottom) / 2;
             match &entry.item {
                 ClaudeItem::Header => {
-                    GdiCanvas(hdc).use_font(self.small_font);
+                    hdc.use_font(self.small_font);
                     self.label_mid(
                         hdc,
                         &entry.label.to_uppercase(),
@@ -1056,7 +1056,7 @@ impl App {
                         self.theme.muted,
                         rect,
                     );
-                    GdiCanvas(hdc).use_font(self.ui_font);
+                    hdc.use_font(self.ui_font);
                     continue;
                 }
                 ClaudeItem::Effort(_) => {
@@ -1096,7 +1096,7 @@ impl App {
                 self.theme.text
             };
             self.label_mid(hdc, &entry.label, label_left, label_mid, label_color, rect);
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             if two_lines {
                 self.label_ellipsis(
                     hdc,
@@ -1134,7 +1134,7 @@ impl App {
                     },
                 );
             }
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             hits.claude_rows.push((hit, entry.item.clone()));
         }
         if let Some(inner) = inner {
@@ -1174,7 +1174,7 @@ impl App {
     }
 
     // The menu's footer: a line, the provider in use, and "Change provider ›".
-    fn paint_provider_row(&self, hdc: HDC, rect: RECT, entry: &ClaudeRow, selected: bool) {
+    fn paint_provider_row(&self, hdc: Dc, rect: RECT, entry: &ClaudeRow, selected: bool) {
         let s = |value: i32| self.scale(value);
         Self::fill(
             hdc,
@@ -1215,7 +1215,7 @@ impl App {
             self.theme.text,
             inner,
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let chevron = s(12);
         let width = self.text_width(hdc, &entry.detail);
         let chevron_left = inner.right - s(6) - chevron;
@@ -1243,11 +1243,11 @@ impl App {
             },
             chevron,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     // Auto, Low … Max as one row of buttons.
-    fn paint_effort_row(&self, hdc: HDC, rect: RECT, rows: &mut Vec<(RECT, ClaudeItem)>) {
+    fn paint_effort_row(&self, hdc: Dc, rect: RECT, rows: &mut Vec<(RECT, ClaudeItem)>) {
         let s = |value: i32| self.scale(value);
         let levels = effort_levels();
         let inner = RECT {
@@ -1257,7 +1257,7 @@ impl App {
             bottom: rect.bottom - s(3),
         };
         let width = (inner.right - inner.left) / levels.len() as i32;
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         self.card_outline(hdc, inner, s(5), self.theme.edge);
         for (index, level) in levels.iter().enumerate() {
             let cell = RECT {
@@ -1290,7 +1290,7 @@ impl App {
             );
             rows.push((cell, ClaudeItem::Effort(level)));
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 }
 

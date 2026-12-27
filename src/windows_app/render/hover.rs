@@ -3,7 +3,7 @@ use super::super::*;
 impl App {
     pub(in crate::windows_app) fn paint_hover_card(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         window: RECT,
         editor_bottom: i32,
     ) {
@@ -16,7 +16,7 @@ impl App {
         if width < self.scale(160) {
             return;
         }
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         c.use_font(self.ui_font);
         let text_height = c.wrapped_height(None, &card.text, width - padding * 2);
         let height = (text_height + padding * 2).clamp(self.scale(42), self.scale(190));

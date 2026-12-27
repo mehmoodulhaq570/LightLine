@@ -119,7 +119,7 @@ pub(super) fn word_span(text: &[u16], at: usize) -> (usize, usize) {
 
 impl App {
     /// The pieces of text `text` of entry `entry`, as last laid out.
-    fn ai_text_pieces(&self, hdc: HDC, entry: usize, text: usize) -> Vec<TextPiece> {
+    fn ai_text_pieces(&self, hdc: Dc, entry: usize, text: usize) -> Vec<TextPiece> {
         let Some(item) = self.ai.entries.get(entry) else {
             return Vec::new();
         };
@@ -154,11 +154,11 @@ impl App {
     /// wide (as ai_question wraps it).
     pub(super) fn ai_question_pieces(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         entry: &ChatEntry,
         width: i32,
     ) -> Vec<TextPiece> {
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + self.scale(4);
         let wrap = width * 85 / 100 - 2 * self.scale(11);
         self.wrap_lines(hdc, &entry.text, wrap)
@@ -219,7 +219,7 @@ impl App {
         })?;
         unsafe {
             let hdc = GetDC(hwnd);
-            let pieces = self.ai_text_pieces(hdc, nearest.entry, nearest.text);
+            let pieces = self.ai_text_pieces(GdiCanvas(hdc), nearest.entry, nearest.text);
             let (x, y) = (x - nearest.rect.left, y - nearest.rect.top);
             let point = nearest_piece(&pieces, x, y).map(|index| {
                 let piece = &pieces[index];
@@ -274,7 +274,7 @@ impl App {
         self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
         if double {
             let hdc = unsafe { GetDC(hwnd) };
-            let pieces = self.ai_text_pieces(hdc, at.entry, at.text);
+            let pieces = self.ai_text_pieces(GdiCanvas(hdc), at.entry, at.text);
             unsafe { ReleaseDC(hwnd, hdc) };
             let (start, end) = pieces
                 .get(at.piece)
@@ -384,7 +384,7 @@ impl App {
                 let part = if whole && entry.role == Role::User {
                     entry.text.clone()
                 } else {
-                    pieces_text(&self.ai_text_pieces(hdc, index, text), from, to)
+                    pieces_text(&self.ai_text_pieces(GdiCanvas(hdc), index, text), from, to)
                 };
                 if part.is_empty() {
                     continue;

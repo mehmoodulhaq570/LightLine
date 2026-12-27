@@ -148,6 +148,11 @@ pub(super) trait Canvas: Copy {
     fn fitting_prefix(self, font: Option<Self::Font>, text: &str, budget: i32) -> usize;
 }
 
+/// What drawing code is handed: the canvas of the platform being built.
+/// An alias rather than a generic, so it costs nothing and needs no type
+/// parameters through the UI.
+pub(super) type Dc = GdiCanvas;
+
 /// The Windows canvas: GDI on a device context, usually the backbuffer's.
 #[derive(Clone, Copy)]
 pub(super) struct GdiCanvas(pub(super) HDC);

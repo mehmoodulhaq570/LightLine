@@ -297,7 +297,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_code_actions(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_code_actions(&self, hdc: Dc, hwnd: HWND) {
         let (Some(menu), Some(outer)) = (&self.code_actions, self.code_action_layout(hwnd)) else {
             return;
         };
@@ -309,7 +309,7 @@ impl App {
             self.popup_edge(),
             self.popup_bg(),
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let end = (menu.first + ROWS).min(menu.actions.len());
         for (row, index) in (menu.first..end).enumerate() {
             let action = &menu.actions[index];

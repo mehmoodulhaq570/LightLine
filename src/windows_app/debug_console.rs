@@ -192,14 +192,14 @@ impl App {
         }
     }
 
-    pub(super) fn paint_debug_console(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_debug_console(&self, hdc: Dc, hwnd: HWND) {
         let Some(body) = self.debug_console_body(hwnd) else {
             return;
         };
         let s = |value: i32| self.scale(value);
         let tab_text = " ".repeat(self.settings.tab_size);
         if self.debug_console.count() == 0 && !self.debug_prompt_shown() {
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             Self::label(
                 hdc,
                 "Output from the debugger shows here while a debug session runs (F5); \
@@ -211,7 +211,7 @@ impl App {
             );
             return;
         }
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         let first = self.debug_console_first(body);
         let rows = self.debug_console_rows(body);
         let text_right = RECT {

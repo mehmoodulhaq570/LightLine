@@ -202,7 +202,7 @@ impl App {
 
     /// Quick Open's layout for a window `client_right` wide, with `count`
     /// items. `hdc` measures the mode buttons' names.
-    pub(super) fn quick_layout(&self, hdc: HDC, client_right: i32, count: usize) -> QuickLayout {
+    pub(super) fn quick_layout(&self, hdc: Dc, client_right: i32, count: usize) -> QuickLayout {
         let s = |value: i32| self.scale(value);
         let (left, right) = self.quick_span(client_right);
         let width = right - left;
@@ -226,7 +226,7 @@ impl App {
         };
         let mut modes = Vec::new();
         if !self.language_pick && self.history_pick.is_none() {
-            let old = GdiCanvas(hdc).swap_font(self.small_font);
+            let old = hdc.swap_font(self.small_font);
             let mut x = left + s(6);
             for (prefix, name) in QUICK_MODES {
                 let width = self.text_width(hdc, &format!("{prefix}  {name}")) + s(14);
@@ -241,7 +241,7 @@ impl App {
                 ));
                 x += width + s(2);
             }
-            GdiCanvas(hdc).use_font(old);
+            hdc.use_font(old);
         }
         QuickLayout {
             card: RECT {
@@ -262,7 +262,7 @@ impl App {
             let mut client = RECT::default();
             GetClientRect(hwnd, &mut client);
             let hdc = GetDC(hwnd);
-            let layout = self.quick_layout(hdc, client.right, self.quick_count());
+            let layout = self.quick_layout(GdiCanvas(hdc), client.right, self.quick_count());
             ReleaseDC(hwnd, hdc);
             layout
         }

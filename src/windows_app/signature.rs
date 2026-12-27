@@ -156,7 +156,7 @@ impl App {
         let width = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(hdc, &card.help.label);
+            let width = self.text_width(GdiCanvas(hdc), &card.help.label);
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
@@ -180,7 +180,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_signature(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_signature(&self, hdc: Dc, hwnd: HWND) {
         let (Some(card), Some(outer)) = (&self.signature, self.signature_layout(hwnd)) else {
             return;
         };
@@ -193,7 +193,7 @@ impl App {
             self.theme.sidebar_bg,
         );
         // Put back afterwards: what's painted next expects its own font.
-        let previous = GdiCanvas(hdc).swap_font(self.font);
+        let previous = hdc.swap_font(self.font);
         let label = &card.help.label;
         let (start, end) = card.help.active.unwrap_or((label.len(), label.len()));
         let clip = RECT {
@@ -230,6 +230,6 @@ impl App {
                 self.theme.sky,
             );
         }
-        GdiCanvas(hdc).use_font(previous);
+        hdc.use_font(previous);
     }
 }

@@ -132,7 +132,7 @@ impl App {
     /// the marker's colour at its line's height. When the file changed
     /// since they were counted, they're counted again once typing pauses
     /// (TODO_TIMER); until then the last count shows.
-    pub(super) fn paint_todo_marks(&self, hdc: HDC, hwnd: HWND, pane: usize, track: RECT) {
+    pub(super) fn paint_todo_marks(&self, hdc: Dc, hwnd: HWND, pane: usize, track: RECT) {
         if !self.settings.todo_highlight {
             return;
         }

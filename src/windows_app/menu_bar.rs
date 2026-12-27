@@ -669,7 +669,7 @@ impl App {
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let widths = MENUS
                 .iter()
-                .map(|(title, _, _)| self.text_width(hdc, title))
+                .map(|(title, _, _)| self.text_width(GdiCanvas(hdc), title))
                 .collect();
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
@@ -749,7 +749,7 @@ impl App {
     // bottom.
     fn menu_panel(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         lines: &[Option<Line>],
         left: i32,
         top: i32,
@@ -848,7 +848,7 @@ impl App {
                 }
                 Titles::Compact(button) => {
                     let list = self.menu_panel(
-                        hdc,
+                        GdiCanvas(hdc),
                         &Self::title_lines(),
                         button.left - s(INSET),
                         top,
@@ -864,7 +864,14 @@ impl App {
                 }
             };
             let lines = self.menu_lines(state.open);
-            let menu = self.menu_panel(hdc, &lines, menu_left, menu_top, s(MENU_MIN_WIDTH), client);
+            let menu = self.menu_panel(
+                GdiCanvas(hdc),
+                &lines,
+                menu_left,
+                menu_top,
+                s(MENU_MIN_WIDTH),
+                client,
+            );
             let sub = state.sub.as_ref().and_then(|open| {
                 let row = menu
                     .rows
@@ -873,7 +880,7 @@ impl App {
                     .map(|(_, row)| *row)?;
                 let lines = self.submenu_lines(open.which);
                 let mut panel = self.menu_panel(
-                    hdc,
+                    GdiCanvas(hdc),
                     &lines,
                     menu.rect.right + s(2),
                     row.top - s(INSET),
@@ -884,7 +891,7 @@ impl App {
                 if panel.rect.left < menu.rect.right {
                     let width = panel.rect.right - panel.rect.left;
                     panel = self.menu_panel(
-                        hdc,
+                        GdiCanvas(hdc),
                         &lines,
                         (menu.rect.left - s(2) - width).max(0),
                         row.top - s(INSET),
@@ -1499,7 +1506,7 @@ impl App {
     // first match, case-insensitive) while access letters show.
     fn menu_text(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         text: &str,
         access: Option<char>,
         (x, middle): (i32, i32),
@@ -1532,11 +1539,11 @@ impl App {
     }
 
     /// The titles (or the folded menu button), in the title bar.
-    pub(super) fn paint_menu_titles(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_menu_titles(&self, hdc: Dc, hwnd: HWND) {
         let s = |value: i32| self.scale(value);
         let open = self.menu_bar.as_ref().map(|state| state.open);
         let label = mix(self.theme.muted, self.theme.text, 0.35);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         match self.menu_titles(hwnd) {
             Titles::Full(rects) => {
                 // Quick Open's input covers the titles it reaches; they're
@@ -1631,7 +1638,7 @@ impl App {
     // One panel: card, rows, separators, the highlight.
     fn paint_menu_panel(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         panel: &Panel,
         lines: &[Option<Line>],
         highlighted: Option<usize>,
@@ -1694,14 +1701,14 @@ impl App {
 
     /// The open menu, its submenu and (narrow window) the list of menus,
     /// over everything else.
-    pub(super) fn paint_menu_bar(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_menu_bar(&self, hdc: Dc, hwnd: HWND) {
         let Some(state) = self.menu_bar.as_ref() else {
             return;
         };
         let Some(drop) = self.menu_drop(hwnd) else {
             return;
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         if let Some(list) = &drop.list {
             self.paint_menu_panel(hdc, list, &Self::title_lines(), Some(state.open));
         }

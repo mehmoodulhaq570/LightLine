@@ -608,7 +608,8 @@ impl App {
         let row = first + ((y - rect.top - self.scale(7)).max(0) / line_height) as usize;
         let dc = unsafe { GetDC(hwnd) };
         let previous = GdiCanvas(dc).swap_font(self.ui_font);
-        let caret_width = self.text_width(dc, &field.text[field.line_start()..field.cursor]);
+        let caret_width =
+            self.text_width(GdiCanvas(dc), &field.text[field.line_start()..field.cursor]);
         let offset = if active {
             (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
         } else {
@@ -622,7 +623,7 @@ impl App {
                 result = start + line.len();
                 let mut previous_width = 0;
                 for (byte, ch) in line.char_indices() {
-                    let width = self.text_width(dc, &line[..byte + ch.len_utf8()]);
+                    let width = self.text_width(GdiCanvas(dc), &line[..byte + ch.len_utf8()]);
                     if position < (previous_width + width) / 2 {
                         result = start + byte;
                         break;
@@ -762,7 +763,7 @@ impl App {
         }
     }
 
-    pub(super) fn paint_run_configurations(&self, hwnd: HWND, hdc: HDC) {
+    pub(super) fn paint_run_configurations(&self, hwnd: HWND, hdc: Dc) {
         let Some(panel) = &self.run_config_panel else {
             return;
         };
@@ -770,7 +771,7 @@ impl App {
         let s = |v| self.scale(v);
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client) };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(
             hdc,
@@ -846,8 +847,8 @@ impl App {
                 rect,
             );
         }
-        let clipped = GdiCanvas(hdc).save();
-        GdiCanvas(hdc).clip(layout.list);
+        let clipped = hdc.save();
+        hdc.clip(layout.list);
         for index in panel.list_first..=panel.saved.configurations.len() {
             let y = layout.list.top + (index - panel.list_first) as i32 * s(36);
             if y >= layout.list.bottom {
@@ -890,9 +891,9 @@ impl App {
                 rect,
             );
         }
-        GdiCanvas(hdc).restore(clipped);
-        let clipped = GdiCanvas(hdc).save();
-        GdiCanvas(hdc).clip(layout.body);
+        hdc.restore(clipped);
+        let clipped = hdc.save();
+        hdc.clip(layout.body);
         let labels = [
             "Name",
             "Entry file · blank uses active file",
@@ -932,8 +933,8 @@ impl App {
                 right: rect.right - s(10),
                 bottom: rect.bottom - s(5),
             };
-            let saved = GdiCanvas(hdc).save();
-            GdiCanvas(hdc).clip(inner);
+            let saved = hdc.save();
+            hdc.clip(inner);
             let line_height = s(21).max(1);
             let visible = ((inner.bottom - inner.top) / line_height).max(1) as usize;
             let cursor_line = field.text[..field.cursor]
@@ -1024,9 +1025,9 @@ impl App {
                     );
                 }
             }
-            GdiCanvas(hdc).restore(saved);
+            hdc.restore(saved);
         }
-        GdiCanvas(hdc).restore(clipped);
+        hdc.restore(clipped);
         if !panel.error.is_empty() {
             Self::label(
                 hdc,

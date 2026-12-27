@@ -607,7 +607,7 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
-    pub(super) fn paint_editor_context_menu(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_editor_context_menu(&self, hdc: Dc, hwnd: HWND) {
         let Some(menu) = self.editor_context.as_ref() else {
             return;
         };
@@ -646,7 +646,7 @@ impl App {
                     self.theme.edge,
                 ),
                 ContextElementKind::Section(label) => {
-                    GdiCanvas(hdc).use_font(self.ui_font);
+                    hdc.use_font(self.ui_font);
                     self.label_mid(
                         hdc,
                         label,
@@ -663,7 +663,7 @@ impl App {
         }
     }
 
-    fn paint_context_diagnostic(&self, hdc: HDC, rect: RECT, menu: &EditorContextMenu) {
+    fn paint_context_diagnostic(&self, hdc: Dc, rect: RECT, menu: &EditorContextMenu) {
         let Some(problem) = menu.diagnostic.as_ref() else {
             return;
         };
@@ -680,7 +680,7 @@ impl App {
             bottom: rect.top + s(47),
         };
         Self::rounded_fill(hdc, icon, s(17), color);
-        GdiCanvas(hdc).use_font(self.brand_font);
+        hdc.use_font(self.brand_font);
         let mark = "!";
         self.label_mid(
             hdc,
@@ -704,7 +704,7 @@ impl App {
             self.theme.text,
             clip,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let detail = if problem.detail.is_empty() {
             format!("Line {}", problem.line)
         } else {
@@ -722,7 +722,7 @@ impl App {
 
     fn paint_context_row(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         menu: &EditorContextMenu,
         action: EditorContextAction,
@@ -755,7 +755,7 @@ impl App {
             self.draw_context_action_icon(hdc, action, icon_left, center_y, icon_color);
         }
 
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let label = action_label(action, menu);
         let text_color = if enabled {
             self.theme.text
@@ -833,14 +833,14 @@ impl App {
 
     fn draw_context_action_icon(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         action: EditorContextAction,
         left: i32,
         center_y: i32,
         color: u32,
     ) {
         let s = |value: i32| self.scale(value);
-        let (c, width) = (GdiCanvas(hdc), s(1).max(1));
+        let (c, width) = (hdc, s(1).max(1));
         // Offsets are scaled as positive numbers and then subtracted, as
         // s(-n) can round to a different pixel than -s(n).
         let rect = |left_off: i32, top: i32, right_off: i32, bottom: i32| RECT {

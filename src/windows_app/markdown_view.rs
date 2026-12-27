@@ -447,7 +447,7 @@ fn plain_text(inlines: &[Inline]) -> String {
 
 struct Layouter<'a> {
     app: &'a App,
-    hdc: HDC,
+    hdc: Dc,
     fonts: &'a Fonts,
     images: &'a mut HashMap<String, Option<image_view::ImageAsset>>,
     downloads: &'a Arc<Downloads>,
@@ -500,8 +500,8 @@ impl Layouter<'_> {
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mut size = SIZE::default();
         unsafe {
-            SelectObject(self.hdc, self.fonts.handle(font));
-            GetTextExtentPoint32W(self.hdc, utf16.as_ptr(), utf16.len() as i32, &mut size);
+            SelectObject(self.hdc.0, self.fonts.handle(font));
+            GetTextExtentPoint32W(self.hdc.0, utf16.as_ptr(), utf16.len() as i32, &mut size);
         }
         size.cx
     }
@@ -1522,7 +1522,7 @@ impl App {
 
     pub(in crate::windows_app) fn paint_markdown_pane(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         preview: &MarkdownPreview,
         bounds: RECT,
     ) {
@@ -1602,7 +1602,7 @@ impl App {
         let scroll = preview.scroll.get().clamp(0, max_scroll);
         preview.scroll.set(scroll);
         let (origin_x, origin_y) = (bounds.left + pad, bounds.top + banner_height + pad - scroll);
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(bounds);
         c.transparent_text();
@@ -1639,7 +1639,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_markdown_items(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         layout: &Layout,
         fonts: &Fonts,
         images: &HashMap<String, Option<image_view::ImageAsset>>,
@@ -1681,7 +1681,7 @@ impl App {
                     let (x, y) = (x + origin_x, y + origin_y);
                     let height = fonts.height(*font);
                     let color = self.tone(*tone);
-                    let c = GdiCanvas(hdc);
+                    let c = hdc;
                     c.use_font(fonts.handle(*font));
                     let clip = RECT {
                         left: bounds.left,
@@ -1756,7 +1756,7 @@ impl App {
                     if *checked {
                         Self::fill(hdc, rect, color);
                         let size = rect.right - rect.left;
-                        GdiCanvas(hdc).polyline(
+                        hdc.polyline(
                             &[
                                 (rect.left + size / 5, rect.top + size / 2),
                                 (rect.left + size * 2 / 5, rect.bottom - size / 4),
@@ -1814,7 +1814,7 @@ impl App {
         Some((bar, button))
     }
 
-    fn paint_markdown_banner(&self, hdc: HDC, bar: RECT, button: RECT, blocked: usize) {
+    fn paint_markdown_banner(&self, hdc: Dc, bar: RECT, button: RECT, blocked: usize) {
         Self::fill(hdc, bar, self.theme.line_bg);
         Self::fill(
             hdc,
@@ -1824,7 +1824,7 @@ impl App {
             },
             self.theme.edge,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let message = format!(
             "{blocked} web image{} not shown: LightLine only goes online when you allow it.",
             if blocked == 1 { " is" } else { "s are" }
@@ -2058,7 +2058,7 @@ impl App {
     /// the scale changed) and returns its height.
     pub(super) fn snippet_height(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         snippet: &MarkdownSnippet,
         fonts: &SnippetFonts,
         (text, revision): (&str, u64),
@@ -2169,7 +2169,7 @@ impl App {
     /// in its pieces (see pieces_text) shown selected.
     pub(super) fn paint_snippet(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         snippet: &MarkdownSnippet,
         fonts: &SnippetFonts,
         origin: (i32, i32),
@@ -2181,7 +2181,7 @@ impl App {
         let (Some(fonts), Some(layout)) = (fonts.as_ref(), state.layout.as_ref()) else {
             return;
         };
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(bounds);
         c.transparent_text();

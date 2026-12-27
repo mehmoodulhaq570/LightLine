@@ -977,7 +977,7 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
-    pub(super) fn paint_ai_provider(&self, hwnd: HWND, hdc: HDC) {
+    pub(super) fn paint_ai_provider(&self, hwnd: HWND, hdc: Dc) {
         let Some(card) = &self.ai_provider else {
             return;
         };
@@ -987,7 +987,7 @@ impl App {
         let mut client = RECT::default();
         unsafe {
             GetClientRect(hwnd, &mut client);
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
         }
         Self::fill(
             hdc,
@@ -1368,7 +1368,7 @@ impl App {
     }
 
     // A one-line text field with the caret at the end while focused.
-    fn provider_field(&self, hdc: HDC, rect: RECT, text: &str, placeholder: &str, focused: bool) {
+    fn provider_field(&self, hdc: Dc, rect: RECT, text: &str, placeholder: &str, focused: bool) {
         let s = |v| self.scale(v);
         self.panel_card(
             hdc,
@@ -1412,7 +1412,7 @@ impl App {
         }
     }
 
-    fn provider_button(&self, hdc: HDC, rect: RECT, label: &str, focused: bool, hovered: bool) {
+    fn provider_button(&self, hdc: Dc, rect: RECT, label: &str, focused: bool, hovered: bool) {
         let s = |v| self.scale(v);
         self.panel_card(
             hdc,

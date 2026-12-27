@@ -491,11 +491,17 @@ impl App {
         let (subject, body) = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.semibold_font);
-            let subject = clamp_lines(self.wrapped(hdc, &subject_text, inner), CARD_SUBJECT_LINES);
+            let subject = clamp_lines(
+                self.wrapped(GdiCanvas(hdc), &subject_text, inner),
+                CARD_SUBJECT_LINES,
+            );
             GdiCanvas(hdc).use_font(self.small_font);
             let body = match &note {
-                Some(error) => self.wrapped(hdc, error, inner),
-                None => clamp_lines(self.wrapped(hdc, &body_text, inner), CARD_BODY_LINES),
+                Some(error) => self.wrapped(GdiCanvas(hdc), error, inner),
+                None => clamp_lines(
+                    self.wrapped(GdiCanvas(hdc), &body_text, inner),
+                    CARD_BODY_LINES,
+                ),
             };
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
@@ -530,7 +536,7 @@ impl App {
     }
 
     /// `text` wrapped to `width` in the font selected into `hdc`.
-    fn wrapped(&self, hdc: HDC, text: &str, width: i32) -> Vec<String> {
+    fn wrapped(&self, hdc: Dc, text: &str, width: i32) -> Vec<String> {
         if text.trim().is_empty() {
             return Vec::new();
         }

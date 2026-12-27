@@ -17,7 +17,7 @@ fn completion_glyph(kind: u8) -> &'static str {
 impl App {
     pub(in crate::windows_app) fn paint_completion(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         window: RECT,
         editor_bottom: i32,
     ) {
