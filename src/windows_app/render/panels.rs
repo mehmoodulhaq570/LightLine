@@ -429,7 +429,7 @@ impl App {
                 rect,
             );
         }
-        unsafe { SelectObject(hdc, self.font) };
+        GdiCanvas(hdc).use_font(self.font);
         let stageable = self.can_stage_blocks();
         for (index, row) in self.diff_rows.iter().enumerate().skip(self.diff_first) {
             let y = top + self.scale(43) + (index - self.diff_first) as i32 * self.line_height;
@@ -538,7 +538,7 @@ impl App {
                 }
             }
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
         if self.diff_rows.is_empty() {
             Self::label(
                 hdc,
@@ -622,7 +622,7 @@ impl App {
                 bottom: y + self.scale(30),
             },
         );
-        unsafe { SelectObject(hdc, self.font) };
+        GdiCanvas(hdc).use_font(self.font);
         for (index, (number, line)) in hit.context.iter().enumerate() {
             let top = y + self.scale(34) + index as i32 * self.scale(21);
             let color = if *number == hit.line + 1 {
@@ -644,7 +644,7 @@ impl App {
                 },
             );
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     pub(in crate::windows_app) fn paint_quick_open(&self, hdc: HDC, rect: RECT) {
@@ -680,8 +680,8 @@ impl App {
         let body = self.popup_bg();
         // Square at the top, where it joins the input: the card starts
         // higher and is clipped; its top edge is the line they share.
-        let state = unsafe { SaveDC(hdc) };
-        unsafe { IntersectClipRect(hdc, card.left, card.top, card.right, card.bottom) };
+        let state = GdiCanvas(hdc).save();
+        GdiCanvas(hdc).clip(card);
         self.panel_card(
             hdc,
             RECT {
@@ -692,7 +692,7 @@ impl App {
             self.theme.blue,
             body,
         );
-        unsafe { RestoreDC(hdc, state) };
+        GdiCanvas(hdc).restore(state);
         Self::fill(
             hdc,
             RECT {
@@ -701,7 +701,7 @@ impl App {
             },
             self.theme.blue,
         );
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
 
         let needle = self.quick_needle();
         if rows.is_empty() {
@@ -801,7 +801,7 @@ impl App {
             self.theme.edge,
         );
         let middle = (footer.top + footer.bottom) / 2;
-        unsafe { SelectObject(hdc, self.small_font) };
+        GdiCanvas(hdc).use_font(self.small_font);
         let current = self.quick_query.chars().next();
         let mut used_right = footer.left + s(8);
         for &(rect, prefix) in &layout.modes {
@@ -881,7 +881,7 @@ impl App {
                 }
             }
         }
-        unsafe { SelectObject(hdc, self.ui_font) };
+        GdiCanvas(hdc).use_font(self.ui_font);
     }
 
     /// Keycaps ending at `right`, right to left ("" is a gap between two
@@ -899,7 +899,7 @@ impl App {
             return right;
         }
         let s = |value: i32| self.scale(value);
-        let old = unsafe { SelectObject(hdc, self.small_font) };
+        let old = GdiCanvas(hdc).swap_font(self.small_font);
         let fill = blend(body, self.theme.text, 0.12);
         let mut x = right;
         for key in keys.iter().rev() {
@@ -919,7 +919,7 @@ impl App {
             self.label_mid(hdc, key, cap.left + s(5), middle, self.theme.text, cap);
             x = cap.left - s(3);
         }
-        unsafe { SelectObject(hdc, old) };
+        GdiCanvas(hdc).use_font(old);
         x + s(3)
     }
 

@@ -42,6 +42,10 @@ pub(super) trait Canvas: Copy {
     /// callers that still pass `None`; it goes away by Step 1.4.
     fn use_font(self, font: Self::Font);
 
+    /// Like `use_font`, and returns the font it replaced so a caller can
+    /// put it back with `use_font`.
+    fn swap_font(self, font: Self::Font) -> Self::Font;
+
     /// Text no longer fills its background. A bridge like `use_font`: the
     /// other backends draw text over what is there anyway.
     fn transparent_text(self);
@@ -62,6 +66,10 @@ pub(super) trait Canvas: Copy {
     /// A line from `from` to `to`, `width` pixels wide, without its last
     /// pixel (as GDI's `LineTo` draws it).
     fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32);
+
+    /// Joined lines through `points`, `width` pixels wide, without the last
+    /// pixel (as GDI's `Polyline` draws it).
+    fn polyline(self, points: &[(i32, i32)], color: u32, width: i32);
 
     /// The outline of `rect`, `width` pixels wide, inside it.
     fn stroke_rect(self, rect: RECT, color: u32, width: i32);
@@ -209,6 +217,10 @@ impl Canvas for GdiCanvas {
         unsafe { SelectObject(self.0, font) };
     }
 
+    fn swap_font(self, font: HFONT) -> HFONT {
+        unsafe { SelectObject(self.0, font) as HFONT }
+    }
+
     fn transparent_text(self) {
         unsafe { SetBkMode(self.0, TRANSPARENT as i32) };
     }
@@ -264,6 +276,18 @@ impl Canvas for GdiCanvas {
         self.with_pen(color, width, || unsafe {
             MoveToEx(self.0, from.0, from.1, null_mut());
             LineTo(self.0, to.0, to.1);
+        });
+    }
+
+    fn polyline(self, points: &[(i32, i32)], color: u32, width: i32) {
+        let Some(&(x, y)) = points.first() else {
+            return;
+        };
+        self.with_pen(color, width, || unsafe {
+            MoveToEx(self.0, x, y, null_mut());
+            for &(x, y) in &points[1..] {
+                LineTo(self.0, x, y);
+            }
         });
     }
 
