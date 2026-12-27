@@ -1187,149 +1187,133 @@ impl App {
             self.glyph_in(hdc, DebugGlyph::Burst, ui(255, 112, 67), rect, s(20));
             return;
         }
-        unsafe {
-            if name.starts_with("qwen") {
-                // Six faceted ribbons form Qwen's purple hexagonal knot.
-                let outer = s(10) as f32;
-                let inner = s(5) as f32;
-                let colors = [
-                    ui(143, 92, 246),
-                    ui(126, 87, 238),
-                    ui(108, 92, 231),
-                    ui(126, 87, 238),
-                    ui(154, 101, 255),
-                    ui(139, 92, 246),
-                ];
-                let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
-                let point = |angle: f32, radius: f32| POINT {
-                    x: cx + (angle.cos() * radius).round() as i32,
-                    y: cy + (angle.sin() * radius).round() as i32,
-                };
-                for (index, color) in colors.into_iter().enumerate() {
-                    let first =
-                        -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 3.0;
-                    let second = first + std::f32::consts::PI / 3.0;
-                    let points = [
-                        point(first, outer),
-                        point(second, outer),
-                        point(second, inner),
-                        point(first, inner),
-                    ];
-                    let brush = CreateSolidBrush(color);
-                    let old_brush = SelectObject(hdc, brush);
-                    Polygon(hdc, points.as_ptr(), points.len() as i32);
-                    SelectObject(hdc, old_brush);
-                    DeleteObject(brush);
-                }
-                SelectObject(hdc, old_pen);
-                return;
-            }
-
-            if name.starts_with("gemma") {
-                // Compact multicolor Google G used by the Gemma family.
-                let segments = [
-                    (ui(66, 133, 244), (-7, -7, 7, -7)),
-                    (ui(234, 67, 53), (-7, -7, -9, 1)),
-                    (ui(251, 188, 5), (-9, 1, -4, 8)),
-                    (ui(52, 168, 83), (-4, 8, 7, 5)),
-                    (ui(66, 133, 244), (7, 5, 7, 0)),
-                ];
-                for (color, (x1, y1, x2, y2)) in segments {
-                    let pen = CreatePen(PS_SOLID, s(4).max(2), color);
-                    let old_pen = SelectObject(hdc, pen);
-                    MoveToEx(hdc, cx + s(x1), cy + s(y1), null_mut());
-                    LineTo(hdc, cx + s(x2), cy + s(y2));
-                    SelectObject(hdc, old_pen);
-                    DeleteObject(pen);
-                }
-                let blue = CreatePen(PS_SOLID, s(3).max(2), ui(66, 133, 244));
-                let old_pen = SelectObject(hdc, blue);
-                MoveToEx(hdc, cx, cy, null_mut());
-                LineTo(hdc, cx + s(9), cy);
-                SelectObject(hdc, old_pen);
-                DeleteObject(blue);
-                return;
-            }
-
-            let mark = if name.starts_with("nemotron") {
-                ui(118, 196, 38)
-            } else if name.starts_with("llama") {
-                ui(66, 133, 244)
-            } else if name.starts_with("gpt") {
-                self.theme.text
-            } else if cloud {
-                self.theme.sky
-            } else {
-                self.theme.violet
+        let c = GdiCanvas(hdc);
+        let at = |dx: i32, dy: i32| (cx + s(dx), cy + s(dy));
+        let around = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+            left: cx + left,
+            top: cy + top,
+            right: cx + right,
+            bottom: cy + bottom,
+        };
+        if name.starts_with("qwen") {
+            // Six faceted ribbons form Qwen's purple hexagonal knot.
+            let outer = s(10) as f32;
+            let inner = s(5) as f32;
+            let colors = [
+                ui(143, 92, 246),
+                ui(126, 87, 238),
+                ui(108, 92, 231),
+                ui(126, 87, 238),
+                ui(154, 101, 255),
+                ui(139, 92, 246),
+            ];
+            let point = |angle: f32, radius: f32| POINT {
+                x: cx + (angle.cos() * radius).round() as i32,
+                y: cy + (angle.sin() * radius).round() as i32,
             };
-            let pen = CreatePen(PS_SOLID, s(2).max(2), mark);
-            if pen.is_null() {
-                return;
+            for (index, color) in colors.into_iter().enumerate() {
+                let first =
+                    -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::PI / 3.0;
+                let second = first + std::f32::consts::PI / 3.0;
+                let points = [
+                    point(first, outer),
+                    point(second, outer),
+                    point(second, inner),
+                    point(first, inner),
+                ];
+                c.polygon(&points, color);
             }
-            let old_pen = SelectObject(hdc, pen);
-            let old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            if name.starts_with("gpt") {
-                // White six-loop OpenAI knot, free of a surrounding tile.
-                let r = s(3);
-                for (dx, dy) in [
-                    (0, -s(5)),
-                    (s(5), -s(2)),
-                    (s(5), s(3)),
-                    (0, s(5)),
-                    (-s(5), s(3)),
-                    (-s(5), -s(2)),
-                ] {
-                    Ellipse(hdc, cx + dx - r, cy + dy - r, cx + dx + r, cy + dy + r);
-                }
-            } else if name.starts_with("nemotron") {
-                // NVIDIA eye and iris, plus the squared terminal stroke seen
-                // in the approved mockup.
-                Arc(
-                    hdc,
-                    rect.left,
-                    cy - s(8),
-                    rect.right - s(2),
-                    cy + s(8),
-                    rect.right - s(2),
-                    cy,
-                    rect.left,
-                    cy,
-                );
-                Ellipse(hdc, cx - s(5), cy - s(5), cx + s(5), cy + s(5));
-                let pupil = CreateSolidBrush(mark);
-                let prior = SelectObject(hdc, pupil);
-                Ellipse(hdc, cx - s(2), cy - s(2), cx + s(2), cy + s(2));
-                SelectObject(hdc, prior);
-                DeleteObject(pupil);
-                MoveToEx(hdc, rect.right - s(5), cy - s(6), null_mut());
-                LineTo(hdc, rect.right - s(1), cy - s(6));
-                LineTo(hdc, rect.right - s(1), cy + s(6));
-                LineTo(hdc, rect.right - s(5), cy + s(6));
-            } else if name.starts_with("llama") {
-                // Meta/Llama infinity mark, also standalone.
-                Ellipse(hdc, cx - s(10), cy - s(6), cx, cy + s(6));
-                Ellipse(hdc, cx, cy - s(6), cx + s(10), cy + s(6));
-                MoveToEx(hdc, cx - s(5), cy - s(4), null_mut());
-                LineTo(hdc, cx + s(5), cy + s(4));
-                MoveToEx(hdc, cx - s(5), cy + s(4), null_mut());
-                LineTo(hdc, cx + s(5), cy - s(4));
-            } else if cloud {
-                // Generic cloud provider mark.
-                Ellipse(hdc, cx - s(7), cy - s(2), cx + s(7), cy + s(6));
-                Ellipse(hdc, cx - s(5), cy - s(7), cx + s(2), cy + s(3));
-                Ellipse(hdc, cx, cy - s(5), cx + s(6), cy + s(3));
-            } else {
-                // Unknown local model: the same compact AI sparkle language
-                // as the rest of the assistant, with no background tile.
-                SelectObject(hdc, old_brush);
-                SelectObject(hdc, old_pen);
-                DeleteObject(pen);
-                self.sparkle_glyph(hdc, rect.left + s(3), rect.top + s(3), s(18), mark);
-                return;
+            return;
+        }
+
+        if name.starts_with("gemma") {
+            // Compact multicolor Google G used by the Gemma family.
+            let segments = [
+                (ui(66, 133, 244), (-7, -7, 7, -7)),
+                (ui(234, 67, 53), (-7, -7, -9, 1)),
+                (ui(251, 188, 5), (-9, 1, -4, 8)),
+                (ui(52, 168, 83), (-4, 8, 7, 5)),
+                (ui(66, 133, 244), (7, 5, 7, 0)),
+            ];
+            for (color, (x1, y1, x2, y2)) in segments {
+                c.line(at(x1, y1), at(x2, y2), color, s(4).max(2));
             }
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(pen);
+            c.line((cx, cy), (cx + s(9), cy), ui(66, 133, 244), s(3).max(2));
+            return;
+        }
+
+        let mark = if name.starts_with("nemotron") {
+            ui(118, 196, 38)
+        } else if name.starts_with("llama") {
+            ui(66, 133, 244)
+        } else if name.starts_with("gpt") {
+            self.theme.text
+        } else if cloud {
+            self.theme.sky
+        } else {
+            self.theme.violet
+        };
+        let width = s(2).max(2);
+        let ring = |rect: RECT| c.stroke_ellipse(rect, mark, width);
+        if name.starts_with("gpt") {
+            // White six-loop OpenAI knot, free of a surrounding tile.
+            let r = s(3);
+            for (dx, dy) in [
+                (0, -s(5)),
+                (s(5), -s(2)),
+                (s(5), s(3)),
+                (0, s(5)),
+                (-s(5), s(3)),
+                (-s(5), -s(2)),
+            ] {
+                ring(around(dx - r, dy - r, dx + r, dy + r));
+            }
+        } else if name.starts_with("nemotron") {
+            // NVIDIA eye and iris, plus the squared terminal stroke seen
+            // in the approved mockup.
+            c.arc(
+                RECT {
+                    left: rect.left,
+                    top: cy - s(8),
+                    right: rect.right - s(2),
+                    bottom: cy + s(8),
+                },
+                (rect.right - s(2), cy),
+                (rect.left, cy),
+                mark,
+                width,
+            );
+            ring(around(-s(5), -s(5), s(5), s(5)));
+            c.ellipse(
+                around(-s(2), -s(2), s(2), s(2)),
+                Some(mark),
+                Some((mark, width)),
+            );
+            c.polyline(
+                &[
+                    (rect.right - s(5), cy - s(6)),
+                    (rect.right - s(1), cy - s(6)),
+                    (rect.right - s(1), cy + s(6)),
+                    (rect.right - s(5), cy + s(6)),
+                ],
+                mark,
+                width,
+            );
+        } else if name.starts_with("llama") {
+            // Meta/Llama infinity mark, also standalone.
+            ring(around(-s(10), -s(6), 0, s(6)));
+            ring(around(0, -s(6), s(10), s(6)));
+            c.line(at(-5, -4), at(5, 4), mark, width);
+            c.line(at(-5, 4), at(5, -4), mark, width);
+        } else if cloud {
+            // Generic cloud provider mark.
+            ring(around(-s(7), -s(2), s(7), s(6)));
+            ring(around(-s(5), -s(7), s(2), s(3)));
+            ring(around(0, -s(5), s(6), s(3)));
+        } else {
+            // Unknown local model: the same compact AI sparkle language
+            // as the rest of the assistant, with no background tile.
+            self.sparkle_glyph(hdc, rect.left + s(3), rect.top + s(3), s(18), mark);
         }
     }
 
@@ -3548,55 +3532,47 @@ impl App {
             self.theme.active_bg
         };
         Self::rounded_fill(hdc, send, s(6), fill);
-        unsafe {
-            if busy {
-                // Stop: a square.
-                let half = s(5);
-                let (cx, cy) = ((send.left + send.right) / 2, (send.top + send.bottom) / 2);
-                Self::fill(
-                    hdc,
-                    RECT {
-                        left: cx - half,
-                        top: cy - half,
-                        right: cx + half,
-                        bottom: cy + half,
-                    },
-                    self.theme.text,
-                );
+        if busy {
+            // Stop: a square.
+            let half = s(5);
+            let (cx, cy) = ((send.left + send.right) / 2, (send.top + send.bottom) / 2);
+            Self::fill(
+                hdc,
+                RECT {
+                    left: cx - half,
+                    top: cy - half,
+                    right: cx + half,
+                    bottom: cy + half,
+                },
+                self.theme.text,
+            );
+        } else {
+            let color = if ready {
+                label_on(fill, 255, 255, 255)
             } else {
-                let color = if ready {
-                    label_on(fill, 255, 255, 255)
-                } else {
-                    self.theme.muted
-                };
-                let brush = CreateSolidBrush(color);
-                let previous_brush = SelectObject(hdc, brush);
-                let previous_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
-                let middle = (send.top + send.bottom) / 2;
-                let cx = (send.left + send.right) / 2;
-                let points = [
-                    POINT {
-                        x: cx - s(6),
-                        y: middle - s(6),
-                    },
-                    POINT {
-                        x: cx + s(7),
-                        y: middle,
-                    },
-                    POINT {
-                        x: cx - s(6),
-                        y: middle + s(6),
-                    },
-                    POINT {
-                        x: cx - s(3),
-                        y: middle,
-                    },
-                ];
-                Polygon(hdc, points.as_ptr(), points.len() as i32);
-                SelectObject(hdc, previous_pen);
-                SelectObject(hdc, previous_brush);
-                DeleteObject(brush);
-            }
+                self.theme.muted
+            };
+            let middle = (send.top + send.bottom) / 2;
+            let cx = (send.left + send.right) / 2;
+            let points = [
+                POINT {
+                    x: cx - s(6),
+                    y: middle - s(6),
+                },
+                POINT {
+                    x: cx + s(7),
+                    y: middle,
+                },
+                POINT {
+                    x: cx - s(6),
+                    y: middle + s(6),
+                },
+                POINT {
+                    x: cx - s(3),
+                    y: middle,
+                },
+            ];
+            GdiCanvas(hdc).polygon(&points, color);
         }
         if enabled {
             let mut hits = self.ai.hits.borrow_mut();
@@ -3999,44 +3975,32 @@ impl App {
         size: i32,
         color: u32,
     ) {
-        unsafe {
-            let pen = CreatePen(PS_SOLID, self.scale(1).max(1), color);
-            let brush = CreateSolidBrush(color);
-            let prev_pen = SelectObject(hdc, pen);
-            let prev_brush = SelectObject(hdc, brush);
-
-            let s = size;
-            let cx = x + s / 2;
-            let cy = y + s / 2;
-            let points = [
-                POINT { x: cx, y },
-                POINT {
-                    x: cx + s / 6,
-                    y: cy - s / 6,
-                },
-                POINT { x: x + s, y: cy },
-                POINT {
-                    x: cx + s / 6,
-                    y: cy + s / 6,
-                },
-                POINT { x: cx, y: y + s },
-                POINT {
-                    x: cx - s / 6,
-                    y: cy + s / 6,
-                },
-                POINT { x, y: cy },
-                POINT {
-                    x: cx - s / 6,
-                    y: cy - s / 6,
-                },
-            ];
-            Polygon(hdc, points.as_ptr(), points.len() as i32);
-
-            SelectObject(hdc, prev_brush);
-            SelectObject(hdc, prev_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
-        }
+        let s = size;
+        let cx = x + s / 2;
+        let cy = y + s / 2;
+        let points = [
+            POINT { x: cx, y },
+            POINT {
+                x: cx + s / 6,
+                y: cy - s / 6,
+            },
+            POINT { x: x + s, y: cy },
+            POINT {
+                x: cx + s / 6,
+                y: cy + s / 6,
+            },
+            POINT { x: cx, y: y + s },
+            POINT {
+                x: cx - s / 6,
+                y: cy + s / 6,
+            },
+            POINT { x, y: cy },
+            POINT {
+                x: cx - s / 6,
+                y: cy - s / 6,
+            },
+        ];
+        GdiCanvas(hdc).shape(&points, Some(color), Some((color, self.scale(1).max(1))));
     }
 }
 

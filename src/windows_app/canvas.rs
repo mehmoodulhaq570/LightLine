@@ -77,6 +77,28 @@ pub(super) trait Canvas: Copy {
     /// The outline of the ellipse inside `rect`, `width` pixels wide.
     fn stroke_ellipse(self, rect: RECT, color: u32, width: i32);
 
+    /// The ellipse inside `rect`, filled with `fill` and outlined with
+    /// `stroke` (color, width), either of which may be left out.
+    fn ellipse(self, rect: RECT, fill: Option<u32>, stroke: Option<(u32, i32)>);
+
+    /// The polygon through `points`, filled and outlined as `ellipse`.
+    fn shape(self, points: &[POINT], fill: Option<u32>, stroke: Option<(u32, i32)>);
+
+    /// The part of the ellipse inside `rect` from the ray through `start`
+    /// counterclockwise to the ray through `end` (GDI's `Arc`).
+    fn arc(self, rect: RECT, start: (i32, i32), end: (i32, i32), color: u32, width: i32);
+
+    /// The same part as `arc`, closed through the centre, filled and
+    /// outlined as `ellipse` (GDI's `Pie`).
+    fn pie(
+        self,
+        rect: RECT,
+        start: (i32, i32),
+        end: (i32, i32),
+        fill: Option<u32>,
+        stroke: Option<(u32, i32)>,
+    );
+
     /// Fills the polygon through `points` with `color`, without an outline.
     fn polygon(self, points: &[POINT], color: u32);
 
@@ -156,6 +178,26 @@ impl GdiCanvas {
             draw();
             SelectObject(self.0, old_brush);
             SelectObject(self.0, old_pen);
+        }
+    }
+
+    /// Runs `draw` with a `fill` brush (or none) and a `stroke` pen (or
+    /// none) selected, then puts the previous pen and brush back.
+    fn with_paint(self, fill: Option<u32>, stroke: Option<(u32, i32)>, draw: impl FnOnce()) {
+        unsafe {
+            let brush = match fill {
+                Some(color) => brush(color),
+                None => GetStockObject(NULL_BRUSH),
+            };
+            let pen = match stroke {
+                Some((color, width)) => pen(color, width),
+                None => GetStockObject(NULL_PEN),
+            };
+            let old_brush = SelectObject(self.0, brush);
+            let old_pen = SelectObject(self.0, pen);
+            draw();
+            SelectObject(self.0, old_pen);
+            SelectObject(self.0, old_brush);
         }
     }
 
@@ -300,6 +342,60 @@ impl Canvas for GdiCanvas {
     fn stroke_ellipse(self, rect: RECT, color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             Ellipse(self.0, rect.left, rect.top, rect.right, rect.bottom);
+        });
+    }
+
+    fn ellipse(self, rect: RECT, fill: Option<u32>, stroke: Option<(u32, i32)>) {
+        self.with_paint(fill, stroke, || unsafe {
+            Ellipse(self.0, rect.left, rect.top, rect.right, rect.bottom);
+        });
+    }
+
+    fn shape(self, points: &[POINT], fill: Option<u32>, stroke: Option<(u32, i32)>) {
+        if points.is_empty() {
+            return;
+        }
+        self.with_paint(fill, stroke, || unsafe {
+            Polygon(self.0, points.as_ptr(), points.len() as i32);
+        });
+    }
+
+    fn arc(self, rect: RECT, start: (i32, i32), end: (i32, i32), color: u32, width: i32) {
+        self.with_pen(color, width, || unsafe {
+            Arc(
+                self.0,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+            );
+        });
+    }
+
+    fn pie(
+        self,
+        rect: RECT,
+        start: (i32, i32),
+        end: (i32, i32),
+        fill: Option<u32>,
+        stroke: Option<(u32, i32)>,
+    ) {
+        self.with_paint(fill, stroke, || unsafe {
+            Pie(
+                self.0,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+                start.0,
+                start.1,
+                end.0,
+                end.1,
+            );
         });
     }
 
