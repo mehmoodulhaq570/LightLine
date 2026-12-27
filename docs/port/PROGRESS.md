@@ -6,10 +6,10 @@ Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new sessi
 
 | Item | What | Status | PR | Notes |
 | --- | --- | --- | --- | --- |
-| 0.1 | Text drawing speed experiment | todo | | |
-| 0.2 | Input and event-loop experiment | todo | | |
-| 0.3a | Plan and progress docs | open | | This file |
-| 0.3b | Windows screenshot check in CI, proven to fail on a 1-pixel change | todo | | |
+| 0.1 | Text drawing speed experiment | open | | Passes the bar; numbers below |
+| 0.2 | Input and event-loop experiment | open | | Linux passes; macOS: see open problems |
+| 0.3a | Plan and progress docs | **merged** | #224 | This file |
+| 0.3b | Windows screenshot check in CI, proven to fail on a 1-pixel change | **merged** | #225 | Proven in #226 (closed): caught 1 changed pixel in all 5 views, all views stable |
 | 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | todo | | |
 | 1.2 | Code area onto `Canvas` | todo | | |
 | 1.3 | Rest of `render/` onto `Canvas` | todo | | |
@@ -28,8 +28,35 @@ Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new sessi
 
 ## Speed numbers
 
-None yet. The Step 0.1 results go here.
+### Step 0.1: text drawing (`tools/port-spike`, GitHub runners)
+
+49 rows of `src/lsp.rs` at 1400×940, 14 px font. "Skia" is the planned Linux/macOS stack: tiny-skia + cosmic-text. Medians; the keystroke redraws the longest visible row (84 characters).
+
+| | Windows GDI (today) | Windows skia | Linux skia | macOS skia (arm64) |
+| --- | ---: | ---: | ---: | ---: |
+| Keystroke (1 row) | 116 µs | 64–70 µs | 62–64 µs | 49–50 µs |
+| Scroll (3 new rows) | 113 µs | 118–128 µs | 84–111 µs | 74–101 µs |
+| Full repaint, rows cached | 2.5 ms (GDI has no cache) | 514–524 µs | 570–590 µs | 396–426 µs |
+| Full repaint, rows reshaped | | 2.2–2.5 ms | 1.7–1.8 ms | 1.6 ms |
+| First paint, nothing cached (basic / advanced shaping) | | 3.5 / 5.9 ms | 2.7 / 5.8 ms | 2.9 / 13.7 ms |
+
+GDI and skia were measured on the same Windows runner in the same run, so that comparison is fair; the other columns are different machines. Verdict: the skia stack is as fast as GDI or faster on every path that matters for typing and scrolling, so the speed bar (≤1.5× Windows) is met with room.
+
+Font loading: loading **every** system font costs 67–384 ms on Linux, 600 ms on macOS and 9.7 s on Windows; loading only the editor font costs ~0.1 ms everywhere. So the editor font loads at start and the rest load lazily on a worker (for fallback glyphs), never on the startup path.
+
+### Step 0.2: input and event loop (`tools/port-spike`, `events`)
+
+| Check | Linux (Xvfb) | macOS |
+| --- | --- | --- |
+| Keys sorted as LightLine does | "hello", Ctrl+S shortcut, AltGr+Q → "@" (German layout), dead key ´ + e → "é" via IME | no key driver on the runner |
+| Worker wakeups received | 250/250 | 250/250 |
+| Wakeup latency, median | 22–166 µs | 85 µs |
+| Dialog as a second window, no nested loop, worker events still handled | yes, 50/50 | yes, 50/50 |
+| Caret timer (530 ms) ticks in 2 s | 4 | 4 |
+| Idle wakeups in 3 s | 0 | 0 real (see open problems) |
 
 ## Open problems
 
-None yet.
+- **macOS idle count shows 1.** Both logged wakeups came within 44 µs, so they are most likely the single message that ends the idle window, split into two loop passes by macOS. The experiment now logs when each happened, to confirm.
+- **macOS wakeup latency spikes of 26–39 ms** (median 85 µs) on the CI runner, whose window is never in front. Likely macOS timer coalescing / App Nap for background apps. To check on a real Mac with the window focused (part of the user's real-machine test); if it shows there, LightLine opts out of App Nap while work is pending.
+- **macOS keys** aren't driven in CI (no key injection on the runner). The AltGr/Option rule is the same code as on Linux; it is checked on a real Mac at the end.

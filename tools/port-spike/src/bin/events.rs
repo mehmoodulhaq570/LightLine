@@ -208,7 +208,8 @@ impl ApplicationHandler<Wake> for App {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if self.phase == Phase::Idle && !matches!(cause, StartCause::Init) {
             self.idle_wakeups += 1;
-            self.idle_causes.push(format!("{cause:?}"));
+            let at = self.phase_started.elapsed().as_millis();
+            self.idle_causes.push(format!("at {at} ms: {cause:?}"));
         }
         if let StartCause::ResumeTimeReached { .. } = cause {
             if self.phase == Phase::Timer {
@@ -265,7 +266,8 @@ impl ApplicationHandler<Wake> for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if self.phase == Phase::Idle {
-            self.idle_causes.push(format!("{event:?}"));
+            let at = self.phase_started.elapsed().as_millis();
+            self.idle_causes.push(format!("at {at} ms: {event:?}"));
         }
         match event {
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers,
