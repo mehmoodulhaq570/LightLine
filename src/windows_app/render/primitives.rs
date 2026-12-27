@@ -23,6 +23,52 @@ impl App {
         size.cx
     }
 
+    /// How wide each start of `text` is, as `text_width` measures it, from
+    /// one GDI call: `widths[byte]` for every byte offset 0..=len (inside a
+    /// character, the width before it). Empty if GDI fails, so callers
+    /// measure with `text_width` instead.
+    pub(in crate::windows_app) fn prefix_widths(&self, hdc: HDC, text: &str) -> Vec<i32> {
+        let tab = self
+            .measure_tab_width
+            .get()
+            .unwrap_or_else(|| self.tab_width_for(self.active));
+        let mut units: Vec<u16> = Vec::with_capacity(text.len());
+        // For each byte offset, how many UTF-16 units come before it.
+        let mut before: Vec<usize> = Vec::with_capacity(text.len() + 1);
+        for ch in text.chars() {
+            before.extend(std::iter::repeat_n(units.len(), ch.len_utf8()));
+            if ch == '\t' {
+                units.extend(std::iter::repeat_n(b' ' as u16, tab));
+            } else {
+                units.extend_from_slice(ch.encode_utf16(&mut [0; 2]));
+            }
+        }
+        before.push(units.len());
+        if units.is_empty() {
+            return before.iter().map(|_| 0).collect();
+        }
+        let mut extents = vec![0i32; units.len()];
+        let mut size = SIZE::default();
+        let measured = unsafe {
+            GetTextExtentExPointW(
+                hdc,
+                units.as_ptr(),
+                units.len() as i32,
+                0,
+                null_mut(),
+                extents.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        if measured == 0 {
+            return Vec::new();
+        }
+        before
+            .into_iter()
+            .map(|count| if count == 0 { 0 } else { extents[count - 1] })
+            .collect()
+    }
+
     // Height of the currently selected font's text, so rows can center their
     // label instead of relying on a hand-tuned offset per font size.
     pub(in crate::windows_app) fn text_height(&self, hdc: HDC) -> i32 {

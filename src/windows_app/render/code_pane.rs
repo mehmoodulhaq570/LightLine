@@ -372,22 +372,27 @@ impl App {
                     // Where `byte` of this row is drawn: before any hint at
                     // it (the caret, the end of a range)... Bytes before the
                     // anchor are off the left edge.
+                    // How wide the row's text from `anchor` to `byte` is:
+                    // measured once for all that shows (one GDI call), and
+                    // looked up for each piece drawn or range marked.
+                    let widths =
+                        self.prefix_widths(hdc, safe_slice_range(source, anchor, shown_end));
+                    let width_to = |byte: usize| match widths.get(byte - anchor) {
+                        Some(&width) => width,
+                        None => self.text_width(hdc, safe_slice_range(source, anchor, byte)),
+                    };
                     let x_of = |byte: usize| {
                         if byte < anchor {
                             return anchor_left;
                         }
-                        anchor_left
-                            + self.text_width(hdc, safe_slice_range(source, anchor, byte))
-                            + hints_before(byte, false)
+                        anchor_left + width_to(byte) + hints_before(byte, false)
                     };
                     // ...and after it (text from `byte`).
                     let x_after = |byte: usize| {
                         if byte < anchor {
                             return anchor_left;
                         }
-                        anchor_left
-                            + self.text_width(hdc, safe_slice_range(source, anchor, byte))
-                            + hints_before(byte, true)
+                        anchor_left + width_to(byte) + hints_before(byte, true)
                     };
                     // Where a range ending at `byte` stops: the right edge
                     // when `byte` is past the text that shows.
@@ -1297,6 +1302,9 @@ fn color_runs(
     let to = to.min(source.len());
     if from >= to {
         return Vec::new();
+    }
+    if layers.is_empty() {
+        return vec![(from, to, base)];
     }
     let mut colors = vec![base; to - from];
     for &(start, end, color) in layers {
