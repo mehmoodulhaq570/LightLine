@@ -156,11 +156,20 @@ def capture(exe, repo, out_prefix):
                     for ch in step[1]:
                         u.SendMessageW(hwnd, 0x102, ord(ch), 1)  # WM_CHAR
                 time.sleep(0.3)
-            time.sleep(1)
-            answer = u.SendMessageW(hwnd, SHOT_MESSAGE, number, 0)
-            if answer == 0 and number == 0:
-                return None  # an older build: the message isn't handled
-            assert answer > 0, "SHOT_MESSAGE failed for %s" % name
+            # Shot until two in a row match, so a status message that is
+            # still coming or going (a language server starting) settles.
+            path, previous = "%s.%d.raw" % (out_prefix, number), None
+            for _ in range(8):
+                time.sleep(1)
+                answer = u.SendMessageW(hwnd, SHOT_MESSAGE, number, 0)
+                if answer == 0 and number == 0:
+                    return None  # an older build: the message isn't handled
+                assert answer > 0, "SHOT_MESSAGE failed for %s" % name
+                with open(path, "rb") as f:
+                    shot = f.read()
+                if shot == previous:
+                    break
+                previous = shot
             written.append(name)
         # Wheel scrolling moves rows inside the backbuffer instead of
         # redrawing them; after a few notches each way nothing may differ
