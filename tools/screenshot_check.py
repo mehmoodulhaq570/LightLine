@@ -132,7 +132,8 @@ def capture(exe, repo, out_prefix):
     written, or None when the build has no SHOT_MESSAGE hook."""
     root = tempfile.mkdtemp(prefix="llshot-")
     ws, profile = workspace(repo, root)
-    env = dict(os.environ, APPDATA=profile, LIGHTLINE_SHOT_PATH=out_prefix)
+    env = dict(os.environ, APPDATA=profile, LIGHTLINE_SHOT_PATH=out_prefix,
+               LIGHTLINE_SCROLL_CHECK_LOG=out_prefix + ".scrolllog")
     block = "".join("%s=%s\0" % item for item in env.items()) + "\0"
     si, pi = SI(cb=C.sizeof(SI), desktop="llshots"), PI()
     started = time.perf_counter()
@@ -172,6 +173,10 @@ def capture(exe, repo, out_prefix):
             u.SendMessageW(hwnd, 0x020A, (delta & 0xFFFF) << 16, (450 << 16) | 700)  # WM_MOUSEWHEEL
             time.sleep(0.3)
             stale.append(u.SendMessageW(hwnd, SCROLL_CHECK_MESSAGE, 0, 0))
+            if stale[-1] and os.path.exists(out_prefix + ".scrolllog"):
+                with open(out_prefix + ".scrolllog") as f:
+                    print("%s: notch %d left %d stale px: %s" % (os.path.basename(out_prefix), len(stale),
+                                                                stale[-1], f.read()), flush=True)
         with open(out_prefix + ".scroll", "w") as f:
             f.write(" ".join(map(str, stale)))
         return written
@@ -252,9 +257,11 @@ def main():
             png(os.path.join(out, "%s-base-again.png" % view), again[0], again[1], again[2])
     scroll = {name: open(os.path.join(out, name + ".scroll")).read() for name in runs}
     lines.append("")
-    lines.append("Wheel scroll check (stale pixels after each notch, must all be 0): base %s, PR %s"
+    lines.append("Wheel scroll check (stale pixels after each notch; the PR may not leave more than the base): base %s, PR %s"
                  % (scroll["base"], scroll["head"]))
-    scroll_bad = any(int(n) != 0 for n in scroll["head"].split())
+    # Judged against the base: a PR mustn't leave more stale pixels than
+    # the code it changes (a count both builds share predates the PR).
+    scroll_bad = any(int(h) > int(b) for h, b in zip(scroll["head"].split(), scroll["base"].split()))
     report = "\n".join(lines)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -265,7 +272,7 @@ def main():
         print("Some views differ between two runs of the same build: the check can't judge them.")
         return 2
     if scroll_bad:
-        print("Wheel scrolling left pixels that differ from a full redraw.")
+        print("Wheel scrolling left more stale pixels than the base build does.")
     return 1 if changed or scroll_bad else 0
 
 
