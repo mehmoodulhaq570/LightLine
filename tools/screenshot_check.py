@@ -221,12 +221,12 @@ def main():
         base = load(os.path.join(out, "base.%d.raw" % number))
         head = load(os.path.join(out, "head.%d.raw" % number))
         again = load(os.path.join(out, "base-again.%d.raw" % number))
-        noise, _ = differing(base, again)
+        noise, noise_box = differing(base, again)
         if base[:2] != head[:2]:
             count, box = base[0] * base[1], (0, 0, base[0], base[1])
         else:
             count, box = differing(base, head)
-        stable = "yes" if noise == 0 else "**no** (%d px)" % noise
+        stable = "yes" if noise == 0 else "**no** (%d px in %s)" % (noise, noise_box)
         lines.append("| %s | %s | %s |" % (view, count if count == 0 else "**%d** in %s" % (count, box), stable))
         unstable += noise > 0
         if count and noise == 0:
@@ -234,6 +234,8 @@ def main():
         if count or noise:
             png(os.path.join(out, "%s-base.png" % view), base[0], base[1], base[2])
             png(os.path.join(out, "%s-head.png" % view), head[0], head[1], head[2])
+        if noise:
+            png(os.path.join(out, "%s-base-again.png" % view), again[0], again[1], again[2])
     report = "\n".join(lines)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
