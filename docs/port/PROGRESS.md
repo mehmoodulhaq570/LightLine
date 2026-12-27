@@ -2,16 +2,18 @@
 
 Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new session: read this file, then pick up the first item that isn't **merged**.
 
-**Current step:** Step 0, testing the riskiest parts first.
+**Current step:** Step 1, the drawing interface.
+
+Found on the way: wheel scrolling left a 1 px line behind at some window sizes (fixed in #229).
 
 | Item | What | Status | PR | Notes |
 | --- | --- | --- | --- | --- |
-| 0.1 | Text drawing speed experiment | open | | Passes the bar; numbers below |
-| 0.2 | Input and event-loop experiment | open | | Linux passes; macOS: see open problems |
+| 0.1 | Text drawing speed experiment | **merged** | #227 | Passes the bar; numbers below |
+| 0.2 | Input and event-loop experiment | **merged** | #227 | Passes on Linux and macOS; macOS latency: see open problems |
 | 0.3a | Plan and progress docs | **merged** | #224 | This file |
 | 0.3b | Windows screenshot check in CI, proven to fail on a 1-pixel change | **merged** | #225 | Proven in #226 (closed): caught 1 changed pixel in all 5 views, all views stable |
-| 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | todo | | |
-| 1.2 | Code area onto `Canvas` | todo | | |
+| 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | **merged** | #228 | Pixel-identical; no slowdown; exe −0.015% |
+| 1.2 | Code area onto `Canvas` | open | | 1.2a: code pane, sticky lines, minimap. 1.2b: `editor.rs` |
 | 1.3 | Rest of `render/` onto `Canvas` | todo | | |
 | 1.4 | Remaining drawing files onto `Canvas` | todo | | |
 | 2.1 | Input events | todo | | |
@@ -53,10 +55,9 @@ Font loading: loading **every** system font costs 67–384 ms on Linux, 600 ms o
 | Wakeup latency, median | 22–166 µs | 85 µs |
 | Dialog as a second window, no nested loop, worker events still handled | yes, 50/50 | yes, 50/50 |
 | Caret timer (530 ms) ticks in 2 s | 4 | 4 |
-| Idle wakeups in 3 s | 0 | 0 real (see open problems) |
+| Idle wakeups in 3 s | 0 | 0 (the count shows 1: one loop pass at 0 ms, the instant the idle window starts, as macOS re-runs the loop after the control flow changes; nothing in the 3 s after it) |
 
 ## Open problems
 
-- **macOS idle count shows 1.** Both logged wakeups came within 44 µs, so they are most likely the single message that ends the idle window, split into two loop passes by macOS. The experiment now logs when each happened, to confirm.
 - **macOS wakeup latency spikes of 26–39 ms** (median 85 µs) on the CI runner, whose window is never in front. Likely macOS timer coalescing / App Nap for background apps. To check on a real Mac with the window focused (part of the user's real-machine test); if it shows there, LightLine opts out of App Nap while work is pending.
 - **macOS keys** aren't driven in CI (no key injection on the runner). The AltGr/Option rule is the same code as on Linux; it is checked on a real Mac at the end.

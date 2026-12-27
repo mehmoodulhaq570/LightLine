@@ -322,19 +322,7 @@ impl App {
 
     // Whether the whole of `rect` is inside what this paint draws.
     fn minimap_fully_drawn(&self, hdc: HDC, rect: RECT) -> bool {
-        unsafe {
-            let clip = CreateRectRgn(0, 0, 0, 0);
-            let wanted = CreateRectRgnIndirect(&rect);
-            let whole = match GetClipRgn(hdc, clip) {
-                // No clip region: everything is drawn.
-                0 => true,
-                1 => CombineRgn(wanted, wanted, clip, RGN_DIFF) == NULLREGION,
-                _ => false,
-            };
-            DeleteObject(clip);
-            DeleteObject(wanted);
-            whole
-        }
+        GdiCanvas(hdc).fully_visible(rect)
     }
 
     // The strip's pixels without the shading: each line a row of blocks in
