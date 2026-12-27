@@ -16,24 +16,10 @@ impl App {
         if width < self.scale(160) {
             return;
         }
-        let chars: Vec<u16> = card.text.encode_utf16().collect();
-        let mut measure = RECT {
-            left: 0,
-            top: 0,
-            right: width - padding * 2,
-            bottom: 0,
-        };
-        unsafe {
-            SelectObject(hdc, self.ui_font);
-            DrawTextW(
-                hdc,
-                chars.as_ptr(),
-                chars.len() as i32,
-                &mut measure,
-                DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
-            );
-        }
-        let height = (measure.bottom + padding * 2).clamp(self.scale(42), self.scale(190));
+        let c = GdiCanvas(hdc);
+        c.use_font(self.ui_font);
+        let text_height = c.wrapped_height(None, &card.text, width - padding * 2);
+        let height = (text_height + padding * 2).clamp(self.scale(42), self.scale(190));
         let x = card.x.clamp(
             self.editor_left() + margin,
             (window.right - width - margin).max(self.editor_left() + margin),
@@ -63,21 +49,12 @@ impl App {
             },
             ui(24, 38, 60),
         );
-        let mut content = RECT {
+        let content = RECT {
             left: x + padding,
             top: y + padding,
             right: x + width - padding,
             bottom: y + height - padding,
         };
-        unsafe {
-            SetTextColor(hdc, self.theme.text);
-            DrawTextW(
-                hdc,
-                chars.as_ptr(),
-                chars.len() as i32,
-                &mut content,
-                DT_WORDBREAK | DT_NOPREFIX,
-            );
-        }
+        c.wrapped_text(content, None, self.theme.text, &card.text);
     }
 }
