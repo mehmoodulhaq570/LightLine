@@ -613,7 +613,7 @@ impl App {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
                     access: Some(access.to_ascii_lowercase()),
-                    shortcut: self.keymap.shown(shortcut, action),
+                    shortcut: shown_keys(self.keymap.shown(shortcut, action)),
                     action,
                     enabled: self.needs_met(needs),
                 }),

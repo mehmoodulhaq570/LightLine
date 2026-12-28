@@ -30,6 +30,7 @@ impl App {
         let c = hdc;
         let saved = c.save();
         for (index, (text, font, color)) in lines.into_iter().enumerate() {
+            let text = &shown_keys(text);
             c.use_font(font);
             let width = self.text_width(hdc, text);
             let x = (bounds.left + (bounds.right - bounds.left - width) / 2).max(bounds.left);

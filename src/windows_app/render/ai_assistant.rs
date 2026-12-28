@@ -3073,7 +3073,7 @@ impl App {
         } else if applied > 0 {
             (
                 "Changes applied".to_string(),
-                "not saved yet \u{00b7} Ctrl+Z undoes".to_string(),
+                shown_keys("not saved yet \u{00b7} Ctrl+Z undoes").into_owned(),
             )
         } else {
             ("Changes not applied".to_string(), String::new())

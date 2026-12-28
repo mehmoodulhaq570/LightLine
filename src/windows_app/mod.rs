@@ -53,6 +53,7 @@ use ask::{AfterSave, Ask, Then};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::Frame;
 use keys::*;
+use lightline::keybindings::{shown_caps, shown_keys};
 use platform::{
     ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, MenuItem,
     MenuPlace, Paint, Pick, Picture, Popup, REVEAL_LABEL, SentPicture, Show, Shown, Surface, Waker,

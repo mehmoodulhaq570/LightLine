@@ -519,6 +519,7 @@ impl App {
                 Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);
             }
             let (label, shortcut) = self.more_label(*action);
+            let shortcut = &shown_keys(shortcut);
             let counted;
             let label = if *action == MoreAction::ExtensionsUpdateAll {
                 counted = format!("{label} ({})", self.extension_updates(false).len());

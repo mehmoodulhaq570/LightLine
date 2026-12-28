@@ -283,10 +283,11 @@ impl App {
         };
         Self::rounded_fill(hdc, key, s(4), ui(25, 43, 76));
         hdc.use_font(self.small_font);
-        let width = self.text_width(hdc, "Ctrl P");
+        let shortcut = shown_keys("Ctrl+P").replace('+', " ");
+        let width = self.text_width(hdc, &shortcut);
         self.label_mid(
             hdc,
-            "Ctrl P",
+            &shortcut,
             (key.left + key.right - width) / 2,
             middle,
             self.theme.text,

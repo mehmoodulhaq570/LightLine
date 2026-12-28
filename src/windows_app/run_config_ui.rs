@@ -1029,7 +1029,7 @@ impl App {
             );
             Self::label(
                 hdc,
-                "Tab to move · Ctrl+S to save · Esc to close",
+                &shown_keys("Tab to move · Ctrl+S to save · Esc to close"),
                 layout.footer.left,
                 layout.footer.top + s(23),
                 self.theme.muted,

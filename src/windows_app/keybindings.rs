@@ -373,7 +373,7 @@ impl App {
             let written = path
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&path, lightline::keybindings::TEMPLATE));
+                .and_then(|()| std::fs::write(&path, lightline::keybindings::template()));
             if let Err(error) = written {
                 self.status = format!("Could not create keybindings.json: {error}");
                 hwnd.invalidate();

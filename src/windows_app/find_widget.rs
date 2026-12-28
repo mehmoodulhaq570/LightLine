@@ -552,7 +552,7 @@ impl App {
             let middle = (hint.top + hint.bottom) / 2;
             self.label_mid(
                 hdc,
-                "Alt+Enter: all",
+                &shown_keys("Alt+Enter: all"),
                 hint.left,
                 middle,
                 self.theme.muted,
