@@ -485,10 +485,10 @@ impl App {
             return;
         };
         if let Some(rect) = self.hot_rect(hwnd, hot) {
-            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+            hwnd.invalidate_rect(&rect);
         }
         if let Some((tip, _)) = self.tip_layout(hwnd, hot) {
-            unsafe { InvalidateRect(hwnd.0, &tip, 0) };
+            hwnd.invalidate_rect(&tip);
         }
     }
 

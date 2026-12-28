@@ -55,10 +55,8 @@ impl App {
         self.problem_focus = true;
         self.problem_selected = 0;
         self.problem_first = 0;
-        unsafe {
-            take_keyboard(hwnd);
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        take_keyboard(hwnd);
+        hwnd.invalidate();
     }
 
     // The panel below its tab strip, while the Problems tab shows.
@@ -262,7 +260,7 @@ impl App {
                 .with_claude_code(self.claude_code_on())
                 .problems_only(),
         );
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -290,7 +288,7 @@ impl App {
             self.move_cursor(Pos { line, byte }, false);
             self.keep_cursor_visible(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Up, Down, Enter and Escape while the list has the keyboard. True when
@@ -342,7 +340,7 @@ impl App {
         } else if self.problem_selected >= self.problem_first + visible {
             self.problem_first = self.problem_selected + 1 - visible;
         }
-        unsafe { InvalidateRect(hwnd.0, &body, 0) };
+        hwnd.invalidate_rect(&body);
     }
 
     /// The mouse wheel over the list: true when it scrolled it.
@@ -358,7 +356,7 @@ impl App {
         let first = (self.problem_first as isize + rows).clamp(0, last_first as isize) as usize;
         if first != self.problem_first {
             self.problem_first = first;
-            unsafe { InvalidateRect(hwnd.0, &body, 0) };
+            hwnd.invalidate_rect(&body);
         }
         true
     }
@@ -422,7 +420,7 @@ impl App {
         self.problem_scrollbar_grab = Some((y, self.problem_first));
         unsafe {
             SetCapture(hwnd.0);
-            InvalidateRect(hwnd.0, &track, 0);
+            hwnd.invalidate_rect(&track);
         }
         self.invalidate_problems(hwnd);
     }
@@ -468,9 +466,9 @@ impl App {
         }
         let top = self.terminal_top(hwnd);
         let header = self.terminal_header_layout(self.editor_left(), self.editor_right(hwnd), top);
-        unsafe { InvalidateRect(hwnd.0, &header.problems, 0) };
+        hwnd.invalidate_rect(&header.problems);
         if let Some(body) = self.problems_body(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &body, 0) };
+            hwnd.invalidate_rect(&body);
         }
     }
 }

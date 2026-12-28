@@ -236,7 +236,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         WM_DPICHANGED => {
             app.set_dpi((wparam & 0xffff) as u32);
             app.transition = None;
-            unsafe { KillTimer(hwnd.0, 3) };
+            hwnd.kill_timer(3);
             let suggested = unsafe { &*(lparam as *const RECT) };
             unsafe {
                 SetWindowPos(
@@ -265,11 +265,10 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             accessibility::focus_changed(true);
             app.focused = true;
             app.caret_on = true;
-            unsafe {
-                SetTimer(hwnd.0, 1, 530, None);
-                // Focus shows in more than the caret, so all of it is redrawn.
-                InvalidateRect(hwnd.0, null(), 0);
-            }
+            hwnd.set_timer(1, 530);
+            // Focus shows in more than the caret, so all of it is redrawn.
+            hwnd.invalidate();
+
             app.poll_watcher(hwnd);
             app.recovery_tick();
             // Coming back to the window is when an outside commit, pull or
@@ -284,10 +283,9 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.dismiss_editor_context(hwnd);
             app.dismiss_more_menu(hwnd);
             app.menu_bar_focus_lost(hwnd);
-            unsafe {
-                KillTimer(hwnd.0, 1);
-                InvalidateRect(hwnd.0, null(), 0);
-            }
+            hwnd.kill_timer(1);
+            hwnd.invalidate();
+
             0
         }
         WM_TIMER if wparam == 1 => {
@@ -323,7 +321,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_TIMER if wparam == INLAY_TIMER => {
-            unsafe { KillTimer(hwnd.0, INLAY_TIMER) };
+            hwnd.kill_timer(INLAY_TIMER);
             app.request_inlay_hints();
             0
         }
@@ -336,12 +334,12 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_TIMER if wparam == OCCURRENCE_TIMER => {
-            unsafe { KillTimer(hwnd.0, OCCURRENCE_TIMER) };
+            hwnd.kill_timer(OCCURRENCE_TIMER);
             app.request_occurrences();
             0
         }
         WM_TIMER if wparam == 3 => {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             0
         }
         WORKER_EVENT_MESSAGE => {
@@ -411,7 +409,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_TIMER if wparam == RECOVERY_TIMER => {
-            unsafe { KillTimer(hwnd.0, RECOVERY_TIMER) };
+            hwnd.kill_timer(RECOVERY_TIMER);
             app.recovery_armed.set(false);
             app.recovery_tick();
             0
@@ -429,22 +427,20 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.repaint_only(hwnd, &[], |app| app.start_gutter_diff());
             if marks(&app) != before {
                 let panes = app.editor_area(hwnd, false);
-                unsafe { InvalidateRect(hwnd.0, &panes, 0) };
+                hwnd.invalidate_rect(&panes);
             }
             0
         }
         WM_TIMER if wparam == MARKDOWN_TIMER => {
-            unsafe {
-                KillTimer(hwnd.0, MARKDOWN_TIMER);
-                InvalidateRect(hwnd.0, null(), 0);
-            }
+            hwnd.kill_timer(MARKDOWN_TIMER);
+            hwnd.invalidate();
+
             0
         }
         WM_TIMER if wparam == STATUS_TIMER => {
-            unsafe {
-                KillTimer(hwnd.0, STATUS_TIMER);
-                InvalidateRect(hwnd.0, null(), 0);
-            }
+            hwnd.kill_timer(STATUS_TIMER);
+            hwnd.invalidate();
+
             0
         }
         LSP_EVENT_MESSAGE => {
@@ -766,7 +762,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.sidebar_dragging = false;
             if std::mem::take(&mut app.ai_dragging) {
                 // The edge's accent line goes.
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             app.ai.selecting = false;
             app.ai.picking = false;
@@ -807,7 +803,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 app.invalidate_scrollbar(hwnd, app.focused_pane);
             }
             if was_dragging {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             0
         }
@@ -913,7 +909,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                         (app.extensions_first + 1).min(max)
                     };
                     app.forget_extensions_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return 0;
                 }
                 if app.side_view == SideView::Debug {
@@ -928,7 +924,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                         (app.debug_first + 3).min(max)
                     };
                     app.forget_debug_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return 0;
                 }
                 if app.side_view != SideView::Files {
@@ -959,7 +955,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                         (app.panel_first + 3).min(max)
                     };
                     app.forget_git_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return 0;
                 }
                 let visible = ((rect.bottom
@@ -972,9 +968,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 } else {
                     (app.explorer_first_row + 3).min(max_first)
                 };
-                unsafe {
-                    InvalidateRect(hwnd.0, null(), 0);
-                }
+                hwnd.invalidate();
                 return 0;
             }
             if app.showing_diff() && point.x >= app.editor_left() {
@@ -987,7 +981,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 } else {
                     (app.diff_first + 3).min(max)
                 };
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return 0;
             }
             // The wheel scrolls the pane under the mouse, as in VS Code, and

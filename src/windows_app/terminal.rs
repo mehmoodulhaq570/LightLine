@@ -372,7 +372,7 @@ impl App {
         // menu already disables these; the command palette reaches here too.
         if let Err(error) = shell_kind.resolve() {
             self.status = format!("{} is not available: {error}", shell_kind.name());
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.welcome = false;
@@ -385,7 +385,7 @@ impl App {
             self.focus_active_shell(hwnd);
         }
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn focus_active_shell(&mut self, hwnd: Win) {
@@ -411,7 +411,7 @@ impl App {
         self.terminal_active = self.terminal_active.min(self.terminals.len() - 1);
         self.focus_active_shell(hwnd);
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Close the active shell: dropping its pane drops the service, which
@@ -457,7 +457,7 @@ impl App {
         // Down to one shell, the list goes and the shell gets its width back.
         self.resize_terminal_to_fit(hwnd);
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Recycle the active shell: spawn a replacement first, then drop the old
@@ -483,7 +483,7 @@ impl App {
             self.status = format!("Restarted {} terminal\u{2026}", shell_kind.name());
         }
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn select_terminal(&mut self, hwnd: Win, index: usize) {
@@ -495,7 +495,7 @@ impl App {
         self.terminal_tab = TerminalTab::Terminal;
         self.terminal_active = index;
         self.focus_active_shell(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Hide the panel without stopping any session, so shells keep running and
@@ -511,7 +511,7 @@ impl App {
         self.terminal_profile_defaults_open = false;
         self.terminal_profile_availability.clear();
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn toggle_terminal(&mut self, hwnd: Win) {
@@ -539,7 +539,7 @@ impl App {
                 }
 
                 take_keyboard(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             TerminalTab::Problems => self.show_problems(hwnd),
             TerminalTab::DebugConsole => self.show_debug_console(hwnd),
@@ -561,7 +561,7 @@ impl App {
             }
             take_keyboard(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Show (or create) the dedicated run session on the Output tab. Reusing a
@@ -612,7 +612,7 @@ impl App {
         self.terminal_focus = true;
         self.caret_on = true;
         take_keyboard(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Drain terminal events for every shell pane plus the run session, keeping
@@ -666,7 +666,7 @@ impl App {
             }
         }
         if repaint || !self.terminals.is_empty() || self.run_session.is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -896,7 +896,7 @@ impl App {
             }
         }
         self.resize_terminal_to_fit(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn terminal_header_hit(
@@ -995,7 +995,7 @@ impl App {
     pub(super) fn rename_terminal(&mut self, hwnd: Win, session_id: SessionId) {
         let Some(index) = terminal_pane_index(&self.terminals, session_id) else {
             self.terminal_context_menu = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let Some(pane) = self.terminals.get(index) else {
@@ -1008,10 +1008,8 @@ impl App {
         self.terminal_focus = true;
         self.terminal_rename_input = Some(rename_state);
         self.caret_on = true;
-        unsafe {
-            take_keyboard(hwnd);
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        take_keyboard(hwnd);
+        hwnd.invalidate();
     }
 
     pub(super) fn finish_terminal_rename(&mut self, hwnd: Win) {
@@ -1020,17 +1018,17 @@ impl App {
         };
         let Some(title) = normalized_terminal_name(&input) else {
             self.status = "Terminal name cannot be empty".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         if !set_terminal_pane_name(&mut self.terminals, session_id, title) {
             self.terminal_rename_input = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.terminal_rename_input = None;
         self.status = "Terminal renamed".into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn terminal_profile_menu_layout(
@@ -1141,7 +1139,7 @@ impl App {
         } else {
             self.terminal_profile_availability.clear();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn terminal_profile_shell_available(&self, shell: ShellKind) -> bool {
@@ -1158,7 +1156,7 @@ impl App {
         } else {
             self.status = format!("Default terminal profile set to {}", shell.name());
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     #[allow(dead_code)]
@@ -1347,7 +1345,7 @@ impl App {
         self.terminal_select_end = Some(cell);
         unsafe {
             SetCapture(hwnd.0);
-            InvalidateRect(hwnd.0, null(), 0);
+            hwnd.invalidate();
         }
     }
 
@@ -1358,7 +1356,7 @@ impl App {
         let cell = self.terminal_cell_at(hwnd, x, y);
         if self.terminal_select_end != Some(cell) {
             self.terminal_select_end = Some(cell);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -1523,7 +1521,7 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if delivered {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         delivered
     }
@@ -1543,7 +1541,7 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if delivered {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -1599,7 +1597,7 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if ok {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -1626,7 +1624,7 @@ impl App {
         if !sent {
             self.status = "Terminal is busy; try pasting again".into();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Runs `command` in the dedicated Output session, never the user's shell.
@@ -1639,7 +1637,7 @@ impl App {
             line.push('\r');
             let _ = self.terminal.input(id, line.as_bytes());
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn run_language_plan(&mut self, hwnd: Win, plan: lightline::runner::RunPlan) {

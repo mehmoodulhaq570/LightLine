@@ -222,7 +222,7 @@ impl App {
             });
         }
         if had || self.completion.is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         true
     }

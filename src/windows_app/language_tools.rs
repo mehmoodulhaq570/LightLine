@@ -386,7 +386,7 @@ impl App {
             "Downloading {} {} (about {} MB) from {}…",
             release.command, release.version, release.megabytes, release.site
         );
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
             let result = tool_download::download(&release);

@@ -246,7 +246,7 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Opens the Extensions ··· menu under `button` (in the window's
@@ -260,7 +260,7 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Opens a Run & Debug menu under `button` (in the window's
@@ -274,7 +274,7 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Opens a Source Control menu under `button` (in the window's
@@ -288,7 +288,7 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // The button the menu hangs from, in the window.
@@ -303,7 +303,7 @@ impl App {
 
     pub(super) fn dismiss_more_menu(&mut self, hwnd: Win) {
         if self.more_menu.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -383,7 +383,7 @@ impl App {
             && menu.highlighted != next
         {
             menu.highlighted = next;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         true
     }
@@ -422,7 +422,7 @@ impl App {
         if let Some(menu) = &mut self.more_menu {
             menu.highlighted = Some(next);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -442,7 +442,7 @@ impl App {
             MoreAction::Palette => {
                 self.show_quick_open(hwnd);
                 self.quick_query = ">".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             MoreAction::GitCommit => self.git_commit_pressed(hwnd),
             MoreAction::GitRefresh => self.refresh_git(),
@@ -490,7 +490,7 @@ impl App {
                 self.select_debug_config(hwnd, Some(DebugConfig::PythonFile))
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn paint_more_menu(&self, hdc: Dc, hwnd: Win) {
@@ -593,7 +593,7 @@ impl App {
             }
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Right-click in the Source Control panel: a History row's menu.

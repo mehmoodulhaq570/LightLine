@@ -71,7 +71,7 @@ impl App {
         self.popups_shown = open;
         if new != 0 && self.motion() {
             self.popup_fade = Some((Instant::now(), new));
-            unsafe { SetTimer(hwnd.0, POPUP_TIMER, FRAME_MS, None) };
+            hwnd.set_timer(POPUP_TIMER, FRAME_MS);
         } else if self.popup_fade.is_some_and(|(_, which)| which & open == 0) {
             self.finish_popup_fade(hwnd);
         }
@@ -79,9 +79,9 @@ impl App {
 
     pub(super) fn advance_popup_fade(&mut self, hwnd: Win) {
         match self.popup_fade {
-            Some((started, _)) if started.elapsed().as_secs_f32() * 1000.0 < POPUP_MS => unsafe {
-                InvalidateRect(hwnd.0, null(), 0);
-            },
+            Some((started, _)) if started.elapsed().as_secs_f32() * 1000.0 < POPUP_MS => {
+                hwnd.invalidate()
+            }
             _ => self.finish_popup_fade(hwnd),
         }
     }
@@ -89,10 +89,8 @@ impl App {
     /// Shows a fading popup in full at once: its time is up, or a key came.
     pub(super) fn finish_popup_fade(&mut self, hwnd: Win) {
         if self.popup_fade.take().is_some() {
-            unsafe {
-                KillTimer(hwnd.0, POPUP_TIMER);
-                InvalidateRect(hwnd.0, null(), 0);
-            }
+            hwnd.kill_timer(POPUP_TIMER);
+            hwnd.invalidate();
         }
     }
 
@@ -153,7 +151,7 @@ impl App {
         self.terminal_was_visible = self.terminal_visible;
         if !self.motion() || self.welcome {
             self.terminal_anim = None;
-            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
+            hwnd.kill_timer(TERMINAL_TIMER);
             return;
         }
         let from = if self.terminal_anim.is_some() {
@@ -165,12 +163,12 @@ impl App {
         };
         self.terminal_shown = from;
         self.terminal_anim = Some((Instant::now(), from));
-        unsafe { SetTimer(hwnd.0, TERMINAL_TIMER, FRAME_MS, None) };
+        hwnd.set_timer(TERMINAL_TIMER, FRAME_MS);
     }
 
     pub(super) fn advance_terminal(&mut self, hwnd: Win) {
         let Some((started, from)) = self.terminal_anim else {
-            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
+            hwnd.kill_timer(TERMINAL_TIMER);
             return;
         };
         let target = if self.terminal_visible {
@@ -182,7 +180,7 @@ impl App {
         self.terminal_shown = from + ((target - from) as f32 * ease_out(t)).round() as i32;
         if t >= 1.0 {
             self.terminal_anim = None;
-            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
+            hwnd.kill_timer(TERMINAL_TIMER);
         }
         // The code panes and the panel share what moved: everything between
         // the tabs and the status bar.
@@ -194,7 +192,7 @@ impl App {
             right: client.right,
             bottom: client.bottom - self.scale(STATUS),
         };
-        unsafe { InvalidateRect(hwnd.0, &area, 0) };
+        hwnd.invalidate_rect(&area);
     }
 
     /// A wheel notch or a page: scrolls `pane` by `rows` screen rows,
@@ -223,7 +221,7 @@ impl App {
     /// One frame of a glide: a third of what's left, at least a row.
     pub(super) fn advance_glide(&mut self, hwnd: Win) {
         let Some((pane, pending)) = self.scroll_glide else {
-            unsafe { KillTimer(hwnd.0, SCROLL_TIMER) };
+            hwnd.kill_timer(SCROLL_TIMER);
             return;
         };
         let step = (pending.abs() + 2) / 3 * pending.signum();
@@ -233,7 +231,7 @@ impl App {
             self.stop_glide(hwnd);
         } else {
             self.scroll_glide = Some((pane, left));
-            unsafe { SetTimer(hwnd.0, SCROLL_TIMER, FRAME_MS, None) };
+            hwnd.set_timer(SCROLL_TIMER, FRAME_MS);
         }
     }
 
@@ -267,7 +265,7 @@ impl App {
     /// Ends a glide where it is: a key, a click or a jump takes over.
     pub(super) fn stop_glide(&mut self, hwnd: Win) {
         if self.scroll_glide.take().is_some() {
-            unsafe { KillTimer(hwnd.0, SCROLL_TIMER) };
+            hwnd.kill_timer(SCROLL_TIMER);
         }
     }
 
@@ -283,14 +281,14 @@ impl App {
     pub(super) fn start_hot_fade(&mut self, hwnd: Win) {
         self.hot_since = Instant::now();
         if self.hot.is_some() && self.motion() {
-            unsafe { SetTimer(hwnd.0, HOVER_TIMER, FRAME_MS, None) };
+            hwnd.set_timer(HOVER_TIMER, FRAME_MS);
         }
     }
 
     pub(super) fn advance_hot_fade(&mut self, hwnd: Win) {
         self.invalidate_hot(hwnd);
         if self.hot.is_none() || self.hot_level() >= 1.0 {
-            unsafe { KillTimer(hwnd.0, HOVER_TIMER) };
+            hwnd.kill_timer(HOVER_TIMER);
         }
     }
 

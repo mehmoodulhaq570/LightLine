@@ -679,7 +679,7 @@ impl App {
             {
                 self.backbuffer = Surface::new(window_dc, rect.right, rect.bottom);
                 self.transition = None;
-                KillTimer(hwnd.0, 3);
+                hwnd.kill_timer(3);
                 dirty = rect;
                 fresh = true;
             }
@@ -1677,7 +1677,7 @@ impl App {
                     );
                 } else {
                     self.transition = None;
-                    KillTimer(hwnd.0, 3);
+                    hwnd.kill_timer(3);
                 }
             }
             c.use_font(self.ui_font);

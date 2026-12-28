@@ -126,10 +126,8 @@ impl App {
         self.problem_focus = false;
         self.panel_focus = false;
         self.debug_console.focus = self.debug.is_some();
-        unsafe {
-            take_keyboard(hwnd);
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        take_keyboard(hwnd);
+        hwnd.invalidate();
     }
 
     // The panel below its tab strip, while the Debug Console shows.
@@ -297,10 +295,9 @@ impl App {
         self.debug_console.focus = self.debug_prompt_shown();
         self.terminal_focus = false;
         self.panel_focus = false;
-        unsafe {
-            take_keyboard(hwnd);
-            InvalidateRect(hwnd.0, &body, 0);
-        }
+        take_keyboard(hwnd);
+        hwnd.invalidate_rect(&body);
+
         // The editor's caret hides while the prompt has the keyboard.
         self.invalidate_caret(hwnd);
         true
@@ -400,7 +397,7 @@ impl App {
     pub(super) fn invalidate_debug_prompt(&self, hwnd: Win) {
         if let Some(body) = self.debug_console_body(hwnd) {
             let prompt = self.debug_prompt_rect(body);
-            unsafe { InvalidateRect(hwnd.0, &prompt, 0) };
+            hwnd.invalidate_rect(&prompt);
         }
     }
 
@@ -420,14 +417,14 @@ impl App {
             (self.debug_console_first(body) as isize + rows).clamp(0, last_first as isize) as usize;
         // Back at the end, it follows new lines again.
         self.debug_console.first = (first < last_first).then_some(first);
-        unsafe { InvalidateRect(hwnd.0, &body, 0) };
+        hwnd.invalidate_rect(&body);
         true
     }
 
     /// New output: redraws the console when it shows.
     pub(super) fn invalidate_debug_console(&self, hwnd: Win) {
         if let Some(body) = self.debug_console_body(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &body, 0) };
+            hwnd.invalidate_rect(&body);
         }
     }
 }

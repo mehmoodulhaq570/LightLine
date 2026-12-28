@@ -155,7 +155,7 @@ impl App {
         view.cursor = moved(cursor);
         view.selection_anchor = anchor.map(moved);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 }

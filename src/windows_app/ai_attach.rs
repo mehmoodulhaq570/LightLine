@@ -146,7 +146,7 @@ impl App {
             *slot = asset.map(|asset| asset.0);
             drop(thumbnails);
             if self.ai_assistant_visible {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -366,7 +366,7 @@ impl App {
                 image: false,
             });
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // An open tab is text; a file on disk is, unless its start holds a
@@ -443,7 +443,7 @@ impl App {
         if index < self.ai.attachments.len() {
             self.ai.attachments.remove(index);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Attaches the @ list's chosen file, taking its @ word out of the box.
@@ -489,7 +489,7 @@ impl App {
             }
             _ => return None,
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         Some(true)
     }
 

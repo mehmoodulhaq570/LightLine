@@ -1404,7 +1404,7 @@ impl App {
             .filter(|path| markdown::is_markdown_path(path));
         let Some(source) = source else {
             self.status = "Open a Markdown file (.md) to preview it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         if self.web_image_folders.is_none() {
@@ -1478,14 +1478,8 @@ impl App {
                         .parsed_at
                         .is_some_and(|at| at.elapsed() < REFRESH_DELAY)
                 {
-                    unsafe {
-                        SetTimer(
-                            self.hwnd.0,
-                            MARKDOWN_TIMER,
-                            REFRESH_DELAY.as_millis() as u32,
-                            None,
-                        )
-                    };
+                    self.hwnd
+                        .set_timer(MARKDOWN_TIMER, REFRESH_DELAY.as_millis() as u32);
                     return;
                 }
                 state.parsed = Some(key);
@@ -1878,7 +1872,7 @@ impl App {
         for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
             preview.relayout();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Scrolls the active preview by `pixels` (positive is down). Painting
@@ -1887,7 +1881,7 @@ impl App {
         if let Some(preview) = &self.tabs[self.tab_for_pane(pane)].markdown {
             let scroll = preview.scroll.get().saturating_add(pixels).max(0);
             preview.scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -1990,7 +1984,7 @@ impl App {
                 self.status = format!("LightLine doesn't follow this link: {url}");
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

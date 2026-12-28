@@ -97,7 +97,7 @@ impl App {
             self.move_cursor(to, true);
         }
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Tab and Shift+Tab move between the snippet's places; Escape ends it

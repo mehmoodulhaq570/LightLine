@@ -531,7 +531,7 @@ unsafe extern "system" fn dialog_wnd_proc(
             if hit != state.hover || hit_close != state.hover_close {
                 state.hover = hit;
                 state.hover_close = hit_close;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 let mut event = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                     dwFlags: TME_LEAVE,
@@ -546,7 +546,7 @@ unsafe extern "system" fn dialog_wnd_proc(
             if state.hover.is_some() || state.hover_close {
                 state.hover = None;
                 state.hover_close = false;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             0
         }
@@ -561,7 +561,7 @@ unsafe extern "system" fn dialog_wnd_proc(
                 state.pressed_close = false;
                 state.pressed = hit_button(state, x, y);
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             0
         }
         WM_LBUTTONUP => {
@@ -572,7 +572,7 @@ unsafe extern "system" fn dialog_wnd_proc(
             let pressed = state.pressed;
             state.pressed = None;
             state.pressed_close = false;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             if pressed_close {
                 if in_rect(&state.close_rect, x, y) {
                     activate_cancel(state, hwnd);
@@ -594,15 +594,15 @@ unsafe extern "system" fn dialog_wnd_proc(
                     } else {
                         (state.focus + 1) % count
                     };
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 VK_LEFT | VK_UP if count > 1 => {
                     state.focus = (state.focus + count - 1) % count;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 VK_RIGHT | VK_DOWN if count > 1 => {
                     state.focus = (state.focus + 1) % count;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 VK_RETURN => activate(state, hwnd, state.default_index),
                 VK_ESCAPE => activate_cancel(state, hwnd),

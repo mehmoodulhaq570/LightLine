@@ -142,7 +142,7 @@ impl App {
             y: rect.bottom,
             folder: None,
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -181,7 +181,7 @@ impl App {
         if !wait.merge {
             if !self.show_snippets_only(hwnd) {
                 self.status = "No completions".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -198,7 +198,7 @@ impl App {
         {
             merge_snippets(&mut popup.items, items, typed);
             popup.selected = 0;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 

@@ -174,7 +174,7 @@ impl App {
     ) -> Option<bool> {
         if ctrl && [0x41, 0x43, 0x58].contains(&key) {
             self.ai_select_copy_cut(hwnd, key);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return Some(true);
         }
         let moves = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END]
@@ -189,7 +189,7 @@ impl App {
         {
             self.ai.caret = if key == VK_LEFT as u32 { start } else { end };
             self.ai.anchor = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return Some(true);
         }
         let text = &self.ai.input;
@@ -262,7 +262,7 @@ impl App {
                 None
             };
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         Some(true)
     }
 
@@ -379,7 +379,7 @@ impl App {
             self.ai.selecting = true;
             unsafe { SetCapture(hwnd.0) };
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The mouse moved while held in the message box: the selection runs
@@ -388,7 +388,7 @@ impl App {
         let at = self.ai_byte_at_point(hwnd, x, y);
         if at != self.ai.caret {
             self.ai.caret = at;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -398,7 +398,7 @@ impl App {
             Ok(()) => {
                 self.status = "Copied".into();
                 self.ai.copied = Some(text.to_string());
-                unsafe { SetTimer(hwnd.0, AI_COPIED_TIMER, COPIED_FOR_MS, None) };
+                hwnd.set_timer(AI_COPIED_TIMER, COPIED_FOR_MS);
             }
             Err(error) => self.status = format!("Couldn't copy: {error}"),
         }
@@ -406,9 +406,9 @@ impl App {
 
     /// The tick's time is up.
     pub(super) fn ai_copied_done(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, AI_COPIED_TIMER) };
+        hwnd.kill_timer(AI_COPIED_TIMER);
         if self.ai.copied.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 }

@@ -116,7 +116,7 @@ impl App {
             let Some(now) = self.current_text(&proposal.path) else {
                 self.set_proposal_status(entry, file, ProposalStatus::Stale("not found".into()));
                 self.status = format!("{} can't be read now", proposal.name);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             };
             match ai_tools::apply_edits(&now, &proposal.edits) {
@@ -124,7 +124,7 @@ impl App {
                 Err(why) => {
                     self.set_proposal_status(entry, file, ProposalStatus::Stale(why.clone()));
                     self.status = format!("{}: {why}", proposal.name);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return;
                 }
             }
@@ -141,7 +141,7 @@ impl App {
         self.status = "Apply puts this change into the editor (Ctrl+Z undoes it)  \u{00b7}  Skip \
                        leaves the file as it is  \u{00b7}  Esc closes"
             .into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Applies one file's proposal in the editor. False when it couldn't be.
@@ -232,7 +232,7 @@ impl App {
             None => {
                 self.close_diff();
                 self.refresh(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -271,7 +271,7 @@ impl App {
                 self.close_diff();
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The changes card's buttons.
@@ -310,7 +310,7 @@ impl App {
             )
         };
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn ai_proposals_discard(&mut self, hwnd: Win, entry: usize) {
@@ -324,7 +324,7 @@ impl App {
         if self.ai_review.is_some_and(|review| review.entry == entry) {
             self.close_diff();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The diff view's header while a proposal is shown.
@@ -445,7 +445,7 @@ impl App {
                 CompareAction::Restore => self.restore_history(hwnd),
                 _ => {
                     self.close_diff();
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
             }
         }

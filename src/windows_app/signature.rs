@@ -141,7 +141,7 @@ impl App {
 
     fn invalidate_signature(&self, hwnd: Win) {
         if let Some(area) = self.signature_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
     }
 

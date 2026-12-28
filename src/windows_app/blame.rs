@@ -63,7 +63,7 @@ impl App {
             }
             let line = self.view_for_pane(pane).cursor.line;
             for area in self.rows_showing(hwnd, pane, &[(line, line)]) {
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         }
     }

@@ -264,16 +264,14 @@ impl App {
         self.panel_focus = false;
         self.pending_high_surrogate = None;
         self.provider_check_if_ready(hwnd);
-        unsafe {
-            take_keyboard(hwnd);
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        take_keyboard(hwnd);
+        hwnd.invalidate();
     }
 
     fn close_ai_provider(&mut self, hwnd: Win) {
         self.ai_provider = None;
         self.pending_high_surrogate = None;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Checks the chosen service at once when nothing more is needed from
@@ -305,14 +303,14 @@ impl App {
             card.check = Check::Running;
             let generation = card.generation;
             self.ai_check_provider(hwnd, ai::server(&endpoint), generation);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if endpoint.is_empty() {
             card.check = Check::Failed("Type the server's address first.".into());
             card.focus = Focus::Url;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if !endpoint.contains("://") {
@@ -323,7 +321,7 @@ impl App {
             );
             card.focus = Focus::Url;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let remote = card.remote();
@@ -335,7 +333,7 @@ impl App {
             ));
             card.focus = Focus::Key;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let server = if typed.is_empty() {
@@ -347,7 +345,7 @@ impl App {
         card.check = Check::Running;
         let generation = card.generation;
         self.ai_check_provider(hwnd, server, generation);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The models a check found (AiEvent::Provider).
@@ -416,7 +414,7 @@ impl App {
             self.provider_save(hwnd);
             return;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Save & Connect: keeps the key, the service and the model, then
@@ -437,7 +435,7 @@ impl App {
         let Some(model) = card.model.clone() else {
             card.message = Some("Pick a model first.".into());
             card.focus = Focus::Model;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let endpoint = card.endpoint();
@@ -447,7 +445,7 @@ impl App {
             #[cfg(windows)]
             if let Err(error) = ai::save_key(&endpoint, &key) {
                 card.message = Some(format!("Couldn't save the API key: {error}"));
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         }
@@ -479,7 +477,7 @@ impl App {
             self.toggle_ai_assistant(hwnd);
         }
         self.focus_ai_input();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn provider_choose(&mut self, hwnd: Win, choice: usize) {
@@ -501,7 +499,7 @@ impl App {
                 .flatten();
         }
         self.provider_check_if_ready(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn provider_remove_key(&mut self, hwnd: Win) {
@@ -520,7 +518,7 @@ impl App {
         card.check = Check::Idle;
         card.generation += 1;
         self.ai.forget_key_source();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn provider_action(&mut self, hwnd: Win, hit: Hit) {
@@ -586,7 +584,7 @@ impl App {
                 return;
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn provider_focus(&mut self, focus: Focus) {
@@ -773,9 +771,7 @@ impl App {
         }
         match hit {
             Some(hit) => self.provider_action(hwnd, hit),
-            None => unsafe {
-                InvalidateRect(hwnd.0, null(), 0);
-            },
+            None => hwnd.invalidate(),
         }
     }
 
@@ -799,7 +795,7 @@ impl App {
             && card.hover != hit
         {
             card.hover = hit;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -813,7 +809,7 @@ impl App {
             } else {
                 (card.model_first + 1).min(max_first)
             };
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -824,7 +820,7 @@ impl App {
         if key == VK_ESCAPE as u32 {
             if card.model_open {
                 card.model_open = false;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             } else {
                 self.close_ai_provider(hwnd);
             }
@@ -843,7 +839,7 @@ impl App {
                 (at + 1) % order.len()
             }];
             card.model_open = false;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let up = key == VK_UP as u32;
@@ -945,7 +941,7 @@ impl App {
             }
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn ai_provider_character(&mut self, hwnd: Win, unit: u16) {
@@ -974,7 +970,7 @@ impl App {
         if card.focus == Focus::Url {
             card.key_source = ai::find_key(&card.endpoint()).map(|(_, source)| source);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn paint_ai_provider(&self, hwnd: Win, hdc: Dc) {

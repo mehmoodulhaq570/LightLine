@@ -117,7 +117,7 @@ impl App {
             right: self.editor_right(hwnd),
             bottom: self.tab_strip_bottom(),
         };
-        unsafe { InvalidateRect(hwnd.0, &strip, 0) };
+        hwnd.invalidate_rect(&strip);
     }
 }
 

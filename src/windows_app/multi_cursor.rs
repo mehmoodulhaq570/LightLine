@@ -37,7 +37,7 @@ impl App {
             view.extra.clear();
         }
         if had {
-            unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
+            self.hwnd.invalidate();
         }
         had
     }
@@ -217,7 +217,7 @@ impl App {
         };
         if start.line != end.line {
             self.status = "Ctrl+D adds matches of a selection within one line".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let needle = doc.line(start.line)[start.byte..end.byte].to_owned();
@@ -235,7 +235,7 @@ impl App {
         }
         let Some(at) = found else {
             self.status = format!("No more matches of {needle}");
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         carets.push(Caret {
@@ -256,7 +256,7 @@ impl App {
     fn after_caret_change(&mut self, hwnd: Win) {
         self.caret_on = true;
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Keys while there are several carets. True when handled here; false

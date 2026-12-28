@@ -277,7 +277,7 @@ impl App {
         for pane in panes {
             if self.tab_for_pane(pane) == self.active {
                 for area in self.rows_showing(hwnd, pane, lines) {
-                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                    hwnd.invalidate_rect(&area);
                 }
             }
         }

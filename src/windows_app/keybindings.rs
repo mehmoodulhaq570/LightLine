@@ -340,7 +340,7 @@ impl App {
         unsafe {
             GetClientRect(hwnd.0, &mut rect);
             rect.top = rect.bottom - self.scale(STATUS);
-            InvalidateRect(hwnd.0, &rect, 0);
+            hwnd.invalidate_rect(&rect);
         }
     }
 
@@ -377,7 +377,7 @@ impl App {
                 .and_then(|()| std::fs::write(&path, lightline::keybindings::TEMPLATE));
             if let Err(error) = written {
                 self.status = format!("Could not create keybindings.json: {error}");
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         }

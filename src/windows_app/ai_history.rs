@@ -121,7 +121,7 @@ impl App {
             self.ai.history_selected = 0;
             self.ai_read_history(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn ai_read_history(&mut self, hwnd: Win) {
@@ -214,7 +214,7 @@ impl App {
             )));
             unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// An earlier chat, read: it replaces the one showing, which stops
@@ -263,7 +263,7 @@ impl App {
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
             unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// AI: Delete All Chats: every kept chat, of every folder, after asking.
@@ -301,7 +301,7 @@ impl App {
         };
         self.ai.chat_id = None;
         self.ai.history.clear();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Keys while the list is open: Up/Down choose, Enter opens, Delete
@@ -332,7 +332,7 @@ impl App {
             _ if ctrl => return false,
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -342,7 +342,7 @@ impl App {
             self.ai.history_query.push(ch);
             self.ai.history_selected = 0;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A click while the list is open: a row opens its chat, its ✕ deletes
@@ -363,7 +363,7 @@ impl App {
         } else if !hits.history_card.as_ref().is_some_and(inside) {
             self.ai.history_open = false;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

@@ -84,12 +84,10 @@ impl App {
                     .and_then(|text| text.chars().next_back())
                     .is_some_and(word)
         };
-        unsafe {
-            if self.settings.occurrences_highlight && on_name && self.tab().lsp_opened {
-                SetTimer(hwnd.0, OCCURRENCE_TIMER, OCCURRENCE_DELAY_MS, None);
-            } else {
-                KillTimer(hwnd.0, OCCURRENCE_TIMER);
-            }
+        if self.settings.occurrences_highlight && on_name && self.tab().lsp_opened {
+            hwnd.set_timer(OCCURRENCE_TIMER, OCCURRENCE_DELAY_MS);
+        } else {
+            hwnd.kill_timer(OCCURRENCE_TIMER);
         }
     }
 
@@ -181,7 +179,7 @@ impl App {
             let tab = self.tab_for_pane(pane);
             if tab == self.active || Some(tab) == shown_in {
                 for area in self.rows_showing(hwnd, pane, &lines) {
-                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                    hwnd.invalidate_rect(&area);
                 }
             }
         }

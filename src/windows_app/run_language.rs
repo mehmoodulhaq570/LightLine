@@ -345,7 +345,7 @@ impl App {
             })
             .unwrap_or(0);
         self.quick_select(self.quick_selected);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Where the extension language the active tab is colored as sits in
@@ -462,7 +462,7 @@ impl App {
                 }
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

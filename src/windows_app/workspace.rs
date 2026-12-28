@@ -121,7 +121,7 @@ impl App {
         self.sidebar_from = SIDEBAR;
         self.sidebar_target = SIDEBAR;
         self.sidebar_started = None;
-        unsafe { KillTimer(hwnd.0, 5) };
+        hwnd.kill_timer(5);
         self.side_view = SideView::Files;
         self.panel_focus = false;
         self.lsp.clear();
@@ -213,7 +213,7 @@ impl App {
         self.selected_explorer_path = None;
         self.status = "Workspace closed".into();
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         self.save_session();
     }
 
@@ -242,7 +242,7 @@ impl App {
         };
         let Some(file_name) = source.file_name() else {
             self.status = "Invalid source file".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let file_name_str = file_name.to_string_lossy().into_owned();
@@ -250,7 +250,7 @@ impl App {
 
         if Self::same_path(&source, &target) {
             self.status = "Source and destination files are identical".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
 
@@ -270,7 +270,7 @@ impl App {
             });
             tx.send(WorkerMessage::FileAdded(generation, parent, target, result));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn add_file_finished(
@@ -325,13 +325,13 @@ impl App {
         let name = name.trim();
         if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             self.status = "Invalid file name".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let target = parent.join(name);
         if target.exists() {
             self.status = format!("File '{}' already exists", name);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         match std::fs::File::create(&target) {
@@ -346,7 +346,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to create {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -355,13 +355,13 @@ impl App {
         let name = name.trim();
         if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             self.status = "Invalid folder name".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let target = parent.join(name);
         if target.exists() {
             self.status = format!("Folder '{}' already exists", name);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         match std::fs::create_dir_all(&target) {
@@ -377,7 +377,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to create folder {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -451,7 +451,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to delete {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -461,7 +461,7 @@ impl App {
         if new_name.is_empty() || new_name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         {
             self.status = "Invalid name".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let Some(parent) = old_path.parent() else {
@@ -470,7 +470,7 @@ impl App {
         let new_path = parent.join(new_name);
         if new_path.exists() {
             self.status = format!("'{}' already exists", new_name);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         // A background save would otherwise write the old name back.
@@ -503,7 +503,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to rename: {}", e);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }

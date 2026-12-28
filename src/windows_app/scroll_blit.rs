@@ -28,7 +28,7 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
         return -1;
     };
     unsafe {
-        InvalidateRect(hwnd.0, null(), 0);
+        hwnd.invalidate();
         UpdateWindow(hwnd.0);
     }
     let Some(redrawn) = pixels() else {
@@ -99,7 +99,7 @@ pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> L
     // The caret steady on, so a blink doesn't show as a change.
     cell.borrow_mut().caret_on = true;
     unsafe {
-        InvalidateRect(hwnd.0, null(), 0);
+        hwnd.invalidate();
         UpdateWindow(hwnd.0);
     }
     let app = cell.borrow();
@@ -134,9 +134,9 @@ impl App {
         // A popup or menu may reach past the panes.
         if self.keystroke_stays_in_editor() {
             let area = self.editor_area(hwnd, false);
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         } else {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         moved
     }
@@ -284,7 +284,7 @@ impl App {
         ];
         redraw.extend(minimap);
         for rect in redraw.iter().filter(|rect| rect.bottom > rect.top) {
-            unsafe { InvalidateRect(hwnd.0, rect, 0) };
+            hwnd.invalidate_rect(rect);
         }
         // The moved rows are in the backbuffer but not yet on screen: paint
         // copies them out with what it draws.

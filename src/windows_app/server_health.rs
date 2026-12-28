@@ -54,7 +54,7 @@ impl App {
         let mut rect = RECT::default();
         unsafe { GetClientRect(hwnd.0, &mut rect) };
         rect.top = rect.bottom - self.scale(STATUS);
-        unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+        hwnd.invalidate_rect(&rect);
     }
 
     /// The state of tab `index`'s server, found without touching the disk
@@ -222,7 +222,7 @@ impl App {
         self.server_health.remove(&key);
         self.say(format!("Restarting {}…", server_name(language)));
         self.ensure_lsp(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A click on the status bar's right end: what the server is doing, and

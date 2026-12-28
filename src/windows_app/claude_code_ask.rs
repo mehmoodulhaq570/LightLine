@@ -290,7 +290,7 @@ impl App {
             entry.asking = true;
         }
         self.ai.follow.set(true);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The card's title, text, code lines and buttons.
@@ -513,7 +513,7 @@ impl App {
         if let Some(entry) = self.ai.entries.last_mut() {
             entry.asking = false;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Says no to an open question without asking: the answer was stopped,
@@ -557,7 +557,7 @@ impl App {
         self.status = "Allow lets Claude Code make this change  \u{00b7}  Don't Allow refuses it  \
                        \u{00b7}  Esc goes back to the card"
             .into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// An edit's lines clicked in answer `entry`: what the answer changed
@@ -578,12 +578,12 @@ impl App {
                 self.status = "This file is too big to have kept a copy, so its change can't be \
                                shown"
                     .into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             None => {
                 self.status = "No copy of this file from before the answer was kept".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         };
@@ -611,7 +611,7 @@ impl App {
         self.panel_focus = false;
         self.terminal_focus = false;
         self.ai.focused = false;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The diff view's header while Claude Code's edit is shown.
@@ -660,7 +660,7 @@ impl App {
             CompareAction::Skip => self.claude_answer(hwnd, ClaudeChoice::No),
             _ => {
                 self.close_diff();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -764,7 +764,7 @@ impl App {
             )
         };
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

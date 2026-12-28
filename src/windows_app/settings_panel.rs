@@ -473,7 +473,7 @@ impl App {
             }
             Setting::ColorTheme => {
                 self.set_color_theme(hwnd, None);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             Setting::TerminalProfile => {
                 self.set_default_terminal_profile(hwnd, default.default_terminal_profile)
@@ -615,7 +615,7 @@ impl App {
             right: self.sidebar_right(),
             bottom: client.bottom - self.scale(STATUS),
         };
-        unsafe { InvalidateRect(hwnd.0, &panel, 0) };
+        hwnd.invalidate_rect(&panel);
     }
 
     /// The search field's rect in the window, for the caret blink.
@@ -667,7 +667,7 @@ impl App {
         let max = (content + self.scale(12) - visible).max(0);
         self.settings_scroll =
             (self.settings_scroll - delta * self.scale(ROW) * 2 / 120).clamp(0, max);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// What the mouse is over at (x, y), in the side panel's coordinates.
@@ -898,7 +898,7 @@ impl App {
             // Applied for now, but it won't last past a restart.
             self.status = error;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn paint_settings_panel(&self, hdc: Dc, left: i32, _right: i32, bottom: i32) {

@@ -401,7 +401,7 @@ impl App {
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)
             };
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
     }
 

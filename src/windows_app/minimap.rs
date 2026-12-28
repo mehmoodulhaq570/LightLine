@@ -209,22 +209,22 @@ impl App {
                 let waiting = self.minimap_waiting.get();
                 if waiting != Some(now.serial) {
                     self.minimap_waiting.set(Some(now.serial));
-                    unsafe { SetTimer(hwnd.0, MINIMAP_TIMER, MINIMAP_DELAY_MS, None) };
+                    hwnd.set_timer(MINIMAP_TIMER, MINIMAP_DELAY_MS);
                 }
             } else if let Some(rect) = self.minimap_rect(hwnd, pane) {
-                unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+                hwnd.invalidate_rect(&rect);
             }
         }
     }
 
     /// MINIMAP_TIMER: typing paused, the strips are drawn anew.
     pub(super) fn minimap_timer(&self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, MINIMAP_TIMER) };
+        hwnd.kill_timer(MINIMAP_TIMER);
         self.minimap_waiting.set(None);
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
             if let Some(rect) = self.minimap_rect(hwnd, pane) {
-                unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+                hwnd.invalidate_rect(&rect);
             }
         }
     }
