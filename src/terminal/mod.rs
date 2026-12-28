@@ -305,7 +305,7 @@ impl TerminalService {
         #[cfg(not(windows))]
         {
             let _ = request;
-            return Err(ControlError::UnsupportedPlatform);
+            Err(ControlError::UnsupportedPlatform)
         }
         #[cfg(windows)]
         {

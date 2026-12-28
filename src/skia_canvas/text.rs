@@ -805,7 +805,7 @@ impl Images {
                 let under = pixels.row(row, shown.left, shown.right);
                 if image.colored {
                     let from = image.start + start * 4;
-                    let over = self.data[from..from + length * 4].chunks_exact(4);
+                    let over = self.data[from..from + length * 4].as_chunks::<4>().0;
                     for (under, over) in under.iter_mut().zip(over) {
                         let color = u32::from_be_bytes([0, over[0], over[1], over[2]]);
                         *under = mix(*under, color, u32::from(over[3]));
