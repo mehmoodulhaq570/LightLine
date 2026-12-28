@@ -268,7 +268,7 @@ impl App {
 
     // A folder (Explorer's "Open with LightLine", `lightline .`) becomes the
     // workspace; anything else opens as a file.
-    fn open_start_path(&mut self, hwnd: Win, path: PathBuf) {
+    pub(super) fn open_start_path(&mut self, hwnd: Win, path: PathBuf) {
         if path.is_dir() {
             self.set_workspace(hwnd, path);
         } else {

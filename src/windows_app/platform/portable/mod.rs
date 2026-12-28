@@ -8,6 +8,8 @@ mod damage;
 mod files;
 mod fonts;
 mod keys;
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(any(test, target_os = "macos"))]
 mod mac_keys;
 mod overlay;

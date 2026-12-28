@@ -11,6 +11,8 @@ use std::path::PathBuf;
 /// Shows a file dialog. What was picked, or nothing when it was cancelled,
 /// comes as `Message::Picked`.
 pub(super) fn pick(pick: Pick) {
+    #[cfg(target_os = "macos")]
+    super::mac::edit_menu(true);
     match pick {
         Pick::File { filters, selected } => {
             // The first filter is the one chosen.

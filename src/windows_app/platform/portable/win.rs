@@ -42,6 +42,15 @@ pub(super) enum Message {
     Fonts,
     /// The system asks LightLine to end (SIGTERM and its like).
     Quit,
+    /// An item of macOS' menu bar was chosen.
+    #[cfg(target_os = "macos")]
+    Menu(super::mac::Choice),
+    /// Files or folders were opened with LightLine in Finder.
+    #[cfg(target_os = "macos")]
+    Open(Vec<std::path::PathBuf>),
+    /// Whether the window fills a screen of its own now.
+    #[cfg(target_os = "macos")]
+    FullScreen(bool),
 }
 
 static LOOP: OnceLock<EventLoopProxy<Message>> = OnceLock::new();
@@ -391,7 +400,14 @@ impl Win {
     }
 
     pub(in crate::windows_app) fn double_click_ms(self) -> u32 {
-        400
+        #[cfg(target_os = "macos")]
+        {
+            super::mac::double_click_ms()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            400
+        }
     }
 
     /// Has the event loop show the file dialog or menu App has ready
@@ -410,6 +426,10 @@ impl Win {
     /// Shows `dialog` in the window: Wayland can't put a second window over
     /// the first. False when there is no room to draw it in.
     pub(in crate::windows_app) fn show_dialog(self, dialog: Dialog) -> bool {
+        // macOS' menu bar can have LightLine ask while its window is in the
+        // Dock.
+        #[cfg(target_os = "macos")]
+        host(|host| host.window.set_minimized(false));
         self.show_overlay(Overlay::dialog(dialog, self.client_rect()))
     }
 

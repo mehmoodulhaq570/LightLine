@@ -96,6 +96,31 @@ secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7.0"
+# The menu bar, files opened from Finder and full screen, which winit leaves to
+# its user (platform/portable/mac.rs). rfd and arboard bring the same ones.
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSEvent",
+    "NSGraphicsContext",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSDictionary",
+    "NSGeometry",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+    "NSUserDefaults",
+    "NSValue",
+] }
 
 [profile.release]
 lto = "thin"

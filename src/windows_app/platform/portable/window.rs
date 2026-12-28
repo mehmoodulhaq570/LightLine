@@ -39,6 +39,8 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     // LightLine has no use for the mouse moving over other windows.
     events.listen_device_events(DeviceEvents::Never);
     set_loop(events.create_proxy());
+    #[cfg(target_os = "macos")]
+    super::mac::before_start();
     signals::listen();
     let mut running = Running::default();
     let ended = events.run_app(&mut running);
@@ -64,6 +66,9 @@ struct Running {
     wheel: (f64, f64),
     /// The other fonts are being loaded.
     fonts_asked: bool,
+    /// What was opened in Finder, for when no dialog is up.
+    #[cfg(target_os = "macos")]
+    to_open: std::collections::VecDeque<PathBuf>,
     /// Everything is saved, and LightLine ends.
     saved: bool,
     failed: Option<io::Error>,
@@ -80,6 +85,12 @@ enum After {
 
 impl Running {
     fn start(&mut self, events: &ActiveEventLoop) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::ActiveEventLoopExtMacOS;
+            // LightLine has one window and tabs of its own.
+            events.set_allows_automatic_window_tabbing(false);
+        }
         let attributes = Window::default_attributes()
             .with_title("LightLine")
             .with_inner_size(LogicalSize::new(1000.0, 700.0))
@@ -104,6 +115,8 @@ impl Running {
         };
         let window = events.create_window(attributes).map_err(io::Error::other)?;
         window.set_ime_allowed(true);
+        #[cfg(target_os = "macos")]
+        super::mac::take_title_clicks(&window);
         let window = std::rc::Rc::new(window);
         let win = Win::open(window.clone());
         let icons = AppIcons::new().ok_or_else(|| {
@@ -112,7 +125,8 @@ impl Running {
                 "LightLine icon could not be loaded",
             )
         })?;
-        // For X11's taskbars; Wayland's take it from the desktop file.
+        // For X11's taskbars; Wayland's take it from the desktop file, and
+        // macOS from the bundle.
         let (side, rgba) = icons.large.rgba();
         window.set_window_icon(Icon::from_rgba(rgba, side, side).ok());
         let app = RefCell::new(App::new(win, icons.hero));
@@ -306,6 +320,9 @@ impl Running {
         self.left = false;
         if twice {
             self.title_press = None;
+            #[cfg(target_os = "macos")]
+            super::mac::title_double_clicked(*win);
+            #[cfg(not(target_os = "macos"))]
             win.toggle_maximized();
         } else {
             self.title_press = Some(now);
@@ -462,8 +479,58 @@ impl Running {
             } else if host(|host| std::mem::take(&mut host.close_asked)).unwrap_or(false) {
                 self.close(events);
             } else {
+                #[cfg(target_os = "macos")]
+                if self.open_next() {
+                    continue;
+                }
                 return;
             }
+        }
+    }
+
+    /// Opens the next of what was opened in Finder. False when there is
+    /// nothing to open now.
+    #[cfg(target_os = "macos")]
+    fn open_next(&mut self) -> bool {
+        if self.app.is_none() || self.waiting() {
+            return false;
+        }
+        let Some(path) = self.to_open.pop_front() else {
+            return false;
+        };
+        self.handle(|app, win| {
+            app.open_start_path(win, path);
+            After::Event
+        });
+        host(|host| host.window.set_minimized(false));
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn chosen(&mut self, choice: super::mac::Choice) {
+        use super::mac::Choice;
+        match choice {
+            Choice::Quit => self.close_requested(),
+            // A dialog wants its answer first.
+            _ if self.waiting() => {}
+            Choice::About => self.handle(|app, win| {
+                app.run_menu_action(win, menu_bar::Action::About, false);
+                After::Event
+            }),
+            Choice::Settings => self.handle(|app, win| {
+                app.open_settings_panel(win);
+                After::Event
+            }),
+        }
+    }
+
+    /// The window was asked to close: so is a dialog that is up, else
+    /// LightLine asks about unsaved work.
+    fn close_requested(&mut self) {
+        if self.waiting() {
+            self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
+        } else {
+            host(|host| host.close_asked = true);
         }
     }
 
@@ -528,10 +595,14 @@ impl ApplicationHandler<Message> for Running {
                 app.timer_due(win, timer);
                 After::Event
             }),
-            Message::Picked(paths) => self.handle(|app, win| {
-                app.shown(win, Shown::Picked(paths));
-                After::Event
-            }),
+            Message::Picked(paths) => {
+                #[cfg(target_os = "macos")]
+                super::mac::edit_menu(false);
+                self.handle(|app, win| {
+                    app.shown(win, Shown::Picked(paths));
+                    After::Event
+                });
+            }
             Message::Fonts => {
                 if take_other_fonts() {
                     self.handle(|app, win| {
@@ -543,6 +614,17 @@ impl ApplicationHandler<Message> for Running {
             }
             // `exiting` saves.
             Message::Quit => events.exit(),
+            #[cfg(target_os = "macos")]
+            Message::Menu(choice) => self.chosen(choice),
+            #[cfg(target_os = "macos")]
+            Message::Open(paths) => self.to_open.extend(paths),
+            #[cfg(target_os = "macos")]
+            Message::FullScreen(on) => {
+                host(|host| {
+                    host.full_screen = on;
+                    host.redraw(host.whole());
+                });
+            }
         }
     }
 
@@ -563,6 +645,8 @@ impl ApplicationHandler<Message> for Running {
                     After::Nothing
                 });
                 if !std::mem::replace(&mut self.fonts_asked, true) {
+                    #[cfg(target_os = "macos")]
+                    super::mac::after_first_paint();
                     load_other_fonts(|| send(Message::Fonts));
                 }
             }
@@ -619,13 +703,7 @@ impl ApplicationHandler<Message> for Running {
                     });
                 }
             }
-            WindowEvent::CloseRequested => {
-                if self.waiting() {
-                    self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
-                } else {
-                    host(|host| host.close_asked = true);
-                }
-            }
+            WindowEvent::CloseRequested => self.close_requested(),
             WindowEvent::ModifiersChanged(keys) => self.keys = keys.state(),
             WindowEvent::KeyboardInput {
                 event,
