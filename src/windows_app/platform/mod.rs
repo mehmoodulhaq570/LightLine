@@ -69,3 +69,24 @@ pub(super) enum MenuPlace {
 pub(super) type FileFilter = (&'static str, &'static str);
 
 pub(super) const ALL_FILES: FileFilter = ("All files", "*.*");
+
+/// What a font is for. Each system has its own idea of the first two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::windows_app) enum Face<'a> {
+    /// The interface.
+    Ui,
+    /// The interface's headings and names.
+    UiSemibold,
+    /// Code and terminals: the family with this name, every character as
+    /// wide as the next.
+    Code(&'a str),
+}
+
+/// A font's own measures, in pixels.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::windows_app) struct FontMetrics {
+    /// From the top of the tallest letter to the bottom of the lowest.
+    pub(in crate::windows_app) height: i32,
+    /// What the font asks for between lines, on top of that.
+    pub(in crate::windows_app) leading: i32,
+}

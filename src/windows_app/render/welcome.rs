@@ -614,8 +614,8 @@ impl App {
                 null_mut(),
                 DI_NORMAL,
             );
-            SelectObject(hdc.0, self.title_font);
         }
+        hdc.use_font(self.title_font);
         let text_left = head.left + logo + s(16);
         let clip = Rect {
             left: text_left,

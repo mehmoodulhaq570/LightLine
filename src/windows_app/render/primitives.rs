@@ -252,7 +252,7 @@ impl App {
         let middle = height / 2;
         let mark = self.icons.draw_brand(hdc, s(12), middle, s(22));
         let name_left = s(12) + mark + s(8);
-        unsafe { SelectObject(hdc.0, self.brand_font) };
+        hdc.use_font(self.brand_font);
         let name_width = self.text_width(hdc, "LightLine");
         self.label_mid(
             hdc,
@@ -274,7 +274,7 @@ impl App {
             (s(18), s(5), s(4)),
             ui(63, 47, 150),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// Minimize, maximize (restore while maximized) and close, at the title
@@ -336,7 +336,7 @@ impl App {
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         self.label_mid(
             hdc,
             "Search files, symbols, commands...",
@@ -356,7 +356,7 @@ impl App {
             bottom: rect.bottom - s(4),
         };
         Self::rounded_fill(hdc, key, s(4), ui(25, 43, 76));
-        unsafe { SelectObject(hdc.0, self.small_font) };
+        hdc.use_font(self.small_font);
         let width = self.text_width(hdc, "Ctrl P");
         self.label_mid(
             hdc,
@@ -366,7 +366,7 @@ impl App {
             self.theme.text,
             key,
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// While Quick Open is open, the command center is where its text is
@@ -400,7 +400,7 @@ impl App {
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         let text_left = rect.left + s(30);
         let clip = Rect {
             left: text_left,
@@ -455,25 +455,23 @@ impl App {
     pub(in crate::windows_app) fn paint_ide_badge(
         &self,
         hdc: Dc,
-        font: HFONT,
+        font: FontHandle,
         (left, middle): (i32, i32),
         (height, pad, radius): (i32, i32, i32),
         color: u32,
     ) -> i32 {
-        unsafe {
-            let previous = SelectObject(hdc.0, font);
-            let right = left + self.text_width(hdc, "IDE") + pad * 2;
-            let badge = Rect {
-                left,
-                top: middle - height / 2,
-                right,
-                bottom: middle - height / 2 + height,
-            };
-            Self::rounded_fill(hdc, badge, radius, color);
-            self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
-            SelectObject(hdc.0, previous);
-            right
-        }
+        let previous = hdc.swap_font(font);
+        let right = left + self.text_width(hdc, "IDE") + pad * 2;
+        let badge = Rect {
+            left,
+            top: middle - height / 2,
+            right,
+            bottom: middle - height / 2 + height,
+        };
+        Self::rounded_fill(hdc, badge, radius, color);
+        self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
+        hdc.use_font(previous);
+        right
     }
 
     pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> Rect {

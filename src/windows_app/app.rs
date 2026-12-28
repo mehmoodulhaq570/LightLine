@@ -1009,18 +1009,18 @@ pub(super) struct App {
     /// A press on a tab that may become a drag (tab_drag.rs).
     pub(super) tab_drag: Option<super::tab_drag::TabDrag>,
     pub(super) tab_first: usize,
-    pub(super) font: HFONT,
-    pub(super) ui_font: HFONT,
+    pub(super) font: FontHandle,
+    pub(super) ui_font: FontHandle,
     // 12 px Segoe UI: the status bar and breadcrumbs (22 px rows), key caps.
-    pub(super) small_font: HFONT,
-    pub(super) brand_font: HFONT,
+    pub(super) small_font: FontHandle,
+    pub(super) brand_font: FontHandle,
     // 14 px Segoe UI Semibold: ui_font's weight for emphasis (a commit
     // card's subject).
-    pub(super) semibold_font: HFONT,
+    pub(super) semibold_font: FontHandle,
     // 11 px Segoe UI Semibold: side panels' section headings (CHANGES,
     // VARIABLES, INSTALLED) and their count badges.
-    pub(super) heading_font: HFONT,
-    pub(super) title_font: HFONT,
+    pub(super) heading_font: FontHandle,
+    pub(super) title_font: FontHandle,
     pub(super) hero_icon: HICON,
     pub(super) icons: IconSet,
     pub(super) theme: Theme,
@@ -1239,7 +1239,7 @@ pub(super) struct App {
     // The font for private-use symbols in the terminal (a Nerd Font), made
     // the first time a row needs one; `tried` stops a fruitless search
     // repeating on every paint.
-    pub(super) terminal_symbol_font: Option<HFONT>,
+    pub(super) terminal_symbol_font: Option<FontHandle>,
     pub(super) terminal_symbol_font_tried: bool,
     pub(super) run_snapshot: Option<Arc<Snapshot>>,
     pub(super) run_applied_size: Option<TerminalSize>,
@@ -1597,44 +1597,6 @@ pub(super) struct CompletionPopup {
     pub(super) folder: Option<super::path_complete::PathList>,
 }
 
-// Checks whether a font family is actually installed, rather than just
-// asking Windows to substitute the closest match silently.
-unsafe extern "system" fn note_family_found(
-    _logfont: *const LOGFONTW,
-    _metrics: *const TEXTMETRICW,
-    _font_type: u32,
-    found: LPARAM,
-) -> i32 {
-    unsafe {
-        *(found as *mut bool) = true;
-    }
-    0
-}
-
-fn family_available(name: &str) -> bool {
-    unsafe {
-        let hdc = GetDC(null_mut());
-        if hdc.is_null() {
-            return false;
-        }
-        let mut logfont: LOGFONTW = zeroed();
-        logfont.lfCharSet = DEFAULT_CHARSET;
-        let wide_name = wide(name);
-        let len = wide_name.len().min(logfont.lfFaceName.len());
-        logfont.lfFaceName[..len].copy_from_slice(&wide_name[..len]);
-        let mut found = false;
-        EnumFontFamiliesExW(
-            hdc,
-            &logfont,
-            Some(note_family_found),
-            &mut found as *mut bool as LPARAM,
-            0,
-        );
-        ReleaseDC(null_mut(), hdc);
-        found
-    }
-}
-
 // Gutter mark lines after an edit that replaced lines `start..=old_end` and
 // changed the line count by `delta`: marks above stay, marks below move by
 // `delta`, and marks on lines the edit removed are dropped.
@@ -1660,183 +1622,73 @@ fn shifted_mark_lines(
 }
 
 impl App {
-    // Cascadia Mono ships with Windows Terminal and recent Windows builds but
-    // isn't guaranteed present (e.g. Windows 10 without Terminal installed),
-    // so this is resolved once and cached rather than assumed.
-    pub(super) fn code_font_family() -> &'static str {
-        static FAMILY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-        FAMILY.get_or_init(|| {
-            if family_available("Cascadia Code") {
-                "Cascadia Code"
-            } else if family_available("Cascadia Mono") {
-                "Cascadia Mono"
-            } else {
-                "Consolas"
-            }
-        })
-    }
-
     // The code font at `fontSize` pixels (at 100% scale) in `fontFamily`, or
     // the default family when that isn't installed.
     pub(super) fn font_for_dpi(
         dpi: u32,
         zoom: i32,
         settings: &lightline::settings::Settings,
-    ) -> HFONT {
+    ) -> FontHandle {
         let family = match settings.font_family.as_deref().map(str::trim) {
-            Some(name) if !name.is_empty() && family_available(name) => name,
-            _ => Self::code_font_family(),
+            Some(name) if !name.is_empty() && family_installed(name) => name,
+            _ => default_code_family(),
         };
-        let font_name = wide(family);
-        unsafe {
-            CreateFontW(
-                -scaled(settings.font_size, dpi, zoom),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                FIXED_PITCH as u32 | (FF_MODERN as u32),
-                font_name.as_ptr(),
-            )
-        }
+        make_font(
+            Face::Code(family),
+            scaled(settings.font_size, dpi, zoom),
+            400,
+            false,
+        )
     }
 
-    // Real ascent+descent+leading for the resolved font, instead of a fixed
-    // guess — keeps the editor and terminal's cell grid consistent with
-    // whichever font actually got selected (Cascadia Mono or the Consolas
-    // fallback have different metrics).
     // Average width of a character in the (monospaced) editor font.
-    fn measured_char_width(font: HFONT, dpi: u32, zoom: i32) -> i32 {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            if hdc.is_null() {
-                return scaled(8, dpi, zoom);
-            }
-            let old = SelectObject(hdc, font);
-            let sample: Vec<u16> = "abcdefghijklmnopqrstuvwxyz".encode_utf16().collect();
-            let mut size = Size::default();
-            let ok =
-                GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, size.win32_mut());
-            SelectObject(hdc, old);
-            ReleaseDC(null_mut(), hdc);
-            if ok == 0 {
-                return scaled(8, dpi, zoom);
-            }
-            (size.cx / sample.len() as i32).max(1)
+    fn measured_char_width(font: FontHandle, dpi: u32, zoom: i32) -> i32 {
+        let sample = "abcdefghijklmnopqrstuvwxyz";
+        let (width, _) = measuring(Some(font), |c| c.measure(None, sample));
+        if width == 0 {
+            return scaled(8, dpi, zoom);
+        }
+        (width / sample.len() as i32).max(1)
+    }
+
+    // The font's real height and leading instead of a fixed guess: keeps the
+    // editor and the terminal's cell grid consistent with whichever font
+    // actually got selected.
+    fn measured_line_height(font: FontHandle, dpi: u32, zoom: i32) -> i32 {
+        match font_metrics(font) {
+            Some(metrics) => (metrics.height + metrics.leading).max(scaled(12, dpi, zoom)),
+            None => scaled(21, dpi, zoom),
         }
     }
 
-    fn measured_line_height(font: HFONT, dpi: u32, zoom: i32) -> i32 {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            if hdc.is_null() {
-                return scaled(21, dpi, zoom);
-            }
-            let old = SelectObject(hdc, font);
-            let mut metrics: TEXTMETRICW = zeroed();
-            let ok = GetTextMetricsW(hdc, &mut metrics);
-            SelectObject(hdc, old);
-            ReleaseDC(null_mut(), hdc);
-            if ok == 0 {
-                return scaled(21, dpi, zoom);
-            }
-            (metrics.tmHeight + metrics.tmExternalLeading).max(scaled(12, dpi, zoom))
-        }
+    pub(super) fn ui_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::Ui, scaled(14, dpi, zoom), 400, false)
     }
 
-    pub(super) fn ui_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        Self::segoe_ui(14, dpi, zoom)
+    pub(super) fn small_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::Ui, scaled(12, dpi, zoom), 400, false)
     }
 
-    pub(super) fn small_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        Self::segoe_ui(12, dpi, zoom)
+    pub(super) fn brand_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        Self::display_font(17, dpi, zoom)
     }
 
-    fn segoe_ui(pixels: i32, dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI");
-        unsafe {
-            CreateFontW(
-                -scaled(pixels, dpi, zoom),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
-    }
-
-    pub(super) fn brand_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI Semibold");
-        unsafe {
-            CreateFontW(
-                -scaled(17, dpi, zoom),
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
-    }
-
-    pub(super) fn semibold_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn semibold_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(14, dpi, zoom)
     }
 
-    pub(super) fn heading_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn heading_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(11, dpi, zoom)
     }
 
     // The Welcome page's "LightLine": far larger than brand_font, which is
     // sized for tab strips and headers.
-    pub(super) fn title_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn title_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(30, dpi, zoom)
     }
 
-    fn display_font(points: i32, dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI Semibold");
-        unsafe {
-            CreateFontW(
-                -scaled(points, dpi, zoom),
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
+    fn display_font(pixels: i32, dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::UiSemibold, scaled(pixels, dpi, zoom), 600, false)
     }
 
     pub(super) fn new(hwnd: Win, hero_icon: HICON) -> Self {
@@ -3371,24 +3223,20 @@ impl App {
             semibold_font,
             heading_font,
         ];
-        if created.iter().any(|handle| handle.is_null()) {
-            for handle in created {
-                if !handle.is_null() {
-                    unsafe {
-                        DeleteObject(handle);
-                    }
-                }
-            }
+        if !created.iter().all(|font| usable(*font)) {
+            created.into_iter().for_each(free_font);
             return;
         }
-        unsafe {
-            DeleteObject(self.font);
-            DeleteObject(self.ui_font);
-            DeleteObject(self.small_font);
-            DeleteObject(self.brand_font);
-            DeleteObject(self.title_font);
-            DeleteObject(self.semibold_font);
-            DeleteObject(self.heading_font);
+        for old in [
+            self.font,
+            self.ui_font,
+            self.small_font,
+            self.brand_font,
+            self.title_font,
+            self.semibold_font,
+            self.heading_font,
+        ] {
+            free_font(old);
         }
         self.line_height = Self::measured_line_height(font, dpi, zoom);
         self.char_width = Self::measured_char_width(font, dpi, zoom);

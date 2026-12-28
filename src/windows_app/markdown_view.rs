@@ -111,7 +111,7 @@ const CHAT_FONT_SIZES: [i32; 9] = [14, 14, 14, 14, 13, 18, 16, 15, 14];
 
 struct Fonts {
     scale: (u32, i32),
-    handles: [HFONT; 9],
+    handles: [FontHandle; 9],
     heights: [i32; 9],
 }
 
@@ -119,39 +119,18 @@ impl Fonts {
     // `chat`: the chat's smaller sizes (CHAT_FONT_SIZES) rather than the
     // preview's.
     fn new(dpi: u32, zoom: i32, chat: bool) -> Self {
-        let mut handles: [HFONT; 9] = [null_mut(); 9];
-        let mut heights = [0; 9];
-        let code_family = wide(App::code_font_family());
-        let ui_family = wide("Segoe UI");
-        unsafe {
-            let screen = GetDC(null_mut());
-            for (index, (_, size, weight, italic, mono)) in FONT_SPECS.iter().enumerate() {
-                let size = if chat { &CHAT_FONT_SIZES[index] } else { size };
-                let family = if *mono { &code_family } else { &ui_family };
-                handles[index] = CreateFontW(
-                    -scaled(*size, dpi, zoom),
-                    0,
-                    0,
-                    0,
-                    *weight,
-                    u32::from(*italic),
-                    0,
-                    0,
-                    1,
-                    0,
-                    0,
-                    CLEARTYPE_QUALITY as u32,
-                    0,
-                    family.as_ptr(),
-                );
-                let old = SelectObject(screen, handles[index]);
-                let mut metrics: TEXTMETRICW = zeroed();
-                GetTextMetricsW(screen, &mut metrics);
-                heights[index] = metrics.tmHeight.max(1);
-                SelectObject(screen, old);
-            }
-            ReleaseDC(null_mut(), screen);
-        }
+        let handles = std::array::from_fn(|index| {
+            let (_, size, weight, italic, mono) = FONT_SPECS[index];
+            let size = if chat { CHAT_FONT_SIZES[index] } else { size };
+            let face = if mono {
+                Face::Code(default_code_family())
+            } else {
+                Face::Ui
+            };
+            make_font(face, scaled(size, dpi, zoom), weight, italic)
+        });
+        let heights =
+            handles.map(|font| font_metrics(font).map_or(1, |metrics| metrics.height.max(1)));
         Self {
             scale: (dpi, zoom),
             handles,
@@ -166,7 +145,7 @@ impl Fonts {
             .unwrap_or(0)
     }
 
-    fn handle(&self, font: Font) -> HFONT {
+    fn handle(&self, font: Font) -> FontHandle {
         self.handles[Self::index(font)]
     }
 
@@ -178,9 +157,7 @@ impl Fonts {
 impl Drop for Fonts {
     fn drop(&mut self) {
         for handle in self.handles {
-            if !handle.is_null() {
-                unsafe { DeleteObject(handle) };
-            }
+            free_font(handle);
         }
     }
 }
@@ -229,7 +206,7 @@ pub(super) struct TextPiece {
     pub(super) y: i32,
     pub(super) width: i32,
     pub(super) height: i32,
-    pub(super) font: HFONT,
+    pub(super) font: FontHandle,
     pub(super) text: Vec<u16>,
     pub(super) join: Join,
 }
@@ -497,18 +474,8 @@ impl Layouter<'_> {
     }
 
     fn measure(&self, font: Font, text: &str) -> i32 {
-        let utf16: Vec<u16> = text.encode_utf16().collect();
-        let mut size = Size::default();
-        unsafe {
-            SelectObject(self.hdc.0, self.fonts.handle(font));
-            GetTextExtentPoint32W(
-                self.hdc.0,
-                utf16.as_ptr(),
-                utf16.len() as i32,
-                size.win32_mut(),
-            );
-        }
-        size.cx
+        self.hdc.use_font(self.fonts.handle(font));
+        self.hdc.measure(None, text).0
     }
 
     // The longest prefix of `text` (at least one character) that fits in
