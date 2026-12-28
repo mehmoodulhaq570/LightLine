@@ -55,11 +55,7 @@ pub struct Version {
 }
 
 pub fn history_dir() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("history"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("history"))
 }
 
 /// The kept versions of `path`, newest first.

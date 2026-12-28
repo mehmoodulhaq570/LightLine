@@ -290,12 +290,8 @@ mod tests {
     }
 
     fn real_theme() -> Option<ZedColorTheme> {
-        let dir = std::env::var_os("APPDATA").map(|appdata| {
-            std::path::PathBuf::from(appdata)
-                .join("LightLine")
-                .join("extensions")
-                .join("dracula")
-        })?;
+        let dir = crate::settings::Settings::settings_dir()
+            .map(|dir| dir.join("extensions").join("dracula"))?;
         ZedColorTheme::load(&dir)
     }
 

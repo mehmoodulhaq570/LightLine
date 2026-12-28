@@ -74,7 +74,11 @@ pub fn is_endpoint(endpoint: &str) -> bool {
 
 /// The `claude` program: on PATH, else where its installers put it.
 pub fn find_program() -> Option<PathBuf> {
-    let names = ["claude.exe", "claude.cmd"];
+    let names: &[&str] = if cfg!(windows) {
+        &["claude.exe", "claude.cmd"]
+    } else {
+        &["claude"]
+    };
     if let Some(path) = std::env::var_os("PATH") {
         let found = std::env::split_paths(&path)
             .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
@@ -83,16 +87,14 @@ pub fn find_program() -> Option<PathBuf> {
             return found;
         }
     }
-    // A program started from Explorer may not see a PATH change made
-    // since sign-in, so the installers' own folders are looked at too.
+    // A program started from Explorer, or the desktop, may not see a PATH
+    // change made since sign-in, so the installers' own folders are looked at
+    // too.
     let mut places = Vec::new();
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        places.push(
-            PathBuf::from(home)
-                .join(".local")
-                .join("bin")
-                .join("claude.exe"),
-        );
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    if let Some(home) = std::env::var_os(home) {
+        let program = Path::new(&home).join(".local").join("bin");
+        places.push(program.join(names[0]));
     }
     if let Some(appdata) = std::env::var_os("APPDATA") {
         places.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));

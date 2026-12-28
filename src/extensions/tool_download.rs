@@ -91,8 +91,7 @@ impl Release {
     // `%APPDATA%\LightLine\tools\<command>-<version>`.
     fn folder(&self) -> Option<PathBuf> {
         Some(
-            PathBuf::from(std::env::var_os("APPDATA")?)
-                .join("LightLine")
+            crate::settings::Settings::settings_dir()?
                 .join("tools")
                 .join(format!("{}-{}", self.command, self.version)),
         )

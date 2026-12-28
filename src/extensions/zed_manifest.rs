@@ -68,12 +68,9 @@ mod tests {
 
     #[test]
     fn real_installed_extension_is_classified_as_an_icon_theme() {
-        let Some(dir) = std::env::var_os("APPDATA").map(|appdata| {
-            std::path::PathBuf::from(appdata)
-                .join("LightLine")
-                .join("extensions")
-                .join("material-icon-theme")
-        }) else {
+        let Some(dir) = crate::settings::Settings::settings_dir()
+            .map(|dir| dir.join("extensions").join("material-icon-theme"))
+        else {
             return;
         };
         if !dir.is_dir() {
