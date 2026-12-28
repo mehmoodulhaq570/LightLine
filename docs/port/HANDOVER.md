@@ -64,7 +64,6 @@ Nothing here was done, on purpose:
 ## Worth doing next
 
 - **Screen readers.** AccessKit works on all three systems, but on Windows LightLine shows only its window so far (#173). The editor's text should come first, then all three at once.
-- **macOS speed.** `softbuffer` copies the whole window for every frame. An `IOSurface` of our own would copy only what changed.
 - **Text without composition on macOS** (emoji picker, dictation): winit drops it. Either a fix there, or replacing `insertText:` in its view.
 - **Pyright** installs through npm without pinned hashes, on every system. The other npm servers have lockfiles (`registry/npm`).
 - **Linux on ARM64** builds nowhere yet; the code has no reason not to.

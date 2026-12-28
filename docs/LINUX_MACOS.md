@@ -84,7 +84,6 @@ On **macOS**, Command is what `Ctrl` is elsewhere: `Ctrl+P` is ⌘P. LightLine's
   - When an X11 server ends under a running LightLine, up to five seconds of typing can be lost.
 - **macOS:**
   - The emoji picker and dictation don't type into LightLine.
-  - Every frame is copied as a whole, which costs more on a large Retina screen.
   - ⌘G is Go to Line, not the next match.
 
 Found something else? [Open an issue](https://github.com/mehmoodulhaq570/LightLine/issues/new) and say which system and desktop you use.

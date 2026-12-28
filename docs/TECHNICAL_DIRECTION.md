@@ -53,7 +53,7 @@ The binary crate (`src/main.rs` and `src/windows_app/`) is the whole UI. `src/ma
 | Primary language | Rust for the core, editor, UI, services, and performance-critical code | Stable principle |
 | Target platform | Windows 10 and 11, x64 and ARM64 | In use. Native Linux and macOS versions exist as a [preview](LINUX_MACOS.md), not released yet; Windows keeps GDI |
 | UI | Self-drawn through Win32, no GUI toolkit | In use. GPUI was the first candidate and was not adopted |
-| Rendering | GDI into a persistent backbuffer; redraw only the invalid region; scroll by moving rows in the backbuffer | In use on Windows. Linux and macOS draw with `tiny-skia` and `cosmic-text` into the same kind of backbuffer, shown by `softbuffer` |
+| Rendering | GDI into a persistent backbuffer; redraw only the invalid region; scroll by moving rows in the backbuffer | In use on Windows. Linux and macOS draw with `tiny-skia` and `cosmic-text` into the same kind of backbuffer, shown through shared memory (`softbuffer` on Linux, IOSurfaces on macOS) |
 | Text buffer | One `String` per line (`Vec<String>`), files up to 128 MB | In use. Benchmarked up to 121 MiB ([results](TEXT_MODEL_BENCHMARK.md)): kept, because typing costs about 1 µs at every size. If line-splitting edits in very large files need to get faster, chunk the lines rather than switch to a byte rope |
 | Syntax parsing | Tree-sitter with incremental edits, on a worker thread | In use for Rust, Python, C and C++ (C grammar), JavaScript, TypeScript/TSX and JSON; Markdown has its own highlighter |
 | Language intelligence | Existing language servers through LSP | In use: rust-analyzer, Pyright, clangd, typescript-language-server, gopls |
@@ -199,7 +199,7 @@ Background work runs on threads that wake the window with a posted message; ther
 | | Windows | Linux and macOS |
 | --- | --- | --- |
 | Window and events | Win32 | `winit` |
-| Drawing into a backbuffer | GDI | `tiny-skia`, shown by `softbuffer` |
+| Drawing into a backbuffer | GDI | `tiny-skia`, shown by `softbuffer` on Linux and IOSurfaces on macOS |
 | Text | GDI | `cosmic-text` |
 | Dialogs and popup menus | Windows of their own; the system's menus | Drawn inside LightLine's window |
 | File dialogs | The system's | The system's, through `rfd` |
