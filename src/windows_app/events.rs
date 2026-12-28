@@ -1,5 +1,6 @@
 //! What reaches `App` from outside, separate from how a platform reports it:
-//! timers that are due, wakes from other threads, and which keys are held.
+//! timers that are due, wakes from other threads, keys, and changes of the
+//! window (the mouse is in mouse.rs).
 //!
 //! The window layer (`window.rs` on Windows) fills these in as each input
 //! message arrives; the handlers in `input.rs` and the rest read them and
@@ -19,6 +20,18 @@ pub(super) struct Modifiers {
     /// German, French or Polish layouts AltGr+Q is `@`, text rather than a
     /// Ctrl+Alt shortcut. False for anything else.
     pub(super) altgr_text: bool,
+}
+
+/// The text a key press makes that isn't to be typed, since what the key did
+/// is all it was for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum EatenText {
+    #[default]
+    None,
+    /// This character: Enter's or Tab's.
+    Only(u16),
+    /// Whatever it is (a two-step shortcut's keys, keybindings.rs).
+    All,
 }
 
 /// What a timer of the window is for. The numbers are its ids on Windows.
@@ -151,8 +164,12 @@ impl Wake {
 }
 
 impl App {
-    /// `timer` is due.
+    /// `timer` is due. While a dialog is up it goes on after it.
     pub(super) fn timer_due(&mut self, hwnd: Win, timer: Timer) {
+        if self.awaiting_answer() {
+            hwnd.pause_timer(timer);
+            return;
+        }
         match timer {
             Timer::Caret => {
                 if self.focused {
@@ -219,8 +236,13 @@ impl App {
         }
     }
 
-    /// Another thread has something ready.
+    /// Another thread has something ready. While a dialog is up it waits: the
+    /// window is woken again after the answer.
     pub(super) fn woken(&mut self, hwnd: Win, wake: Wake) {
+        if self.awaiting_answer() {
+            self.missed_wake(wake);
+            return;
+        }
         match wake {
             Wake::Language => self.poll_lsp(hwnd),
             Wake::Terminal => self.poll_terminal(hwnd),
@@ -229,6 +251,142 @@ impl App {
             Wake::Worker => self.poll_workers(hwnd),
             Wake::Watcher => self.poll_watcher(hwnd),
         }
+    }
+
+    /// A key was pressed, without Alt. Whether LightLine took it. Its text, if
+    /// it makes any, comes to `typed` either way.
+    pub(super) fn key_pressed(&mut self, hwnd: Win, key: u32) -> bool {
+        self.finish_popup_fade(hwnd);
+        self.menu_alt_interrupted();
+        // The commit card would be drawn over by the editor's fast paint.
+        self.hide_git_card(hwnd);
+        let handled = self.key(hwnd, key);
+        // The editor inserts newlines and tabs from the text keys make. When
+        // a handler took Enter or Tab instead (running a palette command,
+        // accepting a completion, confirming an Explorer rename), that text
+        // must not reach the editor as an extra newline or tab.
+        self.eaten_text = if !handled {
+            EatenText::None
+        } else if self.take_chord_char() {
+            EatenText::All
+        } else if key == VK_RETURN as u32 {
+            EatenText::Only(13)
+        } else if key == VK_TAB as u32 {
+            EatenText::Only(9)
+        } else {
+            EatenText::None
+        };
+        handled
+    }
+
+    /// A key was pressed with Alt held, F10, or Alt itself. Whether LightLine
+    /// took it; the rest (Alt+F4, Alt+Space) keeps the system's own meaning.
+    pub(super) fn alt_key_pressed(&mut self, hwnd: Win, key: u32, repeat: bool) -> bool {
+        self.finish_popup_fade(hwnd);
+        let shift = self.modifiers.shift;
+        // The menu bar (menu_bar.rs): Alt held underlines the access letters
+        // (not again on auto-repeat), Alt+F, Alt+E... open menus.
+        if key == VK_MENU as u32 {
+            if !repeat {
+                self.menu_alt_down(hwnd);
+            }
+        } else if self.has_keybinding(key) {
+            // keybindings.json: beats the menus' Alt+F, Alt+E...
+            let handled = self.key(hwnd, key);
+            // The text of Alt keys isn't typed anyway.
+            self.take_chord_char();
+            if handled {
+                return true;
+            }
+        } else if self.menu_bar_alt_key(hwnd, key, shift) {
+            return true;
+        }
+        let routed = key == VK_F10 as u32
+            // Shift+Alt+F (Format Document), Shift+Alt+O (Organize Imports),
+            // Shift+Alt+H (Show Incoming Calls).
+            || (shift && matches!(key, 0x46 | 0x48 | 0x4F))
+            // Alt+Enter: Replace All in the find box.
+            || (key == VK_RETURN as u32 && self.find_mode)
+            // Alt+C, Alt+W, Alt+R: the find box's and Search panel's toggles.
+            || ((self.find_mode || self.search_input)
+                && !shift
+                && matches!(key, 0x43 | 0x57 | 0x52))
+            // Alt+Z: toggle word wrap, as in VS Code.
+            || (key == 0x5A && !shift && !self.terminal_focus)
+            // Alt+\: inline AI completion
+            || ((key == VK_OEM_5 as u32 || key == 0xDC) && !shift && !self.terminal_focus)
+            || (self.terminal_focus
+                && key != VK_F4 as u32
+                && key != VK_SPACE as u32
+                && key != VK_MENU as u32);
+        routed && self.key(hwnd, key)
+    }
+
+    /// A key made text: one UTF-16 unit of it.
+    pub(super) fn typed(&mut self, hwnd: Win, unit: u16) {
+        self.finish_popup_fade(hwnd);
+        let eaten = match std::mem::take(&mut self.eaten_text) {
+            EatenText::None => false,
+            EatenText::Only(eaten) => eaten == unit,
+            EatenText::All => true,
+        };
+        if !eaten {
+            self.character(hwnd, unit);
+        }
+    }
+
+    /// The window has another size.
+    pub(super) fn resized(&mut self, hwnd: Win) {
+        self.keep_cursor_visible(hwnd);
+        let count = self.visible_tab_count(hwnd);
+        if self.active >= self.tab_first + count {
+            self.tab_first = self.active + 1 - count;
+        }
+        self.resize_terminal_to_fit(hwnd);
+    }
+
+    /// The window is on a screen of another scale.
+    pub(super) fn scale_changed(&mut self, hwnd: Win, dpi: u32) {
+        self.set_dpi(dpi);
+        self.transition = None;
+        hwnd.kill_timer(Timer::Crossfade);
+    }
+
+    /// Whether `point` is where the title bar drags the window.
+    pub(super) fn on_title_bar(&self, hwnd: Win, point: Point) -> bool {
+        let rect = hwnd.client_rect();
+        let controls_left = rect.right - self.scale(46 * 3);
+        let command = self.command_center_rect(hwnd);
+        let over_command = point.x >= command.left
+            && point.x < command.right
+            && point.y >= command.top
+            && point.y < command.bottom;
+        point.y >= 0
+            && point.y < self.chrome_top()
+            && point.x >= self.menu_bar_right(hwnd)
+            && point.x < controls_left
+            && !over_command
+    }
+
+    /// Another program is being activated, not one of LightLine's own dialogs
+    /// or popups.
+    pub(super) fn left_for_another_program(&mut self, hwnd: Win) {
+        self.auto_save_on_focus_change(hwnd, AutoSaveReason::WindowSwitch);
+    }
+
+    /// The window was asked to close. Whether it may now: everything is
+    /// saved, or the user said not to. Otherwise a dialog asks first.
+    pub(super) fn close_asked(&mut self, hwnd: Win) -> bool {
+        if !std::mem::take(&mut self.close_confirmed)
+            && !self.can_close_window(hwnd, Closing::Window)
+        {
+            return false;
+        }
+        if !self.flush_session(hwnd) {
+            return false;
+        }
+        self.stop_terminal_for_close();
+        true
     }
 
     /// After every event but a paint or a mouse move. `moves_caret`: a key or

@@ -1077,6 +1077,8 @@ pub(super) struct App {
     // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
     // again once it's answered so their queued results aren't left waiting.
     pub(super) missed_wakes: Vec<Wake>,
+    /// What the last key press leaves out of the text it makes.
+    pub(super) eaten_text: events::EatenText,
     // Every unsaved tab was answered: the next WM_CLOSE closes the window
     // without asking again.
     pub(super) close_confirmed: bool,
@@ -1752,6 +1754,7 @@ impl App {
             asks: std::collections::VecDeque::new(),
             asking: None,
             missed_wakes: Vec::new(),
+            eaten_text: events::EatenText::None,
             close_confirmed: false,
             overwrite_confirmed: None,
             keymap: super::keybindings::Keymap::default(),

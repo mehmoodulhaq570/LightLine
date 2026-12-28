@@ -3,12 +3,6 @@ use super::*;
 static EDITOR_WINDOW: AtomicIsize = AtomicIsize::new(0);
 // Whether the last WM_SYSKEYDOWN was consumed by LightLine (see WM_SYSCHAR).
 static SYSKEY_HANDLED: AtomicBool = AtomicBool::new(false);
-// The WM_CHAR code (13 or 9) of an Enter/Tab the key handler consumed.
-static CONSUMED_CHAR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-// CONSUMED_CHAR for "whatever character this key makes" (a two-step
-// shortcut's keys, keybindings.rs).
-const ANY_CHAR: u32 = u32::MAX;
-
 unsafe extern "system" fn console_control(event: u32) -> i32 {
     if event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT {
         let hwnd = EDITOR_WINDOW.load(Ordering::Relaxed) as HWND;
@@ -192,20 +186,13 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         };
     };
     // A dialog is up (ask.rs): only its answer and paints are handled; the
-    // rest goes to Windows, as while the old blocking dialog held App.
-    if app.awaiting_answer() && msg != dialog::DIALOG_ANSWER_MESSAGE && msg != WM_PAINT {
-        // A background wake isn't lost: it's sent again after the answer.
-        if let Some(wake) = Wake::from_message(msg) {
-            app.missed_wake(wake);
-            return 0;
-        }
-        // Nor does a timer keep firing meanwhile: it goes on after it.
-        if msg == WM_TIMER
-            && let Some(timer) = Timer::from_id(wparam)
-        {
-            hwnd.pause_timer(timer);
-            return 0;
-        }
+    // rest goes to Windows, as while the old blocking dialog held App. Timers
+    // and wakes are kept for after it (events.rs).
+    if app.awaiting_answer()
+        && !matches!(msg, dialog::DIALOG_ANSWER_MESSAGE | WM_PAINT)
+        && Wake::from_message(msg).is_none()
+        && !(msg == WM_TIMER && Timer::from_id(wparam).is_some())
+    {
         return if msg == WM_CLOSE {
             0
         } else {
@@ -248,19 +235,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
             unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
-            let rect = hwnd.client_rect();
-            let controls_left = rect.right - app.scale(46 * 3);
-            let command = app.command_center_rect(hwnd);
-            let over_command = point.x >= command.left
-                && point.x < command.right
-                && point.y >= command.top
-                && point.y < command.bottom;
-            if point.y >= 0
-                && point.y < app.chrome_top()
-                && point.x >= app.menu_bar_right(hwnd)
-                && point.x < controls_left
-                && !over_command
-            {
+            if app.on_title_bar(hwnd, point) {
                 HTCAPTION as LRESULT
             } else {
                 HTCLIENT as LRESULT
@@ -272,9 +247,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_DPICHANGED => {
-            app.set_dpi((wparam & 0xffff) as u32);
-            app.transition = None;
-            hwnd.kill_timer(Timer::Crossfade);
+            app.scale_changed(hwnd, (wparam & 0xffff) as u32);
             let suggested = unsafe { &*(lparam as *const Rect) };
             unsafe {
                 SetWindowPos(
@@ -291,12 +264,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_SIZE => {
-            app.keep_cursor_visible(hwnd);
-            let count = app.visible_tab_count(hwnd);
-            if app.active >= app.tab_first + count {
-                app.tab_first = app.active + 1 - count;
-            }
-            app.resize_terminal_to_fit(hwnd);
+            app.resized(hwnd);
             0
         }
         WM_SETFOCUS => {
@@ -337,7 +305,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         // dialogs or popups, which keep the app active).
         WM_ACTIVATEAPP => {
             if wparam == 0 {
-                app.auto_save_on_focus_change(hwnd, AutoSaveReason::WindowSwitch);
+                app.left_for_another_program(hwnd);
             }
             0
         }
@@ -353,30 +321,9 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             1
         }
         WM_KEYDOWN => {
-            app.finish_popup_fade(hwnd);
-            let key = wparam as u32;
-            app.menu_alt_interrupted();
-            // The commit card would be drawn over by the editor's fast paint.
-            app.hide_git_card(hwnd);
-            if app.key(hwnd, key) {
-                // The editor inserts newlines and tabs from WM_CHAR. When a
-                // handler consumed Enter or Tab instead (running a palette
-                // command, accepting a completion, confirming an Explorer
-                // rename), the WM_CHAR TranslateMessage generates for it must
-                // not reach the editor as an extra newline or tab.
-                let consumed = if app.take_chord_char() {
-                    ANY_CHAR
-                } else if key == VK_RETURN as u32 {
-                    13
-                } else if key == VK_TAB as u32 {
-                    9
-                } else {
-                    0
-                };
-                CONSUMED_CHAR.store(consumed, Ordering::Relaxed);
+            if app.key_pressed(hwnd, wparam as u32) {
                 0
             } else {
-                CONSUMED_CHAR.store(0, Ordering::Relaxed);
                 drop(app);
                 unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
             }
@@ -386,47 +333,8 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         // Alt keys in the terminal never reached the key handler. Everything
         // else -- Alt+F4, Alt+Space -- keeps Windows' default behavior.
         WM_SYSKEYDOWN => {
-            app.finish_popup_fade(hwnd);
-            let key = wparam as u32;
-            let shift = app.modifiers.shift;
-            // The menu bar (menu_bar.rs): Alt held underlines the access
-            // letters (not again on auto-repeat), Alt+F, Alt+E... open menus.
-            if key == VK_MENU as u32 {
-                if lparam & (1 << 30) == 0 {
-                    app.menu_alt_down(hwnd);
-                }
-            } else if app.has_keybinding(key) {
-                // keybindings.json: beats the menus' Alt+F, Alt+E...
-                let handled = app.key(hwnd, key);
-                // Alt keys make WM_SYSCHAR, which isn't typed anyway.
-                app.take_chord_char();
-                SYSKEY_HANDLED.store(handled, Ordering::Relaxed);
-                if handled {
-                    return 0;
-                }
-            } else if app.menu_bar_alt_key(hwnd, key, shift) {
-                SYSKEY_HANDLED.store(true, Ordering::Relaxed);
-                return 0;
-            }
-            let routed = key == VK_F10 as u32
-                // Shift+Alt+F (Format Document), Shift+Alt+O (Organize Imports),
-                // Shift+Alt+H (Show Incoming Calls).
-                || (shift && matches!(key, 0x46 | 0x48 | 0x4F))
-                // Alt+Enter: Replace All in the find box.
-                || (key == VK_RETURN as u32 && app.find_mode)
-                // Alt+C, Alt+W, Alt+R: the find box's and Search panel's toggles.
-                || ((app.find_mode || app.search_input)
-                    && !shift
-                    && matches!(key, 0x43 | 0x57 | 0x52))
-                // Alt+Z: toggle word wrap, as in VS Code.
-                || (key == 0x5A && !shift && !app.terminal_focus)
-                // Alt+\: inline AI completion
-                || ((key == VK_OEM_5 as u32 || key == 0xDC) && !shift && !app.terminal_focus)
-                || (app.terminal_focus
-                    && key != VK_F4 as u32
-                    && key != VK_SPACE as u32
-                    && key != VK_MENU as u32);
-            let handled = routed && app.key(hwnd, key);
+            let repeat = lparam & (1 << 30) != 0;
+            let handled = app.alt_key_pressed(hwnd, wparam as u32, repeat);
             SYSKEY_HANDLED.store(handled, Ordering::Relaxed);
             if handled {
                 0
@@ -450,11 +358,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         // make Windows play its "no such menu" error sound.
         WM_SYSCHAR if SYSKEY_HANDLED.swap(false, Ordering::Relaxed) => 0,
         WM_CHAR => {
-            app.finish_popup_fade(hwnd);
-            let consumed = CONSUMED_CHAR.swap(0, Ordering::Relaxed);
-            if consumed == 0 || (consumed != ANY_CHAR && consumed != wparam as u32) {
-                app.character(hwnd, wparam as u16);
-            }
+            app.typed(hwnd, wparam as u16);
             0
         }
         WM_LBUTTONDOWN => {
@@ -512,16 +416,8 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_CLOSE => {
-            if std::mem::take(&mut app.close_confirmed)
-                || app.can_close_window(hwnd, Closing::Window)
-            {
-                if !app.flush_session(hwnd) {
-                    return 0;
-                }
-                app.stop_terminal_for_close();
-                unsafe {
-                    DestroyWindow(hwnd.0);
-                }
+            if app.close_asked(hwnd) {
+                unsafe { DestroyWindow(hwnd.0) };
             }
             0
         }
