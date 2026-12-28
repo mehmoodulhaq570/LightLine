@@ -45,11 +45,20 @@ impl Tree {
     }
 
     pub(super) fn kill(&self) {
-        unsafe {
-            if self.leads_group {
-                libc::killpg(self.process, libc::SIGKILL);
-            } else {
-                libc::kill(self.process, libc::SIGKILL);
+        if !self.leads_group {
+            unsafe { libc::kill(self.process, libc::SIGKILL) };
+            return;
+        }
+        // On macOS a program that one of the group is starting at this very
+        // moment is missed (Linux doesn't let it start), so the group is
+        // killed again until nothing is left in it: a millisecond or two.
+        let times = if cfg!(target_os = "macos") { 20 } else { 1 };
+        for time in 0..times {
+            if time > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            if unsafe { libc::killpg(self.process, libc::SIGKILL) } == -1 {
+                return;
             }
         }
     }
