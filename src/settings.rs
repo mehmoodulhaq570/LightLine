@@ -144,7 +144,7 @@ impl Default for Settings {
             smooth_scrolling: false,
             animations: true,
             parse_limit_kb: 4096,
-            default_terminal_profile: ShellKind::PowerShell,
+            default_terminal_profile: ShellKind::default(),
             markdown_load_remote_images: false,
             ai_project_access: AiProjectAccess::Ask,
             ai_include_open_file: true,
@@ -437,13 +437,7 @@ impl Settings {
             .or_else(|| value.get("terminalShell"))
             .and_then(|v| v.as_str())
         {
-            let lower = s.trim().to_ascii_lowercase();
-            settings.default_terminal_profile = match lower.as_str() {
-                "cmd" | "command prompt" | "commandprompt" => ShellKind::CommandPrompt,
-                "bash" | "gitbash" | "git bash" => ShellKind::GitBash,
-                "wsl" => ShellKind::Wsl,
-                _ => ShellKind::PowerShell,
-            };
+            settings.default_terminal_profile = ShellKind::from_setting(s);
         }
         // {"lua-language-server": {"command": "...", "args": [...]}} or
         // {"TOML": "taplo lsp stdio"}.
@@ -663,7 +657,7 @@ impl Settings {
         );
         obj.insert(
             "terminalDefaultProfile".into(),
-            serde_json::Value::String(self.default_terminal_profile.name().to_string()),
+            serde_json::Value::String(self.default_terminal_profile.setting().to_string()),
         );
         if !self.language_servers.is_empty() {
             let servers: serde_json::Map<String, serde_json::Value> = self
@@ -904,7 +898,7 @@ mod tests {
         assert!(s.bracket_matching);
         assert!(!s.format_on_save);
         assert_eq!(s.parse_limit_kb, 4096);
-        assert_eq!(s.default_terminal_profile, ShellKind::PowerShell);
+        assert_eq!(s.default_terminal_profile, ShellKind::default());
     }
 
     #[test]

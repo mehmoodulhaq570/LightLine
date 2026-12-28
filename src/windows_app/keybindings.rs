@@ -225,7 +225,9 @@ fn command_named(name: &str, menu: &[(String, Action)]) -> Option<Action> {
     let wanted = normalized(name);
     let palette = super::panels::QUICK_COMMANDS
         .iter()
-        .find(|(command, _)| normalized(command) == wanted)
+        .find(|&&(command, id)| {
+            normalized(command) == wanted && super::terminal::command_offered(id)
+        })
         .map(|&(_, id)| Action::Command(id));
     palette.or_else(|| {
         menu.iter()

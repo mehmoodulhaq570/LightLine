@@ -1,6 +1,7 @@
 //! Direct language runners shared by the editor and live terminal tests.
 
-use std::ffi::OsString;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,15 +37,76 @@ pub struct RunPlan {
 }
 
 impl RunPlan {
+    /// The plan as `LaunchRequest::Run` takes it: in PowerShell's language
+    /// on Windows, in sh's elsewhere.
+    pub fn shell_command(&self) -> Result<String, String> {
+        self.shell_command_with_environment(&BTreeMap::new())
+    }
+
+    pub fn shell_command_with_environment(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        if cfg!(windows) {
+            self.powershell_command_with_environment(environment)
+        } else {
+            self.sh_command_with_environment(environment)
+        }
+    }
+
+    /// The same promises as `powershell_command`. It doesn't change to
+    /// `cwd`: the session starts there. The last program takes sh's place,
+    /// so a signal that ends it is reported as such.
+    pub fn sh_command_with_environment(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        use crate::terminal::sh_quoted as quoted;
+        let mut script = String::new();
+        for (index, command) in self.commands.iter().enumerate() {
+            let last = index + 1 == self.commands.len();
+            if last {
+                script.push_str("exec ");
+            }
+            if !environment.is_empty() {
+                // sh itself drops names it couldn't use, such as `a.b`.
+                script.push_str("/usr/bin/env ");
+                for (name, value) in environment {
+                    check_variable(name, value)?;
+                    script.push_str(&quoted(OsStr::new(&format!("{name}={value}")))?);
+                    script.push(' ');
+                }
+                if command
+                    .program
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .contains(&b'=')
+                {
+                    // `env` would take the program for another variable.
+                    script.push_str("/bin/sh -c 'exec \"$@\"' sh ");
+                }
+            }
+            script.push_str(&quoted(command.program.as_os_str())?);
+            for argument in &command.arguments {
+                script.push(' ');
+                script.push_str(&quoted(argument)?);
+            }
+            if !last {
+                script.push_str(" || exit $?; ");
+            }
+        }
+        Ok(script)
+    }
+
     /// Paths and arguments are encoded as data, never interpolated as shell
     /// syntax. A failed compile exits before the old executable can run.
     pub fn powershell_command(&self) -> Result<String, String> {
-        self.powershell_command_with_environment(&std::collections::BTreeMap::new())
+        self.powershell_command_with_environment(&BTreeMap::new())
     }
 
     pub fn powershell_command_with_environment(
         &self,
-        environment: &std::collections::BTreeMap<String, String>,
+        environment: &BTreeMap<String, String>,
     ) -> Result<String, String> {
         use crate::terminal::powershell_path_expression as quoted;
         let mut script = format!(
@@ -52,9 +114,7 @@ impl RunPlan {
             quoted(&self.cwd)?
         );
         for (name, value) in environment {
-            if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
-                return Err("Invalid environment variable name or value".into());
-            }
+            check_variable(name, value)?;
             script.push_str(&format!(
                 "[Environment]::SetEnvironmentVariable({}, {}, 'Process'); ",
                 quoted(Path::new(name))?,
@@ -72,6 +132,13 @@ impl RunPlan {
         script.push_str("exit 0 } catch { Write-Error $_ -ErrorAction Continue; exit 1 }");
         Ok(script)
     }
+}
+
+fn check_variable(name: &str, value: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+        return Err("Invalid environment variable name or value".into());
+    }
+    Ok(())
 }
 
 fn normal_path(path: &Path) -> PathBuf {
@@ -96,6 +163,30 @@ fn nearest(file: &Path, markers: &[&str]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+#[cfg(windows)]
+fn run_folder() -> std::io::Result<PathBuf> {
+    Ok(std::env::temp_dir().join("lightline-run"))
+}
+
+/// Linux has one temp folder for all users, and what is in this one gets
+/// run: it must be this user's alone.
+#[cfg(not(windows))]
+fn run_folder() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    let user = unsafe { libc::getuid() };
+    let folder = std::env::temp_dir().join(format!("lightline-run-{user}"));
+    // It is mostly there already; what is there is what counts.
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&folder);
+    let found = std::fs::symlink_metadata(&folder)?;
+    if !found.is_dir() || found.uid() != user || found.mode() & 0o077 != 0 {
+        return Err(std::io::Error::other(format!(
+            "{} is open to other users; delete it and run again",
+            folder.display()
+        )));
+    }
+    Ok(folder)
+}
+
 /// Where the program built from one source file goes: its own folder under
 /// the system temp directory, so running a file never adds files to the
 /// project beside it.
@@ -104,9 +195,7 @@ pub fn build_output_dir(source: &Path) -> std::io::Result<PathBuf> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-    let directory = std::env::temp_dir()
-        .join("lightline-run")
-        .join(format!("{stem}-{:016x}", hasher.finish()));
+    let directory = run_folder()?.join(format!("{stem}-{:016x}", hasher.finish()));
     std::fs::create_dir_all(&directory)?;
     Ok(directory)
 }
@@ -367,6 +456,40 @@ mod tests {
 
     fn tool(name: &str) -> Option<PathBuf> {
         Some(PathBuf::from(format!("{name}.exe")))
+    }
+
+    #[test]
+    fn sh_commands_quote_every_word() {
+        let mut plan = RunPlan {
+            cwd: "/work".into(),
+            commands: vec![
+                RunCommand {
+                    program: "/usr/bin/cc".into(),
+                    arguments: vec!["it's $HOME.c".into()],
+                },
+                RunCommand {
+                    program: "/tmp/a b".into(),
+                    arguments: Vec::new(),
+                },
+            ],
+        };
+        assert_eq!(
+            plan.sh_command_with_environment(&BTreeMap::new()).unwrap(),
+            r"'/usr/bin/cc' 'it'\''s $HOME.c' || exit $?; exec '/tmp/a b'"
+        );
+        plan.commands.remove(0);
+        let environment = BTreeMap::from([("a.b".to_string(), "1 2".to_string())]);
+        assert_eq!(
+            plan.sh_command_with_environment(&environment).unwrap(),
+            "exec /usr/bin/env 'a.b=1 2' '/tmp/a b'"
+        );
+        plan.commands[0].program = "/tmp/a=b".into();
+        assert_eq!(
+            plan.sh_command_with_environment(&environment).unwrap(),
+            r#"exec /usr/bin/env 'a.b=1 2' /bin/sh -c 'exec "$@"' sh '/tmp/a=b'"#
+        );
+        let invalid = BTreeMap::from([("a=b".to_string(), String::new())]);
+        assert!(plan.sh_command_with_environment(&invalid).is_err());
     }
 
     #[test]

@@ -439,6 +439,11 @@ const TERMINAL_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(26), N),
     Item("Git Bash", 'G', "", Action::Command(27), N),
     Item("WSL", 'W', "", Action::Command(28), N),
+    Item("Your Shell", 'Y', "", Action::Command(84), N),
+    Item("bash", 'B', "", Action::Command(85), N),
+    Item("zsh", 'Z', "", Action::Command(86), N),
+    Item("fish", 'F', "", Action::Command(87), N),
+    Item("sh", 'S', "", Action::Command(88), N),
 ];
 
 const DEFAULT_PROFILE: &[Entry] = &[
@@ -446,6 +451,11 @@ const DEFAULT_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(30), N),
     Item("Git Bash", 'G', "", Action::Command(31), N),
     Item("WSL", 'W', "", Action::Command(32), N),
+    Item("Your Shell", 'Y', "", Action::Command(89), N),
+    Item("bash", 'B', "", Action::Command(90), N),
+    Item("zsh", 'Z', "", Action::Command(91), N),
+    Item("fish", 'F', "", Action::Command(92), N),
+    Item("sh", 'S', "", Action::Command(93), N),
 ];
 
 /// The menus: title, access letter, items.
@@ -595,6 +605,10 @@ impl App {
     fn lines_of(&self, entries: &[Entry]) -> Vec<Option<Line>> {
         entries
             .iter()
+            .filter(|entry| match entry {
+                Item(_, _, _, Action::Command(id), _) => super::terminal::command_offered(*id),
+                _ => true,
+            })
             .map(|entry| match *entry {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
