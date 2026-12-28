@@ -63,6 +63,7 @@ windows-sys = { version = "0.101.0", features = [
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"
+notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
 
 [profile.release]
 lto = "thin"

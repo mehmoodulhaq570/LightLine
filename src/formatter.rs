@@ -1118,7 +1118,11 @@ mod tests {
             c
         };
         #[cfg(not(windows))]
-        let mut command = Command::new("sleep").arg("30").to_owned();
+        let mut command = {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
         // Use a short timeout for the test instead of waiting 10 real seconds.
         command
             .stdin(Stdio::piped())
