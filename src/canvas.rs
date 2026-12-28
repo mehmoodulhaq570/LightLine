@@ -32,6 +32,9 @@ pub trait Canvas: Copy {
     /// Whether all of `rect` is inside the clip.
     fn fully_visible(self, rect: Rect) -> bool;
 
+    /// The smallest rectangle around the clip: what this paint can reach.
+    fn clip_bounds(self) -> Rect;
+
     /// Draws `source` (from its top-left, `dest`'s size) over `dest` at
     /// `alpha` (0 = unchanged, 255 = only `source`): the crossfade.
     fn blend(self, dest: Rect, source: Self, alpha: u8);
@@ -66,6 +69,14 @@ pub trait Canvas: Copy {
     /// Fills `rect` with `color`, its corners rounded by `radius`
     /// (the ellipse's width and height, as GDI's `RoundRect` takes it).
     fn rounded_fill(self, rect: Rect, radius: i32, color: u32);
+
+    /// Fills `rect` from `top` to `bottom` color, its corners rounded as
+    /// `rounded_fill`'s.
+    fn gradient(self, rect: Rect, radius: i32, top: u32, bottom: u32);
+
+    /// Puts `pixels` (0x00RRGGBB, rows of `width`) with their top left at
+    /// `x`, `y`.
+    fn pixels(self, x: i32, y: i32, width: i32, pixels: &[u32]);
 
     /// Draws `text` with its top left at `x`, `y`, cut off outside `clip`.
     fn text(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str, clip: Rect);
@@ -135,6 +146,9 @@ pub trait Canvas: Copy {
 
     /// `measure` for text already in UTF-16.
     fn measure_wide(self, font: Option<Self::Font>, text: &[u16]) -> (i32, i32);
+
+    /// How wide `text` is up to and including each of its UTF-16 units.
+    fn unit_widths(self, font: Option<Self::Font>, text: &[u16]) -> Vec<i32>;
 
     /// How wide each start of `text` is: `widths[byte]` for every byte
     /// offset 0..=len (inside a character, the width before it), with a

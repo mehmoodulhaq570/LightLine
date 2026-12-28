@@ -1,0 +1,407 @@
+//! The Linux and macOS side of drawing: `SkiaCanvas` draws what
+//! `crate::canvas` describes into LightLine's own surfaces, in memory
+//! (docs/port/STEP3.md, part B). `GdiCanvas`, the Windows side, is the
+//! reference for what each call covers.
+//!
+//! A canvas is only an id into this thread's table of surfaces, so it can be
+//! copied around like an HDC. Every call looks its surface up, draws and
+//! lets go: nothing here is held while a caller's code runs.
+//!
+//! - `surface.rs`: pixels, clips and mixing;
+//! - `shapes.rs`: lines, boxes and curves.
+//!
+//! Text comes with part 3.1b: until then it takes no room and shows nothing.
+
+mod shapes;
+mod surface;
+#[cfg(test)]
+mod tests;
+
+use crate::canvas::Canvas;
+use crate::geometry::{Point, Rect};
+use std::cell::RefCell;
+use std::marker::PhantomData;
+use std::rc::Rc;
+use surface::{Pixels, moved_point, pixel};
+
+/// A font. There is only one until part 3.1b.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Font;
+
+/// A surface to draw on, by id. Drawing on one that is gone does nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkiaCanvas {
+    slot: u32,
+    /// Which surface of those that used the slot.
+    generation: u32,
+    /// The table is this thread's, so the id must stay on it.
+    _thread: PhantomData<*const ()>,
+}
+
+/// A place in the table, reused once its surface is gone.
+struct Slot {
+    generation: u32,
+    pixels: Option<Rc<RefCell<Pixels>>>,
+}
+
+thread_local! {
+    static SURFACES: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
+    /// What `measuring` hands out: text is measured without a window.
+    static MEASURING: RefCell<Option<Surface>> = const { RefCell::new(None) };
+}
+
+/// Owns a surface: its pixels go when this does.
+#[derive(Debug)]
+pub struct Surface {
+    canvas: SkiaCanvas,
+    width: i32,
+    height: i32,
+}
+
+impl Surface {
+    /// A black surface, or `None` if it would have no pixels.
+    pub fn new(width: i32, height: i32) -> Option<Self> {
+        let pixels = Some(Rc::new(RefCell::new(Pixels::new(width, height)?)));
+        let canvas = SURFACES.with_borrow_mut(|surfaces| {
+            let free = surfaces.iter().position(|slot| slot.pixels.is_none());
+            let index = free.unwrap_or(surfaces.len());
+            if free.is_none() {
+                surfaces.push(Slot {
+                    generation: 0,
+                    pixels: None,
+                });
+            }
+            let slot = &mut surfaces[index];
+            slot.generation = slot.generation.wrapping_add(1);
+            slot.pixels = pixels;
+            SkiaCanvas {
+                slot: index as u32,
+                generation: slot.generation,
+                _thread: PhantomData,
+            }
+        });
+        Some(Self {
+            canvas,
+            width,
+            height,
+        })
+    }
+
+    pub fn canvas(&self) -> SkiaCanvas {
+        self.canvas
+    }
+
+    pub fn width(&self) -> i32 {
+        self.width
+    }
+
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
+    /// Makes it `width` by `height` and black again, with nothing clipped or
+    /// saved. False, changing nothing, if that has no pixels. Its canvas
+    /// stays the same.
+    pub fn resize(&mut self, width: i32, height: i32) -> bool {
+        let done = self
+            .canvas
+            .with(|pixels| pixels.resize(width, height))
+            .unwrap_or(false);
+        if done {
+            (self.width, self.height) = (width, height);
+        }
+        done
+    }
+
+    /// Moves what is in the rows `shift` above `to` into it (below, for a
+    /// negative one), as a scroll does, whatever the clip.
+    pub fn move_rows(&self, to: Rect, shift: i32) {
+        self.canvas.with(|pixels| pixels.move_rows(to, shift));
+    }
+
+    /// Copies `area` of another surface so its top left lands on `to`,
+    /// whatever the clips.
+    pub fn copy_from(&self, source: SkiaCanvas, area: Rect, to: (i32, i32)) {
+        self.canvas
+            .with_other(source, |pixels, source| pixels.copy_from(source, area, to));
+    }
+
+    /// Copies `area` to the same place in `target`, whose rows are
+    /// `target_width` pixels long: the window's own buffer, to show it.
+    /// Pixels are 0x00RRGGBB.
+    pub fn copy_to(&self, area: Rect, target: &mut [u32], target_width: usize) {
+        self.canvas
+            .with(|pixels| pixels.copy_to(area, target, target_width));
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        // At the thread's end the table may be gone already, and the pixels
+        // with it.
+        let _ = SURFACES.try_with(|surfaces| {
+            if let Ok(mut surfaces) = surfaces.try_borrow_mut()
+                && let Some(slot) = surfaces.get_mut(self.canvas.slot as usize)
+                && slot.generation == self.canvas.generation
+            {
+                slot.pixels = None;
+            }
+        });
+    }
+}
+
+/// Runs `f` with a canvas to measure with outside a paint, `font` (if any)
+/// being the one `None` measures with. Nothing drawn on it is shown.
+pub fn measuring<T>(font: Option<Font>, f: impl FnOnce(SkiaCanvas) -> T) -> T {
+    let canvas = MEASURING.with_borrow_mut(|surface| {
+        if surface.is_none() {
+            *surface = Surface::new(1, 1);
+        }
+        surface.as_ref().map(Surface::canvas)
+    });
+    // One pixel always makes a surface; without it `f` measures nothing.
+    let canvas = canvas.unwrap_or(SkiaCanvas {
+        slot: u32::MAX,
+        generation: 0,
+        _thread: PhantomData,
+    });
+    // Saved, as `f` may measure inside another `measuring`.
+    let saved = canvas.save();
+    canvas.with(|pixels| {
+        pixels.reset_state();
+        pixels.state.font = font.unwrap_or_default();
+    });
+    let result = f(canvas);
+    canvas.restore(saved);
+    result
+}
+
+impl SkiaCanvas {
+    fn cell(self) -> Option<Rc<RefCell<Pixels>>> {
+        SURFACES.with_borrow(|surfaces| {
+            surfaces
+                .get(self.slot as usize)
+                .filter(|slot| slot.generation == self.generation)?
+                .pixels
+                .clone()
+        })
+    }
+
+    /// Runs `work` on the surface's pixels. Only for this module's own
+    /// work, never a caller's.
+    fn with<T>(self, work: impl FnOnce(&mut Pixels) -> T) -> Option<T> {
+        let pixels = self.cell()?;
+        let result = work(&mut pixels.borrow_mut());
+        Some(result)
+    }
+
+    /// `with`, with another surface to read from. Nothing if it is the same
+    /// one: GDI refuses that too.
+    fn with_other(self, source: Self, work: impl FnOnce(&mut Pixels, &Pixels)) {
+        if self == source {
+            return;
+        }
+        if let (Some(pixels), Some(source)) = (self.cell(), source.cell()) {
+            work(&mut pixels.borrow_mut(), &source.borrow());
+        }
+    }
+
+    /// Draws only inside `rects`, in the surface's own pixels, in place of
+    /// any earlier clip and until `restore`: what a paint redraws. They may
+    /// overlap.
+    pub fn clip_to(self, rects: &[Rect]) {
+        self.with(|pixels| pixels.set_clip(rects));
+    }
+}
+
+impl Canvas for SkiaCanvas {
+    type Font = Font;
+    type Saved = usize;
+
+    fn save(self) -> usize {
+        self.with(Pixels::save).unwrap_or(0)
+    }
+
+    fn restore(self, saved: usize) {
+        self.with(|pixels| pixels.restore(saved));
+    }
+
+    fn clip(self, rect: Rect) {
+        self.with(|pixels| pixels.narrow_clip(pixels.place(rect)));
+    }
+
+    fn set_origin(self, x: i32, y: i32) {
+        self.with(|pixels| pixels.state.origin = (x, y));
+    }
+
+    fn visible(self, rect: Rect) -> bool {
+        self.with(|pixels| pixels.visible(pixels.place(rect)))
+            .unwrap_or(false)
+    }
+
+    fn fully_visible(self, rect: Rect) -> bool {
+        self.with(|pixels| pixels.fully_visible(pixels.place(rect)))
+            .unwrap_or(false)
+    }
+
+    fn clip_bounds(self) -> Rect {
+        self.with(|pixels| pixels.clip_bounds()).unwrap_or_default()
+    }
+
+    fn blend(self, dest: Rect, source: Self, alpha: u8) {
+        self.with_other(source, |pixels, source| {
+            pixels.blend(pixels.place(dest), source, alpha);
+        });
+    }
+
+    fn use_font(self, font: Font) {
+        self.with(|pixels| pixels.state.font = font);
+    }
+
+    fn swap_font(self, font: Font) -> Font {
+        self.with(|pixels| std::mem::replace(&mut pixels.state.font, font))
+            .unwrap_or_default()
+    }
+
+    /// Text never fills its background here.
+    fn transparent_text(self) {}
+
+    fn letter_spacing(self, pixels: i32) {
+        self.with(|surface| surface.state.letter_spacing = pixels);
+    }
+
+    fn wrapped_height(self, _font: Option<Font>, _text: &str, _width: i32) -> i32 {
+        0
+    }
+
+    fn wrapped_text(self, _rect: Rect, _font: Option<Font>, _color: u32, _text: &str) {}
+
+    fn fill(self, rect: Rect, color: u32) {
+        self.with(|pixels| pixels.fill(pixels.place(rect), pixel(color)));
+    }
+
+    fn rounded_fill(self, rect: Rect, radius: i32, color: u32) {
+        self.with(|pixels| pixels.rounded_fill(pixels.place(rect), radius, pixel(color)));
+    }
+
+    fn gradient(self, rect: Rect, radius: i32, top: u32, bottom: u32) {
+        self.with(|pixels| {
+            pixels.gradient(pixels.place(rect), radius, pixel(top), pixel(bottom));
+        });
+    }
+
+    fn pixels(self, x: i32, y: i32, width: i32, pixels: &[u32]) {
+        self.with(|surface| surface.put(surface.place_point((x, y)), width, pixels));
+    }
+
+    fn text(self, _x: i32, _y: i32, _: Option<Font>, _color: u32, _text: &str, _clip: Rect) {}
+
+    fn text_wide(
+        self,
+        _x: i32,
+        _y: i32,
+        _font: Option<Font>,
+        _color: u32,
+        _text: &[u16],
+        _clip: Rect,
+    ) {
+    }
+
+    fn text_unclipped(self, _x: i32, _y: i32, _: Option<Font>, _color: u32, _text: &str) {}
+
+    fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32) {
+        self.polyline(&[from, to], color, width);
+    }
+
+    fn polyline(self, points: &[(i32, i32)], color: u32, width: i32) {
+        self.with(|pixels| {
+            let origin = pixels.state.origin;
+            let points = points.iter().map(|&point| moved_point(point, origin));
+            pixels.polyline(points, pixel(color), width);
+        });
+    }
+
+    fn stroke_rect(self, rect: Rect, color: u32, width: i32) {
+        self.with(|pixels| pixels.stroke_rect(pixels.place(rect), pixel(color), width));
+    }
+
+    fn dotted_rect(self, rect: Rect, color: u32, width: i32) {
+        self.with(|pixels| pixels.dotted_rect(pixels.place(rect), pixel(color), width));
+    }
+
+    fn stroke_round_rect(self, rect: Rect, corner: i32, color: u32, width: i32) {
+        self.with(|pixels| {
+            pixels.stroke_round_rect(pixels.place(rect), corner, pixel(color), width);
+        });
+    }
+
+    fn stroke_ellipse(self, rect: Rect, color: u32, width: i32) {
+        self.ellipse(rect, None, Some((color, width)));
+    }
+
+    fn ellipse(self, rect: Rect, fill: Option<u32>, stroke: Option<(u32, i32)>) {
+        self.with(|pixels| pixels.ellipse(pixels.place(rect), paint(fill, stroke)));
+    }
+
+    fn shape(self, points: &[Point], fill: Option<u32>, stroke: Option<(u32, i32)>) {
+        self.with(|pixels| {
+            let origin = pixels.state.origin;
+            let points = points
+                .iter()
+                .map(|point| moved_point((point.x, point.y), origin));
+            pixels.shape(points, paint(fill, stroke));
+        });
+    }
+
+    fn arc(self, rect: Rect, start: (i32, i32), end: (i32, i32), color: u32, width: i32) {
+        self.with(|pixels| {
+            let (start, end) = (pixels.place_point(start), pixels.place_point(end));
+            pixels.arc(pixels.place(rect), start, end, pixel(color), width);
+        });
+    }
+
+    fn pie(
+        self,
+        rect: Rect,
+        start: (i32, i32),
+        end: (i32, i32),
+        fill: Option<u32>,
+        stroke: Option<(u32, i32)>,
+    ) {
+        self.with(|pixels| {
+            let (start, end) = (pixels.place_point(start), pixels.place_point(end));
+            pixels.pie(pixels.place(rect), start, end, paint(fill, stroke));
+        });
+    }
+
+    fn polygon(self, points: &[Point], color: u32) {
+        self.shape(points, Some(color), None);
+    }
+
+    fn measure(self, _font: Option<Font>, _text: &str) -> (i32, i32) {
+        (0, 0)
+    }
+
+    fn measure_wide(self, _font: Option<Font>, _text: &[u16]) -> (i32, i32) {
+        (0, 0)
+    }
+
+    fn unit_widths(self, _font: Option<Font>, text: &[u16]) -> Vec<i32> {
+        vec![0; text.len()]
+    }
+
+    fn prefix_widths(self, _font: Option<Font>, _text: &str, _tab: usize) -> Vec<i32> {
+        Vec::new()
+    }
+
+    fn fitting_prefix(self, _font: Option<Font>, _text: &str, _budget: i32) -> usize {
+        0
+    }
+}
+
+fn paint(fill: Option<u32>, stroke: Option<(u32, i32)>) -> shapes::Paint {
+    (
+        fill.map(pixel),
+        stroke.map(|(color, width)| (pixel(color), width)),
+    )
+}
