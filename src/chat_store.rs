@@ -139,7 +139,7 @@ pub fn workspace_dir(base: &Path, workspace: Option<&Path>) -> PathBuf {
             // One folder on Windows, however it's written.
             #[cfg(windows)]
             let key = key.replace('/', "\\").to_lowercase();
-            let key = key.trim_end_matches('\\');
+            let key = key.trim_end_matches(std::path::MAIN_SEPARATOR);
             base.join(format!("{:016x}", fnv1a(key.as_bytes())))
         }
         None => base.join("no-folder"),
@@ -873,6 +873,15 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn folders_that_differ_in_case_are_different_workspaces() {
+        let dir = |workspace: &str| workspace_dir(Path::new("/chats"), Some(Path::new(workspace)));
+        assert_eq!(dir("/projects/app"), dir("/projects/app/"));
+        assert_ne!(dir("/projects/app"), dir("/projects/App"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn each_workspace_has_its_own_folder() {
         let base = Path::new("C:\\chats");
