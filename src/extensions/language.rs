@@ -751,7 +751,10 @@ mod tests {
         for grammar in [
             "[grammars.\"../x\"]\nrepository = \"r\"\nrev = \"c\"",
             "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"../up\"",
+            // Elsewhere "C:" is a folder name like any other.
+            #[cfg(windows)]
             "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"C:/abs\"",
+            "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"/abs\"",
         ] {
             write(
                 &dir.join("extension.toml"),

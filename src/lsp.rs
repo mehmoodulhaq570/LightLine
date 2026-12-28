@@ -3117,14 +3117,17 @@ mod tests {
 
     #[test]
     fn python_interpreter_settings_include_venv_details() {
-        let settings = python_settings(Some(Path::new(
-            r"D:\Projects\demo\.venv\Scripts\python.exe",
-        )));
+        let python = if cfg!(windows) {
+            r"D:\Projects\demo\.venv\Scripts\python.exe"
+        } else {
+            "/projects/demo/.venv/bin/python"
+        };
+        let settings = python_settings(Some(Path::new(python)));
         assert_eq!(
             settings
                 .pointer("/python/pythonPath")
                 .and_then(Value::as_str),
-            Some(r"D:\Projects\demo\.venv\Scripts\python.exe")
+            Some(python)
         );
         assert_eq!(
             settings.pointer("/python/venv").and_then(Value::as_str),

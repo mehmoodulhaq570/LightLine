@@ -6,8 +6,11 @@
 #[cfg(windows)]
 #[path = "credentials/windows.rs"]
 mod platform;
-#[cfg(not(windows))]
-#[path = "credentials/unix.rs"]
+#[cfg(target_os = "macos")]
+#[path = "credentials/macos.rs"]
+mod platform;
+#[cfg(not(any(windows, target_os = "macos")))]
+#[path = "credentials/linux.rs"]
 mod platform;
 
 use std::io;

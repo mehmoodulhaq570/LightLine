@@ -62,10 +62,15 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-# In pure Rust: no libdbus needed to build or run.
-keyring = { version = "3.6", default-features = false, features = ["apple-native", "async-secret-service", "async-io", "crypto-rust"] }
 libc = "0.2.189"
 notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# In pure Rust: no libdbus needed to build or run.
+secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [profile.release]
 lto = "thin"
