@@ -54,9 +54,10 @@ use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::{Frame, UpdateArea};
 use keys::*;
 use platform::{
-    ALL_FILES, Canvas, Cursor, Dc, Face, FileFilter, FontHandle, GdiCanvas, MenuItem, MenuPlace,
-    Waker, Win, default_code_family, family_installed, font_metrics, free_font, installed_families,
-    make_font, measuring, usable, warm_font_fallback,
+    ALL_FILES, AppIcon, Canvas, Cursor, Dc, Face, FileFilter, FontHandle, GdiCanvas, MenuItem,
+    MenuPlace, Picture, SentPicture, Waker, Win, default_code_family, family_installed,
+    font_metrics, free_font, installed_families, make_font, measuring, smooth_pill, smooth_radio,
+    svg_fonts, usable, warm_font_fallback,
 };
 mod debug_console;
 mod editor_config;

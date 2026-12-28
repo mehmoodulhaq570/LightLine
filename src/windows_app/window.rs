@@ -1068,8 +1068,8 @@ pub fn run() -> io::Result<()> {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(wnd_proc),
             hInstance: instance,
-            hIcon: app_icons.large,
-            hIconSm: app_icons.small,
+            hIcon: app_icons.large.handle(),
+            hIconSm: app_icons.small.handle(),
             hCursor: LoadCursorW(null_mut(), IDC_IBEAM),
             lpszClassName: class.as_ptr(),
             ..zeroed()
@@ -1103,13 +1103,13 @@ pub fn run() -> io::Result<()> {
             hwnd,
             WM_SETICON,
             ICON_SMALL as WPARAM,
-            app_icons.small as LPARAM,
+            app_icons.small.handle() as LPARAM,
         );
         SendMessageW(
             hwnd,
             WM_SETICON,
             ICON_BIG as WPARAM,
-            app_icons.large as LPARAM,
+            app_icons.large.handle() as LPARAM,
         );
         win.set_dark_frame(true);
         let mut app = Box::new(RefCell::new(App::new(win, app_icons.hero)));

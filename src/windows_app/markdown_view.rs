@@ -53,7 +53,7 @@ struct ViewState {
     fonts: Option<Fonts>,
     // Loaded once per local path ("file:...") or web address; None records
     // one that couldn't be decoded.
-    images: HashMap<String, Option<image_view::ImageAsset>>,
+    images: HashMap<String, Option<Picture>>,
 }
 
 impl MarkdownPreview {
@@ -426,7 +426,7 @@ struct Layouter<'a> {
     app: &'a App,
     hdc: Dc,
     fonts: &'a Fonts,
-    images: &'a mut HashMap<String, Option<image_view::ImageAsset>>,
+    images: &'a mut HashMap<String, Option<Picture>>,
     downloads: &'a Arc<Downloads>,
     // False for text that isn't a file (an AI answer): images are only
     // described, never read from disk or downloaded.
@@ -1607,7 +1607,7 @@ impl App {
         hdc: Dc,
         layout: &Layout,
         fonts: &Fonts,
-        images: &HashMap<String, Option<image_view::ImageAsset>>,
+        images: &HashMap<String, Option<Picture>>,
         (origin_x, origin_y): (i32, i32),
         bounds: Rect,
         selection: Option<((usize, usize), (usize, usize))>,

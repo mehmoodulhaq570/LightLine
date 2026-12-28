@@ -126,8 +126,8 @@ impl App {
             let asset = small
                 .then(|| super::image_view::load_picture(&path, 1.0))
                 .flatten()
-                .and_then(|asset| asset.thumbnail(width, height))
-                .map(super::image_view::SentAsset);
+                .and_then(|picture| super::image_view::thumbnail(&picture, width, height))
+                .map(SentPicture);
             tx.send(WorkerMessage::AiThumbnail(path, asset));
         });
         false
@@ -138,7 +138,7 @@ impl App {
         &mut self,
         hwnd: Win,
         path: PathBuf,
-        asset: Option<super::image_view::SentAsset>,
+        asset: Option<SentPicture>,
     ) {
         let mut thumbnails = self.ai.thumbnails.borrow_mut();
         // Dropped meanwhile (past MAX_THUMBNAILS): it's asked for again.

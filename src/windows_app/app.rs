@@ -96,7 +96,7 @@ pub(super) enum WorkerMessage {
     AiChanges(Result<PathBuf, String>, bool),
     // A picture chip's thumbnail (ai_attach.rs), or None when it couldn't
     // be read.
-    AiThumbnail(PathBuf, Option<super::image_view::SentAsset>),
+    AiThumbnail(PathBuf, Option<SentPicture>),
     // Explorer "Add File...": the workspace generation at request time, the
     // folder, the new file and the copy's outcome.
     FileAdded(u64, PathBuf, PathBuf, Result<(), String>),
@@ -513,7 +513,7 @@ pub(super) struct Tab {
     pub(super) tools_serial: u64,
     // Some for a read-only raster image preview; `document` is then an empty,
     // unsaved placeholder that must never actually be written to disk.
-    pub(super) image: Option<image_view::ImageAsset>,
+    pub(super) image: Option<Picture>,
     // True for a read-only hex-dump preview of a non-UTF-8, non-image file;
     // `document` holds the generated dump text as its only "content", which
     // must never be written back over the real file.
@@ -747,7 +747,7 @@ impl Tab {
         self.placeholder && self.document.path.is_none() && !self.document.is_dirty()
     }
 
-    fn new_image(path: PathBuf, image: image_view::ImageAsset) -> Self {
+    fn new_image(path: PathBuf, image: Picture) -> Self {
         let mut document = Document::new();
         document.path = Some(path);
         let mut tab = Self::new(document);
@@ -1021,7 +1021,7 @@ pub(super) struct App {
     // VARIABLES, INSTALLED) and their count badges.
     pub(super) heading_font: FontHandle,
     pub(super) title_font: FontHandle,
-    pub(super) hero_icon: HICON,
+    pub(super) hero_icon: AppIcon,
     pub(super) icons: IconSet,
     pub(super) theme: Theme,
     // The registry id of the color-theme extension currently applied to
@@ -1691,7 +1691,7 @@ impl App {
         make_font(Face::UiSemibold, scaled(pixels, dpi, zoom), 600, false)
     }
 
-    pub(super) fn new(hwnd: Win, hero_icon: HICON) -> Self {
+    pub(super) fn new(hwnd: Win, hero_icon: AppIcon) -> Self {
         let dpi = hwnd.dpi().max(96);
         let zoom = 100;
         let settings = lightline::settings::Settings::load();

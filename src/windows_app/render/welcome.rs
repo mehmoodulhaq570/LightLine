@@ -602,19 +602,8 @@ impl App {
         let s = |value: i32| self.scale(value);
         let head = layout.head;
         let logo = s(48);
-        unsafe {
-            DrawIconEx(
-                hdc.0,
-                head.left,
-                head.top + (head.bottom - head.top - logo) / 2,
-                self.hero_icon,
-                logo,
-                logo,
-                0,
-                null_mut(),
-                DI_NORMAL,
-            );
-        }
+        let logo_top = head.top + (head.bottom - head.top - logo) / 2;
+        self.hero_icon.draw(hdc, head.left, logo_top, logo);
         hdc.use_font(self.title_font);
         let text_left = head.left + logo + s(16);
         let clip = Rect {
