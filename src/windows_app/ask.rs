@@ -10,7 +10,8 @@
 //! answer (window.rs), as it did while the old loop held `App`: input is
 //! off anyway (the window is disabled), and work that arrives waits in its
 //! queue until the dialog closes. Its wake is noted and sent again after
-//! the answer (`missed_wake`). Dialogs asked meanwhile wait their turn.
+//! the answer (`missed_wake`), and a timer that comes due waits for it too
+//! (timers.rs). Dialogs asked meanwhile wait their turn.
 
 use super::*;
 use dialog::{DialogButton, DialogIcon};
@@ -141,7 +142,43 @@ impl App {
             for message in std::mem::take(&mut self.missed_wakes) {
                 waker.wake(message);
             }
+            // The window's focus messages went unhandled meanwhile too, so
+            // `focused` can be out of date either way.
+            match (self.focused, hwnd.has_keyboard()) {
+                (false, true) => self.focus_gained(hwnd),
+                (true, false) => self.focus_lost(hwnd),
+                _ => {}
+            }
+            hwnd.resume_timers();
         }
+    }
+
+    /// The window has the keyboard: the caret shows and blinks.
+    pub(super) fn focus_gained(&mut self, hwnd: Win) {
+        accessibility::focus_changed(true);
+        self.focused = true;
+        self.caret_on = true;
+        hwnd.set_timer(1, 530);
+        // Focus shows in more than the caret, so all of it is redrawn.
+        hwnd.invalidate();
+
+        self.poll_watcher(hwnd);
+        self.recovery_tick();
+        // Coming back to the window is when an outside commit, pull or
+        // branch switch is most likely to have happened.
+        self.refresh_git();
+    }
+
+    /// Another window took the keyboard.
+    pub(super) fn focus_lost(&mut self, hwnd: Win) {
+        accessibility::focus_changed(false);
+        self.focused = false;
+        self.cancel_pending_chord(hwnd);
+        self.dismiss_editor_context(hwnd);
+        self.dismiss_more_menu(hwnd);
+        self.menu_bar_focus_lost(hwnd);
+        hwnd.kill_timer(1);
+        hwnd.invalidate();
     }
 
     /// Background wake `message` arrived while a dialog was up.
