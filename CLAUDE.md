@@ -79,6 +79,8 @@ Disk space on the dev machine is tight. Prefer `CARGO_INCREMENTAL=0` for long se
 
 Debug builds answer these `WM_APP` messages, used by live UI checks:
 
+- `+94` `SETUP_MESSAGE`: asks whether anything still changes the picture, shows fixed terminals... (`screenshot.rs`, used by `tools/screenshot_check.py`)
+- `+95` `SHOT_MESSAGE`: writes the backbuffer to `$LIGHTLINE_SHOT_PATH.<n>.raw` (`scroll_blit.rs`); a LightLine dialog writes itself (`dialog.rs`)
 - `+96` geometry (`minimap.rs`)
 - `+97` `SCROLL_CHECK_MESSAGE`: pixels in the backbuffer that differ from a full redraw (`scroll_blit.rs`). Set `LIGHTLINE_SCROLL_CHECK_LOG` to get where they are.
 - `+98` `HOVER_TEST_MESSAGE`

@@ -319,7 +319,7 @@ fn create_dialog(
             let raw = if owner.is_null() {
                 96
             } else {
-                GetDpiForWindow(owner)
+                Win(owner).dpi()
             };
             raw.max(96)
         };
@@ -543,6 +543,10 @@ unsafe extern "system" fn dialog_wnd_proc(
         return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
     }
     let state = unsafe { &mut *ptr };
+    #[cfg(debug_assertions)]
+    if msg == scroll_blit::SHOT_MESSAGE {
+        return shot_for_test(state, hwnd, wparam);
+    }
     match msg {
         WM_ERASEBKGND => 1,
         WM_PAINT => {
@@ -680,13 +684,38 @@ fn activate_cancel(state: &mut DialogState, hwnd: Win) {
     activate(state, hwnd, index);
 }
 
-fn paint_dialog(state: &mut DialogState, hwnd: Win) {
+fn paint_dialog(state: &DialogState, hwnd: Win) {
     unsafe {
         let mut paint = PAINTSTRUCT::default();
         let hdc = BeginPaint(hwnd.0, &mut paint);
-        let mut client = Rect::default();
-        GetClientRect(hwnd.0, client.win32_mut());
+        let client = hwnd.client_rect();
+        draw_dialog(state, hdc, client);
+        EndPaint(hwnd.0, &paint);
+    }
+}
 
+/// Debug builds: draws the dialog as WM_PAINT does, into a bitmap, for the
+/// screenshot check. The dialog has no backbuffer to read, and nothing can be
+/// read back from the hidden desktop the check runs on.
+#[cfg(debug_assertions)]
+fn shot_for_test(state: &DialogState, hwnd: Win, number: WPARAM) -> LRESULT {
+    let client = hwnd.client_rect();
+    let surface = unsafe {
+        let window_dc = GetDC(hwnd.0);
+        let surface = Surface::new(window_dc, client.right, client.bottom);
+        ReleaseDC(hwnd.0, window_dc);
+        surface
+    };
+    let Some(surface) = surface else {
+        return -1;
+    };
+    draw_dialog(state, surface.dc, client);
+    screenshot::write_shot(surface.bitmap, surface.width, surface.height, number)
+}
+
+// Draws the whole dialog, `client`'s size, into `hdc`.
+fn draw_dialog(state: &DialogState, hdc: HDC, client: Rect) {
+    unsafe {
         App::fill(GdiCanvas(hdc), client, themed(DLG_BG));
         let header = Rect {
             left: 0,
@@ -805,7 +834,6 @@ fn paint_dialog(state: &mut DialogState, hwnd: Win) {
                 DeleteObject(pen);
             }
         }
-        EndPaint(hwnd.0, &paint);
     }
 }
 
