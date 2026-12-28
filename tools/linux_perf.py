@@ -7,8 +7,9 @@ take, its memory, and how often it wakes while idle.
 
 Give a release build. Several builds take turns, so a slow moment of the
 machine meets all of them. Needs Xvfb and xdotool. The numbers are the
-program's own CPU time (all threads), not the X server's. Prints a table for
-docs/port/PROGRESS.md."""
+program's own CPU time, not the X server's: the window's thread is what typing
+waits for (tools/perf_check.py measures the same on Windows), the others work
+out the colors meanwhile. Prints a table for docs/port/PROGRESS.md."""
 
 import json
 import os
@@ -73,15 +74,19 @@ class Run:
         return took
 
     def cpu_ms(self):
-        total = 0
+        """CPU time so far: of the window's thread, and of all of them."""
+        window = total = 0
         tasks = "/proc/%d/task" % self.program.pid
         for task in os.listdir(tasks):
             try:
                 with open("%s/%s/schedstat" % (tasks, task)) as f:
-                    total += int(f.read().split()[0])
+                    spent = int(f.read().split()[0]) / 1e6
             except (FileNotFoundError, ProcessLookupError):
-                pass  # it has just ended
-        return total / 1e6
+                continue  # it has just ended
+            total += spent
+            if int(task) == self.program.pid:
+                window = spent
+        return window, total
 
     def switches(self):
         total = 0
@@ -111,26 +116,33 @@ def measure(exe):
         time.sleep(2)
         got = {"Memory, MB": run.memory_mb()}
 
-        x(run.env, "xdotool", "key", "ctrl+Home", "End", "Return")
+        # Into the first function: outside one this isn't Rust, and the
+        # parser would spend its time on the mistake.
+        x(run.env, "xdotool", "key", "ctrl+Home", *["Down"] * 4, "End", "Return")
         time.sleep(0.5)
-        # What the caret's blinking and the measuring cost by themselves is
-        # taken off below.
-        before, began = run.cpu_ms(), time.monotonic()
-        time.sleep(3)
-        blink = (run.cpu_ms() - before) / (time.monotonic() - began)
 
-        def cost(times, *command):
+        def spent(seconds, work=None):
             before, began = run.cpu_ms(), time.monotonic()
-            x(run.env, *command)
-            time.sleep(0.3)
-            return (run.cpu_ms() - before - blink * (time.monotonic() - began)) / times
+            if work:
+                x(run.env, *work)
+            time.sleep(seconds)
+            took = time.monotonic() - began
+            return [after - first for after, first in zip(run.cpu_ms(), before)], took
+
+        # What the caret's blinking costs is taken off below.
+        blinking, took = spent(3)
+        blink = [cost / took for cost in blinking]
+
+        def cost(what, times, *command):
+            used, took = spent(0.3, command)
+            for name, value, idle in zip(("", ", all threads"), used, blink):
+                got["CPU per %s, ms%s" % (what, name)] = (value - idle * took) / times
 
         text = ("let value = 1; " * (KEYS // 15 + 1))[:KEYS]
-        got["CPU per key, ms"] = cost(KEYS, "xdotool", "type", "--delay", "20", text)
+        cost("key", KEYS, "xdotool", "type", "--delay", "20", text)
         x(run.env, "xdotool", "mousemove", "--window", run.window, "600", "400")
         time.sleep(0.5)
-        got["CPU per wheel notch, ms"] = cost(NOTCHES, "xdotool", "click", "--repeat", str(NOTCHES),
-                                             "--delay", "40", "5")
+        cost("wheel notch", NOTCHES, "xdotool", "click", "--repeat", str(NOTCHES), "--delay", "40", "5")
         x(run.env, "xdotool", "windowunmap", run.window)
         time.sleep(3)
         before = run.switches()
