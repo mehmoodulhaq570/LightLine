@@ -1059,6 +1059,9 @@ pub(super) struct App {
     // Ctrl, Shift, Alt as a menu item replaying its shortcut says, while
     // `key` handles it (`modifier_down`).
     pub(super) replayed_modifiers: Option<(bool, bool, bool)>,
+    // Ctrl, Shift and Alt as of the input message being handled, filled in
+    // by the window layer (window.rs) so handlers never ask the OS.
+    pub(super) modifiers: super::events::Modifiers,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1871,6 +1874,7 @@ impl App {
             menu_alt_tap: false,
             menu_title_widths: RefCell::new(None),
             replayed_modifiers: None,
+            modifiers: super::events::Modifiers::default(),
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,

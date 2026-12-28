@@ -2,7 +2,7 @@
 
 Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new session: read this file, then pick up the first item that isn't **merged**.
 
-**Current step:** Step 1, the drawing interface.
+**Current step:** Step 2, platform services. Step 1 (the drawing interface) is done: all drawing goes through `Canvas`, and drawing code takes a `Dc`. What still calls GDI directly is listed in the 1.4 row, each with the step that replaces it.
 
 Found on the way: wheel scrolling left a 1 px line behind at some window sizes (fixed in #229).
 
@@ -15,8 +15,8 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | **merged** | #228 | Pixel-identical; no slowdown; exe −0.015% |
 | 1.2 | Code area onto `Canvas` | **merged** | #230, #231 | 1.2a code pane, sticky lines, minimap; 1.2b `editor.rs` drawing (its paint entry moves in 2.2). Pixel-identical, no slowdown |
 | 1.3 | Rest of `render/` onto `Canvas` | **merged** | #232–#235 | Panel fonts, terminal clip and shell icons; AI panel; shapes (ellipse, outlined polygon, arc, pie) for AI logos and Powerline, where a review caught a 1 px Llama icon shift before merge; wrapped text, letter spacing, code pane checks. Left in `render/`: the Welcome logo (`DrawIconEx`), with images in Step 3 |
-| 1.4 | Remaining files, signature sweep | open | #236, #237 | 1.4a/b **merged** (#236): fonts in 19 files; context menu icons, Markdown preview, Claude Code menu. 1.4c **merged** (#237): Settings and run config clips, 41 measuring font switches, minimap check. 1.4d: drawing code takes `Dc` (an alias of the platform canvas) instead of `HDC`. Moved to later steps: font/bitmap lifetime, the Markdown measuring context and `dialog.rs` (Step 2), images (Step 3) |
-| 2.1 | Input events | todo | | |
+| 1.4 | Remaining files, signature sweep | **merged** | #236–#238 | 1.4a/b (#236): fonts in 19 files; context menu icons, Markdown preview, Claude Code menu. 1.4c (#237): Settings and run config clips, 41 measuring font switches, minimap check. 1.4d (#238): drawing code takes `Dc` (an alias of the platform canvas) instead of `HDC`; pixel-identical, exe −29 B. Still calling GDI on the raw handle (`hdc.0`), by design: the paint entry and frame copy (2.2), fonts, bitmaps and measuring contexts (2.4), `dialog.rs` (2.3), icons, images and the Welcome logo (Step 3) |
+| 2.1 | Input events | open | | 2.1a: handlers read Ctrl, Shift and Alt from `App::modifiers` (new `events.rs`), recorded by `window.rs` per input message; no `GetKeyState` outside `window.rs` and `dialog.rs` (2.3). Next: key codes, then mouse events |
 | 2.2 | Redraw, timers, wakeups | todo | | |
 | 2.3 | Dialogs without nested loops | todo | | |
 | 2.4 | Window services, clipboard, file dialogs | todo | | |
