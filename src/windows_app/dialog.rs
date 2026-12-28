@@ -274,6 +274,7 @@ impl Dialog {
     }
 
     /// Which button has the focus, to know whether a key moved it.
+    #[cfg(windows)]
     pub(super) fn focus(&self) -> usize {
         self.focus
     }

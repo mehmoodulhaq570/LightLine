@@ -338,10 +338,6 @@ impl Win {
         400
     }
 
-    /// Paints what is waiting to be painted before going on.
-    #[cfg(debug_assertions)]
-    pub(in crate::windows_app) fn paint_now(self) {}
-
     /// Has the event loop show the file dialog or menu App has ready
     /// (`App::take_show`), once the current event is handled.
     pub(in crate::windows_app) fn show_asked(self) {
@@ -387,10 +383,6 @@ impl Win {
 
 /// A scale as Windows' dots per inch.
 pub(super) fn dpi_of(scale: f64) -> u32 {
-    #[cfg(debug_assertions)]
-    if let Some(dpi) = crate::windows_app::screenshot::test_dpi() {
-        return dpi;
-    }
     (scale * 96.0).round().clamp(48.0, 960.0) as u32
 }
 

@@ -2,6 +2,7 @@
 //! winit's events and says what happened to `App`, as window.rs does with
 //! Windows' messages.
 
+use super::fonts::{load_other_fonts, open_fonts, take_other_fonts};
 use super::keys::code_of;
 use super::overlay::{Did, Overlay};
 use super::signals;
@@ -15,7 +16,7 @@ use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::ModifiersState;
-use winit::window::{ResizeDirection, Window, WindowId};
+use winit::window::{Icon, ResizeDirection, Window, WindowId};
 
 /// How near the window's edge the mouse resizes it, at a scale of 1. Without
 /// the system's frame there is nothing outside the window to take hold of.
@@ -103,6 +104,9 @@ impl Running {
                 "LightLine icon could not be loaded",
             )
         })?;
+        // For X11's taskbars; Wayland's take it from the desktop file.
+        let (side, rgba) = icons.large.rgba();
+        window.set_window_icon(Icon::from_rgba(rgba, side, side).ok());
         let app = RefCell::new(App::new(win, icons.hero));
         app.borrow().update_title(win);
         window.set_visible(true);
@@ -466,7 +470,7 @@ impl ApplicationHandler<Message> for Running {
                 After::Event
             }),
             Message::Fonts => {
-                if take_loaded_fonts() {
+                if take_other_fonts() {
                     self.handle(|app, win| {
                         app.fonts_changed(win);
                         After::Event

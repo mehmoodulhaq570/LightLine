@@ -202,9 +202,13 @@ impl Overlay {
 
     /// The wheel turned: down for a positive `rows`.
     pub(super) fn wheel(&mut self, rows: i32) -> Did {
-        match &mut self.kind {
-            Kind::Menu(menu) if menu.scroll(rows) => self.redrawn(),
-            _ => Did::Nothing,
+        let Kind::Menu(menu) = &mut self.kind else {
+            return Did::Nothing;
+        };
+        if menu.scroll(rows) {
+            self.redrawn()
+        } else {
+            Did::Nothing
         }
     }
 

@@ -16,7 +16,7 @@ mod window;
 pub(in crate::windows_app) use canvas::{Canvas, Dc, measuring};
 pub(in crate::windows_app) use fonts::{
     FontHandle, default_code_family, family_installed, font_metrics, free_font, installed_families,
-    make_font, usable, warm_font_fallback,
+    make_font, usable,
 };
 pub(in crate::windows_app) use paint::{Damage, Paint, Surface};
 pub(in crate::windows_app) use pictures::{

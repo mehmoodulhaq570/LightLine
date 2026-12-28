@@ -1,7 +1,6 @@
 //! Small things only Windows knows.
 
 use super::sys::*;
-use crate::windows_app::*;
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 

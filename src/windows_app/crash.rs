@@ -16,7 +16,7 @@ static CRASHED: AtomicBool = AtomicBool::new(false);
 
 /// Debug builds only: posting this makes the window's handler panic, to
 /// check this path in the running app.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) const CRASH_TEST_MESSAGE: u32 = events::APP_MESSAGE + 99;
 
 fn log_path() -> Option<PathBuf> {

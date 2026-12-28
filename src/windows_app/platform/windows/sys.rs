@@ -1,5 +1,8 @@
-//! The Win32 names the files of this folder share.
+//! The names the files of this folder share: Win32's, and what goes with them.
 
+pub(super) use lightline::geometry::Size;
+pub(super) use std::mem::{size_of, zeroed};
+pub(super) use std::ptr::{null, null_mut};
 pub(super) use windows_sys::Win32::Foundation::*;
 pub(super) use windows_sys::Win32::Graphics::Gdi::*;
 pub(super) use windows_sys::Win32::System::Com::{
@@ -20,3 +23,8 @@ pub(super) use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyExW, SetFocus, ToUnicodeEx,
 };
 pub(super) use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// `text` as Windows takes it: UTF-16, ended by a zero.
+pub(super) fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(Some(0)).collect()
+}

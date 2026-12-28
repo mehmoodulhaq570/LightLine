@@ -158,9 +158,9 @@ fn rounded_path(
 }
 
 /// The area a pen `width` wide along `path` covers.
-fn stroked(path: &Path, width: i32, cap: LineCap, join: LineJoin) -> Option<Path> {
+fn stroked(path: &Path, width: f32, cap: LineCap, join: LineJoin) -> Option<Path> {
     let stroke = Stroke {
-        width: width as f32,
+        width,
         line_cap: cap,
         line_join: join,
         ..Stroke::default()
@@ -197,7 +197,12 @@ impl Corner {
             path.close();
             path.finish()?
         } else {
-            stroked(&path.finish()?, width, LineCap::Butt, LineJoin::Round)?
+            stroked(
+                &path.finish()?,
+                width as f32,
+                LineCap::Butt,
+                LineJoin::Round,
+            )?
         };
         let mut mask = Mask::new(columns as u32, rows as u32)?;
         mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
@@ -266,7 +271,7 @@ impl Pixels {
     }
 
     fn stroke_path(&mut self, path: &Path, color: u32, width: i32, cap: LineCap) {
-        if let Some(path) = stroked(path, width, cap, LineJoin::Round) {
+        if let Some(path) = stroked(path, width as f32, cap, LineJoin::Round) {
             self.fill_path(&path, FillRule::Winding, |_| color);
         }
     }
@@ -593,6 +598,46 @@ impl Pixels {
         .and_then(PathBuilder::from_oval);
         if let Some(path) = path {
             self.paint_path(&path, paint);
+        }
+    }
+
+    /// An ellipse around (`x`, `y`), which here is a place on the pixels'
+    /// edges and not their middles, filled or drawn along its edge with a
+    /// pen of that width inside it.
+    pub(super) fn round(&mut self, (x, y): (f32, f32), radius: f32, color: u32, pen: Option<f32>) {
+        let radius = radius - pen.unwrap_or(0.0) / 2.0;
+        if let Some(path) = PathBuilder::from_circle(x, y, radius) {
+            self.fill_or_draw(&path, color, pen);
+        }
+    }
+
+    /// A box with fully round ends, `size` big from (`x`, `y`), as `round`.
+    pub(super) fn pill(
+        &mut self,
+        (x, y): (f32, f32),
+        (width, height): (f32, f32),
+        color: u32,
+        pen: Option<f32>,
+    ) {
+        let inset = pen.unwrap_or(0.0) / 2.0;
+        let (left, top) = (x + inset, y + inset);
+        let (right, bottom) = (x + width - inset, y + height - inset);
+        let radius = (right - left).min(bottom - top) / 2.0;
+        if radius <= 0.0 {
+            return;
+        }
+        if let Some(path) = rounded_path((left, top), (right, bottom), (radius, radius)) {
+            self.fill_or_draw(&path, color, pen);
+        }
+    }
+
+    fn fill_or_draw(&mut self, path: &Path, color: u32, pen: Option<f32>) {
+        let Some(width) = pen else {
+            self.fill_path(path, FillRule::Winding, |_| color);
+            return;
+        };
+        if let Some(path) = stroked(path, width, LineCap::Butt, LineJoin::Round) {
+            self.fill_path(&path, FillRule::Winding, |_| color);
         }
     }
 

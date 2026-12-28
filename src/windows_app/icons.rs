@@ -13,6 +13,8 @@ const BRAND_SIZES: [i32; 5] = [16, 24, 32, 48, 64];
 const PAGE_SIDE: i32 = 256;
 
 pub(super) struct AppIcons {
+    /// For the title bar Windows would draw.
+    #[cfg(windows)]
     pub(super) small: AppIcon,
     pub(super) large: AppIcon,
     // The welcome screen draws the mark far larger than the title bar does;
@@ -23,6 +25,7 @@ pub(super) struct AppIcons {
 impl AppIcons {
     pub(super) fn new() -> Option<Self> {
         Some(Self {
+            #[cfg(windows)]
             small: app_icon(16)?,
             large: app_icon(32)?,
             hero: app_icon(64)?,

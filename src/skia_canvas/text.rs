@@ -167,6 +167,22 @@ pub fn family_available(family: &str) -> bool {
     })
 }
 
+/// The names of the fonts opened or loaded so far, some more than once (for
+/// each language).
+pub fn installed_families() -> Vec<String> {
+    Text::with(|text| {
+        let known = match &text.installed {
+            Some(rest) => rest.fonts(),
+            None => text.system().db(),
+        };
+        known
+            .faces()
+            .flat_map(|face| &face.families)
+            .map(|(name, _)| name.clone())
+            .collect()
+    })
+}
+
 /// The files of `family`, for `FontPaths::others`; none if it isn't among
 /// the fonts opened or loaded so far.
 pub fn family_files(family: &str) -> Vec<PathBuf> {

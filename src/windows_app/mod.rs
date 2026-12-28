@@ -58,7 +58,7 @@ use platform::{
     MenuPlace, Paint, Pick, Picture, Popup, SentPicture, Show, Shown, Surface, Waker, Win,
     accessibility, default_code_family, drag_distance, family_installed, font_metrics, free_font,
     installed_families, local_minutes, make_font, measuring, process_age_ms, smooth_pill,
-    smooth_radio, start_voice_typing, svg_fonts, system_animations, usable, warm_font_fallback,
+    smooth_radio, start_voice_typing, svg_fonts, system_animations, usable,
 };
 mod debug_console;
 mod editor_config;
@@ -70,7 +70,7 @@ mod language_tools;
 mod linked_tag;
 mod occurrences;
 mod path_complete;
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 mod screenshot;
 mod scroll_blit;
 mod snippet;
@@ -145,7 +145,7 @@ use lightline::debug::{
     StackFrame as DebugFrame, Variable as DebugVariable,
 };
 use lightline::document::{Document, Pos};
-use lightline::geometry::{Point, Rect, Size};
+use lightline::geometry::{Point, Rect};
 use lightline::lsp::{
     self, Client as LspClient, CompletionItem as LspCompletionItem, Diagnostic as LspDiagnostic,
     Event as LspEvent, Language as LspLanguage,
@@ -163,9 +163,7 @@ pub use lightline::workflow::{
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::mem::{size_of, zeroed};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -261,8 +259,4 @@ struct Transition {
     started: Instant,
     left: i32,
     top: i32,
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
 }

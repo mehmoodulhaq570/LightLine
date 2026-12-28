@@ -90,6 +90,7 @@ pub(super) enum Timer {
     PopupFade = 36,
 }
 
+#[cfg(windows)]
 impl Timer {
     const ALL: [Self; 25] = [
         Self::Caret,
@@ -125,6 +126,7 @@ impl Timer {
 }
 
 /// Where the numbers of LightLine's own window messages begin (`WM_APP`).
+#[cfg(windows)]
 pub(super) const APP_MESSAGE: u32 = 0x8000;
 
 /// Why another thread woke the window. The numbers are the messages'
@@ -146,6 +148,7 @@ pub(super) enum Wake {
     Watcher = 12,
 }
 
+#[cfg(windows)]
 impl Wake {
     const ALL: [Self; 6] = [
         Self::Language,
@@ -422,6 +425,14 @@ impl App {
     #[cfg(not(windows))]
     pub(super) fn fonts_changed(&mut self, hwnd: Win) {
         self.set_metrics(self.dpi, self.zoom);
+        // Kept by font, and the fonts are the same ones with more in them.
+        self.prefix_widths.borrow_mut().clear();
+        *self.menu_title_widths.borrow_mut() = None;
+        for tab in &self.tabs {
+            if let Some(preview) = &tab.markdown {
+                preview.relayout();
+            }
+        }
         self.keep_cursor_visible(hwnd);
         hwnd.invalidate();
     }
@@ -446,7 +457,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

@@ -481,7 +481,7 @@ pub(super) fn menu_commands() -> Vec<(String, Action)> {
 }
 
 /// The titles' text widths, and the font and scale they were measured at.
-pub(super) type TitleWidths = Option<((usize, i32), Vec<i32>)>;
+pub(super) type TitleWidths = Option<((FontHandle, i32), Vec<i32>)>;
 
 /// How many recent folders Open Recent lists.
 const RECENT_SHOWN: usize = 10;
@@ -662,7 +662,7 @@ impl App {
 
     // The width of each title's text, measured once per font and DPI.
     fn title_widths(&self, hwnd: Win) -> Vec<i32> {
-        let key = (self.ui_font as usize, self.scale(1000));
+        let key = (self.ui_font, self.scale(1000));
         if let Some((known, widths)) = &*self.menu_title_widths.borrow()
             && *known == key
         {

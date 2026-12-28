@@ -437,21 +437,29 @@ fn remove_repeated(fonts: &mut Database) {
     }
 }
 
+/// A settings file in the desktop's folder, empty if there is none.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn desktop_file(name: &str) -> String {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))
+        .and_then(|folder| std::fs::read_to_string(folder.join(name)).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn is_kde() -> bool {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    desktop.split(':').any(|name| name == "KDE")
+}
+
 /// The code and UI fonts chosen in KDE's or GTK's settings files. GNOME
 /// keeps its choice in a database of its own, which isn't read.
 #[cfg(not(target_os = "macos"))]
 pub(super) fn desktop_families(fonts: &Database) -> Families {
-    let folder = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
-    let Some(folder) = folder else {
-        return (None, None);
-    };
-    let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap_or_default();
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    if desktop.split(':').any(|name| name == "KDE") {
-        let settings = read("kdeglobals");
+    if is_kde() {
+        let settings = desktop_file("kdeglobals");
         let family = |key: &str| {
             // "Noto Sans,10,-1,5,50,0,0,0,0,0"
             let value = setting(&settings, "General", key)?;
@@ -459,7 +467,7 @@ pub(super) fn desktop_families(fonts: &Database) -> Families {
         };
         (family("fixed"), family("font"))
     } else {
-        let settings = read("gtk-3.0/settings.ini");
+        let settings = desktop_file("gtk-3.0/settings.ini");
         let ui = setting(&settings, "Settings", "gtk-font-name")
             .and_then(|value| gtk_family(value, |name| spelled(fonts, name)));
         (None, ui)

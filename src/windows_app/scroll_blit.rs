@@ -9,11 +9,11 @@ use super::*;
 
 /// Debug builds: answers how many backbuffer pixels differ from a full
 /// redraw, a live test's check that scrolling left nothing stale.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) const SCROLL_CHECK_MESSAGE: u32 = events::APP_MESSAGE + 97;
 
 /// Handles SCROLL_CHECK_MESSAGE. Not borrowing `cell` while it paints.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> isize {
     let pixels = || {
         let app = cell.borrow();
@@ -82,11 +82,11 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> isize {
 /// CI's screenshot check (`tools/screenshot_check.py`). A dialog's window
 /// answers it too, with the dialog (dialog.rs). Answers width << 16 |
 /// height, or -1.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) const SHOT_MESSAGE: u32 = events::APP_MESSAGE + 95;
 
 /// Handles SHOT_MESSAGE. Not borrowing `cell` while it paints.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: usize) -> isize {
     if !screenshot::checking() {
         return -1;

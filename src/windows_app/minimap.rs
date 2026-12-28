@@ -12,7 +12,7 @@ use super::*;
 
 /// Debug builds: a live test's question about where things are (see
 /// `geometry_for_test`).
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) const GEOMETRY_TEST_MESSAGE: u32 = events::APP_MESSAGE + 96;
 
 /// Fires once typing has paused, to redraw the strips with the new text.
@@ -401,7 +401,7 @@ impl App {
     /// code's text starts and the character width; 4 the caret's line and
     /// byte; 5 the first line shown and the document's line count; 6 the
     /// minimap's pixels per line and how many lines it has room for.
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, windows))]
     pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> isize {
         let pane = self.focused_pane;
         let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as isize;
