@@ -205,8 +205,9 @@ class Run:
         caret: a step that did nothing would otherwise go unnoticed."""
         differing = self.differing(before, after)
         if differing < 2000:
-            raise Failed("%s looks like %s: %d pixels differ" % (after, before, differing))
-        print("ok: %s differs from %s" % (after, before), flush=True)
+            wrong("%s looks like %s: %d pixels differ" % (after, before, differing))
+        else:
+            print("ok: %s differs from %s" % (after, before), flush=True)
 
     def first_line(self):
         with open(self.file, encoding="utf-8") as f:
@@ -301,10 +302,20 @@ def screen(out, name):
     printed(name, path)
 
 
+WRONG = []
+
+
+def wrong(what):
+    """A check that failed. The others are still made: a Mac is hard to get."""
+    WRONG.append(what)
+    print("FAILED: %s" % what, flush=True)
+
+
 def expect(what, wanted, got):
     if wanted != got:
-        raise Failed("%s: expected %r, got %r" % (what, wanted, got))
-    print("ok: %s" % what, flush=True)
+        wrong("%s: expected %r, got %r" % (what, wanted, got))
+    else:
+        print("ok: %s" % what, flush=True)
 
 
 def note(what, wanted, got):
@@ -418,7 +429,8 @@ def check(run):
     time.sleep(0.5)
     run.keys("cmd+c")
     run.keys("control+c")
-    run.type("echo cd > after")
+    # Without a space after it: to zsh the ">" is a word.
+    run.type("echo cd >after")
     run.keys("option+left", "option+left")
     run.type("ab")
     run.keys("return")
@@ -454,7 +466,7 @@ def check(run):
     cpu, wakeups = (now - before for now, before in zip(run.used(), (cpu, wakeups)))
     print("idle for 5 s: %.1f ms of CPU, woken %d times" % (cpu, wakeups), flush=True)
     if cpu > 50 or wakeups > 25:
-        raise Failed("LightLine doesn't sleep when idle")
+        wrong("LightLine doesn't sleep when idle")
     run.order("show")
     time.sleep(1)
 
@@ -506,7 +518,9 @@ def main():
             os.remove(path)
         with open(run.log.name) as f:
             print("--- LightLine said:\n%s" % f.read()[-4000:], flush=True)
-    sys.exit(failed)
+    for what in WRONG:
+        print("FAILED: %s" % what)
+    sys.exit(failed or bool(WRONG))
 
 
 if __name__ == "__main__":
