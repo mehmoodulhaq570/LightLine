@@ -29,9 +29,9 @@ Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
 - Not tried in the real app: Ctrl+S, Run and closing a tab on a file another program changed or deleted.
 
 **Next:**
-- 2.4: window services. 2.4a–e are merged (#255–#259); 2.4f (timers and focus after a dialog), the last part, is on branch `claude/exciting-mayer-hx8pz8`. What's left is listed in PROGRESS.md. Timers still fire while a dialog is up; handle that here too.
-- 2.5: library platform code (windows_sys in `document.rs`, `terminal/launch.rs` and `watcher.rs`).
-- 2.6: a Linux/macOS `cargo check` job.
+- 2.4 is merged (#255–#260); 2.5 and 2.6 are #261 (branch `claude/port-2.5-2.6`). Then Step 3, by `docs/port/STEP3.md`; PROGRESS.md has a row for each part.
+- On 2026-12-28 the maintainer approved an overnight run through all steps, with parallel branches and worktrees where parts are independent: merge each PR once every check passes, find the cause of any failure, and plan before anything unsure.
+- Give each worktree its own `CARGO_TARGET_DIR`: sharing one mixes up their builds of the library.
 
 **PR #246** (`claude/port-session-notes`, an older version of this section) is out of date; this file replaces it. It can be closed once the maintainer agrees.
 
