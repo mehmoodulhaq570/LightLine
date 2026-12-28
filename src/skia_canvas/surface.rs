@@ -200,6 +200,11 @@ impl Pixels {
         moved_point(point, self.state.origin)
     }
 
+    /// Where drawing shows, in the surface's own pixels.
+    pub(super) fn clip(&self) -> &[Rect] {
+        &self.state.clip
+    }
+
     pub(super) fn narrow_clip(&mut self, rect: Rect) {
         self.state.clipped = true;
         for part in &mut self.state.clip {

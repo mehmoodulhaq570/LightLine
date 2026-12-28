@@ -8,14 +8,24 @@
 //! lets go: nothing here is held while a caller's code runs.
 //!
 //! - `surface.rs`: pixels, clips and mixing;
-//! - `shapes.rs`: lines, boxes and curves.
-//!
-//! Text comes with part 3.1b: until then it takes no room and shows nothing.
+//! - `shapes.rs`: lines, boxes and curves;
+//! - `text.rs`: shaping, glyphs and measuring;
+//! - `fonts.rs`: which font files are opened, and when.
 
+mod fonts;
 mod shapes;
 mod surface;
 #[cfg(test)]
 mod tests;
+mod text;
+#[cfg(test)]
+mod text_tests;
+
+pub use fonts::FontPaths;
+pub use text::{
+    Font, FontMetrics, family_available, family_files, load_other_fonts, open_fonts,
+    take_loaded_fonts,
+};
 
 use crate::canvas::Canvas;
 use crate::geometry::{Point, Rect};
@@ -23,10 +33,7 @@ use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use surface::{Pixels, moved_point, pixel};
-
-/// A font. There is only one until part 3.1b.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Font;
+use text::Text;
 
 /// A surface to draw on, by id. Drawing on one that is gone does nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,11 +213,41 @@ impl SkiaCanvas {
         }
     }
 
+    /// Runs `work` with the text of this thread, `font` or else the
+    /// canvas's own font, and the letter spacing.
+    fn with_text<T>(
+        self,
+        font: Option<Font>,
+        work: impl FnOnce(&mut Text, Font, i32) -> T,
+    ) -> Option<T> {
+        let (current, spacing) =
+            self.with(|pixels| (pixels.state.font, pixels.state.letter_spacing))?;
+        Some(Text::with(|text| {
+            work(text, font.unwrap_or(current), spacing)
+        }))
+    }
+
     /// Draws only inside `rects`, in the surface's own pixels, in place of
     /// any earlier clip and until `restore`: what a paint redraws. They may
     /// overlap.
     pub fn clip_to(self, rects: &[Rect]) {
         self.with(|pixels| pixels.set_clip(rects));
+    }
+
+    fn draw_text(
+        self,
+        (x, y): (i32, i32),
+        font: Option<Font>,
+        color: u32,
+        text: &str,
+        clip: Option<Rect>,
+    ) {
+        self.with(|pixels| {
+            let clip = clip.map_or(pixels.bounds(), |clip| pixels.place(clip));
+            let at = pixels.place_point((x, y));
+            let font = font.unwrap_or(pixels.state.font);
+            Text::with(|engine| engine.draw(pixels, at, font, pixel(color), text, clip));
+        });
     }
 }
 
@@ -270,11 +307,32 @@ impl Canvas for SkiaCanvas {
         self.with(|surface| surface.state.letter_spacing = pixels);
     }
 
-    fn wrapped_height(self, _font: Option<Font>, _text: &str, _width: i32) -> i32 {
-        0
+    fn wrapped_height(self, font: Option<Font>, text: &str, width: i32) -> i32 {
+        self.with_text(font, |engine, font, spacing| {
+            let lines = engine.wrap(font, spacing, text, width).len();
+            i32::try_from(lines)
+                .unwrap_or(i32::MAX)
+                .saturating_mul(engine.metrics(font).height())
+        })
+        .unwrap_or(0)
     }
 
-    fn wrapped_text(self, _rect: Rect, _font: Option<Font>, _color: u32, _text: &str) {}
+    fn wrapped_text(self, rect: Rect, font: Option<Font>, color: u32, text: &str) {
+        let width = rect.right.saturating_sub(rect.left);
+        let lines = self.with_text(font, |engine, font, spacing| {
+            (
+                engine.wrap(font, spacing, text, width),
+                engine.metrics(font).height(),
+            )
+        });
+        let Some((lines, height)) = lines else {
+            return;
+        };
+        let tops = (rect.top..rect.bottom).step_by(height.max(1) as usize);
+        for (line, top) in lines.into_iter().zip(tops) {
+            self.draw_text((rect.left, top), font, color, &text[line], Some(rect));
+        }
+    }
 
     fn fill(self, rect: Rect, color: u32) {
         self.with(|pixels| pixels.fill(pixels.place(rect), pixel(color)));
@@ -294,20 +352,18 @@ impl Canvas for SkiaCanvas {
         self.with(|surface| surface.put(surface.place_point((x, y)), width, pixels));
     }
 
-    fn text(self, _x: i32, _y: i32, _: Option<Font>, _color: u32, _text: &str, _clip: Rect) {}
-
-    fn text_wide(
-        self,
-        _x: i32,
-        _y: i32,
-        _font: Option<Font>,
-        _color: u32,
-        _text: &[u16],
-        _clip: Rect,
-    ) {
+    fn text(self, x: i32, y: i32, font: Option<Font>, color: u32, text: &str, clip: Rect) {
+        self.draw_text((x, y), font, color, text, Some(clip));
     }
 
-    fn text_unclipped(self, _x: i32, _y: i32, _: Option<Font>, _color: u32, _text: &str) {}
+    fn text_wide(self, x: i32, y: i32, font: Option<Font>, color: u32, text: &[u16], clip: Rect) {
+        let text = String::from_utf16_lossy(text);
+        self.draw_text((x, y), font, color, &text, Some(clip));
+    }
+
+    fn text_unclipped(self, x: i32, y: i32, font: Option<Font>, color: u32, text: &str) {
+        self.draw_text((x, y), font, color, text, None);
+    }
 
     fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32) {
         self.polyline(&[from, to], color, width);
@@ -378,24 +434,66 @@ impl Canvas for SkiaCanvas {
         self.shape(points, Some(color), None);
     }
 
-    fn measure(self, _font: Option<Font>, _text: &str) -> (i32, i32) {
-        (0, 0)
+    fn measure(self, font: Option<Font>, text: &str) -> (i32, i32) {
+        self.with_text(font, |engine, font, spacing| {
+            let mut width = 0;
+            engine.each_width(font, spacing, text, 1, |_, after| {
+                width = after;
+                true
+            });
+            (width, engine.metrics(font).height())
+        })
+        .unwrap_or((0, 0))
     }
 
-    fn measure_wide(self, _font: Option<Font>, _text: &[u16]) -> (i32, i32) {
-        (0, 0)
+    fn measure_wide(self, font: Option<Font>, text: &[u16]) -> (i32, i32) {
+        self.measure(font, &String::from_utf16_lossy(text))
     }
 
-    fn unit_widths(self, _font: Option<Font>, text: &[u16]) -> Vec<i32> {
-        vec![0; text.len()]
+    fn unit_widths(self, font: Option<Font>, text: &[u16]) -> Vec<i32> {
+        // A lone half of a pair becomes one replacement character, so the
+        // units still count up to `text`'s.
+        let text = String::from_utf16_lossy(text);
+        self.with_text(font, |engine, font, spacing| {
+            let mut widths = Vec::with_capacity(text.len());
+            engine.each_width(font, spacing, &text, 1, |ch, after| {
+                widths.extend(std::iter::repeat_n(after, ch.len_utf16()));
+                true
+            });
+            widths
+        })
+        .unwrap_or_default()
     }
 
-    fn prefix_widths(self, _font: Option<Font>, _text: &str, _tab: usize) -> Vec<i32> {
-        Vec::new()
+    fn prefix_widths(self, font: Option<Font>, text: &str, tab: usize) -> Vec<i32> {
+        self.with_text(font, |engine, font, spacing| {
+            let mut widths = Vec::with_capacity(text.len() + 1);
+            let mut before = 0;
+            let tab = i32::try_from(tab).unwrap_or(i32::MAX);
+            engine.each_width(font, spacing, text, tab, |ch, after| {
+                widths.extend(std::iter::repeat_n(before, ch.len_utf8()));
+                before = after;
+                true
+            });
+            widths.push(before);
+            widths
+        })
+        .unwrap_or_default()
     }
 
-    fn fitting_prefix(self, _font: Option<Font>, _text: &str, _budget: i32) -> usize {
-        0
+    fn fitting_prefix(self, font: Option<Font>, text: &str, budget: i32) -> usize {
+        self.with_text(font, |engine, font, spacing| {
+            let mut end = 0;
+            engine.each_width(font, spacing, text, 1, |ch, after| {
+                let fits = after <= budget.max(0);
+                if fits {
+                    end += ch.len_utf8();
+                }
+                fits
+            });
+            end
+        })
+        .unwrap_or(0)
     }
 }
 
