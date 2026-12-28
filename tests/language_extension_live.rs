@@ -10,7 +10,9 @@
 //! The extension is installed under `%LIGHTLINE_LIVE_APPDATA%\LightLine\extensions`
 //! and left there, so a LightLine started with that APPDATA can use it.
 
-use lightline::extensions::{installer, language, language_servers, zed_registry};
+mod common;
+
+use lightline::extensions::{installer, language, language_servers};
 use std::path::Path;
 
 #[test]
@@ -35,7 +37,7 @@ fn the_lua_extension_brings_its_comments_brackets_indentation_and_server() {
             (url.to_string(), commit.to_string())
         }
         Err(_) => {
-            let resolved = zed_registry::resolve("lua").expect("lua is in the registry");
+            let resolved = common::resolve("lua");
             (resolved.git_url, resolved.commit)
         }
     };
