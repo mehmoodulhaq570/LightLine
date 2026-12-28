@@ -87,8 +87,8 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 4.3 | Run, Debug and tool downloads | **merged** | #273 | Rust with lldb-dap, gdb 14 or CodeLLDB, Python with debugpy. Downloads for Linux and macOS are pinned, and `tools/check_pins.py` compares the pins with GitHub's digests: 43 match, 6 files have none there. Pyright still installs through npm without a lockfile, as on Windows |
 | 5.1 | Linux in CI | **merged** | #271–#273 | `linux-app.yml` and `portable.yml`: build, tests, Clippy, the app on virtual screens, live tools |
 | 5.2 | X11 and Wayland | **merged** | #271, #275 | Fonts, scale and clipboard came with the window. Composed text shows at the caret, and pictures can be pasted. Screen readers wait for #173, which so far shows them only the window on Windows |
-| 5.3 | Packages for Linux | open | #277 | `installer/linux`: a `.tar.gz` and an AppImage, 10.7 MB each. CI starts both |
-| 6.1–6.4 | macOS | open | #277 | [STEP6.md](STEP6.md). CI runs LightLine on a Mac: keys, the terminal, closing, recovery, idle. Two `.dmg` files of about 8 MB. Signing is written and off |
+| 5.3 | Packages for Linux | **merged** | #277 | `installer/linux`: a `.tar.gz` and an AppImage, 10.7 MB each. CI starts both |
+| 6.1–6.4 | macOS | **merged** | #277 | [STEP6.md](STEP6.md). CI runs LightLine on a Mac: keys, the terminal, closing, recovery, idle. Two `.dmg` files of about 8 MB. Signing is written and off |
 | 7 | Docs and handover | open | | [LINUX_MACOS.md](../LINUX_MACOS.md) for users, [HANDOVER.md](HANDOVER.md) for the maintainer |
 
 ## Speed numbers
@@ -172,7 +172,7 @@ Release build, medians of five rounds. CPU time is that of all threads; the same
 
 2.1 ms are 6 to 7 million cycles, with the coloring in the background; the window's thread alone takes 4.7 to 6.4 million on Windows. So typing is within the bar.
 
-**Starting** isn't, by the letter: Windows shows its window after about 30 ms. The time is macOS' own:
+**Starting** isn't, by the letter: Windows shows its window after about 30 ms. The time is macOS' own, and the maintainer accepted it (28 December 2026):
 
 | Milliseconds since the process began | An empty AppKit app | LightLine |
 | --- | ---: | ---: |
