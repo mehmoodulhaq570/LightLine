@@ -33,9 +33,22 @@ jobs:
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
         with:
           toolchain: 1.98.0
-          components: rustfmt
+          components: clippy, rustfmt
+
+      # The drawing tests (src/skia_canvas) need a code and a UI font; macOS
+      # has its own.
+      - name: Install fonts
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
 
       - name: Check
         run: cargo check --locked --all-targets
       - name: Test the library
         run: cargo test --locked --lib
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --lib --tests -- -D warnings
+      # A report, not a gate: the numbers of docs/port/PROGRESS.md, Step 0.1.
+      - name: Drawing speed
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --release --example measure_drawing

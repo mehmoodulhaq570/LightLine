@@ -407,7 +407,7 @@ mod tests {
             y,
             width: 10 * text.len() as i32,
             height: 16,
-            font: null_mut(),
+            font: make_font(Face::Ui, 12, 400, false),
             text: text.encode_utf16().collect(),
             join,
         }

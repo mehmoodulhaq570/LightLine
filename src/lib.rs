@@ -29,6 +29,8 @@ pub mod run_config;
 pub mod runner;
 pub mod settings;
 pub mod sha256;
+#[cfg(not(windows))]
+pub mod skia_canvas;
 pub mod syntax;
 // Sessions run on Windows only, until Step 4.1 of docs/port/PLAN.md.
 #[cfg_attr(not(windows), allow(dead_code))]

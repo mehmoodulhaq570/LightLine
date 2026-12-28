@@ -42,6 +42,7 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Install debugpy from the Debug panel.** When Python debugging needs debugpy, the panel now shows its Install link. It never appeared before, only the command in the Command Palette.
 - **The window keeps drawing behind Open, Save and folder dialogs.** Moving one of them, or a right-click menu in the Explorer, no longer leaves blank areas in LightLine's window until it closes.
 - **The caret after a question asked while you were in another program.** When LightLine asked something while another program was in front, the caret could stay hidden after you answered, until you switched away and back. It now shows right away.
+- **Recovered work survives a second crash.** If LightLine crashed while "Recover unsaved work" was still open, the work it was offering was replaced by an empty editor. It is now offered again at the next start.
 
 ## [v0.22.0] - 2026-12-27
 

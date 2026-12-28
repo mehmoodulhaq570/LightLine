@@ -1,0 +1,772 @@
+//! LightLine's window and event loop on Linux and macOS, over winit. It reads
+//! winit's events and says what happened to `App`, as window.rs does with
+//! Windows' messages.
+
+use super::fonts::{load_other_fonts, open_fonts, take_other_fonts};
+use super::keys::code_of;
+use super::overlay::{Did, Overlay};
+use super::signals;
+use super::win::{Message, Win, arrived, dpi_of, host, send, set_loop};
+use crate::windows_app::events::Modifiers;
+use crate::windows_app::platform::{Show, Shown};
+use crate::windows_app::*;
+use std::time::Instant;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
+use winit::keyboard::ModifiersState;
+use winit::window::{Icon, ResizeDirection, Window, WindowId};
+
+/// How near the window's edge the mouse resizes it, at a scale of 1. Without
+/// the system's frame there is nothing outside the window to take hold of.
+const EDGE: i32 = 5;
+
+/// What Windows calls one notch of the wheel.
+const NOTCH: f64 = 120.0;
+
+pub(in crate::windows_app) fn run() -> io::Result<()> {
+    crash::install_hook();
+    open_fonts();
+    let mut builder = EventLoop::<Message>::with_user_event();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        // Its Quit would skip "Save changes?".
+        builder.with_default_menu(false);
+    }
+    let events = builder.build().map_err(io::Error::other)?;
+    // LightLine has no use for the mouse moving over other windows.
+    events.listen_device_events(DeviceEvents::Never);
+    set_loop(events.create_proxy());
+    signals::listen();
+    let mut running = Running::default();
+    let ended = events.run_app(&mut running);
+    // App's fonts and pictures go before the window they were for.
+    running.app = None;
+    Win::close();
+    ended.map_err(io::Error::other)?;
+    running.failed.map_or(Ok(()), Err)
+}
+
+#[derive(Default)]
+struct Running {
+    app: Option<(RefCell<App>, Win)>,
+    keys: ModifiersState,
+    mouse: Point,
+    left: bool,
+    middle: bool,
+    /// The last press on the title bar, for a double click.
+    title_press: Option<Instant>,
+    /// Less than a notch of the wheel, kept for the next turn.
+    wheel: (f64, f64),
+    /// The other fonts are being loaded.
+    fonts_asked: bool,
+    /// Everything is saved, and LightLine ends.
+    saved: bool,
+    failed: Option<io::Error>,
+}
+
+/// What a handler did, for `App::after_event`.
+#[derive(Clone, Copy, PartialEq)]
+enum After {
+    Nothing,
+    Event,
+    /// A key or a click.
+    Caret,
+}
+
+impl Running {
+    fn start(&mut self, events: &ActiveEventLoop) -> io::Result<()> {
+        let attributes = Window::default_attributes()
+            .with_title("LightLine")
+            .with_inner_size(LogicalSize::new(1000.0, 700.0))
+            .with_min_inner_size(LogicalSize::new(400.0, 300.0))
+            // Shown once it has something in it.
+            .with_visible(false);
+        #[cfg(target_os = "macos")]
+        let attributes = {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attributes
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+                .with_fullsize_content_view(true)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let attributes = {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            // The names a desktop file goes by, for the icon and grouping.
+            attributes
+                .with_decorations(false)
+                .with_name("lightline", "lightline")
+        };
+        let window = events.create_window(attributes).map_err(io::Error::other)?;
+        window.set_ime_allowed(true);
+        let window = std::rc::Rc::new(window);
+        let win = Win::open(window.clone());
+        let icons = AppIcons::new().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "LightLine icon could not be loaded",
+            )
+        })?;
+        // For X11's taskbars; Wayland's take it from the desktop file.
+        let (side, rgba) = icons.large.rgba();
+        window.set_window_icon(Icon::from_rgba(rgba, side, side).ok());
+        let app = RefCell::new(App::new(win, icons.hero));
+        app.borrow().update_title(win);
+        window.set_visible(true);
+        app.borrow_mut().start(win);
+        win.invalidate();
+        self.app = Some((app, win));
+        Ok(())
+    }
+
+    /// Runs `work`. A panic in it saves unsaved work and ends LightLine.
+    fn guarded<T>(&self, work: impl FnOnce() -> T) -> T {
+        if let Some(done) = crash::guard(work) {
+            return done;
+        }
+        let app = self.app.as_ref().map(|(app, _)| app);
+        eprintln!("{}", crash::last_words(app));
+        std::process::exit(1);
+    }
+
+    /// Runs a handler with `App`, then what follows every event.
+    fn handle(&mut self, work: impl FnOnce(&mut App, Win) -> After) {
+        let Some((app, win)) = &self.app else {
+            return;
+        };
+        let win = *win;
+        self.guarded(|| {
+            let mut app = app.borrow_mut();
+            app.modifiers = modifiers(self.keys);
+            let after = work(&mut app, win);
+            if after != After::Nothing {
+                app.after_event(win, after == After::Caret);
+            }
+        });
+    }
+
+    /// Whether a dialog, a menu or a file dialog waits for its answer: then
+    /// the mouse and keys aren't App's.
+    fn waiting(&self) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|(app, _)| app.borrow().awaiting_answer())
+    }
+
+    /// Has the dialog or menu that is up take an event.
+    fn overlay(&mut self, work: impl FnOnce(&mut Overlay, Rect) -> Did) {
+        self.guarded(|| {
+            host(|host| {
+                let window = host.whole();
+                let Some(overlay) = &mut host.overlay else {
+                    return;
+                };
+                match work(overlay, window) {
+                    Did::Nothing => {}
+                    Did::Changed(was) => {
+                        let now = overlay.rect;
+                        host.redraw(was);
+                        host.redraw(now);
+                    }
+                    Did::Answered(answer) => host.answer = Some(answer),
+                }
+            })
+        });
+    }
+
+    /// Whether `button` is for the dialog or menu that is up: the right one
+    /// also chooses in a menu, and closes it beside it.
+    fn overlay_takes(&self, button: MouseButton) -> bool {
+        button == MouseButton::Left
+            || button == MouseButton::Right
+                && host(|host| host.overlay.as_ref().is_some_and(Overlay::is_menu)) == Some(true)
+    }
+
+    /// The window's size or scale changed, or the fonts: a dialog that is up
+    /// is laid out again, a menu closes.
+    fn fit_overlay(&mut self) {
+        self.guarded(|| {
+            host(|host| {
+                let (window, dpi) = (host.whole(), host.dpi);
+                let Some(overlay) = &mut host.overlay else {
+                    return;
+                };
+                if overlay.is_menu() {
+                    host.answer = Some(0);
+                } else if let Some(again) = overlay.laid_out_again(window, dpi) {
+                    *overlay = again;
+                    host.redraw(window);
+                }
+            })
+        });
+    }
+
+    fn mouse_moved(&mut self) {
+        let (point, left, middle) = (self.mouse, self.left, self.middle);
+        if self.waiting() {
+            self.overlay(|overlay, window| overlay.mouse_at(point, window));
+            if let Some((_, win)) = &self.app {
+                win.set_cursor(Cursor::Arrow);
+            }
+            return;
+        }
+        let edge = (!left && !middle).then(|| self.edge_at(point)).flatten();
+        self.handle(|app, win| {
+            if let Some(edge) = edge {
+                win.set_cursor_icon(edge.into());
+                app.mouse_left(win);
+            } else {
+                app.mouse_moved(win, point, left, middle);
+                if let Some(cursor) = app.cursor_at(win, point) {
+                    win.set_cursor(cursor);
+                }
+            }
+            After::Nothing
+        });
+    }
+
+    /// The edge or corner at `point` that resizes the window.
+    fn edge_at(&self, point: Point) -> Option<ResizeDirection> {
+        let (_, win) = self.app.as_ref()?;
+        // macOS has its own frame around the window.
+        if cfg!(target_os = "macos") {
+            return None;
+        }
+        // Last, since X11's server is asked: not for every move.
+        edge_of(point, win.client_rect(), scaled(EDGE, win.dpi(), 100))
+            .filter(|_| !win.is_maximized())
+    }
+
+    fn pressed(&mut self, button: MouseButton) {
+        let point = self.mouse;
+        if self.waiting() {
+            if self.overlay_takes(button) {
+                self.overlay(|overlay, _| overlay.press(point));
+            }
+            return;
+        }
+        match button {
+            MouseButton::Left => {
+                if let Some(edge) = self.edge_at(point) {
+                    // The system takes the mouse until the button is let go.
+                    self.left = false;
+                    host(|host| host.window.drag_resize_window(edge));
+                    return;
+                }
+                let title = self
+                    .app
+                    .as_ref()
+                    .is_some_and(|(app, win)| app.borrow().on_title_bar(*win, point));
+                if title {
+                    self.title_pressed();
+                    return;
+                }
+                self.handle(|app, win| {
+                    app.left_press(win, point);
+                    After::Caret
+                });
+            }
+            MouseButton::Middle => self.handle(|app, win| {
+                app.menu_alt_interrupted();
+                app.middle_press(win, point.x, point.y);
+                After::Event
+            }),
+            MouseButton::Right => self.handle(|_, _| After::Caret),
+            _ => {}
+        }
+    }
+
+    /// The title bar moves the window; pressed twice, it fills the screen.
+    fn title_pressed(&mut self) {
+        let now = Instant::now();
+        let Some((_, win)) = &self.app else { return };
+        let twice = self.title_press.is_some_and(|before| {
+            now.duration_since(before).as_millis() < u128::from(win.double_click_ms())
+        });
+        self.left = false;
+        if twice {
+            self.title_press = None;
+            win.toggle_maximized();
+        } else {
+            self.title_press = Some(now);
+            host(|host| host.window.drag_window());
+        }
+        // A menu that was open closes, as on Windows, where the title bar's
+        // press never reaches App.
+        self.handle(|app, _| {
+            app.menu_alt_interrupted();
+            After::Event
+        });
+    }
+
+    fn released(&mut self, button: MouseButton) {
+        let point = self.mouse;
+        if self.waiting() {
+            if self.overlay_takes(button) {
+                self.overlay(|overlay, _| overlay.release(point));
+            }
+            return;
+        }
+        match button {
+            MouseButton::Left => self.handle(|app, win| {
+                app.left_release(win, point);
+                After::Caret
+            }),
+            MouseButton::Middle => self.handle(|app, win| {
+                app.middle_release(win);
+                After::Event
+            }),
+            MouseButton::Right => self.handle(|app, win| {
+                app.mouse_right_click(win, point.x, point.y);
+                After::Event
+            }),
+            _ => {}
+        }
+    }
+
+    fn wheel(&mut self, turned: MouseScrollDelta) {
+        let line = self
+            .app
+            .as_ref()
+            .map_or(16, |(app, _)| app.borrow().line_height.max(1));
+        // A notch scrolls three lines.
+        let (x, y) = match turned {
+            MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * NOTCH, f64::from(y) * NOTCH),
+            MouseScrollDelta::PixelDelta(by) => {
+                let notch = f64::from(line) * 3.0;
+                (by.x / notch * NOTCH, by.y / notch * NOTCH)
+            }
+        };
+        let sideways = whole_notches(&mut self.wheel.0, x);
+        let up = whole_notches(&mut self.wheel.1, y);
+        let point = self.mouse;
+        if self.waiting() {
+            if up != 0 {
+                self.overlay(|overlay, _| overlay.wheel(if up > 0 { -3 } else { 3 }));
+            }
+            return;
+        }
+        // App scrolls by one notch a turn, whatever its size.
+        for _ in 0..up.unsigned_abs() {
+            self.handle(|app, win| {
+                app.wheel(win, point, up.signum() * NOTCH as i32);
+                After::Event
+            });
+        }
+        if sideways != 0 {
+            self.handle(|app, win| {
+                // winit's positive is left, Windows' is right.
+                app.wheel_sideways(win, point, -sideways * NOTCH as i32);
+                After::Event
+            });
+        }
+    }
+
+    fn key(&mut self, event: KeyEvent) {
+        let code = code_of(&event);
+        let pressed = event.state == ElementState::Pressed;
+        if self.waiting() {
+            if let Some(code) = code.filter(|_| pressed) {
+                let shift = self.keys.shift_key();
+                self.overlay(|overlay, _| overlay.key(code, shift));
+            }
+            return;
+        }
+        let alt = code == Some(VK_MENU.into());
+        if !pressed {
+            if alt {
+                self.handle(|app, win| {
+                    app.menu_alt_up(win);
+                    After::Event
+                });
+            }
+            return;
+        }
+        let held = self.keys;
+        self.handle(|app, win| {
+            let with_alt = alt || (held.alt_key() && !held.control_key());
+            let mut handled = false;
+            if let Some(code) = code {
+                handled = if with_alt || code == u32::from(VK_F10) {
+                    app.alt_key_pressed(win, code, event.repeat)
+                } else {
+                    app.key_pressed(win, code)
+                };
+            }
+            // Text comes after its key, as on Windows. Keys held with Ctrl,
+            // Alt or the system's key are shortcuts, not text; on macOS
+            // Option types characters.
+            let types = !held.control_key()
+                && !held.super_key()
+                && (!held.alt_key() || (cfg!(target_os = "macos") && !handled));
+            if types && let Some(text) = &event.text {
+                for unit in text.encode_utf16() {
+                    app.typed(win, unit);
+                }
+            }
+            After::Caret
+        });
+    }
+
+    /// Runs the timers that are due, then what App asked for meanwhile.
+    fn catch_up(&mut self, events: &ActiveEventLoop) {
+        for timer in host(|host| host.take_due(Instant::now())).unwrap_or_default() {
+            self.handle(|app, win| {
+                app.timer_due(win, timer);
+                After::Event
+            });
+        }
+        // Each may ask for the next.
+        loop {
+            if let Some(answer) = host(|host| host.answer.take()).flatten() {
+                let menu = host(|host| {
+                    let overlay = host.overlay.take()?;
+                    host.redraw(overlay.rect);
+                    Some(overlay.is_menu())
+                })
+                .flatten();
+                self.handle(|app, win| {
+                    if menu == Some(true) {
+                        let chosen = usize::try_from(answer).ok().filter(|id| *id != 0);
+                        app.shown(win, Shown::Chosen(chosen));
+                    } else {
+                        app.answered(win, answer);
+                    }
+                    After::Event
+                });
+            } else if host(|host| std::mem::take(&mut host.show_asked)).unwrap_or(false) {
+                self.show_asked();
+            } else if host(|host| std::mem::take(&mut host.close_asked)).unwrap_or(false) {
+                self.close(events);
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn show_asked(&mut self) {
+        let mut show = None;
+        self.handle(|app, _| {
+            show = app.take_show();
+            After::Nothing
+        });
+        let (Some(show), Some((_, win))) = (show, &self.app) else {
+            return;
+        };
+        let win = *win;
+        // A menu that can't be shown was closed without a choice.
+        let menu = matches!(show, Show::Popup(_));
+        self.guarded(|| win.show(show));
+        if menu && host(|host| host.overlay.is_none()).unwrap_or(false) {
+            host(|host| host.answer = None);
+            self.handle(|app, win| {
+                app.shown(win, Shown::Chosen(None));
+                After::Event
+            });
+        }
+    }
+
+    fn close(&mut self, events: &ActiveEventLoop) {
+        if self.waiting() {
+            return;
+        }
+        let mut close = false;
+        self.handle(|app, win| {
+            close = app.close_asked(win);
+            After::Event
+        });
+        if close {
+            self.saved = true;
+            events.exit();
+        }
+    }
+}
+
+impl ApplicationHandler<Message> for Running {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.app.is_none()
+            && let Err(error) = self.start(events)
+        {
+            self.failed = Some(error);
+            events.exit();
+        }
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, message: Message) {
+        match message {
+            Message::Wake(wake) => {
+                arrived(wake);
+                self.handle(|app, win| {
+                    app.woken(win, wake);
+                    After::Event
+                });
+            }
+            Message::Timer(timer) => self.handle(|app, win| {
+                app.timer_due(win, timer);
+                After::Event
+            }),
+            Message::Picked(paths) => self.handle(|app, win| {
+                app.shown(win, Shown::Picked(paths));
+                After::Event
+            }),
+            Message::Fonts => {
+                if take_other_fonts() {
+                    self.handle(|app, win| {
+                        app.fonts_changed(win);
+                        After::Event
+                    });
+                    self.fit_overlay();
+                }
+            }
+            // `exiting` saves.
+            Message::Quit => events.exit(),
+        }
+    }
+
+    fn window_event(&mut self, _events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::RedrawRequested => {
+                // Not asked for: another window lay over this one, and
+                // nothing kept what was under it (X11 without a compositor).
+                host(|host| {
+                    if !std::mem::take(&mut host.redraw_asked) {
+                        let whole = host.whole();
+                        host.damage.add(whole, whole);
+                    }
+                });
+                self.handle(|app, win| {
+                    app.advance_syntax(win);
+                    app.paint(win);
+                    After::Nothing
+                });
+                if !std::mem::replace(&mut self.fonts_asked, true) {
+                    load_other_fonts(|| send(Message::Fonts));
+                }
+            }
+            // The same, when that came together with a redraw of our own.
+            WindowEvent::Occluded(false) => {
+                host(|host| host.redraw(host.whole()));
+            }
+            WindowEvent::Resized(size) => {
+                let size = (size.width as i32, size.height as i32);
+                let changed = host(|host| {
+                    let changed = (host.width, host.height) != size;
+                    (host.width, host.height) = size;
+                    host.damage = Damage::default();
+                    host.redraw(host.whole());
+                    changed
+                });
+                if changed == Some(true) {
+                    self.fit_overlay();
+                }
+                self.handle(|app, win| {
+                    app.resized(win);
+                    After::Event
+                });
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                let dpi = dpi_of(scale_factor);
+                host(|host| {
+                    host.dpi = dpi;
+                    host.redraw(host.whole());
+                });
+                self.handle(|app, win| {
+                    app.scale_changed(win, dpi);
+                    app.keep_cursor_visible(win);
+                    After::Event
+                });
+                self.fit_overlay();
+            }
+            // While a dialog is up App isn't told: it looks when that is
+            // answered.
+            WindowEvent::Focused(focused) => {
+                if !focused {
+                    (self.left, self.middle) = (false, false);
+                }
+                if !self.waiting() {
+                    self.handle(|app, win| {
+                        if focused {
+                            app.focus_gained(win);
+                        } else {
+                            app.drag_cut_short(win);
+                            app.focus_lost(win);
+                            app.left_for_another_program(win);
+                        }
+                        After::Event
+                    });
+                }
+            }
+            WindowEvent::CloseRequested => {
+                if self.waiting() {
+                    self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
+                } else {
+                    host(|host| host.close_asked = true);
+                }
+            }
+            WindowEvent::ModifiersChanged(keys) => self.keys = keys.state(),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => self.key(event),
+            WindowEvent::Ime(Ime::Commit(text)) if !self.waiting() => self.handle(|app, win| {
+                for unit in text.encode_utf16() {
+                    app.typed(win, unit);
+                }
+                After::Caret
+            }),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = Point {
+                    x: position.x.floor() as i32,
+                    y: position.y.floor() as i32,
+                };
+                self.mouse_moved();
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if self.waiting() {
+                    self.overlay(|overlay, window| {
+                        overlay.mouse_at(Point { x: -1, y: -1 }, window)
+                    });
+                } else {
+                    self.handle(|app, win| {
+                        app.mouse_left(win);
+                        After::Event
+                    });
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                match button {
+                    MouseButton::Left => self.left = down,
+                    MouseButton::Middle => self.middle = down,
+                    _ => {}
+                }
+                if down {
+                    self.pressed(button);
+                } else {
+                    self.released(button);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
+            _ => {}
+        }
+    }
+
+    /// LightLine ends: also when the display server is gone, or macOS' Dock
+    /// or a logout quits it. Those don't ask, so unsaved work is kept.
+    fn exiting(&mut self, _events: &ActiveEventLoop) {
+        if !std::mem::replace(&mut self.saved, true) {
+            self.handle(|app, _| {
+                app.end_now();
+                After::Nothing
+            });
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.catch_up(events);
+        // Asleep until something happens, or the next timer.
+        events.set_control_flow(
+            host(|host| host.next_due())
+                .flatten()
+                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+        );
+    }
+}
+
+/// The keys held, as App reads them. On macOS Command is what Ctrl is
+/// elsewhere (more in Step 6.2).
+fn modifiers(keys: ModifiersState) -> Modifiers {
+    Modifiers {
+        ctrl: keys.control_key() || (cfg!(target_os = "macos") && keys.super_key()),
+        shift: keys.shift_key(),
+        alt: keys.alt_key(),
+        // AltGr is a key of its own here, not Ctrl and Alt.
+        altgr_text: false,
+    }
+}
+
+/// How many whole notches `turned` and what was left before make; the rest
+/// is left for the next turn.
+fn whole_notches(left: &mut f64, turned: f64) -> i32 {
+    // Turned the other way: what was left doesn't hold that back.
+    if turned * *left < 0.0 {
+        *left = 0.0;
+    }
+    *left += turned;
+    let whole = (*left / NOTCH).trunc();
+    *left -= whole * NOTCH;
+    whole.clamp(-50.0, 50.0) as i32
+}
+
+/// The edge or corner of `window` at `point`, `width` pixels wide. A corner
+/// reaches further along each edge, to be easier to hit.
+fn edge_of(point: Point, window: Rect, width: i32) -> Option<ResizeDirection> {
+    let near = |distance: i32, reach: i32| (0..reach).contains(&distance);
+    let from_right = window.right - 1 - point.x;
+    let from_bottom = window.bottom - 1 - point.y;
+    let on_edge = [point.x, point.y, from_right, from_bottom]
+        .into_iter()
+        .any(|distance| near(distance, width));
+    if !on_edge {
+        return None;
+    }
+    let corner = width * 3;
+    let left = near(point.x, corner);
+    let top = near(point.y, corner);
+    let right = near(from_right, corner);
+    let bottom = near(from_bottom, corner);
+    Some(match (left, right, top, bottom) {
+        (true, _, true, _) => ResizeDirection::NorthWest,
+        (_, true, true, _) => ResizeDirection::NorthEast,
+        (true, _, _, true) => ResizeDirection::SouthWest,
+        (_, true, _, true) => ResizeDirection::SouthEast,
+        (true, ..) => ResizeDirection::West,
+        (_, true, ..) => ResizeDirection::East,
+        (_, _, true, _) => ResizeDirection::North,
+        _ => ResizeDirection::South,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_turns_of_the_wheel_add_up() {
+        let mut left = 0.0;
+        assert_eq!(whole_notches(&mut left, 50.0), 0);
+        assert_eq!(whole_notches(&mut left, 50.0), 0);
+        assert_eq!(whole_notches(&mut left, 50.0), 1);
+        assert_eq!(left, 30.0);
+        assert_eq!(
+            whole_notches(&mut left, -100.0),
+            0,
+            "starts over the other way"
+        );
+        assert_eq!(whole_notches(&mut left, -20.0), -1);
+        assert_eq!(whole_notches(&mut left, 360.0), 3);
+    }
+
+    #[test]
+    fn edges_and_corners_resize() {
+        let window = Rect {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 700,
+        };
+        let at = |x, y| edge_of(Point { x, y }, window, 5);
+        assert_eq!(at(0, 0), Some(ResizeDirection::NorthWest));
+        assert_eq!(at(12, 2), Some(ResizeDirection::NorthWest));
+        assert_eq!(at(400, 4), Some(ResizeDirection::North));
+        assert_eq!(at(400, 5), None);
+        assert_eq!(at(999, 300), Some(ResizeDirection::East));
+        assert_eq!(at(995, 699), Some(ResizeDirection::SouthEast));
+        assert_eq!(at(3, 690), Some(ResizeDirection::SouthWest));
+        assert_eq!(at(500, 699), Some(ResizeDirection::South));
+    }
+}

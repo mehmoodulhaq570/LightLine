@@ -12,7 +12,7 @@ use super::*;
 
 /// Debug builds: a live test's mouse move to (LOWORD, HIWORD of lParam);
 /// see `App::hover_for_test`.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, windows))]
 pub(super) const HOVER_TEST_MESSAGE: u32 = events::APP_MESSAGE + 98;
 
 /// The fill behind a button under the mouse, in the active theme.
@@ -450,7 +450,7 @@ impl App {
 
     /// Debug builds: hover at (x, y) as a mouse move would, without
     /// watching for the mouse leaving (see `set_hot`).
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, windows))]
     pub(super) fn hover_for_test(&mut self, hwnd: Win, x: i32, y: i32) {
         self.set_hot(hwnd, x, y, false);
     }

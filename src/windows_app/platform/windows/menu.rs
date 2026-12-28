@@ -5,6 +5,7 @@
 //! The caller lists the items as data (`App::popup`) and gets the chosen id
 //! back. Only `Win::popup_menu` knows how the system shows them.
 
+use super::sys::{null, wide};
 use crate::windows_app::*;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{

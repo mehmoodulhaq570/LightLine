@@ -29,7 +29,7 @@ pub(super) struct PrefixWidth {
     line: usize,
     end: usize,
     serial: u64,
-    font: usize,
+    font: FontHandle,
     tab_size: usize,
     x: i32,
     // When `end` was found as the byte this many columns in (`row_anchor`).
@@ -51,7 +51,7 @@ impl PrefixWidth {
     /// changed since, or only the latest change, which came after it (typing
     /// at or past `end` on the line, or on a line below). Kept up to date by
     /// being asked after each change.
-    fn still_holds(&mut self, doc: &Document, font: usize, tab_size: usize) -> bool {
+    fn still_holds(&mut self, doc: &Document, font: FontHandle, tab_size: usize) -> bool {
         if self.document != doc.id() || self.font != font || self.tab_size != tab_size {
             return false;
         }
@@ -114,7 +114,7 @@ impl App {
                 line,
                 end,
                 serial: doc.change_serial(),
-                font: self.font as usize,
+                font: self.font,
                 tab_size: self.tab_width_of(doc),
                 x,
                 columns: None,
@@ -128,7 +128,7 @@ impl App {
     // The measured line starts, with those of `doc` that changed dropped.
     // Another file's are checked when it's asked about.
     fn fresh_prefix_widths(&self, doc: &Document) -> std::cell::RefMut<'_, Vec<PrefixWidth>> {
-        let (font, tab_size) = (self.font as usize, self.tab_width_of(doc));
+        let (font, tab_size) = (self.font, self.tab_width_of(doc));
         let mut kept = self.prefix_widths.borrow_mut();
         kept.retain_mut(|known| {
             known.document != doc.id() || known.still_holds(doc, font, tab_size)
@@ -456,6 +456,8 @@ mod tests {
     #[test]
     fn a_measured_line_start_holds_until_something_before_its_end_changes() {
         let at = |line, byte| Pos { line, byte };
+        let font = make_font(Face::Ui, 12, 400, false);
+        let other_font = make_font(Face::Ui, 13, 400, false);
         let mut doc = Document::new();
         doc.replace(at(0, 0), at(0, 0), "first line\nsecond line here\nthird");
         let measured = |doc: &Document| PrefixWidth {
@@ -463,41 +465,41 @@ mod tests {
             line: 1,
             end: 6,
             serial: doc.change_serial(),
-            font: 1,
+            font,
             tab_size: 4,
             x: 60,
             columns: None,
             brackets: None,
         };
         let mut known = measured(&doc);
-        assert!(known.still_holds(&doc, 1, 4));
+        assert!(known.still_holds(&doc, font, 4));
         // Another font or tab width: measured differently.
-        assert!(!known.clone().still_holds(&doc, 2, 4));
-        assert!(!known.clone().still_holds(&doc, 1, 8));
+        assert!(!known.clone().still_holds(&doc, other_font, 4));
+        assert!(!known.clone().still_holds(&doc, font, 8));
         // Typing at its end, past it, and on a line below, one change at a
         // time: still the same text.
         doc.replace(at(1, 6), at(1, 6), "x");
-        assert!(known.still_holds(&doc, 1, 4));
+        assert!(known.still_holds(&doc, font, 4));
         doc.replace(at(1, 9), at(1, 10), "");
-        assert!(known.still_holds(&doc, 1, 4));
+        assert!(known.still_holds(&doc, font, 4));
         doc.replace(at(2, 0), at(2, 0), "y");
-        assert!(known.still_holds(&doc, 1, 4));
+        assert!(known.still_holds(&doc, font, 4));
         // Inside it, or on a line above (which renumbers the lines): gone.
         let mut inside = measured(&doc);
         doc.replace(at(1, 5), at(1, 5), "z");
-        assert!(!inside.still_holds(&doc, 1, 4));
+        assert!(!inside.still_holds(&doc, font, 4));
         let mut below_an_edit = measured(&doc);
         doc.replace(at(0, 0), at(0, 0), "new\n");
-        assert!(!below_an_edit.still_holds(&doc, 1, 4));
+        assert!(!below_an_edit.still_holds(&doc, font, 4));
         // Two changes since it was last asked about: not known to be safe.
         let mut skipped = measured(&doc);
         doc.replace(at(3, 0), at(3, 0), "a");
         doc.replace(at(3, 1), at(3, 1), "b");
-        assert!(!skipped.still_holds(&doc, 1, 4));
+        assert!(!skipped.still_holds(&doc, font, 4));
         // Another document with the same lines isn't this one.
         let mut other = Document::new();
         other.replace(at(0, 0), at(0, 0), "first line\nsecond line here\nthird");
-        assert!(!measured(&doc).still_holds(&other, 1, 4));
+        assert!(!measured(&doc).still_holds(&other, font, 4));
     }
 
     #[test]

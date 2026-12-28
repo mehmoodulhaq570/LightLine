@@ -119,6 +119,9 @@ enum Hit {
 /// One dialog, laid out from (0, 0).
 pub(super) struct Dialog {
     title: String,
+    /// As it was given, to lay it out again.
+    #[cfg(not(windows))]
+    asked: String,
     message: String,
     icon: DialogIcon,
     buttons: Vec<Item>,
@@ -159,6 +162,8 @@ impl Dialog {
         let button_gap = s(12);
         let base_width = s(440);
         let beside_text = pad * 2 + icon_size + icon_gap;
+        #[cfg(not(windows))]
+        let asked = message.to_string();
 
         let (widths, width, message, text_height) = measuring(Some(font), |canvas| {
             let widths: Vec<i32> = buttons
@@ -209,6 +214,8 @@ impl Dialog {
         let cancel_index = buttons.iter().position(|b| b.is_cancel);
         Self {
             title: title.to_string(),
+            #[cfg(not(windows))]
+            asked,
             message,
             icon,
             cancelled: items[cancel_index.unwrap_or(default_index)].id,
@@ -244,6 +251,25 @@ impl Dialog {
         }
     }
 
+    /// The same dialog at another scale, or with other fonts.
+    #[cfg(not(windows))]
+    pub(super) fn laid_out_again(&self, dpi: u32) -> Self {
+        let buttons: Vec<DialogButton> = self
+            .buttons
+            .iter()
+            .enumerate()
+            .map(|(index, button)| DialogButton {
+                label: button.label,
+                id: button.id,
+                is_default: index == self.default_index,
+                is_cancel: button.id == self.cancelled,
+            })
+            .collect();
+        let mut again = Self::new(dpi, &self.title, &self.asked, self.icon, &buttons);
+        again.focus = self.focus;
+        again
+    }
+
     /// Width and height.
     pub(super) fn size(&self) -> (i32, i32) {
         (self.width, self.height)
@@ -274,6 +300,7 @@ impl Dialog {
     }
 
     /// Which button has the focus, to know whether a key moved it.
+    #[cfg(windows)]
     pub(super) fn focus(&self) -> usize {
         self.focus
     }
@@ -534,6 +561,21 @@ mod tests {
             DialogIcon::Question,
             &YES_NO_CANCEL,
         )
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn at_another_scale_it_is_the_same_dialog() {
+        let mut dialog = save_changes(96);
+        dialog.key(VK_TAB as u32, false);
+        let again = dialog.laid_out_again(192);
+        let expected = save_changes(192);
+        assert_eq!(again.size(), expected.size());
+        assert_eq!(again.message, expected.message);
+        assert_eq!(again.default_index, dialog.default_index);
+        assert_eq!(again.cancelled(), dialog.cancelled());
+        assert_eq!(again.focus, dialog.focus);
+        assert_eq!(again.laid_out_again(96).size(), dialog.size());
     }
 
     fn middle(rect: Rect) -> Point {

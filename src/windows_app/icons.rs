@@ -13,6 +13,8 @@ const BRAND_SIZES: [i32; 5] = [16, 24, 32, 48, 64];
 const PAGE_SIDE: i32 = 256;
 
 pub(super) struct AppIcons {
+    /// For the title bar Windows would draw.
+    #[cfg(windows)]
     pub(super) small: AppIcon,
     pub(super) large: AppIcon,
     // The welcome screen draws the mark far larger than the title bar does;
@@ -23,6 +25,7 @@ pub(super) struct AppIcons {
 impl AppIcons {
     pub(super) fn new() -> Option<Self> {
         Some(Self {
+            #[cfg(windows)]
             small: app_icon(16)?,
             large: app_icon(32)?,
             hero: app_icon(64)?,
@@ -429,15 +432,19 @@ impl IconSet {
         }
     }
 
-    /// Draws the LightLine mark with its left edge at `x`, centred on
-    /// `middle`, at the size the icon file holds nearest to `wanted`.
-    /// Returns the size drawn.
-    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
-        let size = BRAND_SIZES
-            .iter()
-            .copied()
+    /// The size of the LightLine mark that `draw_brand` draws for `wanted`:
+    /// the one the icon file holds nearest to it.
+    pub(super) fn brand_size(wanted: i32) -> i32 {
+        BRAND_SIZES
+            .into_iter()
             .min_by_key(|size| (size - wanted).abs())
-            .unwrap_or(32);
+            .unwrap_or(32)
+    }
+
+    /// Draws the LightLine mark with its left edge at `x`, centred on
+    /// `middle`. Returns the size drawn.
+    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
+        let size = Self::brand_size(wanted);
         let mut brand = self.brand.borrow_mut();
         if brand.as_ref().is_none_or(|(known, _)| *known != size) {
             *brand = app_icon(size).map(|icon| (size, icon));

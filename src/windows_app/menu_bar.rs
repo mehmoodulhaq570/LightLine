@@ -23,6 +23,8 @@ use std::borrow::Cow;
 
 // Sizes, unscaled.
 const BAR_LEFT: i32 = 160;
+// Between the brand and the titles, at least.
+const BRAND_GAP: i32 = 4;
 const TITLE_HEIGHT: i32 = 26;
 const TITLE_PAD: i32 = 10;
 const TITLE_GAP: i32 = 2;
@@ -480,8 +482,9 @@ pub(super) fn menu_commands() -> Vec<(String, Action)> {
     named
 }
 
-/// The titles' text widths, and the font and scale they were measured at.
-pub(super) type TitleWidths = Option<((usize, i32), Vec<i32>)>;
+/// The titles' text widths and where the first starts, and the font and scale
+/// they were measured at.
+pub(super) type TitleWidths = Option<((FontHandle, i32), (Vec<i32>, i32))>;
 
 /// How many recent folders Open Recent lists.
 const RECENT_SHOWN: usize = 10;
@@ -660,22 +663,32 @@ impl App {
             .collect()
     }
 
-    // The width of each title's text, measured once per font and DPI.
-    fn title_widths(&self, hwnd: Win) -> Vec<i32> {
-        let key = (self.ui_font as usize, self.scale(1000));
-        if let Some((known, widths)) = &*self.menu_title_widths.borrow()
+    // The width of each title's text and the left edge of the first, measured
+    // once per font and DPI. They start at the same place, unless the brand
+    // before them is wider, which depends on the font.
+    fn title_widths(&self, hwnd: Win) -> (Vec<i32>, i32) {
+        let key = (self.ui_font, self.scale(1000));
+        if let Some((known, measured)) = &*self.menu_title_widths.borrow()
             && *known == key
         {
-            return widths.clone();
+            return measured.clone();
         }
-        let widths: Vec<i32> = hwnd.measuring(Some(self.ui_font), |hdc| {
-            MENUS
+        let measured = hwnd.measuring(Some(self.ui_font), |hdc| {
+            let widths = MENUS
                 .iter()
                 .map(|(title, _, _)| self.text_width(hdc, title))
-                .collect()
+                .collect();
+            let usual = self.scale(BAR_LEFT);
+            // On Windows the brand's font is known, and fits.
+            let left = if cfg!(windows) {
+                usual
+            } else {
+                usual.max(self.brand_right(hdc) + self.scale(BRAND_GAP))
+            };
+            (widths, left)
         });
-        *self.menu_title_widths.borrow_mut() = Some((key, widths.clone()));
-        widths
+        *self.menu_title_widths.borrow_mut() = Some((key, measured.clone()));
+        measured
     }
 
     /// Where the menu titles are in the title bar.
@@ -683,9 +696,9 @@ impl App {
         let s = |value: i32| self.scale(value);
         let client = hwnd.client_rect();
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
-        let mut left = s(BAR_LEFT);
-        let rects: Vec<Rect> = self
-            .title_widths(hwnd)
+        let (widths, bar_left) = self.title_widths(hwnd);
+        let mut left = bar_left;
+        let rects: Vec<Rect> = widths
             .into_iter()
             .map(|width| {
                 let rect = Rect {
@@ -698,16 +711,16 @@ impl App {
                 rect
             })
             .collect();
-        let titles_right = rects.last().map_or(s(BAR_LEFT), |rect| rect.right);
+        let titles_right = rects.last().map_or(bar_left, |rect| rect.right);
         // The same right edge the search box is centred against.
         let usable_right = client.right - s(46 * 3 + 16);
         if usable_right - titles_right - s(SEARCH_GAP) >= s(MIN_SEARCH) {
             Titles::Full(rects)
         } else {
             Titles::Compact(Rect {
-                left: s(BAR_LEFT),
+                left: bar_left,
                 top,
-                right: s(BAR_LEFT + COMPACT_WIDTH),
+                right: bar_left + s(COMPACT_WIDTH),
                 bottom: top + s(TITLE_HEIGHT),
             })
         }

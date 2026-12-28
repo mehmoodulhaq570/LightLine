@@ -157,7 +157,7 @@ impl Win {
 
     /// The title in the taskbar and Alt+Tab.
     pub(in crate::windows_app) fn set_title(self, title: &str) {
-        let title = crate::windows_app::wide(title);
+        let title = super::sys::wide(title);
         unsafe { SetWindowTextW(self.0, title.as_ptr()) };
     }
 }
@@ -171,10 +171,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageTime, SW_SHOWNORMAL}
 impl Win {
     /// Opens a web address in the user's browser, or a file in its own app.
     pub(in crate::windows_app) fn open_externally(self, address: &str) {
-        let (operation, target) = (
-            crate::windows_app::wide("open"),
-            crate::windows_app::wide(address),
-        );
+        let (operation, target) = (super::sys::wide("open"), super::sys::wide(address));
         unsafe {
             ShellExecuteW(
                 self.0,

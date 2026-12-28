@@ -78,8 +78,10 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.0g | Events | **merged** | #270 | `Timer`, `Wake`, the mouse, keys, size, scale and closing reach `App` without window messages (`events.rs`, `mouse.rs`) |
 | 3.0h | Answers that come later | **merged** | #270 | `App::pick`, `App::popup` and `App::ask` share one queue; LightLine's dialog has no window of its own |
 | 3.0i | Starting, stopping and crashing | **merged** | #270 | All Win32 is in `platform/windows`. `Settings::settings_dir` knows each system's folder: on Linux `~/.config/lightline`, in small letters as is usual there (PLAN.md had capitals). Compiling the UI for Linux went from 2,114 errors to 12, all names of the still empty `platform/portable` |
-| 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux |
-| 3.2a–3.4 | The window, the app under Xvfb, the speed check | todo |  |  |
+| 3.1a, 3.1b | `SkiaCanvas`: shapes, text and pictures | **merged** | #271 | `src/skia_canvas`. Widths are whole pixels; text that needs shaping (accents, Hebrew, Hindi) is shaped alone. No second font database is built: a family is added when a character needs it |
+| 3.2a–3.2c | The window, title bar, scale, clipboard, file dialogs | **merged** | #271 | `platform/portable`. Dialogs and menus are drawn inside the window, with pixels of their own. Not yet: AccessKit for screen readers, pictures from the clipboard |
+| 3.3 | The app under Xvfb and in sway | **merged** | #271 | `tools/linux_check.py`, X11 at 1, 1.25 and 2, Wayland at 1 and 1.5: typing, saving, scrolling, menus, dialogs, idle, `kill -TERM` |
+| 3.4 | The speed check on Linux | **merged** | #271 | `tools/linux_perf.py` |
 | 4.1–4.3 | Terminal, processes, paths, tools | todo | | |
 | 5.1–5.3 | Linux | todo | | |
 | 6.1–6.4 | macOS | todo | | |
@@ -135,3 +137,18 @@ Opening the fonts and drawing the first frame: 1.2–1.3 ms.
 - On Windows a watched folder that is deleted and made again isn't watched again. It was so before the port; a small fix of its own.
 - **macOS wakeup latency spikes of 26–39 ms** (median 85 µs) on the CI runner, whose window is never in front. Likely macOS timer coalescing / App Nap for background apps. To check on a real Mac with the window focused (part of the user's real-machine test); if it shows there, LightLine opts out of App Nap while work is pending.
 - **macOS keys** aren't driven in CI (no key injection on the runner). The AltGr/Option rule is the same code as on Linux; it is checked on a real Mac at the end.
+
+### Step 3.4: the app on Linux (`tools/linux_perf.py`, GitHub runner, Xvfb)
+
+Release build, medians of rounds taken in turn. Windows' numbers are `perf.yml`'s, from other machines.
+
+| | Linux | Windows |
+| --- | ---: | ---: |
+| Start to window | 26 ms | 24–34 ms |
+| CPU per key, the window's thread | 0.3 ms, at most 1.2 M cycles | 4.7–6.4 M cycles |
+| CPU per key, all threads | 1.3 ms | |
+| CPU per wheel notch | 0.43 ms | |
+| Memory | 34 MB | |
+| Repeating wakeups, idle and not focused | 0 | 0 |
+
+One run after the review's fixes read a third higher. Both versions were then measured in turn on one runner, the older one twice: the newer lies between the two copies, so that was the machine.

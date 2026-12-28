@@ -1,7 +1,6 @@
 //! Small things only Windows knows.
 
 use super::sys::*;
-use crate::windows_app::*;
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 
@@ -112,3 +111,6 @@ pub(in crate::windows_app) fn start_voice_typing() {
 pub(in crate::windows_app) fn drag_distance() -> i32 {
     unsafe { GetSystemMetrics(SM_CXDRAG) }.max(1)
 }
+
+/// What showing a file in the system's file manager is called.
+pub(in crate::windows_app) const REVEAL_LABEL: &str = "Reveal in File Explorer";
