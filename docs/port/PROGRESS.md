@@ -85,7 +85,9 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 4.1 | The terminal | **merged** | #272 | `src/terminal/unix.rs`: a pseudoterminal through `libc`; `portable-pty` gave no way to end a whole session. Asleep while nothing is written. The user's own shell comes first |
 | 4.2 | Processes and paths | **merged** | #273 | What LightLine starts ends with it, also after a crash (`src/jobs/watch.sh`). The user's PATH is asked from their login shell once, when it's first needed (`src/user_path.rs`); empty and relative entries never count. Known gap: on macOS a program that ignores SIGHUP in a group of its own survives |
 | 4.3 | Run, Debug and tool downloads | **merged** | #273 | Rust with lldb-dap, gdb 14 or CodeLLDB, Python with debugpy. Downloads for Linux and macOS are pinned, and `tools/check_pins.py` compares the pins with GitHub's digests: 43 match, 6 files have none there. Pyright still installs through npm without a lockfile, as on Windows |
-| 5.1–5.3 | Linux | todo | | |
+| 5.1 | Linux in CI | **merged** | #271–#273 | `linux-app.yml` and `portable.yml`: build, tests, Clippy, the app on virtual screens, live tools |
+| 5.2 | X11 and Wayland | **merged** | #271, #275 | Fonts, scale and clipboard came with the window. Composed text shows at the caret, and pictures can be pasted. Screen readers wait for #173, which so far shows them only the window on Windows |
+| 5.3 | Packages for Linux | todo | | |
 | 6.1–6.4 | macOS | todo | | |
 | 7 | Docs and handover | todo | | |
 
@@ -152,5 +154,7 @@ Release build, medians of rounds taken in turn. Windows' numbers are `perf.yml`'
 | CPU per wheel notch | 0.43 ms | |
 | Memory | 34 MB | |
 | Repeating wakeups, idle and not focused | 0 | 0 |
+
+Idle was watched for a minute: the save five seconds after the last change, a look five seconds later that finds nothing new, then no wake at all.
 
 One run after the review's fixes read a third higher. Both versions were then measured in turn on one runner, the older one twice: the newer lies between the two copies, so that was the machine.
