@@ -12,6 +12,17 @@ description = "Throwaway experiments for the Linux and macOS port (docs/port/PLA
 tiny-skia = "0.12.0"
 cosmic-text = "0.19.0"
 winit = "0.30.13"
+softbuffer = "0.4.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.192"
+
+# The versions softbuffer uses on macOS (the "present" experiment).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.2"
+objc2-core-foundation = { version = "0.3.2", features = ["CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-io-surface = "0.3.2"
+objc2-quartz-core = "0.3.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_Performance", "Win32_System_WindowsProgramming"] }
