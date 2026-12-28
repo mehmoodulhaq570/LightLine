@@ -1099,6 +1099,9 @@ mod tests {
     // Live test: only runs if rustfmt is on PATH.
     #[test]
     fn rustfmt_formats_modern_rust_if_installed() {
+        // Its first start on a cold, busy machine can take longer than the
+        // time LightLine gives a formatter, which isn't what this tests.
+        let _ = Command::new("rustfmt").arg("--version").output();
         let source = "async fn f() { let Some(x) = g() else { return }; }";
         match RustfmtFormatter.format(source, Path::new("main.rs")) {
             Ok(formatted) => assert!(formatted.contains("let Some(x) = g() else"), "{formatted}"),
