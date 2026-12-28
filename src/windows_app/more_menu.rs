@@ -585,7 +585,7 @@ impl App {
             }
             (Some(git::GitRow::CommitFile { file, .. }), MoreAction::GitCopyPath) => {
                 let text = file.path.to_string_lossy().replace('\\', "/");
-                self.status = match lightline::clipboard::copy(hwnd.0, &text) {
+                self.status = match hwnd.copy_text(&text) {
                     Ok(()) => format!("Copied {text}"),
                     Err(error) => format!("Could not copy: {error}"),
                 };

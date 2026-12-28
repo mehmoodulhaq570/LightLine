@@ -1,4 +1,9 @@
-//! Minimal hand-rolled bindings for the modern folder picker (`IFileOpenDialog`).
+//! The system's file dialogs: `Win::pick_file`, `pick_files`, `save_file` and
+//! `pick_folder`. Each waits for the user and answers None (or nothing) when
+//! it's cancelled.
+//!
+//! The folder picker is the modern one (`IFileOpenDialog`), through minimal
+//! hand-rolled bindings.
 //!
 //! `windows-sys` only exposes flat constants for this COM interface (CLSID,
 //! IIDs, option flags), not the vtable itself, so the small slice of it this
@@ -96,7 +101,7 @@ unsafe fn com_release(obj: *mut c_void) {
 /// Shows the modern Windows folder picker (the same dialog File Explorer and
 /// most current apps use) and returns the chosen folder, or `None` if the
 /// dialog was cancelled, failed to create, or the platform can't supply it.
-pub(super) fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
     unsafe {
         let mut dialog: *mut c_void = null_mut();
         let hr = CoCreateInstance(
@@ -144,5 +149,145 @@ pub(super) fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
         com_release(item);
         com_release(dialog);
         path
+    }
+}
+
+/// A name for a kind of file, and its patterns with `;` between them.
+pub(super) type FileFilter = (&'static str, &'static str);
+
+pub(super) const ALL_FILES: FileFilter = ("All files", "*.*");
+
+impl Win {
+    /// The Open dialog for one existing file, with filter number `selected`
+    /// (from 0) chosen.
+    pub(super) fn pick_file(self, filters: &[FileFilter], selected: usize) -> Option<PathBuf> {
+        let mut buffer = vec![0u16; 32768];
+        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+        let shown = run_dialog(
+            self,
+            filters,
+            selected,
+            &mut buffer,
+            flags,
+            GetOpenFileNameW,
+        );
+        shown.then(|| first_path(&buffer))?
+    }
+
+    /// The Open dialog for one or more existing files.
+    pub(super) fn pick_files(self, filters: &[FileFilter]) -> Vec<PathBuf> {
+        let mut buffer = vec![0u16; 65536];
+        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
+        if !run_dialog(self, filters, 0, &mut buffer, flags, GetOpenFileNameW) {
+            return Vec::new();
+        }
+        picked_files(&buffer)
+    }
+
+    /// The Save As dialog, with `name` filled in. It asks before replacing
+    /// a file.
+    pub(super) fn save_file(self, filters: &[FileFilter], name: &str) -> Option<PathBuf> {
+        let mut buffer = vec![0u16; 32768];
+        for (unit, slot) in name.encode_utf16().zip(&mut buffer) {
+            *slot = unit;
+        }
+        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
+        let shown = run_dialog(self, filters, 0, &mut buffer, flags, GetSaveFileNameW);
+        shown.then(|| first_path(&buffer))?
+    }
+
+    /// The folder picker.
+    pub(super) fn pick_folder(self, title: &str) -> Option<PathBuf> {
+        pick_folder(self.0, title)
+    }
+}
+
+/// Runs one of the two file dialogs; the answer is left in `buffer`.
+fn run_dialog(
+    owner: Win,
+    filters: &[FileFilter],
+    selected: usize,
+    buffer: &mut [u16],
+    flags: OPEN_FILENAME_FLAGS,
+    show: unsafe extern "system" fn(*mut OPENFILENAMEW) -> i32,
+) -> bool {
+    let filter = wide(&filter_list(filters));
+    let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
+    dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    dialog.hwndOwner = owner.0;
+    dialog.lpstrFilter = filter.as_ptr();
+    // Counted from 1.
+    dialog.nFilterIndex = selected as u32 + 1;
+    dialog.lpstrFile = buffer.as_mut_ptr();
+    dialog.nMaxFile = buffer.len() as u32;
+    dialog.Flags = flags;
+    unsafe { show(&mut dialog) != 0 }
+}
+
+/// Windows' form of the filters: name, patterns, name, patterns, each ended
+/// by a zero (and the list by one more, which `wide` adds).
+fn filter_list(filters: &[FileFilter]) -> String {
+    let mut list = String::new();
+    for (name, patterns) in filters {
+        list.push_str(name);
+        list.push('\0');
+        list.push_str(patterns);
+        list.push('\0');
+    }
+    list
+}
+
+fn first_path(buffer: &[u16]) -> Option<PathBuf> {
+    let end = buffer.iter().position(|unit| *unit == 0)?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..end])))
+}
+
+/// The picker's answer: one full path, or a folder then names, each ended
+/// by a zero and the list by two.
+fn picked_files(buffer: &[u16]) -> Vec<PathBuf> {
+    let parts: Vec<String> = buffer
+        .split(|unit| *unit == 0)
+        .take_while(|part| !part.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect();
+    match parts.as_slice() {
+        [] => Vec::new(),
+        [one] => vec![PathBuf::from(one)],
+        [folder, names @ ..] => names
+            .iter()
+            .map(|name| Path::new(folder).join(name))
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_are_pairs_ended_by_zeros() {
+        assert_eq!(
+            filter_list(&[("Text files", "*.txt;*.md"), ALL_FILES]),
+            "Text files\0*.txt;*.md\0All files\0*.*\0"
+        );
+    }
+
+    #[test]
+    fn a_path_ends_at_the_first_zero() {
+        assert_eq!(first_path(&wide("C:\\a.txt")), Some("C:\\a.txt".into()));
+        assert_eq!(first_path(&[]), None);
+    }
+
+    #[test]
+    fn the_picker_answer_is_one_path_or_a_folder_with_names() {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(
+            picked_files(&wide("C:\\a\\b.png\0\0")),
+            vec![PathBuf::from("C:\\a\\b.png")]
+        );
+        assert_eq!(
+            picked_files(&wide("C:\\a\0x.png\0y.png\0\0")),
+            vec![PathBuf::from("C:\\a\\x.png"), PathBuf::from("C:\\a\\y.png")]
+        );
     }
 }

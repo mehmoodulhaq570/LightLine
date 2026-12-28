@@ -457,13 +457,13 @@ impl App {
             } else if ctrl && (key == 0x43 || key == 0x58) {
                 let selection = field.selection();
                 if !selection.is_empty() {
-                    let _ = clipboard::copy(hwnd.0, &field.text[selection]);
+                    let _ = hwnd.copy_text(&field.text[selection]);
                     if key == 0x58 {
                         field.replace("");
                     }
                 }
             } else if ctrl && key == 0x56 {
-                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                if let Ok(Some(text)) = hwnd.paste_text() {
                     let text = text.replace("\r\n", "\n").replace('\r', "\n");
                     field.replace(&if index >= 4 {
                         text

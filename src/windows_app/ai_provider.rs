@@ -885,7 +885,7 @@ impl App {
                         text.pop();
                     }
                 } else if ctrl && key == 0x56 {
-                    if let Ok(Some(clip)) = clipboard::paste(hwnd.0) {
+                    if let Ok(Some(clip)) = hwnd.paste_text() {
                         text.extend(clip.trim().chars().filter(|ch| !ch.is_control()));
                         while text.len() > limit {
                             text.pop();

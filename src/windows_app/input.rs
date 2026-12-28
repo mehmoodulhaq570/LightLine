@@ -569,7 +569,7 @@ impl App {
                 }
                 // Paste into the find box, not the document: its first line.
                 0x56 if ctrl => {
-                    match clipboard::paste(hwnd.0) {
+                    match hwnd.paste_text() {
                         Ok(Some(text)) => {
                             self.find_box_input(hwnd, Some(text.lines().next().unwrap_or("")))
                         }
@@ -791,7 +791,7 @@ impl App {
                         self.replace_selection("");
                     }
                 }
-                0x56 => match clipboard::paste(hwnd.0) {
+                0x56 => match hwnd.paste_text() {
                     Ok(Some(text)) => self.replace_selection(&text),
                     Ok(None) => {}
                     Err(error) => self.error(hwnd, &error),
@@ -2494,21 +2494,16 @@ impl App {
                 self.add_file_to_project(hwnd, &parent_dir);
             }
             CMD_REVEAL => {
-                let path_str = clicked_path.to_string_lossy().to_string();
-                std::thread::spawn(move || {
-                    let _ = std::process::Command::new("explorer")
-                        .args(["/select,", &path_str])
-                        .spawn();
-                });
+                hwnd.reveal_file(&clicked_path);
             }
             CMD_COPY_PATH => {
-                let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
+                let _ = hwnd.copy_text(&clicked_path.to_string_lossy());
                 self.status = "Path copied to clipboard".into();
                 hwnd.invalidate();
             }
             CMD_COPY_REL_PATH => {
                 let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
-                let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
+                let _ = hwnd.copy_text(&rel.to_string_lossy());
                 self.status = "Relative path copied to clipboard".into();
                 hwnd.invalidate();
             }

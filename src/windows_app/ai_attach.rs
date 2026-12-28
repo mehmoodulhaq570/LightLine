@@ -390,7 +390,7 @@ impl App {
     /// Ctrl+V with a picture on the clipboard: saved as a PNG in
     /// `%TEMP%\\lightline-ai` and attached like a picture file.
     pub(super) fn ai_paste_image(&mut self, hwnd: Win) {
-        let png = match clipboard::paste_image(hwnd.0) {
+        let png = match hwnd.paste_image() {
             Ok(Some(png)) => png,
             _ => return,
         };

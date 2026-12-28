@@ -375,7 +375,7 @@ impl App {
                 true
             }
             0x56 if ctrl => {
-                match clipboard::paste(hwnd.0) {
+                match hwnd.paste_text() {
                     Ok(Some(text)) => {
                         let text = text.replace("\r\n", "\n");
                         let count = self.carets().len();
@@ -441,7 +441,7 @@ impl App {
         if parts.is_empty() {
             return false;
         }
-        let _ = clipboard::copy(hwnd.0, &parts.join("\r\n"));
+        let _ = hwnd.copy_text(&parts.join("\r\n"));
         true
     }
 

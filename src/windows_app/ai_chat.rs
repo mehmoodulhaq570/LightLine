@@ -2177,7 +2177,7 @@ impl App {
                     true
                 }
                 0x56 if ctrl => {
-                    if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                    if let Ok(Some(text)) = hwnd.paste_text() {
                         for ch in text.chars().filter(|ch| !ch.is_control()) {
                             self.ai.model_query.push(ch);
                         }
@@ -2220,7 +2220,7 @@ impl App {
                 true
             }
             0x56 if ctrl => {
-                match clipboard::paste(hwnd.0) {
+                match hwnd.paste_text() {
                     Ok(Some(text)) => self.ai_type(hwnd, &text.replace("\r\n", "\n")),
                     // No text: a copied picture is attached instead.
                     _ => self.ai_paste_image(hwnd),

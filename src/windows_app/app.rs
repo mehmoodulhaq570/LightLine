@@ -3813,7 +3813,7 @@ impl App {
             return false;
         };
         let text = self.doc().text_range(start, end);
-        match clipboard::copy(hwnd.0, &text) {
+        match hwnd.copy_text(&text) {
             Ok(()) => {
                 self.status = "Copied selection".into();
                 true
@@ -4467,40 +4467,21 @@ impl App {
     }
 
     fn file_dialog(&self, hwnd: Win, save: bool, all_files: bool) -> Option<PathBuf> {
-        let mut buffer = [0u16; 32768];
-        if save && let Some(path) = &self.doc().path {
-            let name: Vec<u16> = path.file_name()?.to_string_lossy().encode_utf16().collect();
-            buffer[..name.len()].copy_from_slice(&name);
-        }
-        let filter = wide("Text files\0*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md\0All files\0*.*\0");
-        let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd.0;
-        dialog.lpstrFilter = filter.as_ptr();
-        // 1-based index into `filter`: text files, or all files.
-        dialog.nFilterIndex = if all_files { 2 } else { 1 };
-        dialog.lpstrFile = buffer.as_mut_ptr();
-        dialog.nMaxFile = buffer.len() as u32;
-        dialog.Flags = OFN_EXPLORER
-            | OFN_PATHMUSTEXIST
-            | if save {
-                OFN_OVERWRITEPROMPT
-            } else {
-                OFN_FILEMUSTEXIST
+        const FILTERS: &[FileFilter] = &[
+            ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
+            ALL_FILES,
+        ];
+        if save {
+            let name = match &self.doc().path {
+                Some(path) => path.file_name()?.to_string_lossy().into_owned(),
+                None => String::new(),
             };
-        let ok = unsafe {
-            if save {
-                GetSaveFileNameW(&mut dialog)
-            } else {
-                GetOpenFileNameW(&mut dialog)
-            }
-        };
-        if ok == 0 {
-            return None;
+            hwnd.save_file(FILTERS, &name)
+        } else if all_files {
+            hwnd.pick_file(FILTERS, 1)
+        } else {
+            hwnd.pick_file(FILTERS, 0)
         }
-        Some(PathBuf::from(String::from_utf16_lossy(
-            &buffer[..buffer.iter().position(|c| *c == 0)?],
-        )))
     }
 
     /// Saves the active file; true once it's written. When the file changed

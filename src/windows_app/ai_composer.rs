@@ -277,7 +277,7 @@ impl App {
         let Some((start, end)) = self.ai_selection() else {
             return;
         };
-        match clipboard::copy(hwnd.0, &self.ai.input[start..end]) {
+        match hwnd.copy_text(&self.ai.input[start..end]) {
             Ok(()) if key == 0x58 => {
                 self.ai_delete_selection();
             }
@@ -357,10 +357,10 @@ impl App {
     pub(super) fn ai_click_caret(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let at = self.ai_byte_at_point(hwnd, x, y);
         let (time, last_x, last_y) = self.ai.last_click;
-        let now = unsafe { GetMessageTime() };
+        let now = hwnd.event_time();
         let near = self.scale(4);
         let double = !extend
-            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (now.wrapping_sub(time) as u32) <= hwnd.double_click_ms()
             && (x - last_x).abs() <= near
             && (y - last_y).abs() <= near;
         // A third click starts over rather than counting as another double.
@@ -394,7 +394,7 @@ impl App {
 
     /// Copies `text`, and shows a tick on the Copy icon for a moment.
     pub(super) fn ai_copy(&mut self, hwnd: Win, text: &str) {
-        match clipboard::copy(hwnd.0, text) {
+        match hwnd.copy_text(text) {
             Ok(()) => {
                 self.status = "Copied".into();
                 self.ai.copied = Some(text.to_string());

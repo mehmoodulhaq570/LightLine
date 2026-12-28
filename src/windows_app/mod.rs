@@ -54,6 +54,7 @@ mod wrap;
 use ask::{AfterSave, Ask, Then};
 use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
+use file_dialog::{ALL_FILES, FileFilter};
 use frame::{Frame, UpdateArea};
 use keys::*;
 use popup_menu::{MenuItem, MenuPlace};
@@ -136,7 +137,6 @@ mod theme_picker;
 use theme::{Theme, label_on, themed, ui};
 
 use icons::{AppIcons, DebugGlyph, GenericIcon, IconSet};
-use lightline::clipboard;
 use lightline::debug::{
     Command as DebugCommand, DebugClient, Event as DebugEvent, Scope as DebugScope,
     StackFrame as DebugFrame, Variable as DebugVariable,
@@ -184,9 +184,9 @@ use windows_sys::Win32::UI::HiDpi::{
 // The keyboard and mouse services below are window services (Step 2.4);
 // key codes are LightLine's own (`keys.rs`).
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetDoubleClickTime, GetKeyState, GetKeyboardLayout, GetKeyboardState,
-    MAPVK_VK_TO_VSC, MapVirtualKeyExW, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE,
-    TRACKMOUSEEVENT, ToUnicodeEx, TrackMouseEvent,
+    EnableWindow, GetKeyState, GetKeyboardLayout, GetKeyboardState, MAPVK_VK_TO_VSC,
+    MapVirtualKeyExW, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
+    ToUnicodeEx, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
