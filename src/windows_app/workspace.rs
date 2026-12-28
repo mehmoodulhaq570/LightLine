@@ -393,20 +393,29 @@ impl App {
         } else {
             format!("Are you sure you want to permanently delete '{}'?", name)
         };
-        let res = dialog::show_dialog(
-            hwnd.0,
-            if is_dir {
-                "Delete Folder"
-            } else {
-                "Delete File"
+        self.ask(
+            hwnd,
+            Ask {
+                title: if is_dir {
+                    "Delete Folder"
+                } else {
+                    "Delete File"
+                }
+                .into(),
+                message: prompt,
+                icon: dialog::DialogIcon::Question,
+                buttons: &[dialog::BTN_DELETE, dialog::BTN_CANCEL],
+                then: Then::DeleteEntry {
+                    path: path.to_path_buf(),
+                    is_dir,
+                },
             },
-            &prompt,
-            dialog::DialogIcon::Question,
-            &[dialog::BTN_DELETE, dialog::BTN_CANCEL],
         );
-        if res != dialog::DLG_OK {
-            return;
-        }
+    }
+
+    /// Delete File or Folder, once confirmed.
+    pub(super) fn delete_entry_confirmed(&mut self, hwnd: Win, path: &Path, is_dir: bool) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         // A background save would otherwise write the file back after it's
         // deleted, or leave its temporary file in a deleted folder.
         self.finish_background_save(hwnd);

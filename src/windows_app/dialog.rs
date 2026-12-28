@@ -4,6 +4,14 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
 // WM_MOUSELEAVE is not re-exported by the enabled windows-sys feature set.
 const WM_MOUSE_LEAVE: u32 = 0x02A3;
 
+/// A dialog shown with `open_dialog` was answered: WPARAM is the button id.
+pub(super) const DIALOG_ANSWER_MESSAGE: u32 = WM_APP + 14;
+
+// The dialog `open_dialog` has up, if any (its HWND). A blocking dialog shown
+// meanwhile, by code that hasn't moved to `App::ask` yet, comes first: its
+// loop holds App, so an answer to this one would be lost.
+static OPEN_DIALOG: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
 // ---------------------------------------------------------------------------
 // Native dialog dark mode
 // ---------------------------------------------------------------------------
@@ -169,7 +177,12 @@ struct DialogState {
     hover_close: bool,
     pressed: Option<usize>,
     pressed_close: bool,
-    result: *mut isize,
+    // The answer so far: the cancel or first button until one is pressed.
+    result: isize,
+    // Where the answer goes when the window closes: a blocking dialog's
+    // caller, or (when null) the owner, as DIALOG_ANSWER_MESSAGE.
+    answer_out: *mut isize,
+    owner: HWND,
     font: HFONT,
     title_font: HFONT,
     dpi: u32,
@@ -209,18 +222,109 @@ pub(super) fn show_dialog(
     if buttons.is_empty() {
         return DLG_CANCEL;
     }
-    let fallback = buttons
+    let fallback = fallback(buttons);
+    #[cfg(debug_assertions)]
+    if let Some(answer) = test_answer(title, message, buttons, fallback) {
+        return answer;
+    }
+    let mut result = fallback;
+    let hwnd = create_dialog(owner, title, message, icon, buttons, fallback, &mut result);
+    let waiting = OPEN_DIALOG.load(Ordering::Relaxed) as HWND;
+    unsafe {
+        if hwnd.is_null() {
+            return fallback;
+        }
+        if !owner.is_null() {
+            EnableWindow(owner, 0);
+        }
+        if !waiting.is_null() {
+            EnableWindow(waiting, 0);
+        }
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+
+        let mut msg = MSG::default();
+        let mut retrieved = GetMessageW(&mut msg, null_mut(), 0, 0);
+        while retrieved > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            retrieved = GetMessageW(&mut msg, null_mut(), 0, 0);
+        }
+
+        if !waiting.is_null() {
+            // Its turn now; the owner stays disabled until it's answered.
+            EnableWindow(waiting, 1);
+            SetForegroundWindow(waiting);
+            SetFocus(waiting);
+        } else if !owner.is_null() {
+            EnableWindow(owner, 1);
+            SetForegroundWindow(owner);
+            SetFocus(owner);
+        }
+    }
+    result
+}
+
+/// Shows a dialog without waiting for it: the answer (a button id) reaches
+/// `owner` later as DIALOG_ANSWER_MESSAGE, in WPARAM. The owner is disabled
+/// meanwhile, as a modal dialog's is. False when no window could be made;
+/// nothing is sent then, and the caller takes the answer `fallback(buttons)`.
+pub(super) fn open_dialog(
+    owner: Win,
+    title: &str,
+    message: &str,
+    icon: DialogIcon,
+    buttons: &[DialogButton],
+) -> bool {
+    if buttons.is_empty() {
+        return false;
+    }
+    let fallback = fallback(buttons);
+    #[cfg(debug_assertions)]
+    if let Some(answer) = test_answer(title, message, buttons, fallback) {
+        owner
+            .waker()
+            .wake_with(DIALOG_ANSWER_MESSAGE, answer as usize);
+        return true;
+    }
+    let hwnd = create_dialog(owner.0, title, message, icon, buttons, fallback, null_mut());
+    unsafe {
+        if hwnd.is_null() {
+            return false;
+        }
+        OPEN_DIALOG.store(hwnd as isize, Ordering::Relaxed);
+        EnableWindow(owner.0, 0);
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
+    }
+    true
+}
+
+/// The answer a dialog gives when it's closed without a choice: its cancel
+/// button's, else its first button's.
+pub(super) fn fallback(buttons: &[DialogButton]) -> isize {
+    buttons
         .iter()
         .find(|button| button.is_cancel)
         .or(buttons.first())
         .map(|button| button.id)
-        .unwrap_or(DLG_CANCEL);
-    // Debug builds under a live test: the dialog would take the foreground
-    // from whoever is using the PC, so it's written to the file named by
-    // LIGHTLINE_TEST_DIALOG and answered with its default button instead
-    // (its cancel button when LIGHTLINE_TEST_DIALOG_ANSWER is "cancel", the
-    // button with that label when one has it, such as "Yes").
-    #[cfg(debug_assertions)]
+        .unwrap_or(DLG_CANCEL)
+}
+
+// Debug builds under a live test: the dialog would take the foreground
+// from whoever is using the PC, so it's written to the file named by
+// LIGHTLINE_TEST_DIALOG and answered with its default button instead
+// (its cancel button when LIGHTLINE_TEST_DIALOG_ANSWER is "cancel", the
+// button with that label when one has it, such as "Yes").
+#[cfg(debug_assertions)]
+fn test_answer(
+    title: &str,
+    message: &str,
+    buttons: &[DialogButton],
+    fallback: isize,
+) -> Option<isize> {
     if let Some(log) = std::env::var_os("LIGHTLINE_TEST_DIALOG") {
         use std::io::Write;
         let wanted = std::env::var("LIGHTLINE_TEST_DIALOG_ANSWER").unwrap_or_default();
@@ -244,9 +348,22 @@ pub(super) fn show_dialog(
         {
             let _ = writeln!(file, "{title}\n{message}\n-> {answer}\n");
         }
-        return answer;
+        return Some(answer);
     }
+    None
+}
 
+// Builds the dialog's window, hidden. `answer_out` is where a blocking
+// caller wants the answer; null sends it to the owner instead.
+fn create_dialog(
+    owner: HWND,
+    title: &str,
+    message: &str,
+    icon: DialogIcon,
+    buttons: &[DialogButton],
+    fallback: isize,
+    answer_out: *mut isize,
+) -> HWND {
     unsafe {
         let instance = GetModuleHandleW(null());
         let class = wide("LightLineDialog");
@@ -260,7 +377,7 @@ pub(super) fn show_dialog(
             ..zeroed()
         };
         if RegisterClassExW(&wc) == 0 && GetLastError() != 1410 {
-            return fallback;
+            return null_mut();
         }
 
         let dpi = {
@@ -369,7 +486,6 @@ pub(super) fn show_dialog(
         let default_index = items.iter().position(|b| b.is_default).unwrap_or(0);
         let cancel_index = items.iter().position(|b| b.is_cancel);
 
-        let mut result: isize = fallback;
         let state = Box::new(DialogState {
             title: utf16(title),
             message: message_utf16,
@@ -382,7 +498,9 @@ pub(super) fn show_dialog(
             hover_close: false,
             pressed: None,
             pressed_close: false,
-            result: &mut result as *mut isize,
+            result: fallback,
+            answer_out,
+            owner,
             font: body_font,
             title_font,
             dpi,
@@ -425,30 +543,10 @@ pub(super) fn show_dialog(
             drop(Box::from_raw(state_ptr));
             DeleteObject(body_font);
             DeleteObject(title_font);
-            return fallback;
+            return null_mut();
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
-        if !owner.is_null() {
-            EnableWindow(owner, 0);
-        }
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
-        SetFocus(hwnd);
-
-        let mut msg = MSG::default();
-        let mut retrieved = GetMessageW(&mut msg, null_mut(), 0, 0);
-        while retrieved > 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-            retrieved = GetMessageW(&mut msg, null_mut(), 0, 0);
-        }
-
-        if !owner.is_null() {
-            EnableWindow(owner, 1);
-            SetForegroundWindow(owner);
-            SetFocus(owner);
-        }
-        result
+        hwnd
     }
 }
 
@@ -494,7 +592,21 @@ unsafe extern "system" fn dialog_wnd_proc(
                 DeleteObject(state.font);
                 DeleteObject(state.title_font);
             }
-            drop(state);
+            if state.answer_out.is_null() {
+                // Not waited for: the owner gets its input and focus back,
+                // then the answer.
+                OPEN_DIALOG.store(0, Ordering::Relaxed);
+                unsafe {
+                    EnableWindow(state.owner, 1);
+                    SetForegroundWindow(state.owner);
+                    SetFocus(state.owner);
+                }
+                Win(state.owner)
+                    .waker()
+                    .wake_with(DIALOG_ANSWER_MESSAGE, state.result as usize);
+                return 0;
+            }
+            unsafe { *state.answer_out = state.result };
         }
         unsafe { PostQuitMessage(0) };
         return 0;
@@ -631,9 +743,7 @@ fn hit_button(state: &DialogState, x: i32, y: i32) -> Option<usize> {
 
 fn activate(state: &mut DialogState, hwnd: Win, index: usize) {
     if let Some(button) = state.buttons.get(index) {
-        unsafe {
-            *state.result = button.id;
-        }
+        state.result = button.id;
     }
     unsafe { DestroyWindow(hwnd.0) };
 }

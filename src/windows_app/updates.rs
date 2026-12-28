@@ -117,12 +117,15 @@ impl App {
             Err(reason) => {
                 self.status = "Couldn't download the update".into();
                 self.refresh(hwnd);
-                dialog::show_dialog(
-                    hwnd.0,
-                    "Update",
-                    &format!("Couldn't download the update: {reason}."),
-                    DialogIcon::Error,
-                    &[OK],
+                self.ask(
+                    hwnd,
+                    Ask {
+                        title: "Update".into(),
+                        message: format!("Couldn't download the update: {reason}."),
+                        icon: DialogIcon::Error,
+                        buttons: &[OK],
+                        then: Then::Nothing,
+                    },
                 );
             }
         }
@@ -136,12 +139,15 @@ impl App {
             Err(reason) => {
                 self.status = "Couldn't check for updates".into();
                 self.refresh(hwnd);
-                dialog::show_dialog(
-                    hwnd.0,
-                    "Check for Updates",
-                    &format!("Couldn't check for updates: {reason}."),
-                    DialogIcon::Error,
-                    &[OK],
+                self.ask(
+                    hwnd,
+                    Ask {
+                        title: "Check for Updates".into(),
+                        message: format!("Couldn't check for updates: {reason}."),
+                        icon: DialogIcon::Error,
+                        buttons: &[OK],
+                        then: Then::Nothing,
+                    },
                 );
                 return;
             }
@@ -149,12 +155,15 @@ impl App {
         if !updates::is_newer(&release.version, current) {
             self.status = format!("LightLine {current} is the latest version");
             self.refresh(hwnd);
-            dialog::show_dialog(
-                hwnd.0,
-                "Check for Updates",
-                &format!("You have the latest version, LightLine {current}."),
-                DialogIcon::Info,
-                &[OK],
+            self.ask(
+                hwnd,
+                Ask {
+                    title: "Check for Updates".into(),
+                    message: format!("You have the latest version, LightLine {current}."),
+                    icon: DialogIcon::Info,
+                    buttons: &[OK],
+                    then: Then::Nothing,
+                },
             );
             return;
         }
@@ -166,7 +175,7 @@ impl App {
             "LightLine {} is available. You have {current}.",
             release.version
         );
-        let (how, buttons): (String, &[DialogButton]) = match kind {
+        let (how, buttons): (String, &'static [DialogButton]) = match kind {
             InstallKind::Installer => (
                 format!(
                     "Download and Install gets {} from the release, checks it against \
@@ -189,13 +198,20 @@ impl App {
                 &[WHATS_NEW, OK],
             ),
         };
-        let choice = dialog::show_dialog(
-            hwnd.0,
-            "Update Available",
-            &format!("{headline}\n\n{how}"),
-            DialogIcon::Info,
-            buttons,
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Update Available".into(),
+                message: format!("{headline}\n\n{how}"),
+                icon: DialogIcon::Info,
+                buttons,
+                then: Then::Update(release),
+            },
         );
+    }
+
+    /// Update Available's answer.
+    pub(super) fn update_answered(&mut self, hwnd: Win, choice: isize, release: Release) {
         if choice == dialog::DLG_YES {
             self.download_update(hwnd, release);
         } else if choice == DLG_OK {

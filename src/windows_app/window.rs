@@ -175,6 +175,16 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
         };
     };
+    // A dialog is up (ask.rs): only its answer and paints are handled, the
+    // rest as while a blocking dialog held App above. Paints too were left
+    // undone then, so the window behind a dialog showed the frame from before.
+    if app.awaiting_answer() && msg != dialog::DIALOG_ANSWER_MESSAGE && msg != WM_PAINT {
+        return if msg == WM_CLOSE {
+            0
+        } else {
+            unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
+        };
+    }
     // Input handlers read Ctrl, Shift and Alt from `App::modifiers`, never
     // from the OS, so each input message records them first. GetKeyState is
     // the state as of this message, which is what the handlers read before.
@@ -386,6 +396,10 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         }
         WATCHER_EVENT_MESSAGE => {
             app.poll_watcher(hwnd);
+            0
+        }
+        dialog::DIALOG_ANSWER_MESSAGE => {
+            app.answered(hwnd, wparam as isize);
             0
         }
         // Another program is being activated (not one of LightLine's own

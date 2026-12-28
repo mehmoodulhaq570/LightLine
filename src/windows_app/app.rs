@@ -1062,6 +1062,10 @@ pub(super) struct App {
     // Ctrl, Shift and Alt as of the input message being handled, filled in
     // by the window layer (window.rs) so handlers never ask the OS.
     pub(super) modifiers: super::events::Modifiers,
+    /// Dialogs waiting to be shown (`ask.rs`), and what the one that is up
+    /// does with its answer.
+    pub(super) asks: std::collections::VecDeque<Ask>,
+    pub(super) asking: Option<Then>,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1875,6 +1879,8 @@ impl App {
             menu_title_widths: RefCell::new(None),
             replayed_modifiers: None,
             modifiers: super::events::Modifiers::default(),
+            asks: std::collections::VecDeque::new(),
+            asking: None,
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,
@@ -4308,14 +4314,16 @@ impl App {
 
     pub(super) fn error(&mut self, hwnd: Win, error: &impl std::fmt::Display) {
         self.status = error.to_string();
-        dialog::show_dialog(
-            hwnd.0,
-            "LightLine",
-            &self.status,
-            dialog::DialogIcon::Error,
-            &[dialog::BTN_OK],
+        self.ask(
+            hwnd,
+            Ask {
+                title: "LightLine".into(),
+                message: self.status.clone(),
+                icon: dialog::DialogIcon::Error,
+                buttons: &[dialog::BTN_OK],
+                then: Then::Refresh,
+            },
         );
-        self.refresh(hwnd);
     }
 
     pub(super) fn dialog(&self, hwnd: Win, save: bool) -> Option<PathBuf> {

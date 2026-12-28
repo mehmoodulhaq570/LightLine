@@ -62,6 +62,13 @@ impl Waker {
         unsafe { PostMessageW(self.0 as HWND, message, 0, 0) };
     }
 
+    /// Delivers `message` carrying `value` (in WPARAM), such as a dialog's
+    /// answer.
+    #[inline]
+    pub(super) fn wake_with(self, message: u32, value: usize) {
+        unsafe { PostMessageW(self.0 as HWND, message, value, 0) };
+    }
+
     /// Runs timer `id`'s work now, on the window's thread.
     #[inline]
     pub(super) fn wake_timer(self, id: usize) {

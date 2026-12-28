@@ -1127,15 +1127,18 @@ impl App {
                 self.status = format!("Opened {what} in your browser");
             }
             Action::About => {
-                dialog::show_dialog(
-                    hwnd.0,
-                    "About LightLine",
-                    &format!(
-                        "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
-                         written in Rust.\n\n{PROJECT}"
-                    ),
-                    dialog::DialogIcon::Info,
-                    &[dialog::BTN_OK],
+                self.ask(
+                    hwnd,
+                    Ask {
+                        title: "About LightLine".into(),
+                        message: format!(
+                            "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
+                             written in Rust.\n\n{PROJECT}"
+                        ),
+                        icon: dialog::DialogIcon::Info,
+                        buttons: &[dialog::BTN_OK],
+                        then: Then::Nothing,
+                    },
                 );
             }
             Action::Open(_) => {}

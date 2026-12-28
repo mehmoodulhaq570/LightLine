@@ -271,31 +271,36 @@ impl App {
         let Some(base) = chat_store::base_dir() else {
             return;
         };
-        let answer = dialog::show_dialog(
-            hwnd.0,
-            "Delete all AI chats?",
-            "Every chat the AI Assistant kept on this PC, for every folder, is deleted. \
-             This can't be undone.",
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Delete All",
-                    id: dialog::DLG_YES,
-                    is_default: false,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Cancel",
-                    id: dialog::DLG_NO,
-                    is_default: true,
-                    is_cancel: true,
-                },
-            ],
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Delete all AI chats?".into(),
+                message: "Every chat the AI Assistant kept on this PC, for every folder, is \
+                          deleted. This can't be undone."
+                    .into(),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Delete All",
+                        id: dialog::DLG_YES,
+                        is_default: false,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Cancel",
+                        id: dialog::DLG_NO,
+                        is_default: true,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::DeleteAllChats(base),
+            },
         );
-        if answer != dialog::DLG_YES {
-            return;
-        }
-        self.status = match chat_store::delete_all(&base) {
+    }
+
+    /// AI: Delete All Chats, once confirmed: `base` holds every folder's chats.
+    pub(super) fn ai_delete_all_chats_confirmed(&mut self, hwnd: Win, base: &Path) {
+        self.status = match chat_store::delete_all(base) {
             Ok(()) => "Deleted all AI chats".into(),
             Err(error) => format!("Couldn't delete the AI chats: {error}"),
         };
