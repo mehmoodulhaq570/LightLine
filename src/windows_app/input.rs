@@ -2446,63 +2446,67 @@ impl App {
         } else {
             items.push(MenuItem::command(CMD_CLOSE_WORKSPACE, "Close Folder"));
         }
-        let Some(cmd) = hwnd.popup_menu(&items, x, y, MenuPlace::Context) else {
-            return;
+        let popup = Popup {
+            items,
+            x,
+            y,
+            place: MenuPlace::Context,
         };
+        self.popup(hwnd, popup, move |app, hwnd, cmd| {
+            let parent_dir = if is_dir {
+                clicked_path.clone()
+            } else {
+                clicked_path.parent().unwrap_or(&root).to_path_buf()
+            };
 
-        let parent_dir = if is_dir {
-            clicked_path.clone()
-        } else {
-            clicked_path.parent().unwrap_or(&root).to_path_buf()
-        };
-
-        match cmd {
-            CMD_ADD_TO_AI => {
-                self.ai_attach_from_menu(hwnd, clicked_path.clone());
-            }
-            CMD_NEW_FILE => {
-                self.start_explorer_input(parent_dir, false, false, None, hwnd);
-            }
-            CMD_NEW_FOLDER => {
-                self.start_explorer_input(parent_dir, true, false, None, hwnd);
-            }
-            CMD_ADD_FILE => {
-                self.add_file_to_project(hwnd, &parent_dir);
-            }
-            CMD_REVEAL => {
-                hwnd.reveal_file(&clicked_path);
-            }
-            CMD_COPY_PATH => {
-                let _ = hwnd.copy_text(&clicked_path.to_string_lossy());
-                self.status = "Path copied to clipboard".into();
-                hwnd.invalidate();
-            }
-            CMD_COPY_REL_PATH => {
-                let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
-                let _ = hwnd.copy_text(&rel.to_string_lossy());
-                self.status = "Relative path copied to clipboard".into();
-                hwnd.invalidate();
-            }
-            CMD_RENAME => {
-                let old_name = clicked_path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
-                self.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
-                if let Some(input) = &mut self.explorer_input {
-                    input.buffer = old_name;
+            match cmd {
+                CMD_ADD_TO_AI => {
+                    app.ai_attach_from_menu(hwnd, clicked_path.clone());
                 }
-                self.refresh(hwnd);
+                CMD_NEW_FILE => {
+                    app.start_explorer_input(parent_dir, false, false, None, hwnd);
+                }
+                CMD_NEW_FOLDER => {
+                    app.start_explorer_input(parent_dir, true, false, None, hwnd);
+                }
+                CMD_ADD_FILE => {
+                    app.add_file_to_project(hwnd, parent_dir);
+                }
+                CMD_REVEAL => {
+                    hwnd.reveal_file(&clicked_path);
+                }
+                CMD_COPY_PATH => {
+                    let _ = hwnd.copy_text(&clicked_path.to_string_lossy());
+                    app.status = "Path copied to clipboard".into();
+                    hwnd.invalidate();
+                }
+                CMD_COPY_REL_PATH => {
+                    let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
+                    let _ = hwnd.copy_text(&rel.to_string_lossy());
+                    app.status = "Relative path copied to clipboard".into();
+                    hwnd.invalidate();
+                }
+                CMD_RENAME => {
+                    let old_name = clicked_path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    app.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
+                    if let Some(input) = &mut app.explorer_input {
+                        input.buffer = old_name;
+                    }
+                    app.refresh(hwnd);
+                }
+                CMD_DELETE => {
+                    app.delete_entry(hwnd, &clicked_path);
+                }
+                CMD_CLOSE_WORKSPACE => {
+                    app.close_workspace(hwnd);
+                }
+                _ => {}
             }
-            CMD_DELETE => {
-                self.delete_entry(hwnd, &clicked_path);
-            }
-            CMD_CLOSE_WORKSPACE => {
-                self.close_workspace(hwnd);
-            }
-            _ => {}
-        }
+        });
     }
 }
 

@@ -56,9 +56,10 @@ use frame::Frame;
 use keys::*;
 use platform::{
     ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, GdiCanvas,
-    MenuItem, MenuPlace, Paint, Picture, SentPicture, Surface, Waker, Win, default_code_family,
-    family_installed, font_metrics, free_font, installed_families, make_font, measuring,
-    smooth_pill, smooth_radio, svg_fonts, usable, warm_font_fallback,
+    MenuItem, MenuPlace, Paint, Pick, Picture, Popup, SHOW_ASKED_MESSAGE, SentPicture, Show, Shown,
+    Surface, Waker, Win, default_code_family, family_installed, font_metrics, free_font,
+    installed_families, make_font, measuring, smooth_pill, smooth_radio, svg_fonts, usable,
+    warm_font_fallback,
 };
 mod debug_console;
 mod editor_config;

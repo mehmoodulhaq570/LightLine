@@ -5,7 +5,7 @@
 //! written `hwnd.0`: what is still Windows-only, for Step 2.4 (window
 //! services) to replace.
 
-use super::super::Cursor;
+use super::super::{Cursor, Show, Shown};
 use crate::windows_app::events::{Timer, Wake};
 use windows_sys::Win32::Foundation::HWND;
 
@@ -45,7 +45,7 @@ impl Win {
     }
 }
 
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_TIMER};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP, WM_TIMER};
 
 /// Wakes the window from any thread: what background work (workers, LSP and
 /// debugger readers, terminals, the file watcher, AI replies) uses to say a
@@ -299,5 +299,25 @@ impl Win {
                 size_of::<i32>() as u32,
             )
         };
+    }
+}
+
+/// Posted by `Win::show_asked`; window.rs then shows what App asked for.
+pub(in crate::windows_app) const SHOW_ASKED_MESSAGE: u32 = WM_APP + 15;
+
+impl Win {
+    /// Asks to be told, once the current message is handled, to show the file
+    /// dialog or menu App has ready (`App::take_show`): by then App is free,
+    /// so the window goes on painting behind it.
+    pub(in crate::windows_app) fn show_asked(self) {
+        self.waker().wake_with(SHOW_ASKED_MESSAGE, 0);
+    }
+
+    /// Shows a file dialog or a menu until the user is done with it.
+    pub(in crate::windows_app) fn show(self, show: &Show) -> Shown {
+        match show {
+            Show::Pick(pick) => Shown::Picked(self.pick(pick)),
+            Show::Popup(popup) => Shown::Chosen(self.popup_menu(popup)),
+        }
     }
 }

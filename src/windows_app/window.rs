@@ -178,6 +178,21 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     if msg == scroll_blit::SHOT_MESSAGE {
         return scroll_blit::shot_for_test(hwnd, cell, wparam);
     }
+    // Shown with App free: the window paints behind it, and its messages find
+    // App waiting for an answer, as behind LightLine's own dialogs.
+    if msg == SHOW_ASKED_MESSAGE {
+        let show = cell
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut app| app.take_show());
+        if let Some(show) = show {
+            let shown = hwnd.show(&show);
+            if let Ok(mut app) = cell.try_borrow_mut() {
+                app.shown(hwnd, shown);
+            }
+        }
+        return 0;
+    }
     let Ok(mut app) = cell.try_borrow_mut() else {
         return if msg == WM_CLOSE {
             0

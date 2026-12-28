@@ -163,9 +163,12 @@ impl App {
         }
         items.push(MenuItem::Separator);
         items.push(MenuItem::command(1, "Open .editorconfig"));
-        let chosen = hwnd.popup_menu(&items, x, y, MenuPlace::Above);
-        if chosen == Some(1) {
-            self.open(hwnd, Some(file));
-        }
+        let popup = Popup {
+            items,
+            x,
+            y,
+            place: MenuPlace::Above,
+        };
+        self.popup(hwnd, popup, |app, hwnd, _| app.open(hwnd, Some(file)));
     }
 }

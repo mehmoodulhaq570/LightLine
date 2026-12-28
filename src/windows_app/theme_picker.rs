@@ -98,15 +98,19 @@ impl App {
                 "Install color themes from Extensions (Ctrl+Shift+X)".into(),
             ));
         }
-        let chosen = hwnd.popup_menu(&items, x, y, MenuPlace::Below);
-        match chosen {
-            None => {}
-            Some(1) => self.set_color_theme(hwnd, None),
-            Some(index) => {
+        let popup = Popup {
+            items,
+            x,
+            y,
+            place: MenuPlace::Below,
+        };
+        self.popup(hwnd, popup, move |app, hwnd, chosen| match chosen {
+            1 => app.set_color_theme(hwnd, None),
+            index => {
                 if let Some((_, variant)) = variants.get(index - 2) {
-                    self.set_color_theme(hwnd, Some(variant.name.clone()));
+                    app.set_color_theme(hwnd, Some(variant.name.clone()));
                 }
             }
-        }
+        });
     }
 }

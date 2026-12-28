@@ -442,6 +442,15 @@ impl App {
         }
     }
 
+    /// Asks for files to attach.
+    fn ai_attach_picked(&mut self, hwnd: Win, filters: &'static [FileFilter]) {
+        self.pick(hwnd, Pick::Files(filters), |app, hwnd, paths| {
+            for path in paths {
+                app.ai_attach(hwnd, path);
+            }
+        });
+    }
+
     /// Does what a row says.
     pub(super) fn claude_activate(&mut self, hwnd: Win, item: ClaudeItem) {
         let mut close = true;
@@ -449,9 +458,7 @@ impl App {
             ClaudeItem::Header => close = false,
             ClaudeItem::AttachFiles => {
                 self.ai.claude_menu = None;
-                for path in hwnd.pick_files(&[ALL_FILES]) {
-                    self.ai_attach(hwnd, path);
-                }
+                self.ai_attach_picked(hwnd, &[ALL_FILES]);
             }
             ClaudeItem::Mention => {
                 self.ai.claude_menu = None;
@@ -460,10 +467,8 @@ impl App {
             }
             ClaudeItem::Image => {
                 self.ai.claude_menu = None;
-                let images = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
-                for path in hwnd.pick_files(&[images, ALL_FILES]) {
-                    self.ai_attach(hwnd, path);
-                }
+                const IMAGES: FileFilter = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
+                self.ai_attach_picked(hwnd, &[IMAGES, ALL_FILES]);
             }
             ClaudeItem::Problems => {
                 let problems: Vec<(u32, String)> = self

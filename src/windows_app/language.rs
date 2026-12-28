@@ -833,7 +833,7 @@ impl App {
         let waiting = self
             .asking
             .iter_mut()
-            .chain(self.asks.iter_mut().map(|ask| &mut ask.then))
+            .chain(self.asks.iter_mut().map(ask::Question::then))
             .find_map(|then| match then {
                 Then::Pyright(roots) => Some(roots),
                 _ => None,
@@ -898,26 +898,29 @@ impl App {
     }
 
     pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
-        let filters = [("Python executable", "python.exe;pythonw.exe"), ALL_FILES];
-        if let Some(interpreter) = hwnd.pick_file(&filters, 0) {
-            self.set_python_interpreter(hwnd, interpreter);
-        }
+        let pick = Pick::File {
+            filters: &[("Python executable", "python.exe;pythonw.exe"), ALL_FILES],
+            selected: 0,
+        };
+        self.pick_one(hwnd, pick, |app, hwnd, interpreter| {
+            app.set_python_interpreter(hwnd, interpreter)
+        });
     }
 
     pub(super) fn select_python_environment(&mut self, hwnd: Win) {
-        if let Some(root) = self.folder_dialog(hwnd) {
+        self.pick_one(hwnd, workspace::PICK_FOLDER, |app, hwnd, root| {
             let candidates = [
                 root.join("Scripts").join("python.exe"),
                 root.join("Scripts").join("pythonw.exe"),
                 root.join("bin").join("python"),
             ];
             if let Some(interpreter) = candidates.into_iter().find(|path| path.is_file()) {
-                self.set_python_interpreter(hwnd, interpreter);
+                app.set_python_interpreter(hwnd, interpreter);
             } else {
-                self.status = "Selected folder is not a Python virtual environment".into();
+                app.status = "Selected folder is not a Python virtual environment".into();
                 hwnd.invalidate();
             }
-        }
+        });
     }
 
     fn set_python_interpreter(&mut self, hwnd: Win, interpreter: PathBuf) {

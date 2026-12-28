@@ -17,4 +17,4 @@ pub(in crate::windows_app) use paint::{Damage, Paint, Surface};
 pub(in crate::windows_app) use pictures::{
     AppIcon, IconPage, Picture, SentPicture, smooth_pill, smooth_radio, svg_fonts,
 };
-pub(in crate::windows_app) use win::{Waker, Win};
+pub(in crate::windows_app) use win::{SHOW_ASKED_MESSAGE, Waker, Win};

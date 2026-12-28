@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) const PICK_FOLDER: Pick = Pick::Folder {
+    title: "Choose a LightLine workspace folder",
+};
+
 impl App {
     pub(super) fn load_directory(&mut self, path: &Path) {
         if self.directory_cache.contains_key(path) || self.directory_requests.contains_key(path) {
@@ -148,14 +152,10 @@ impl App {
         self.save_session();
     }
 
-    pub(super) fn folder_dialog(&self, hwnd: Win) -> Option<PathBuf> {
-        hwnd.pick_folder("Choose a LightLine workspace folder")
-    }
-
     pub(super) fn open_folder(&mut self, hwnd: Win) {
-        if let Some(root) = self.folder_dialog(hwnd) {
-            self.set_workspace(hwnd, root);
-        }
+        self.pick_one(hwnd, PICK_FOLDER, |app, hwnd, root| {
+            app.set_workspace(hwnd, root)
+        });
     }
 
     pub(super) fn close_workspace(&mut self, hwnd: Win) {
@@ -240,10 +240,18 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn add_file_to_project(&mut self, hwnd: Win, parent: &Path) {
-        let Some(source) = self.pick_any_file(hwnd) else {
-            return;
+    /// Explorer's Add File...: copies a file of any kind into `parent`.
+    pub(super) fn add_file_to_project(&mut self, hwnd: Win, parent: PathBuf) {
+        let pick = Pick::File {
+            filters: app::TEXT_FILES,
+            selected: 1,
         };
+        self.pick_one(hwnd, pick, move |app, hwnd, source| {
+            app.copy_into_project(hwnd, &source, &parent)
+        });
+    }
+
+    fn copy_into_project(&mut self, hwnd: Win, source: &Path, parent: &Path) {
         let Some(file_name) = source.file_name() else {
             self.status = "Invalid source file".into();
             hwnd.invalidate();
@@ -252,7 +260,7 @@ impl App {
         let file_name_str = file_name.to_string_lossy().into_owned();
         let target = parent.join(file_name);
 
-        if Self::same_path(&source, &target) {
+        if Self::same_path(source, &target) {
             self.status = "Source and destination files are identical".into();
             hwnd.invalidate();
             return;
@@ -261,6 +269,7 @@ impl App {
         // The copy runs on a worker so a large file or a slow drive doesn't
         // freeze the window; add_file_finished picks up the result.
         self.status = format!("Adding {}...", file_name_str);
+        let source = source.to_path_buf();
         let parent = parent.to_path_buf();
         let generation = self.workspace_generation;
         let tx = self.worker_tx.clone();

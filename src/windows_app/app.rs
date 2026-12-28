@@ -1072,7 +1072,9 @@ pub(super) struct App {
     pub(super) modifiers: super::events::Modifiers,
     /// Dialogs waiting to be shown (`ask.rs`), and what the one that is up
     /// does with its answer.
-    pub(super) asks: std::collections::VecDeque<Ask>,
+    pub(super) asks: std::collections::VecDeque<ask::Question>,
+    /// The system's dialog or menu to show once App is free.
+    pub(super) to_show: Option<Show>,
     pub(super) asking: Option<Then>,
     // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
     // again once it's answered so their queued results aren't left waiting.
@@ -1621,6 +1623,20 @@ fn shifted_mark_lines(
         .collect()
 }
 
+/// What the Open and Save dialogs offer.
+pub(super) const TEXT_FILES: &[FileFilter] = &[
+    ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
+    ALL_FILES,
+];
+
+/// How a save was asked for (`App::save_in`).
+#[derive(Clone, Copy)]
+struct SaveHow {
+    save_as: bool,
+    format: bool,
+    background: bool,
+}
+
 impl App {
     // The code font at `fontSize` pixels (at 100% scale) in `fontFamily`, or
     // the default family when that isn't installed.
@@ -1752,6 +1768,7 @@ impl App {
             replayed_modifiers: None,
             modifiers: super::events::Modifiers::default(),
             asks: std::collections::VecDeque::new(),
+            to_show: None,
             asking: None,
             missed_wakes: Vec::new(),
             eaten_text: events::EatenText::None,
@@ -4293,37 +4310,9 @@ impl App {
         );
     }
 
-    pub(super) fn dialog(&self, hwnd: Win, save: bool) -> Option<PathBuf> {
-        self.file_dialog(hwnd, save, false)
-    }
-
-    /// The Open dialog with "All files" selected, for picking a file of any
-    /// kind rather than one to edit (Explorer: Add File...).
-    pub(super) fn pick_any_file(&self, hwnd: Win) -> Option<PathBuf> {
-        self.file_dialog(hwnd, false, true)
-    }
-
-    fn file_dialog(&self, hwnd: Win, save: bool, all_files: bool) -> Option<PathBuf> {
-        const FILTERS: &[FileFilter] = &[
-            ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
-            ALL_FILES,
-        ];
-        if save {
-            let name = match &self.doc().path {
-                Some(path) => path.file_name()?.to_string_lossy().into_owned(),
-                None => String::new(),
-            };
-            hwnd.save_file(FILTERS, &name)
-        } else if all_files {
-            hwnd.pick_file(FILTERS, 1)
-        } else {
-            hwnd.pick_file(FILTERS, 0)
-        }
-    }
-
-    /// Saves the active file; true once it's written. When the file changed
-    /// on disk, this answers false and asks File changed on disk; `after`
-    /// runs if that answer saves it, so the caller can go on.
+    /// Saves the active file; true once it's written. When something must be
+    /// asked first (where to save it, or File changed on disk), this answers
+    /// false; `after` runs if the answer saves it, so the caller can go on.
     pub(super) fn save_then(&mut self, hwnd: Win, after: AfterSave) -> bool {
         self.save_in(hwnd, false, true, false, Some(after))
     }
@@ -4337,7 +4326,7 @@ impl App {
     /// Saves the active file if it has unsaved changes, after any background
     /// save has finished; true once the file on disk has the text. For
     /// commands that read the file from disk, such as Run: `again` runs the
-    /// command again if the save waits for File changed on disk.
+    /// command again if the save waits for an answer.
     pub(super) fn save_if_dirty(&mut self, hwnd: Win, again: AfterSave) -> bool {
         self.finish_background_save(hwnd);
         !self.doc().is_dirty() || self.save_then(hwnd, again)
@@ -4393,17 +4382,58 @@ impl App {
             self.status = "This is a read-only hex preview; there is nothing to save".into();
             return false;
         }
-        let old_path = self.doc().path.clone();
-        let path = if let Some(path) = confirmed.clone() {
-            path
-        } else if save_as || self.doc().path.is_none() {
-            match self.dialog(hwnd, true) {
-                Some(path) => path,
-                None => return false,
-            }
-        } else {
-            self.doc().path.clone().unwrap()
+        let how = SaveHow {
+            save_as,
+            format,
+            background,
         };
+        if let Some(path) = confirmed {
+            return self.save_to(hwnd, path, true, how, after).is_ok();
+        }
+        match self.doc().path.clone() {
+            Some(path) if !save_as => self.save_to(hwnd, path, false, how, after).is_ok(),
+            path => {
+                let name = path.as_deref().and_then(Path::file_name);
+                let pick = Pick::Save {
+                    filters: TEXT_FILES,
+                    name: name.unwrap_or_default().to_string_lossy().into_owned(),
+                };
+                self.pick_one(hwnd, pick, move |app, hwnd, path| {
+                    // Found again by its document, in case it moved.
+                    let Some(index) = app.tabs.iter().position(|tab| tab.document.id() == doc_id)
+                    else {
+                        return;
+                    };
+                    if index != app.active {
+                        app.activate_tab(hwnd, index);
+                    }
+                    if let Ok(Some(after)) = app.save_to(hwnd, path, false, how, after) {
+                        after(app, hwnd);
+                    }
+                });
+                false
+            }
+        }
+    }
+
+    // Writes the active file to `path`; `confirmed` once Overwrite or Save
+    // Again was answered for it. Ok, giving `after` back, when it's written
+    // (or a background save started). Err when it isn't, or not yet: File
+    // changed on disk then keeps `after`.
+    fn save_to(
+        &mut self,
+        hwnd: Win,
+        path: PathBuf,
+        confirmed: bool,
+        how: SaveHow,
+        after: Option<AfterSave>,
+    ) -> Result<Option<AfterSave>, ()> {
+        let SaveHow {
+            save_as,
+            format,
+            background,
+        } = how;
+        let old_path = self.doc().path.clone();
         if self.tabs.iter().enumerate().any(|(index, tab)| {
             index != self.active
                 && tab
@@ -4413,15 +4443,15 @@ impl App {
                     .is_some_and(|other| Self::same_path(other, &path))
         }) {
             self.error(hwnd, &"That file is already open in another tab");
-            return false;
+            return Err(());
         }
         let same_file = old_path
             .as_deref()
             .is_some_and(|old| Self::same_path(old, &path));
         let overwrite = same_file && self.doc().changed_on_disk();
-        if overwrite && confirmed.is_none() {
+        if overwrite && !confirmed {
             let then = Then::SaveOverDisk {
-                doc: doc_id,
+                doc: self.doc().id(),
                 path: path.clone(),
                 save_as,
                 format,
@@ -4429,7 +4459,7 @@ impl App {
                 after,
             };
             self.ask_keep_own_version(hwnd, &path, then);
-            return false;
+            return Err(());
         }
         // The project's .editorconfig: trailing whitespace, final newline,
         // line endings (editor_config.rs).
@@ -4451,10 +4481,10 @@ impl App {
             };
             if let Err(error) = checked {
                 self.error(hwnd, &error);
-                return false;
+                return Err(());
             }
             self.start_background_save(hwnd, &path);
-            return true;
+            return Ok(after);
         }
         let written = if overwrite {
             self.doc_mut().save_over_disk_changes(&path)
@@ -4468,11 +4498,11 @@ impl App {
                     self.format_with_external_formatter(hwnd, true);
                 }
                 self.refresh(hwnd);
-                true
+                Ok(after)
             }
             Err(error) => {
                 self.error(hwnd, &error);
-                false
+                Err(())
             }
         }
     }
@@ -4727,7 +4757,12 @@ impl App {
     }
 
     pub(super) fn open(&mut self, hwnd: Win, path: Option<PathBuf>) {
-        let Some(path) = path.or_else(|| self.dialog(hwnd, false)) else {
+        let Some(path) = path else {
+            let pick = Pick::File {
+                filters: TEXT_FILES,
+                selected: 0,
+            };
+            self.pick_one(hwnd, pick, |app, hwnd, path| app.open(hwnd, Some(path)));
             return;
         };
         let path = std::fs::canonicalize(&path).unwrap_or(path);
