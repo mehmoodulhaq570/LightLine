@@ -554,6 +554,8 @@ pub fn run() -> io::Result<()> {
                         | WM_LBUTTONDOWN
                         | WM_LBUTTONUP
                         | WM_RBUTTONDOWN
+                        // A file may be open now.
+                        | SHOW_ASKED_MESSAGE
                 );
                 app.after_event(win, moves_caret);
             }

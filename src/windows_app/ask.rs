@@ -216,7 +216,6 @@ impl App {
         match (self.asking.take(), shown) {
             (Some(Then::Picked(then)), Shown::Picked(paths)) if !paths.is_empty() => {
                 then(self, hwnd, paths);
-                self.refresh(hwnd);
                 hwnd.invalidate();
             }
             (Some(Then::Chosen(then)), Shown::Chosen(Some(id))) => {
