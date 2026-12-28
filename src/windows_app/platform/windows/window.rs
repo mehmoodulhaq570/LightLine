@@ -91,11 +91,12 @@ fn is_input_message(msg: u32) -> bool {
 
 fn held_modifiers() -> events::Modifiers {
     let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
+    let ctrl = down(VK_CONTROL);
     events::Modifiers {
-        ctrl: down(VK_CONTROL),
+        ctrl,
         shift: down(VK_SHIFT),
         alt: down(VK_MENU),
-        control: down(VK_CONTROL),
+        control: ctrl,
         altgr_text: false,
     }
 }

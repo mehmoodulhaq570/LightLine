@@ -150,7 +150,6 @@ impl Win {
         unsafe { GetFocus() == self.0 }
     }
 
-    #[inline]
     /// LightLine draws all of the title bar.
     pub(in crate::windows_app) fn title_bar(self) -> TitleBar {
         TitleBar {
@@ -159,6 +158,7 @@ impl Win {
         }
     }
 
+    #[inline]
     pub(in crate::windows_app) fn is_maximized(self) -> bool {
         unsafe { IsZoomed(self.0) != 0 }
     }
