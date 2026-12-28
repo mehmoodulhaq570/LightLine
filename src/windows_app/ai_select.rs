@@ -217,34 +217,33 @@ impl App {
                 outside(x, text.rect.left, text.rect.right),
             )
         })?;
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let pieces = self.ai_text_pieces(GdiCanvas(hdc), nearest.entry, nearest.text);
+        hwnd.measuring(None, |hdc| {
+            let pieces = self.ai_text_pieces(hdc, nearest.entry, nearest.text);
             let (x, y) = (x - nearest.rect.left, y - nearest.rect.top);
-            let point = nearest_piece(&pieces, x, y).map(|index| {
+            nearest_piece(&pieces, x, y).map(|index| {
                 let piece = &pieces[index];
                 let mut extents = vec![0; piece.text.len()];
                 let mut size = SIZE::default();
-                SelectObject(hdc, piece.font);
-                GetTextExtentExPointW(
-                    hdc,
-                    piece.text.as_ptr(),
-                    piece.text.len() as i32,
-                    0,
-                    null_mut(),
-                    extents.as_mut_ptr(),
-                    &mut size,
-                );
+                hdc.use_font(piece.font);
+                unsafe {
+                    GetTextExtentExPointW(
+                        hdc.0,
+                        piece.text.as_ptr(),
+                        piece.text.len() as i32,
+                        0,
+                        null_mut(),
+                        extents.as_mut_ptr(),
+                        &mut size,
+                    )
+                };
                 ChatPoint {
                     entry: nearest.entry,
                     text: nearest.text,
                     piece: index,
                     offset: nearest_offset(&piece.text, &extents, x - piece.x),
                 }
-            });
-            ReleaseDC(hwnd.0, hdc);
-            point
-        }
+            })
+        })
     }
 
     /// The mouse went down on the conversation: a drag starts there, a
@@ -273,9 +272,7 @@ impl App {
             && (y - last_y).abs() <= near;
         self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
         if double {
-            let hdc = unsafe { GetDC(hwnd.0) };
-            let pieces = self.ai_text_pieces(GdiCanvas(hdc), at.entry, at.text);
-            unsafe { ReleaseDC(hwnd.0, hdc) };
+            let pieces = hwnd.measuring(None, |hdc| self.ai_text_pieces(hdc, at.entry, at.text));
             let (start, end) = pieces
                 .get(at.piece)
                 .map_or((at.offset, at.offset), |piece| {
@@ -369,33 +366,33 @@ impl App {
             return String::new();
         };
         let mut copied = String::new();
-        let hdc = unsafe { GetDC(hwnd.0) };
-        let last = end.entry.min(self.ai.entries.len().saturating_sub(1));
-        for (index, entry) in self.ai.entries.iter().enumerate() {
-            if index < start.entry || index > last {
-                continue;
-            }
-            for text in 0..Self::ai_text_count(entry) {
-                let Some((from, to)) = self.ai_picked_in(index, text) else {
-                    continue;
-                };
-                let whole = from == (0, 0) && to == (usize::MAX, usize::MAX);
-                // A whole question copies as it was typed.
-                let part = if whole && entry.role == Role::User {
-                    entry.text.clone()
-                } else {
-                    pieces_text(&self.ai_text_pieces(GdiCanvas(hdc), index, text), from, to)
-                };
-                if part.is_empty() {
+        hwnd.measuring(None, |hdc| {
+            let last = end.entry.min(self.ai.entries.len().saturating_sub(1));
+            for (index, entry) in self.ai.entries.iter().enumerate() {
+                if index < start.entry || index > last {
                     continue;
                 }
-                if !copied.is_empty() {
-                    copied.push_str("\n\n");
+                for text in 0..Self::ai_text_count(entry) {
+                    let Some((from, to)) = self.ai_picked_in(index, text) else {
+                        continue;
+                    };
+                    let whole = from == (0, 0) && to == (usize::MAX, usize::MAX);
+                    // A whole question copies as it was typed.
+                    let part = if whole && entry.role == Role::User {
+                        entry.text.clone()
+                    } else {
+                        pieces_text(&self.ai_text_pieces(hdc, index, text), from, to)
+                    };
+                    if part.is_empty() {
+                        continue;
+                    }
+                    if !copied.is_empty() {
+                        copied.push_str("\n\n");
+                    }
+                    copied.push_str(&part);
                 }
-                copied.push_str(&part);
             }
-        }
-        unsafe { ReleaseDC(hwnd.0, hdc) };
+        });
         copied
     }
 

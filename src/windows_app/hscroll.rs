@@ -308,21 +308,16 @@ impl App {
         if doc.is_line_hidden(cursor.line) {
             return false;
         }
-        let x = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let x = self.line_prefix_width(GdiCanvas(hdc), doc, cursor.line, cursor.byte)
+        let x = hwnd.measuring(Some(self.font), |hdc| {
+            self.line_prefix_width(hdc, doc, cursor.line, cursor.byte)
                 + self.hint_shift(
-                    GdiCanvas(hdc),
+                    hdc,
                     &self.hints_on_line(tab, cursor.line),
                     0,
                     cursor.byte,
                     false,
-                );
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            x
-        };
+                )
+        });
         let width = self.text_view_width(hwnd, pane);
         let margin = (self.char_width * 4).min(width / 4).max(0);
         let old = self.view_for_pane(pane).scroll_x.max(0);

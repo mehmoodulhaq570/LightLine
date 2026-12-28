@@ -157,6 +157,30 @@ pub(super) trait Canvas: Copy {
 /// parameters through the UI.
 pub(super) type Dc = GdiCanvas;
 
+/// Runs `f` with a canvas to measure with outside a paint, `font` (if any)
+/// being the one `None` measures with. Nothing drawn on it is shown.
+pub(super) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    measuring_for(null_mut(), font, f)
+}
+
+impl Win {
+    /// `measuring`, for the screen this window is on.
+    pub(super) fn measuring<T>(self, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+        measuring_for(self.0, font, f)
+    }
+}
+
+fn measuring_for<T>(window: HWND, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    let hdc = GdiCanvas(unsafe { GetDC(window) });
+    let old = font.map(|font| hdc.swap_font(font));
+    let result = f(hdc);
+    if let Some(old) = old {
+        hdc.use_font(old);
+    }
+    unsafe { ReleaseDC(window, hdc.0) };
+    result
+}
+
 /// The Windows canvas: GDI on a device context, usually the backbuffer's.
 #[derive(Clone, Copy)]
 pub(super) struct GdiCanvas(pub(super) HDC);

@@ -100,14 +100,7 @@ impl App {
             row_start,
             rename.start.byte,
         );
-        let prefix_width = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), prefix);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        };
+        let prefix_width = hwnd.measuring(Some(self.font), |hdc| self.text_width(hdc, prefix));
         let name_left = self.pane_left(hwnd, rename.pane) + s(GUTTER + PAD) + indent + prefix_width
             - self.scroll_x(rename.pane);
         let min_left = self.pane_left(hwnd, rename.pane) + s(GUTTER);

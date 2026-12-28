@@ -216,14 +216,7 @@ impl App {
         if let Some(hdc) = hdc {
             return f(hdc);
         }
-        unsafe {
-            let hdc = GetDC(null_mut());
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let result = f(GdiCanvas(hdc));
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(null_mut(), hdc);
-            result
-        }
+        measuring(Some(self.ui_font), f)
     }
 
     fn extension_matches_filter(&self, ext: &Extension) -> bool {

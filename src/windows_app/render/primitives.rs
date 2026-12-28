@@ -477,43 +477,39 @@ impl App {
     }
 
     pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> RECT {
-        unsafe {
-            let cursor = self.doc().clamp(self.view().cursor);
-            let located = self.locate(
-                hwnd,
-                self.focused_pane,
-                cursor,
-                self.visible_lines(hwnd) + 1,
-            );
-            // Measured from the start of the caret's screen row.
-            let (row, row_start, indent) = located.map_or((-1, 0, 0), |(row, start, indent)| {
-                (row as i32, start, indent)
+        let cursor = self.doc().clamp(self.view().cursor);
+        let located = self.locate(
+            hwnd,
+            self.focused_pane,
+            cursor,
+            self.visible_lines(hwnd) + 1,
+        );
+        // Measured from the start of the caret's screen row.
+        let (row, row_start, indent) = located.map_or((-1, 0, 0), |(row, start, indent)| {
+            (row as i32, start, indent)
+        });
+        let line = self.doc().line(cursor.line);
+        let prefix = safe_slice_range(line, row_start, cursor.byte);
+        let hints = self.hints_on_line(self.tab_for_pane(self.focused_pane), cursor.line);
+        let code_left = self.code_left(hwnd);
+        let x = code_left - self.scroll_x(self.focused_pane)
+            + indent
+            + hwnd.measuring(Some(self.font), |hdc| {
+                self.text_width(hdc, prefix)
+                    + self.hint_shift(hdc, &hints, row_start, cursor.byte, false)
             });
-            let hdc = GetDC(hwnd.0);
-            let old = SelectObject(hdc, self.font);
-            let line = self.doc().line(cursor.line);
-            let prefix = safe_slice_range(line, row_start, cursor.byte);
-            let hints = self.hints_on_line(self.tab_for_pane(self.focused_pane), cursor.line);
-            let code_left = self.code_left(hwnd);
-            let x = code_left - self.scroll_x(self.focused_pane)
-                + indent
-                + self.text_width(GdiCanvas(hdc), prefix)
-                + self.hint_shift(GdiCanvas(hdc), &hints, row_start, cursor.byte, false);
-            SelectObject(hdc, old);
-            ReleaseDC(hwnd.0, hdc);
-            let y = self.editor_top() + row * self.line_height;
-            // Scrolled off the left edge: nothing to redraw there.
-            let (left, right) = if x < code_left {
-                (code_left, code_left)
-            } else {
-                (x, x + self.scale(2).max(2))
-            };
-            RECT {
-                left,
-                top: y,
-                right,
-                bottom: y + self.line_height,
-            }
+        let y = self.editor_top() + row * self.line_height;
+        // Scrolled off the left edge: nothing to redraw there.
+        let (left, right) = if x < code_left {
+            (code_left, code_left)
+        } else {
+            (x, x + self.scale(2).max(2))
+        };
+        RECT {
+            left,
+            top: y,
+            right,
+            bottom: y + self.line_height,
         }
     }
 

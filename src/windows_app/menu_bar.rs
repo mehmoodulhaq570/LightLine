@@ -668,17 +668,12 @@ impl App {
         {
             return widths.clone();
         }
-        let widths: Vec<i32> = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let widths = MENUS
+        let widths: Vec<i32> = hwnd.measuring(Some(self.ui_font), |hdc| {
+            MENUS
                 .iter()
-                .map(|(title, _, _)| self.text_width(GdiCanvas(hdc), title))
-                .collect();
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            widths
-        };
+                .map(|(title, _, _)| self.text_width(hdc, title))
+                .collect()
+        });
         *self.menu_title_widths.borrow_mut() = Some((key, widths.clone()));
         widths
     }
@@ -840,9 +835,7 @@ impl App {
         let s = |value: i32| self.scale(value);
         let client = hwnd.client_rect();
         let top = self.chrome_top() - s(2);
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        hwnd.measuring(Some(self.ui_font), |hdc| {
             let (list, menu_left, menu_top) = match self.menu_titles(hwnd) {
                 Titles::Full(rects) => {
                     let title = rects.get(state.open).copied().unwrap_or_default();
@@ -850,7 +843,7 @@ impl App {
                 }
                 Titles::Compact(button) => {
                     let list = self.menu_panel(
-                        GdiCanvas(hdc),
+                        hdc,
                         &Self::title_lines(),
                         button.left - s(INSET),
                         top,
@@ -866,14 +859,7 @@ impl App {
                 }
             };
             let lines = self.menu_lines(state.open);
-            let menu = self.menu_panel(
-                GdiCanvas(hdc),
-                &lines,
-                menu_left,
-                menu_top,
-                s(MENU_MIN_WIDTH),
-                client,
-            );
+            let menu = self.menu_panel(hdc, &lines, menu_left, menu_top, s(MENU_MIN_WIDTH), client);
             let sub = state.sub.as_ref().and_then(|open| {
                 let row = menu
                     .rows
@@ -882,7 +868,7 @@ impl App {
                     .map(|(_, row)| *row)?;
                 let lines = self.submenu_lines(open.which);
                 let mut panel = self.menu_panel(
-                    GdiCanvas(hdc),
+                    hdc,
                     &lines,
                     menu.rect.right + s(2),
                     row.top - s(INSET),
@@ -893,7 +879,7 @@ impl App {
                 if panel.rect.left < menu.rect.right {
                     let width = panel.rect.right - panel.rect.left;
                     panel = self.menu_panel(
-                        GdiCanvas(hdc),
+                        hdc,
                         &lines,
                         (menu.rect.left - s(2) - width).max(0),
                         row.top - s(INSET),
@@ -903,10 +889,8 @@ impl App {
                 }
                 Some(panel)
             });
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             Some(Drop { list, menu, sub })
-        }
+        })
     }
 
     // What changes on screen when the menu bar does: the title bar and the
