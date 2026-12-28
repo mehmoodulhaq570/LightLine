@@ -554,15 +554,19 @@ fn is_typing_key(key: u32) -> bool {
 
 impl App {
     /// Whether Ctrl, Shift or Alt (`vk`) is held for the key `key` is
-    /// handling: what a menu item replaying its shortcut says, else the
-    /// keyboard. A replayed shortcut never touches the thread's key state,
+    /// handling: what a menu item replaying its shortcut says, else what was
+    /// held when the key arrived (`App::modifiers`). A replayed shortcut never touches the thread's key state,
     /// which a dialog it opens would otherwise inherit.
     pub(super) fn modifier_down(&self, vk: u16) -> bool {
         match self.replayed_modifiers {
             Some((ctrl, shift, alt)) => {
                 (vk == VK_CONTROL && ctrl) || (vk == VK_SHIFT && shift) || (vk == VK_MENU && alt)
             }
-            None => (unsafe { GetKeyState(vk as i32) }) < 0,
+            None => {
+                (vk == VK_CONTROL && self.modifiers.ctrl)
+                    || (vk == VK_SHIFT && self.modifiers.shift)
+                    || (vk == VK_MENU && self.modifiers.alt)
+            }
         }
     }
 

@@ -44,6 +44,40 @@ unsafe extern "system" fn wnd_proc(
     })
 }
 
+// Keyboard, mouse button and wheel messages: what can reach a handler that
+// reads `App::modifiers`. Mouse moves are left out; none of their handlers do.
+fn is_input_message(msg: u32) -> bool {
+    matches!(
+        msg,
+        WM_KEYDOWN
+            | WM_KEYUP
+            | WM_SYSKEYDOWN
+            | WM_SYSKEYUP
+            | WM_CHAR
+            | WM_SYSCHAR
+            | WM_LBUTTONDOWN
+            | WM_LBUTTONUP
+            | WM_LBUTTONDBLCLK
+            | WM_RBUTTONDOWN
+            | WM_RBUTTONUP
+            | WM_MBUTTONDOWN
+            | WM_MBUTTONUP
+            | WM_XBUTTONDOWN
+            | WM_XBUTTONUP
+            | WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL
+    )
+}
+
+fn held_modifiers() -> super::events::Modifiers {
+    let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
+    super::events::Modifiers {
+        ctrl: down(VK_CONTROL),
+        shift: down(VK_SHIFT),
+        alt: down(VK_MENU),
+    }
+}
+
 fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     #[cfg(debug_assertions)]
     if msg == crash::CRASH_TEST_MESSAGE {
@@ -104,6 +138,12 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         };
     };
+    // Input handlers read Ctrl, Shift and Alt from `App::modifiers`, never
+    // from the OS, so each input message records them first. GetKeyState is
+    // the state as of this message, which is what the handlers read before.
+    if is_input_message(msg) {
+        app.modifiers = held_modifiers();
+    }
     match msg {
         WM_ERASEBKGND => 1,
         #[cfg(debug_assertions)]
@@ -519,7 +559,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_SYSKEYDOWN => {
             app.finish_popup_fade(hwnd);
             let key = wparam as u32;
-            let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+            let shift = app.modifiers.shift;
             // The menu bar (menu_bar.rs): Alt held underlines the access
             // letters (not again on auto-repeat), Alt+F, Alt+E... open menus.
             if key == VK_MENU as u32 {
@@ -592,11 +632,12 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             // Alt held for Alt+Click or Shift+Alt+drag isn't a tap on Alt.
             app.menu_alt_interrupted();
             app.cancel_pending_chord(hwnd);
+            let shift = app.modifiers.shift;
             app.mouse_click(
                 hwnd,
                 (lparam as u32 & 0xffff) as i16 as i32,
                 ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-                unsafe { GetKeyState(VK_SHIFT as i32) } < 0,
+                shift,
             );
             0
         }
@@ -926,7 +967,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             }
             // Shift+wheel scrolls sideways, as in VS Code (hscroll.rs):
             // turning it down goes towards the lines' ends.
-            if unsafe { GetKeyState(VK_SHIFT as i32) } < 0 {
+            if app.modifiers.shift {
                 app.wheel_sideways(hwnd, point, -(delta as i32));
                 return 0;
             }

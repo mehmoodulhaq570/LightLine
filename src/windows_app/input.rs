@@ -1156,9 +1156,7 @@ impl App {
         }
         // A Ctrl shortcut's character isn't typed. Ctrl with Alt is AltGr
         // (see `altgr_types_text`): its `@`, `{` or `ą` is text.
-        if unsafe { GetKeyState(VK_CONTROL as i32) } < 0
-            && unsafe { GetKeyState(VK_MENU as i32) } >= 0
-        {
+        if self.modifiers.ctrl && !self.modifiers.alt {
             return;
         }
         if self.run_config_panel.is_some() {
@@ -2210,7 +2208,7 @@ impl App {
             }
             return;
         }
-        let alt = unsafe { GetKeyState(VK_MENU as i32) } < 0;
+        let alt = self.modifiers.alt;
         // Shift+Alt, or any press in Column Selection Mode, starts a column
         // selection (column_select.rs).
         if !self.tab().read_only() && ((alt && extend) || (self.column_mode && !alt)) {

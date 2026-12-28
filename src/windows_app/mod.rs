@@ -26,6 +26,7 @@ mod crash;
 mod debug_panel;
 mod dialog;
 mod editor_context;
+mod events;
 mod extensions_panel;
 mod file_dialog;
 mod find_widget;
