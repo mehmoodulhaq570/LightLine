@@ -10,7 +10,8 @@ use super::overlay::Overlay;
 use super::present::Screen;
 use crate::windows_app::dialog::Dialog;
 use crate::windows_app::events::{Timer, Wake};
-use crate::windows_app::platform::{Cursor, Show};
+use crate::windows_app::platform::{Cursor, Show, TitleBar};
+use crate::windows_app::scaled;
 use lightline::geometry::Rect;
 use std::cell::RefCell;
 use std::io;
@@ -74,10 +75,16 @@ pub(super) struct Host {
     /// App has a file dialog or a menu to show.
     pub(super) show_asked: bool,
     pub(super) close_asked: bool,
+    /// The window fills a screen of its own (macOS).
+    pub(super) full_screen: bool,
     started: Instant,
     cursor: Option<CursorIcon>,
     timers: Vec<Running>,
 }
+
+/// The room macOS' three window buttons take, with the space around them, at a
+/// scale of 1.
+const MAC_BUTTONS: i32 = 72;
 
 /// How long a paste waits for the program the text was copied in.
 const PASTE_WAIT: Duration = Duration::from_secs(2);
@@ -162,6 +169,7 @@ impl Win {
             answer: None,
             show_asked: false,
             close_asked: false,
+            full_screen: false,
             started: Instant::now(),
             cursor: None,
             timers: Vec::new(),
@@ -269,6 +277,23 @@ impl Win {
     /// Whether the keyboard types into this window now.
     pub(in crate::windows_app) fn has_keyboard(self) -> bool {
         host(|host| host.window.has_focus()).unwrap_or(false)
+    }
+
+    /// macOS draws its three buttons over LightLine's title bar, and none in
+    /// full screen. They don't grow with LightLine's zoom.
+    pub(in crate::windows_app) fn title_bar(self) -> TitleBar {
+        let mac = cfg!(target_os = "macos");
+        let left = host(|host| {
+            if mac && !host.full_screen {
+                scaled(MAC_BUTTONS, host.dpi, 100)
+            } else {
+                0
+            }
+        });
+        TitleBar {
+            left: left.unwrap_or(0),
+            buttons: !mac,
+        }
     }
 
     pub(in crate::windows_app) fn is_maximized(self) -> bool {

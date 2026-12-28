@@ -2588,6 +2588,21 @@ impl App {
         self.scale(WORKBENCH_HEADER)
     }
 
+    /// Where the title bar's own things begin: right of the system's buttons.
+    pub(super) fn title_left(&self) -> i32 {
+        self.hwnd.title_bar().left
+    }
+
+    /// How wide the window's buttons at the right end of the title bar are,
+    /// and `more`, at a scale of 1.
+    pub(super) fn title_buttons_width(&self, more: i32) -> i32 {
+        if self.hwnd.title_bar().buttons {
+            46 * 3 + more
+        } else {
+            more
+        }
+    }
+
     pub(super) fn tab_strip_bottom(&self) -> i32 {
         self.chrome_top() + self.scale(TAB_HEIGHT)
     }
@@ -2604,7 +2619,7 @@ impl App {
         let client = hwnd.client_rect();
         // Right of the menu bar (menu_bar.rs).
         let usable_left = self.menu_bar_right(hwnd) + self.scale(menu_bar::SEARCH_GAP);
-        let usable_right = client.right - self.scale(46 * 3 + 16);
+        let usable_right = client.right - self.scale(self.title_buttons_width(16));
         let centre = client.right / 2;
         let half = self
             .scale(260)

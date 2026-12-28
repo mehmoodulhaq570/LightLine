@@ -1688,7 +1688,7 @@ impl App {
         if y < self.chrome_top() {
             let title_button = self.scale(46);
             let controls_left = rect.right - title_button * 3;
-            if x >= controls_left {
+            if x >= controls_left && hwnd.title_bar().buttons {
                 let button = ((x - controls_left) / title_button.max(1)).clamp(0, 2);
                 match button {
                     0 => hwnd.minimize(),
@@ -1700,7 +1700,7 @@ impl App {
             let command = self.command_center_rect(hwnd);
             if x >= command.left && x < command.right && y >= command.top && y < command.bottom {
                 self.show_quick_open(hwnd);
-            } else if x < self.scale(176) {
+            } else if x < self.title_left() + self.scale(176) {
                 self.show_welcome(hwnd);
             }
             return;

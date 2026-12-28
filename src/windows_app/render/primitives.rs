@@ -162,7 +162,7 @@ impl App {
         );
     }
 
-    /// Where `paint_brand` ends.
+    /// Where `paint_brand` ends, from `title_left`.
     pub(in crate::windows_app) fn brand_right(&self, hdc: Dc) -> i32 {
         let s = |value: i32| self.scale(value);
         let name = hdc.measure(Some(self.brand_font), "LightLine").0;
@@ -176,8 +176,9 @@ impl App {
     pub(in crate::windows_app) fn paint_brand(&self, hdc: Dc, height: i32) {
         let s = |value: i32| self.scale(value);
         let middle = height / 2;
-        let mark = self.icons.draw_brand(hdc, s(12), middle, s(22));
-        let name_left = s(12) + mark + s(8);
+        let left = self.title_left() + s(12);
+        let mark = self.icons.draw_brand(hdc, left, middle, s(22));
+        let name_left = left + mark + s(8);
         hdc.use_font(self.brand_font);
         let name_width = self.text_width(hdc, "LightLine");
         self.label_mid(
@@ -206,6 +207,9 @@ impl App {
     /// Minimize, maximize (restore while maximized) and close, at the title
     /// bar's right end, `height` tall; the one under the mouse lit.
     pub(in crate::windows_app) fn paint_title_controls(&self, hdc: Dc, hwnd: Win, height: i32) {
+        if !hwnd.title_bar().buttons {
+            return;
+        }
         self.paint_hot_title_button(hdc, hwnd);
         let client = hwnd.client_rect();
         let button = self.scale(46);

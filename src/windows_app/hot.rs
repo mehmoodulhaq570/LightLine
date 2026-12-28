@@ -79,7 +79,7 @@ impl App {
         if y < chrome_top {
             let button = self.scale(46);
             let controls_left = client.right - button * 3;
-            if x >= controls_left {
+            if x >= controls_left && hwnd.title_bar().buttons {
                 return Some(Hot::TitleButton(
                     ((x - controls_left) / button.max(1)).clamp(0, 2) as usize,
                 ));

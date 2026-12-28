@@ -28,6 +28,15 @@ pub(super) enum Cursor {
     ResizeRow,
 }
 
+/// What the title bar leaves to the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TitleBar {
+    /// Room at its left end for the system's own buttons, in pixels.
+    pub(super) left: i32,
+    /// Whether LightLine draws the window's buttons, at its right end.
+    pub(super) buttons: bool,
+}
+
 /// One row of a popup menu.
 pub(super) enum MenuItem {
     /// Chosen by `id`, which is never 0.

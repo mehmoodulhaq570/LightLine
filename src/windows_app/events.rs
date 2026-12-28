@@ -380,7 +380,9 @@ impl App {
     /// Whether `point` is where the title bar drags the window.
     pub(super) fn on_title_bar(&self, hwnd: Win, point: Point) -> bool {
         let rect = hwnd.client_rect();
-        let controls_left = rect.right - self.scale(46 * 3);
+        let controls_left = rect.right - self.scale(self.title_buttons_width(0));
+        // Between and around the system's buttons, which take their clicks.
+        let system = (0..self.title_left()).contains(&point.x);
         let command = self.command_center_rect(hwnd);
         let over_command = point.x >= command.left
             && point.x < command.right
@@ -388,7 +390,7 @@ impl App {
             && point.y < command.bottom;
         point.y >= 0
             && point.y < self.chrome_top()
-            && point.x >= self.menu_bar_right(hwnd)
+            && (system || point.x >= self.menu_bar_right(hwnd))
             && point.x < controls_left
             && !over_command
     }
