@@ -204,7 +204,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     // rest goes to Windows, as while the old blocking dialog held App. Timers
     // and wakes are kept for after it (events.rs).
     if app.awaiting_answer()
-        && !matches!(msg, dialog::DIALOG_ANSWER_MESSAGE | WM_PAINT)
+        && !matches!(msg, DIALOG_ANSWER_MESSAGE | WM_PAINT)
         && Wake::from_message(msg).is_none()
         && !(msg == WM_TIMER && Timer::from_id(wparam).is_some())
     {
@@ -312,7 +312,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.system_animations = motion::system_animations();
             0
         }
-        dialog::DIALOG_ANSWER_MESSAGE => {
+        DIALOG_ANSWER_MESSAGE => {
             app.answered(hwnd, wparam as isize);
             0
         }
@@ -448,7 +448,7 @@ pub fn run() -> io::Result<()> {
     std::thread::spawn(warm_font_fallback);
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        dialog::enable_native_dark_mode();
+        enable_native_dark_mode();
         let com_initialized = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) >= 0;
         let instance = GetModuleHandleW(null());
         let class = wide("LightLineWindow");
