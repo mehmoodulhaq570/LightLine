@@ -1,7 +1,10 @@
 # Language servers that extensions declare, and how LightLine gets and
 # starts each one (extensions/server_recipes.rs). A copy is built in; the
 # Extensions panel also reads the latest one from GitHub when it opens, so a
-# new recipe or version reaches users without a release.
+# new recipe or version reaches users without a release. Not another command,
+# args or initialization_options for a server that is here already: those of
+# the built-in copy count until the next release. A copy with a mistake in it
+# (server_recipes.rs, `unusable`) isn't used at all.
 #
 # Each [[server]] is keyed by the name an extension gives it under
 # [language_servers.<name>] in its extension.toml. LightLine looks for

@@ -209,52 +209,16 @@ pub fn problems(text: &str) -> Vec<String> {
         Ok(recipes) => recipes,
         Err(error) => return vec![error],
     };
-    let mut problems = Vec::new();
-    for (index, recipe) in recipes.iter().enumerate() {
+    let mut problems = unusable(&recipes);
+    for recipe in &recipes {
         let name = &recipe.name;
-        if recipes[..index].iter().any(|other| other.name == *name) {
-            problems.push(format!("{name}: listed twice"));
-        }
-        if recipe.command.trim().is_empty() || recipe.command.contains(['/', '\\', ' ']) {
-            problems.push(format!(
-                "{name}: the command is a program name, nothing else"
-            ));
-        }
-        if recipe.github.is_some() && recipe.npm.is_some() {
-            problems.push(format!("{name}: github or npm, not both"));
-        }
-        if let Some(github) = &recipe.github {
-            if github.x64.is_none() && github.arm64.is_none() {
-                problems.push(format!("{name}: a github download needs x64 or arm64"));
-            }
-            if !safe_path(github.program.as_deref().unwrap_or("x.exe")) {
-                problems.push(format!("{name}: bad program path"));
-            }
-            for asset in github.assets() {
-                if !safe_path(asset.program.as_deref().unwrap_or("x")) {
-                    problems.push(format!("{name}: bad program path for {}", asset.url));
-                }
-                if !asset.url.starts_with("https://github.com/") {
-                    problems.push(format!("{name}: {} isn't a GitHub address", asset.url));
-                }
-                if !asset.url.contains(&github.version) {
-                    problems.push(format!(
-                        "{name}: {} isn't version {}",
-                        asset.url, github.version
-                    ));
-                }
-                if !is_sha256(&asset.sha256) {
-                    problems.push(format!("{name}: bad sha256 for {}", asset.url));
-                }
-            }
+        if let Some(github) = &recipe.github
+            && github.x64.is_none()
+            && github.arm64.is_none()
+        {
+            problems.push(format!("{name}: a github download needs x64 or arm64"));
         }
         if let Some(npm) = &recipe.npm {
-            if !safe_path(&npm.bin) {
-                problems.push(format!("{name}: bad bin path"));
-            }
-            if !is_sha256(&npm.lockfile_sha256) {
-                problems.push(format!("{name}: bad lockfile_sha256"));
-            }
             match built_in_lockfile(name) {
                 None => problems.push(format!("{name}: registry/npm/{name}.json isn't built in")),
                 Some(lockfile) => {
@@ -278,6 +242,101 @@ pub fn problems(text: &str) -> Vec<String> {
     problems
 }
 
+/// The problems that no recipes file may have, wherever it is from: names and
+/// versions become folders, addresses are downloaded, programs are run.
+fn unusable(recipes: &[Recipe]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (index, recipe) in recipes.iter().enumerate() {
+        let name = &recipe.name;
+        if recipes[..index].iter().any(|other| other.name == *name) {
+            problems.push(format!("{name}: listed twice"));
+        }
+        if !plain_name(name) {
+            problems.push(format!("{name}: bad name"));
+        }
+        if !plain_name(&recipe.command) {
+            problems.push(format!(
+                "{name}: the command is a program name, nothing else"
+            ));
+        }
+        if recipe.github.is_some() && recipe.npm.is_some() {
+            problems.push(format!("{name}: github or npm, not both"));
+        }
+        if let Some(github) = &recipe.github {
+            if !plain_name(&github.version) {
+                problems.push(format!("{name}: bad version"));
+            }
+            if !safe_path(github.program.as_deref().unwrap_or("x.exe")) {
+                problems.push(format!("{name}: bad program path"));
+            }
+            for asset in github.assets() {
+                if !safe_path(asset.program.as_deref().unwrap_or("x")) {
+                    problems.push(format!("{name}: bad program path for {}", asset.url));
+                }
+                if !asset.url.starts_with("https://github.com/") {
+                    problems.push(format!("{name}: {} isn't a GitHub address", asset.url));
+                }
+                if !asset.url.contains(&github.version) {
+                    problems.push(format!(
+                        "{name}: {} isn't version {}",
+                        asset.url, github.version
+                    ));
+                }
+                if !is_sha256(&asset.sha256) {
+                    problems.push(format!("{name}: bad sha256 for {}", asset.url));
+                }
+            }
+        }
+        if let Some(npm) = &recipe.npm {
+            if !plain_name(&npm.version) {
+                problems.push(format!("{name}: bad version"));
+            }
+            if !safe_path(&npm.package) {
+                problems.push(format!("{name}: bad package name"));
+            }
+            if !safe_path(&npm.bin) {
+                problems.push(format!("{name}: bad bin path"));
+            }
+            if !is_sha256(&npm.lockfile_sha256) {
+                problems.push(format!("{name}: bad lockfile_sha256"));
+            }
+        }
+    }
+    problems
+}
+
+/// The recipes of a fetched file, if all of it can be used. How a server that
+/// LightLine knows is started stays as it was built in: that runs a program
+/// on PATH without a question. What is new in the file is where to download a
+/// server, and another version is asked about first.
+fn accepted(text: &str) -> Result<Vec<Recipe>, String> {
+    let mut recipes = parse(text)?;
+    if let Some(problem) = unusable(&recipes).first() {
+        return Err(format!(
+            "LightLine's server recipes can't be used: {problem}"
+        ));
+    }
+    let built_in = parse(BUILT_IN).unwrap_or_default();
+    for recipe in &mut recipes {
+        if let Some(known) = built_in.iter().find(|known| known.name == recipe.name) {
+            recipe.command = known.command.clone();
+            recipe.args = known.args.clone();
+            recipe.initialization_options = known.initialization_options.clone();
+        }
+    }
+    Ok(recipes)
+}
+
+// One name, that can be part of a file's or folder's.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && !name.contains(|c: char| {
+            matches!(c, '/' | '\\' | ':') || c.is_whitespace() || c.is_control()
+        })
+}
+
 fn is_sha256(text: &str) -> bool {
     text.len() == 64
         && text
@@ -290,6 +349,7 @@ fn safe_path(path: &str) -> bool {
     !path.is_empty()
         && !path.starts_with(['/', '\\'])
         && !path.contains(':')
+        && !path.contains(char::is_control)
         && path
             .split(['/', '\\'])
             .all(|part| part != ".." && !part.is_empty())
@@ -344,7 +404,7 @@ pub fn by_command(command: &str) -> Option<Recipe> {
 /// Downloads the latest recipes from the repository and uses them from now
 /// on. Called on a worker when the Extensions panel opens, with LightLine's
 /// list; like the list, a copy from the last 10 minutes is reused unless
-/// `fresh`. A file that doesn't parse keeps the copy in use.
+/// `fresh`. A file that can't be used (`accepted`) keeps the copy in use.
 pub fn fetch(fresh: bool) -> Result<(), String> {
     static FETCHED: Mutex<Option<Instant>> = Mutex::new(None);
     let recent = FETCHED
@@ -359,7 +419,7 @@ pub fn fetch(fresh: bool) -> Result<(), String> {
     if let Ok(mut fetched) = FETCHED.lock() {
         *fetched = Some(Instant::now());
     }
-    let recipes = parse(&text)?;
+    let recipes = accepted(&text)?;
     if let Ok(mut current) = RECIPES.lock() {
         *current = Some(Arc::new(recipes));
     }
@@ -476,6 +536,41 @@ mod tests {
             parse("format = 2").unwrap_err(),
             "LightLine's server recipes are in format 2; this LightLine reads format 1"
         );
+    }
+
+    #[test]
+    fn a_fetched_file_is_used_whole_or_not_at_all() {
+        let recipes = accepted(BUILT_IN).unwrap();
+        assert_eq!(recipes, parse(BUILT_IN).unwrap());
+        let github = |command: &str, version: &str, url: &str| {
+            let hash = "0".repeat(64);
+            format!(
+                "format = 1\n[[server]]\nname = \"taplo\"\ncommand = \"{command}\"\n\
+                 args = [\"-c\", \"other\"]\n[server.github]\nsite = \"x\"\n\
+                 version = \"{version}\"\nmegabytes = 1\n\
+                 linux_x64 = {{ url = \"{url}\", sha256 = \"{hash}\" }}\n"
+            )
+        };
+        // Another version, but not another way to start it.
+        let new = accepted(&github("sh", "9.9", "https://github.com/x/y/9.9.gz")).unwrap();
+        assert_eq!(new[0].github.as_ref().unwrap().version, "9.9");
+        assert_eq!((new[0].command.as_str(), new[0].args.len()), ("taplo", 2));
+        assert_eq!(new[0].args, ["lsp", "stdio"]);
+        for (command, version, url) in [
+            ("../taplo", "9.9", "https://github.com/x/y/9.9.gz"),
+            ("..", "9.9", "https://github.com/x/y/9.9.gz"),
+            ("a\\\\b", "9.9", "https://github.com/x/y/9.9.gz"),
+            ("taplo", "../../9.9", "https://github.com/x/../../9.9.gz"),
+            ("taplo", "9/9", "https://github.com/x/9/9.gz"),
+            ("taplo", "9.9", "https://example.com/9.9.gz"),
+            ("taplo", "9.9", "https://github.com/x/y/9.8.gz"),
+        ] {
+            assert!(
+                accepted(&github(command, version, url)).is_err(),
+                "{command} {version} {url}"
+            );
+        }
+        assert!(accepted("format = 1\n[[server]]\nname = \"../a\"\ncommand = \"a\"").is_err());
     }
 
     #[test]
