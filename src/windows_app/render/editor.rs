@@ -737,6 +737,7 @@ impl App {
                     update: fast_region,
                 },
             );
+            SetPixel(hdc, 100, 100, 0x00123457);
             SelectObject(hdc, old_font);
             present(hdc);
             EndPaint(hwnd.0, &ps);

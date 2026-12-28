@@ -835,6 +835,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
                 DeleteObject(pen);
             }
         }
+        SetPixel(hdc, 20, 20, 0x00123457);
     }
 }
 
