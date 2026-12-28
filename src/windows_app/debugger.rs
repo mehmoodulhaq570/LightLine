@@ -44,10 +44,20 @@ pub(super) fn debug_terminal_command(
     args: &[String],
     cwd: Option<&Path>,
     env: &[(String, Option<String>)],
-) -> Option<String> {
-    let (program, rest) = args.split_first()?;
+) -> Result<String, &'static str> {
+    let (program, rest) = args
+        .split_first()
+        .ok_or("The debugger asked to run an empty command")?;
     if shell != ShellKind::PowerShell {
-        return Some(debug_sh_command(args, cwd, env));
+        let command = debug_sh_command(args, cwd, env);
+        // Typed, one of these is a key: quotes don't keep a line break or
+        // Ctrl+C from the shell. Windows allows none in a path.
+        if command.contains(char::is_control) {
+            return Err(
+                "Can't debug this: its path or a setting has a line break or another control character",
+            );
+        }
+        return Ok(command);
     }
     let mut statements = Vec::new();
     if let Some(cwd) = cwd {
@@ -73,7 +83,7 @@ pub(super) fn debug_terminal_command(
         run.push_str(&terminal::powershell_literal(arg));
     }
     statements.push(run);
-    Some(statements.join("; "))
+    Ok(statements.join("; "))
 }
 
 // `env` sets the variables for this program alone.
@@ -437,8 +447,13 @@ impl App {
                 DebugEvent::RunInTerminal { args, cwd, env } => {
                     let shell = ShellKind::for_commands();
                     match debug_terminal_command(shell, &args, cwd.as_deref(), &env) {
-                        Some(command) => self.run_in_terminal(hwnd, &command),
-                        None => self.status = "The debugger asked to run an empty command".into(),
+                        Ok(command) => self.run_in_terminal(hwnd, &command),
+                        Err(error) if args.is_empty() => self.status = error.into(),
+                        Err(error) => {
+                            // The debugger waits for a program that never comes.
+                            self.debug_stop(hwnd);
+                            self.debug_not_started(hwnd, error);
+                        }
                     }
                 }
                 DebugEvent::Output { category, text } => {
@@ -734,7 +749,7 @@ mod tests {
     #[test]
     fn run_in_terminal_command_needs_a_program() {
         for shell in [ShellKind::PowerShell, ShellKind::Sh] {
-            assert!(debug_terminal_command(shell, &[], None, &[]).is_none());
+            assert!(debug_terminal_command(shell, &[], None, &[]).is_err());
         }
     }
 
@@ -751,6 +766,12 @@ mod tests {
             command.unwrap(),
             r"cd '/work dir' && env -u 'OLD_VAR' 'PYTHONUNBUFFERED=1 2' '/usr/bin/python3' 'it'\''s a.py'"
         );
+        for typed in ["a\rrm x", "a\n.py", "\u{3}", "\u{1b}[A", "\u{7f}"] {
+            let args = ["python3".to_string(), typed.to_string()];
+            assert!(debug_terminal_command(ShellKind::Sh, &args, None, &[]).is_err());
+            let folder = Some(Path::new(typed));
+            assert!(debug_terminal_command(ShellKind::Sh, &args[..1], folder, &[]).is_err());
+        }
     }
 
     #[test]

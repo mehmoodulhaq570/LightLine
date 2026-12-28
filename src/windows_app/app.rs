@@ -1239,8 +1239,10 @@ pub(super) struct App {
     // The run that is a Push, Pull or Fetch: Source Control refreshes when it ends.
     pub(super) git_run: Option<SessionId>,
     pub(super) debugger_downloading: bool,
-    /// What waits for the user's PATH; None while nobody asked for it.
-    pub(super) after_path: Option<Vec<super::ask::AfterSave>>,
+    /// The PATH is being asked for (App::path_known).
+    pub(super) asking_for_path: bool,
+    /// The latest Run or Debug that waits for it, with the document it is for.
+    pub(super) after_path: Option<(u64, super::ask::AfterSave)>,
     // What Output says is running ("main.rs", "git push"), while it runs.
     pub(super) run_label: Option<String>,
     // The bottom panel's height before Maximize, to go back to.
@@ -1880,6 +1882,7 @@ impl App {
             run_session: None,
             git_run: None,
             debugger_downloading: false,
+            asking_for_path: false,
             after_path: None,
             run_label: None,
             terminal_restore_height: None,

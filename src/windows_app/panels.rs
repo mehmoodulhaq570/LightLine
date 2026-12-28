@@ -688,27 +688,29 @@ impl App {
 
     /// Whether the PATH that programs are looked up in is known. On Linux
     /// and macOS the user's shell may have to be asked first (`user_path`);
-    /// `again` then runs once it has answered.
+    /// `again` then runs once it has answered, if the same file is open. Of
+    /// several only the latest does.
     pub(super) fn path_known(&mut self, hwnd: Win, again: super::ask::AfterSave) -> bool {
         if lightline::user_path::is_complete() {
             return true;
         }
-        self.ask_for_path().push(again);
+        self.ask_for_path();
+        self.after_path = Some((self.doc().id(), again));
         self.status = ASKING_FOR_PATH.into();
         hwnd.invalidate();
         false
     }
 
     /// Has a worker ask for the PATH, unless one does already.
-    pub(super) fn ask_for_path(&mut self) -> &mut Vec<super::ask::AfterSave> {
-        self.after_path.get_or_insert_with(|| {
-            let tx = self.worker_tx.clone();
-            std::thread::spawn(move || {
-                lightline::user_path::complete();
-                tx.send(WorkerMessage::PathKnown);
-            });
-            Vec::new()
-        })
+    pub(super) fn ask_for_path(&mut self) {
+        if std::mem::replace(&mut self.asking_for_path, true) {
+            return;
+        }
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            lightline::user_path::complete();
+            tx.send(WorkerMessage::PathKnown);
+        });
     }
 
     // Single entry point for the Run button/shortcut: dispatches on the
@@ -1168,8 +1170,15 @@ impl App {
                     if self.status == ASKING_FOR_PATH {
                         self.status.clear();
                     }
-                    for again in self.after_path.take().unwrap_or_default() {
-                        again(self, hwnd);
+                    self.asking_for_path = false;
+                    if let Some((document, again)) = self.after_path.take() {
+                        if self.doc().id() == document {
+                            again(self, hwnd);
+                        } else {
+                            self.status =
+                                "Nothing was run: another file was opened before it could start"
+                                    .into();
+                        }
                     }
                     self.ensure_lsp(hwnd);
                     hwnd.invalidate();
