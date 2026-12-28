@@ -96,6 +96,11 @@ jobs:
         run: cargo test --locked --lib debugpy_session -- --nocapture
         env:
           LIGHTLINE_TEST_PYTHON: ${{ runner.temp }}/python/bin/python
+      - name: Pinned downloads are the ones GitHub shows
+        if: ${{ !cancelled() }}
+        run: python3 -I tools/check_pins.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Pinned downloads
         if: ${{ !cancelled() }}
         run: cargo test --locked --lib -- --ignored --nocapture the_pinned_downloads every_npm_server the_downloaded_debuggers
