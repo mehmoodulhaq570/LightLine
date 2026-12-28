@@ -136,7 +136,7 @@ impl App {
     /// The worker's thumbnail: kept, and the chips painted again.
     pub(super) fn ai_thumbnail_ready(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         path: PathBuf,
         asset: Option<super::image_view::SentAsset>,
     ) {
@@ -146,7 +146,7 @@ impl App {
             *slot = asset.map(|asset| asset.0);
             drop(thumbnails);
             if self.ai_assistant_visible {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
@@ -318,7 +318,7 @@ impl App {
 
     /// Adds `path` to the next question. A folder, a binary file or one
     /// already attached is refused with a word in the status bar.
-    pub(super) fn ai_attach(&mut self, hwnd: HWND, path: PathBuf) {
+    pub(super) fn ai_attach(&mut self, hwnd: Win, path: PathBuf) {
         let picture = is_picture_path(&path);
         let name = if picture {
             path.file_name()
@@ -366,7 +366,7 @@ impl App {
                 image: false,
             });
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // An open tab is text; a file on disk is, unless its start holds a
@@ -389,8 +389,8 @@ impl App {
 
     /// Ctrl+V with a picture on the clipboard: saved as a PNG in
     /// `%TEMP%\\lightline-ai` and attached like a picture file.
-    pub(super) fn ai_paste_image(&mut self, hwnd: HWND) {
-        let png = match clipboard::paste_image(hwnd) {
+    pub(super) fn ai_paste_image(&mut self, hwnd: Win) {
+        let png = match clipboard::paste_image(hwnd.0) {
             Ok(Some(png)) => png,
             _ => return,
         };
@@ -430,7 +430,7 @@ impl App {
     }
 
     /// "Add to AI Chat" from a menu: opens the panel and attaches `path`.
-    pub(super) fn ai_attach_from_menu(&mut self, hwnd: HWND, path: PathBuf) {
+    pub(super) fn ai_attach_from_menu(&mut self, hwnd: Win, path: PathBuf) {
         if !self.ai_assistant_visible {
             self.ai_assistant_visible = true;
             self.keep_active_tab_visible(hwnd);
@@ -439,15 +439,15 @@ impl App {
         self.focus_ai_input();
     }
 
-    pub(super) fn ai_remove_attachment(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn ai_remove_attachment(&mut self, hwnd: Win, index: usize) {
         if index < self.ai.attachments.len() {
             self.ai.attachments.remove(index);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Attaches the @ list's chosen file, taking its @ word out of the box.
-    pub(super) fn ai_accept_mention(&mut self, hwnd: HWND, choice: Option<PathBuf>) {
+    pub(super) fn ai_accept_mention(&mut self, hwnd: Win, choice: Option<PathBuf>) {
         let Some(path) = choice.or_else(|| {
             self.ai_mention_matches()
                 .into_iter()
@@ -468,7 +468,7 @@ impl App {
     /// Keys for the open @ list: Up and Down choose, Enter or Tab attach,
     /// Esc closes it (the @ stays). None when the list isn't open or the key
     /// isn't one of these.
-    pub(super) fn ai_mention_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> Option<bool> {
+    pub(super) fn ai_mention_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> Option<bool> {
         self.ai_mention_query()?;
         if ctrl {
             return None;
@@ -489,7 +489,7 @@ impl App {
             }
             _ => return None,
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         Some(true)
     }
 
@@ -510,7 +510,7 @@ impl App {
 
     /// The attached files, read and cut, ready to send; the attachments are
     /// used up. None when the user chose not to send a secrets file.
-    pub(super) fn ai_files_for_question(&mut self, hwnd: HWND) -> Option<Vec<SentFile>> {
+    pub(super) fn ai_files_for_question(&mut self, hwnd: Win) -> Option<Vec<SentFile>> {
         if self.ai.attachments.is_empty() {
             return Some(Vec::new());
         }
@@ -534,7 +534,7 @@ impl App {
                 if secrets.len() == 1 { "it" } else { "them" }
             );
             let answer = dialog::show_dialog(
-                hwnd,
+                hwnd.0,
                 "Send a secrets file?",
                 &message,
                 dialog::DialogIcon::Question,

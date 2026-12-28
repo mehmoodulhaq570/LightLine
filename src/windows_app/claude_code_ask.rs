@@ -225,13 +225,7 @@ impl App {
 
     /// Claude Code asks to use `tool`: answered at once when this chat
     /// already allows it, else shown on a card in the answer.
-    pub(super) fn claude_ask(
-        &mut self,
-        hwnd: HWND,
-        request_id: String,
-        tool: String,
-        input: Value,
-    ) {
+    pub(super) fn claude_ask(&mut self, hwnd: Win, request_id: String, tool: String, input: Value) {
         let command = matches!(tool.as_str(), "Bash" | "PowerShell").then(|| {
             input
                 .get("command")
@@ -296,7 +290,7 @@ impl App {
             entry.asking = true;
         }
         self.ai.follow.set(true);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The card's title, text, code lines and buttons.
@@ -420,7 +414,7 @@ impl App {
     }
 
     /// A button on the card.
-    pub(super) fn ai_card_button(&mut self, hwnd: HWND, button: CardButton) {
+    pub(super) fn ai_card_button(&mut self, hwnd: Win, button: CardButton) {
         match button {
             CardButton::Project(answer) => self.ai_answer_permission(hwnd, answer),
             CardButton::Claude(choice) => self.claude_answer(hwnd, choice),
@@ -428,7 +422,7 @@ impl App {
     }
 
     /// Answers Claude Code's open question.
-    pub(super) fn claude_answer(&mut self, hwnd: HWND, choice: ClaudeChoice) {
+    pub(super) fn claude_answer(&mut self, hwnd: Win, choice: ClaudeChoice) {
         if choice == ClaudeChoice::Review {
             self.claude_review_ask(hwnd);
             return;
@@ -515,11 +509,11 @@ impl App {
     }
 
     // The card is answered: the answer goes on.
-    fn claude_card_closed(&mut self, hwnd: HWND) {
+    fn claude_card_closed(&mut self, hwnd: Win) {
         if let Some(entry) = self.ai.entries.last_mut() {
             entry.asking = false;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Says no to an open question without asking: the answer was stopped,
@@ -538,7 +532,7 @@ impl App {
     }
 
     /// The asked-about edit beside the file, in the diff view.
-    fn claude_review_ask(&mut self, hwnd: HWND) {
+    fn claude_review_ask(&mut self, hwnd: Win) {
         let Some(ClaudeAsk {
             kind:
                 AskKind::Change {
@@ -563,13 +557,13 @@ impl App {
         self.status = "Allow lets Claude Code make this change  \u{00b7}  Don't Allow refuses it  \
                        \u{00b7}  Esc goes back to the card"
             .into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// An edit's lines clicked in answer `entry`: what the answer changed
     /// in `path`, from the copy kept for Undo these changes to the file now
     /// (its tab's text when that has unsaved edits).
-    pub(super) fn claude_show_answer_diff(&mut self, hwnd: HWND, entry: usize, path: PathBuf) {
+    pub(super) fn claude_show_answer_diff(&mut self, hwnd: Win, entry: usize, path: PathBuf) {
         let before = self.ai.entries.get(entry).and_then(|entry| {
             entry
                 .claude_changes
@@ -584,12 +578,12 @@ impl App {
                 self.status = "This file is too big to have kept a copy, so its change can't be \
                                shown"
                     .into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             None => {
                 self.status = "No copy of this file from before the answer was kept".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         };
@@ -617,7 +611,7 @@ impl App {
         self.panel_focus = false;
         self.terminal_focus = false;
         self.ai.focused = false;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The diff view's header while Claude Code's edit is shown.
@@ -657,7 +651,7 @@ impl App {
     /// A button in that header.
     pub(super) fn claude_review_action(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         action: super::ai_edits::CompareAction,
     ) {
         use super::ai_edits::CompareAction;
@@ -666,14 +660,14 @@ impl App {
             CompareAction::Skip => self.claude_answer(hwnd, ClaudeChoice::No),
             _ => {
                 self.close_diff();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
     /// Keys while Claude Code's card waits and the question box is empty:
     /// Enter is the first button, Esc is No, 1–4 pick a button.
-    pub(super) fn claude_card_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn claude_card_key(&mut self, hwnd: Win, key: u32) -> bool {
         if self.ai.claude_ask.is_none() || !self.ai.input.is_empty() {
             return false;
         }
@@ -715,7 +709,7 @@ impl App {
     /// Undo these changes: every file answer `index` changed goes back to
     /// how it was. A file with unsaved edits in a tab, or too big to have
     /// been kept, is left and named.
-    pub(super) fn claude_undo_changes(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn claude_undo_changes(&mut self, hwnd: Win, index: usize) {
         let Some(changes) = self
             .ai
             .entries
@@ -770,7 +764,7 @@ impl App {
             )
         };
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

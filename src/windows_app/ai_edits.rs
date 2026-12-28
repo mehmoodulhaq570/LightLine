@@ -105,7 +105,7 @@ impl App {
     }
 
     /// Review: the proposal beside the file as it is now, in the diff view.
-    pub(super) fn ai_review(&mut self, hwnd: HWND, entry: usize, file: usize) {
+    pub(super) fn ai_review(&mut self, hwnd: Win, entry: usize, file: usize) {
         let Some(item) = self.proposal(entry, file).cloned() else {
             return;
         };
@@ -116,7 +116,7 @@ impl App {
             let Some(now) = self.current_text(&proposal.path) else {
                 self.set_proposal_status(entry, file, ProposalStatus::Stale("not found".into()));
                 self.status = format!("{} can't be read now", proposal.name);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             };
             match ai_tools::apply_edits(&now, &proposal.edits) {
@@ -124,7 +124,7 @@ impl App {
                 Err(why) => {
                     self.set_proposal_status(entry, file, ProposalStatus::Stale(why.clone()));
                     self.status = format!("{}: {why}", proposal.name);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return;
                 }
             }
@@ -141,11 +141,11 @@ impl App {
         self.status = "Apply puts this change into the editor (Ctrl+Z undoes it)  \u{00b7}  Skip \
                        leaves the file as it is  \u{00b7}  Esc closes"
             .into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Applies one file's proposal in the editor. False when it couldn't be.
-    pub(super) fn ai_apply(&mut self, hwnd: HWND, entry: usize, file: usize) -> bool {
+    pub(super) fn ai_apply(&mut self, hwnd: Win, entry: usize, file: usize) -> bool {
         let Some(item) = self.proposal(entry, file).cloned() else {
             return false;
         };
@@ -226,19 +226,19 @@ impl App {
 
     // After deciding a file in the diff view: the next one, or back to the
     // editor.
-    fn review_next(&mut self, hwnd: HWND, entry: usize, file: usize) {
+    fn review_next(&mut self, hwnd: Win, entry: usize, file: usize) {
         match self.next_pending(entry, Some(file)) {
             Some(next) => self.ai_review(hwnd, entry, next),
             None => {
                 self.close_diff();
                 self.refresh(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
     /// A button in the diff view's header while a proposal is shown.
-    fn ai_review_action(&mut self, hwnd: HWND, action: CompareAction) {
+    fn ai_review_action(&mut self, hwnd: Win, action: CompareAction) {
         let Some(ProposalReview { entry, file }) = self.ai_review else {
             return;
         };
@@ -271,17 +271,17 @@ impl App {
                 self.close_diff();
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The changes card's buttons.
-    pub(super) fn ai_proposals_review(&mut self, hwnd: HWND, entry: usize) {
+    pub(super) fn ai_proposals_review(&mut self, hwnd: Win, entry: usize) {
         if let Some(file) = self.next_pending(entry, None) {
             self.ai_review(hwnd, entry, file);
         }
     }
 
-    pub(super) fn ai_proposals_apply_all(&mut self, hwnd: HWND, entry: usize) {
+    pub(super) fn ai_proposals_apply_all(&mut self, hwnd: Win, entry: usize) {
         self.close_diff();
         let mut changed = 0;
         let mut failed = 0;
@@ -310,10 +310,10 @@ impl App {
             )
         };
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn ai_proposals_discard(&mut self, hwnd: HWND, entry: usize) {
+    pub(super) fn ai_proposals_discard(&mut self, hwnd: Win, entry: usize) {
         if let Some(answer) = self.ai.entries.get_mut(entry) {
             for item in &mut answer.proposals {
                 if item.status == ProposalStatus::Pending {
@@ -324,7 +324,7 @@ impl App {
         if self.ai_review.is_some_and(|review| review.entry == entry) {
             self.close_diff();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The diff view's header while a proposal is shown.
@@ -428,7 +428,7 @@ impl App {
     }
 
     /// A click in the diff header while comparing; true when it hit a button.
-    pub(super) fn compare_header_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn compare_header_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(header) = self.compare_header(self.editor_right(hwnd)) else {
             return false;
         };
@@ -445,7 +445,7 @@ impl App {
                 CompareAction::Restore => self.restore_history(hwnd),
                 _ => {
                     self.close_diff();
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
             }
         }

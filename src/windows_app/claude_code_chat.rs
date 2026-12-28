@@ -651,18 +651,18 @@ impl App {
     }
 
     // Shows `question` with `error` as its answer, when it couldn't be sent.
-    fn claude_not_sent(&mut self, hwnd: HWND, question: ChatEntry, error: String) {
+    fn claude_not_sent(&mut self, hwnd: Win, question: ChatEntry, error: String) {
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
         answer.error = Some(error);
         self.ai.entries.push(answer);
         self.ai.follow.set(true);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Starts the program for `model` in `folder`, resuming the conversation
     // when it was in the same folder.
-    fn claude_start(&mut self, hwnd: HWND, model: &str, folder: &Path) -> Result<(), String> {
+    fn claude_start(&mut self, hwnd: Win, model: &str, folder: &Path) -> Result<(), String> {
         self.ai.claude = None;
         let program = claude_code::find_program().ok_or_else(|| {
             "Claude Code isn't installed: no claude program was found on PATH. Install it, \
@@ -683,7 +683,7 @@ impl App {
             folder: folder.to_path_buf(),
             turns: Arc::clone(&turns),
             tx: self.ai.tx.clone(),
-            hwnd: hwnd as isize,
+            hwnd: hwnd.0 as isize,
             pending: String::new(),
             flushed: Instant::now(),
             wrote: false,
@@ -694,7 +694,7 @@ impl App {
             total_cost: 0.0,
         };
         let exit_tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         let effort = self.settings.claude_code_effort.clone();
         let options = Options {
             model: model.to_string(),
@@ -730,7 +730,7 @@ impl App {
     }
 
     /// Sends `question` to Claude Code, starting it if needed.
-    pub(super) fn ai_start_claude(&mut self, hwnd: HWND, model: String, question: ChatEntry) {
+    pub(super) fn ai_start_claude(&mut self, hwnd: Win, model: String, question: ChatEntry) {
         let Some(folder) = self.claude_folder() else {
             self.claude_not_sent(
                 hwnd,
@@ -748,7 +748,7 @@ impl App {
             self.claude_not_sent(hwnd, question, error);
             return;
         }
-        unsafe { KillTimer(hwnd, CLAUDE_IDLE_TIMER) };
+        unsafe { KillTimer(hwnd.0, CLAUDE_IDLE_TIMER) };
         let prompt = question.prompt.clone();
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
@@ -775,9 +775,9 @@ impl App {
                     "Couldn't send the question to Claude Code: {error}"
                 )),
             ));
-            unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
+            unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Whether a question asked now can wait for the answer being
@@ -787,7 +787,7 @@ impl App {
     }
 
     /// An answer ended: the first queued question goes to Claude Code.
-    pub(super) fn claude_send_queued(&mut self, hwnd: HWND) {
+    pub(super) fn claude_send_queued(&mut self, hwnd: Win) {
         if self.ai.busy() || !self.claude_code_on() {
             return;
         }
@@ -821,16 +821,16 @@ impl App {
 
     /// After an answer: stops the program once it has been idle for
     /// CLAUDE_IDLE_MS (one-shot; a question in between disarms it).
-    pub(super) fn claude_idle_arm(&self, hwnd: HWND) {
+    pub(super) fn claude_idle_arm(&self, hwnd: Win) {
         if self.ai.claude.is_some() {
-            unsafe { SetTimer(hwnd, CLAUDE_IDLE_TIMER, idle_ms(), None) };
+            unsafe { SetTimer(hwnd.0, CLAUDE_IDLE_TIMER, idle_ms(), None) };
         }
     }
 
     /// CLAUDE_IDLE_TIMER: ends the idle program, keeping the conversation:
     /// the next question starts it again with `--resume`.
-    pub(super) fn claude_idle_done(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, CLAUDE_IDLE_TIMER) };
+    pub(super) fn claude_idle_done(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, CLAUDE_IDLE_TIMER) };
         if self.ai.request.is_none() && self.ai.claude_ask.is_none() {
             self.ai.claude = None;
         }
@@ -838,7 +838,7 @@ impl App {
 
     // `--resume` named a conversation Claude Code no longer has (cleaned
     // up, or another PC's): the question goes to a new one, with a note.
-    fn claude_resume_lost(&mut self, hwnd: HWND) {
+    fn claude_resume_lost(&mut self, hwnd: Win) {
         let Some(run) = self.ai.claude.take() else {
             return;
         };
@@ -878,13 +878,13 @@ impl App {
             Err(error) => {
                 self.ai.claude = None;
                 let _ = self.ai.tx.send(AiEvent::Done(id, Err(error)));
-                unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
+                unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
             }
         }
     }
 
     /// AiEvent::Claude: what the program reported besides the answer.
-    pub(super) fn ai_claude_news(&mut self, hwnd: HWND, generation: u64, news: ClaudeNews) {
+    pub(super) fn ai_claude_news(&mut self, hwnd: Win, generation: u64, news: ClaudeNews) {
         let current = self
             .ai
             .claude
@@ -957,7 +957,7 @@ impl App {
                         }
                     }
                     let _ = self.ai.tx.send(AiEvent::Done(*id, Err(message)));
-                    unsafe { PostMessageW(hwnd, AI_EVENT_MESSAGE, 0, 0) };
+                    unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
                 }
             }
         }

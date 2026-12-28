@@ -64,7 +64,7 @@ fn release_version() -> Option<&'static str> {
 }
 
 impl App {
-    pub(super) fn check_for_updates(&mut self, hwnd: HWND) {
+    pub(super) fn check_for_updates(&mut self, hwnd: Win) {
         if release_version().is_none() {
             self.status = format!(
                 "This is a development build ({}), so there's no release to compare it with",
@@ -89,7 +89,7 @@ impl App {
 
     // Downloads the new setup on a worker. `update_check_pending` stays set
     // meanwhile, so a second command can't start another download.
-    fn download_update(&mut self, hwnd: HWND, release: Release) {
+    fn download_update(&mut self, hwnd: Win, release: Release) {
         self.update_check_pending = true;
         self.status = format!("Downloading LightLine {}...", release.version);
         self.refresh(hwnd);
@@ -103,7 +103,7 @@ impl App {
 
     pub(super) fn update_downloaded(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         result: Result<(std::path::PathBuf, String), String>,
     ) {
         self.update_check_pending = false;
@@ -118,7 +118,7 @@ impl App {
                 self.status = "Couldn't download the update".into();
                 self.refresh(hwnd);
                 dialog::show_dialog(
-                    hwnd,
+                    hwnd.0,
                     "Update",
                     &format!("Couldn't download the update: {reason}."),
                     DialogIcon::Error,
@@ -128,7 +128,7 @@ impl App {
         }
     }
 
-    pub(super) fn update_checked(&mut self, hwnd: HWND, result: Result<Release, String>) {
+    pub(super) fn update_checked(&mut self, hwnd: Win, result: Result<Release, String>) {
         self.update_check_pending = false;
         let current = release_version().unwrap_or(super::menu_bar::VERSION);
         let release = match result {
@@ -137,7 +137,7 @@ impl App {
                 self.status = "Couldn't check for updates".into();
                 self.refresh(hwnd);
                 dialog::show_dialog(
-                    hwnd,
+                    hwnd.0,
                     "Check for Updates",
                     &format!("Couldn't check for updates: {reason}."),
                     DialogIcon::Error,
@@ -150,7 +150,7 @@ impl App {
             self.status = format!("LightLine {current} is the latest version");
             self.refresh(hwnd);
             dialog::show_dialog(
-                hwnd,
+                hwnd.0,
                 "Check for Updates",
                 &format!("You have the latest version, LightLine {current}."),
                 DialogIcon::Info,
@@ -190,7 +190,7 @@ impl App {
             ),
         };
         let choice = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "Update Available",
             &format!("{headline}\n\n{how}"),
             DialogIcon::Info,

@@ -364,7 +364,7 @@ struct Placed {
 
 impl App {
     /// Shows the Settings view (Ctrl+,); unlike the gear, it never closes it.
-    pub(super) fn open_settings_panel(&mut self, hwnd: HWND) {
+    pub(super) fn open_settings_panel(&mut self, hwnd: Win) {
         if self.side_view != SideView::Settings || !self.explorer_visible {
             self.toggle_side_view(hwnd, SideView::Settings);
         }
@@ -452,7 +452,7 @@ impl App {
         }
     }
 
-    fn reset_setting(&mut self, hwnd: HWND, setting: Setting) {
+    fn reset_setting(&mut self, hwnd: Win, setting: Setting) {
         if !self.setting_changed(setting) {
             return;
         }
@@ -473,7 +473,7 @@ impl App {
             }
             Setting::ColorTheme => {
                 self.set_color_theme(hwnd, None);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             Setting::TerminalProfile => {
                 self.set_default_terminal_profile(hwnd, default.default_terminal_profile)
@@ -606,16 +606,16 @@ impl App {
         }
     }
 
-    fn invalidate_settings_panel(&self, hwnd: HWND) {
+    fn invalidate_settings_panel(&self, hwnd: Win) {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let panel = RECT {
             left: self.scale(RAIL),
             top: self.side_origin(),
             right: self.sidebar_right(),
             bottom: client.bottom - self.scale(STATUS),
         };
-        unsafe { InvalidateRect(hwnd, &panel, 0) };
+        unsafe { InvalidateRect(hwnd.0, &panel, 0) };
     }
 
     /// The search field's rect in the window, for the caret blink.
@@ -630,13 +630,13 @@ impl App {
     }
 
     /// The query changed: back to the top of the list.
-    pub(super) fn settings_query_changed(&mut self, hwnd: HWND) {
+    pub(super) fn settings_query_changed(&mut self, hwnd: Win) {
         self.settings_scroll = 0;
         self.invalidate_settings_panel(hwnd);
     }
 
     /// A key while the search field has the keyboard; false lets it through.
-    pub(super) fn settings_search_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn settings_search_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         match key {
             x if x == VK_ESCAPE as u32 => {
                 if self.settings_query.is_empty() {
@@ -659,15 +659,15 @@ impl App {
         true
     }
 
-    pub(super) fn scroll_settings_panel(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn scroll_settings_panel(&mut self, hwnd: Win, delta: i32) {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let visible = client.bottom - self.scale(STATUS) - self.side_origin();
         let (_, content) = self.settings_rows(0, 0);
         let max = (content + self.scale(12) - visible).max(0);
         self.settings_scroll =
             (self.settings_scroll - delta * self.scale(ROW) * 2 / 120).clamp(0, max);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// What the mouse is over at (x, y), in the side panel's coordinates.
@@ -707,7 +707,7 @@ impl App {
     }
 
     /// A click in the Settings view; `y` is in the side panel's coordinates.
-    pub(super) fn settings_panel_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn settings_panel_click(&mut self, hwnd: Win, x: i32, y: i32) {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         if contains(self.settings_field(left, right), x, y) {
             self.settings_search_active = true;
@@ -825,7 +825,7 @@ impl App {
         }
     }
 
-    fn toggle_setting(&mut self, hwnd: HWND, setting: Setting) {
+    fn toggle_setting(&mut self, hwnd: Win, setting: Setting) {
         let settings = &mut self.settings;
         let value = match setting {
             Setting::InsertSpaces => &mut settings.insert_spaces,
@@ -870,7 +870,7 @@ impl App {
         self.save_settings_change(hwnd);
     }
 
-    fn step_setting(&mut self, hwnd: HWND, setting: Setting, delta: i32) {
+    fn step_setting(&mut self, hwnd: Win, setting: Setting, delta: i32) {
         match setting {
             Setting::FontSize => {
                 let size = (self.settings.font_size + delta).clamp(8, 48);
@@ -893,12 +893,12 @@ impl App {
         self.save_settings_change(hwnd);
     }
 
-    fn save_settings_change(&mut self, hwnd: HWND) {
+    fn save_settings_change(&mut self, hwnd: Win) {
         if let Err(error) = self.settings.save() {
             // Applied for now, but it won't last past a restart.
             self.status = error;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn paint_settings_panel(&self, hdc: Dc, left: i32, _right: i32, bottom: i32) {

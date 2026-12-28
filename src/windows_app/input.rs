@@ -42,7 +42,7 @@ pub(super) fn decode_utf16_input(pending_high: &mut Option<u16>, unit: u16) -> O
 }
 
 impl App {
-    pub(super) fn key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn key(&mut self, hwnd: Win, key: u32) -> bool {
         self.clear_hover(hwnd);
         if !matches!(key as u16, VK_SHIFT | VK_CONTROL | VK_MENU) {
             self.stop_glide(hwnd);
@@ -83,19 +83,19 @@ impl App {
                 || self.terminal_tab != TerminalTab::Terminal
             {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             } else {
                 match key {
                     x if x == VK_ESCAPE as u32 => {
                         self.terminal_rename_input = None;
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                         return true;
                     }
                     x if x == VK_BACK as u32 => {
                         if let Some((_, name)) = &mut self.terminal_rename_input {
                             name.pop();
                         }
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                         return true;
                     }
                     x if x == VK_RETURN as u32 => {
@@ -132,7 +132,7 @@ impl App {
             self.terminal_profile_menu_open = false;
             self.terminal_profile_defaults_open = false;
             self.terminal_profile_availability.clear();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if self.terminal_focus
@@ -214,7 +214,7 @@ impl App {
                     if let Some(input) = &mut self.explorer_input {
                         input.buffer.pop();
                     }
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 x if x == VK_RETURN as u32 => {
                     let buf = input.buffer.trim().to_string();
@@ -287,7 +287,7 @@ impl App {
                 _ if !ctrl => return false,
                 _ => return true,
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if self.search_input {
@@ -330,7 +330,7 @@ impl App {
                 || key == VK_BACK as u32
                 || key == VK_TAB as u32
             {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return true;
             }
         }
@@ -358,7 +358,7 @@ impl App {
                 _ => {}
             }
             if key == VK_ESCAPE as u32 || key == VK_RETURN as u32 || key == VK_BACK as u32 {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return true;
             }
         }
@@ -390,7 +390,7 @@ impl App {
                 _ => {}
             }
             if key == VK_ESCAPE as u32 || key == VK_RETURN as u32 || key == VK_BACK as u32 {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return true;
             }
         }
@@ -415,12 +415,12 @@ impl App {
                     // which is what opening a row was for.
                     self.panel_focus = false;
                     self.git_activate_row(hwnd, index);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return true;
                 }
                 x if x == VK_SPACE as u32 => {
                     self.git_toggle_row(hwnd, index);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return true;
                 }
                 _ => {}
@@ -442,7 +442,7 @@ impl App {
                         self.close_diff();
                         self.keep_cursor_visible(hwnd);
                     } else {
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     }
                     return true;
                 }
@@ -486,7 +486,7 @@ impl App {
                 if self.panel_selected >= self.panel_first + visible {
                     self.panel_first = self.panel_selected + 1 - visible;
                 }
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return true;
             }
             // Keep editor navigation and deletion away from the hidden caret,
@@ -547,7 +547,7 @@ impl App {
                 }
                 _ => return true,
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if self.find_mode {
@@ -564,12 +564,12 @@ impl App {
                 }
                 x if x == VK_TAB as u32 && self.replace_mode => {
                     self.replace_field = 1 - self.replace_field;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return true;
                 }
                 // Paste into the find box, not the document: its first line.
                 0x56 if ctrl => {
-                    match clipboard::paste(hwnd) {
+                    match clipboard::paste(hwnd.0) {
                         Ok(Some(text)) => {
                             self.find_box_input(hwnd, Some(text.lines().next().unwrap_or("")))
                         }
@@ -791,7 +791,7 @@ impl App {
                         self.replace_selection("");
                     }
                 }
-                0x56 => match clipboard::paste(hwnd) {
+                0x56 => match clipboard::paste(hwnd.0) {
                     Ok(Some(text)) => self.replace_selection(&text),
                     Ok(None) => {}
                     Err(error) => self.error(hwnd, &error),
@@ -1095,7 +1095,7 @@ impl App {
     // or everything when something outside them may have changed.
     pub(super) fn refresh_after_editor_input(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         stays_in_editor: bool,
         before: &CaretFrame,
     ) {
@@ -1103,7 +1103,7 @@ impl App {
             // Measured after refresh, which can scroll to the caret.
             self.repaint_only(hwnd, &[], |app| app.refresh(hwnd));
             for area in self.caret_changes(hwnd, before) {
-                unsafe { InvalidateRect(hwnd, &area, 0) };
+                unsafe { InvalidateRect(hwnd.0, &area, 0) };
             }
         } else {
             self.refresh(hwnd);
@@ -1113,7 +1113,7 @@ impl App {
         self.check_tag_pair(hwnd);
     }
 
-    pub(super) fn character(&mut self, hwnd: HWND, unit: u16) {
+    pub(super) fn character(&mut self, hwnd: Win, unit: u16) {
         if self.menu_bar_char(hwnd, unit) {
             return;
         }
@@ -1145,7 +1145,7 @@ impl App {
                 || self.terminal_tab != TerminalTab::Terminal
             {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             } else {
                 if let Some(ch) = decode_utf16_input(&mut self.pending_high_surrogate, unit)
                     && let Some((_, name)) = &mut self.terminal_rename_input
@@ -1153,7 +1153,7 @@ impl App {
                     && name.chars().count() < 48
                 {
                     name.push(ch);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 return;
             }
@@ -1204,7 +1204,7 @@ impl App {
                 && !['/', '\\', ':', '*', '?', '"', '<', '>', '|'].contains(&ch)
             {
                 input.buffer.push(ch);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1215,7 +1215,7 @@ impl App {
                 && let Some(ch) = char::from_u32(unit as u32)
             {
                 self.commit_message.push(ch);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1255,7 +1255,7 @@ impl App {
                         self.ensure_zed_registry_loaded();
                     }
                 }
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1401,14 +1401,14 @@ impl App {
 
     // Clicking the gutter toggles a breakpoint or code fold on that line instead of moving
     // the caret; debugging is keyed off document state, not editor selection.
-    fn toggle_breakpoint_at(&mut self, hwnd: HWND, pane: usize, y: i32) {
+    fn toggle_breakpoint_at(&mut self, hwnd: Win, pane: usize, y: i32) {
         let tab_index = self.tab_for_pane(pane);
         let (line, _) = self.row_at_y(hwnd, pane, y);
         self.tabs[tab_index].document.toggle_breakpoint(line);
         self.refresh(hwnd);
     }
 
-    fn toggle_fold_at(&mut self, hwnd: HWND, pane: usize, y: i32) {
+    fn toggle_fold_at(&mut self, hwnd: Win, pane: usize, y: i32) {
         let tab_index = self.tab_for_pane(pane);
         let (line, _) = self.row_at_y(hwnd, pane, y);
         let doc = &mut self.tabs[tab_index].document;
@@ -1434,13 +1434,13 @@ impl App {
         }
     }
 
-    pub(super) fn position_at(&self, hwnd: HWND, x: i32, y: i32) -> Pos {
+    pub(super) fn position_at(&self, hwnd: Win, x: i32, y: i32) -> Pos {
         self.position_at_pane(hwnd, x, y, self.focused_pane)
     }
 
     // The document line and wrapped row at height `y` in `pane`; below the
     // end of the document, its last row.
-    pub(super) fn row_at_y(&self, hwnd: HWND, pane: usize, y: i32) -> (usize, usize) {
+    pub(super) fn row_at_y(&self, hwnd: Win, pane: usize, y: i32) -> (usize, usize) {
         let screen_row = ((y - self.editor_top()) / self.line_height.max(1)).max(0) as usize;
         self.at_screen_row(hwnd, pane, screen_row)
             .unwrap_or_else(|| {
@@ -1450,7 +1450,7 @@ impl App {
             })
     }
 
-    pub(super) fn position_at_pane(&self, hwnd: HWND, x: i32, y: i32, pane: usize) -> Pos {
+    pub(super) fn position_at_pane(&self, hwnd: Win, x: i32, y: i32, pane: usize) -> Pos {
         let tab = &self.tabs[self.tab_for_pane(pane)];
         let (line, row) = self.row_at_y(hwnd, pane, y);
         let layout = self.line_rows(hwnd, pane, line);
@@ -1458,7 +1458,7 @@ impl App {
         let row_left = self.pane_left(hwnd, pane) + self.scale(GUTTER + PAD) - self.scroll_x(pane)
             + layout.indent(row, self.char_width);
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let (row_start, row_end) = (layout.start(row), layout.end(row, text.len()));
             // Inlay hints before the click aren't text: their widths come
@@ -1492,14 +1492,14 @@ impl App {
                 )
             });
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             Pos { line, byte }
         }
     }
 
     // Every welcome-screen target maps onto an existing command, so the page
     // never offers something the rest of the app cannot actually do.
-    fn run_welcome_action(&mut self, hwnd: HWND, action: WelcomeAction) {
+    fn run_welcome_action(&mut self, hwnd: Win, action: WelcomeAction) {
         match action {
             WelcomeAction::Explorer => {
                 self.welcome = false;
@@ -1550,7 +1550,7 @@ impl App {
                     lightline::workflow::forget_workspace(&path);
                     // The targets after it moved up a row.
                     self.hot = None;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
             }
             WelcomeAction::StartTime => {}
@@ -1558,7 +1558,7 @@ impl App {
         }
     }
 
-    pub(super) fn mouse_click(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
+    pub(super) fn mouse_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         self.stop_glide(hwnd);
         if self.problem_focus {
             self.problem_focus = false;
@@ -1595,14 +1595,14 @@ impl App {
         self.clear_hover(hwnd);
         let mut rect = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut rect);
+            GetClientRect(hwnd.0, &mut rect);
         }
         if let Some((session_id, menu)) = self.terminal_context_menu {
             self.terminal_context_menu = None;
             if x >= menu.left && x < menu.right && y >= menu.top && y < menu.bottom {
                 self.rename_terminal(hwnd, session_id);
             } else {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1612,7 +1612,7 @@ impl App {
                 field.is_some_and(|f| x >= f.left && x < f.right && y >= f.top && y < f.bottom);
             if !inside {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
         if self.terminal_profile_menu_open {
@@ -1634,17 +1634,17 @@ impl App {
                 }
                 TerminalProfileMenuHit::Settings => {
                     self.terminal_profile_defaults_open = true;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 TerminalProfileMenuHit::Back => {
                     self.terminal_profile_defaults_open = false;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 TerminalProfileMenuHit::None => {
                     self.terminal_profile_menu_open = false;
                     self.terminal_profile_defaults_open = false;
                     self.terminal_profile_availability.clear();
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
             }
             return;
@@ -1652,9 +1652,9 @@ impl App {
         if self.quick_open {
             let count = self.quick_count();
             let layout = unsafe {
-                let hdc = GetDC(hwnd);
+                let hdc = GetDC(hwnd.0);
                 let layout = self.quick_layout(GdiCanvas(hdc), rect.right, count);
-                ReleaseDC(hwnd, hdc);
+                ReleaseDC(hwnd.0, hdc);
                 layout
             };
             let inside =
@@ -1672,7 +1672,7 @@ impl App {
             } else if !inside(self.quick_input_rect(hwnd)) {
                 // The title bar's box is where Quick Open's text is typed.
                 self.quick_open = false;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1686,16 +1686,16 @@ impl App {
                 let button = ((x - controls_left) / title_button.max(1)).clamp(0, 2);
                 unsafe {
                     match button {
-                        0 => ShowWindow(hwnd, SW_MINIMIZE),
+                        0 => ShowWindow(hwnd.0, SW_MINIMIZE),
                         1 => ShowWindow(
-                            hwnd,
-                            if IsZoomed(hwnd) != 0 {
+                            hwnd.0,
+                            if IsZoomed(hwnd.0) != 0 {
                                 SW_RESTORE
                             } else {
                                 SW_MAXIMIZE
                             },
                         ),
-                        _ => PostMessageW(hwnd, WM_CLOSE, 0, 0),
+                        _ => PostMessageW(hwnd.0, WM_CLOSE, 0, 0),
                     };
                 }
                 return;
@@ -1716,8 +1716,8 @@ impl App {
         }
         if self.on_ai_edge(hwnd, x) {
             self.ai_dragging = true;
-            unsafe { SetCapture(hwnd) };
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { SetCapture(hwnd.0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if self.ai_assistant_visible {
@@ -1759,7 +1759,7 @@ impl App {
             && (x - editor_left).abs() <= self.scale(4)
         {
             self.sidebar_dragging = true;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
             return;
         }
         if self.sidebar_width > 0 && x < editor_left {
@@ -1790,7 +1790,7 @@ impl App {
                     {
                         self.commit_focus = false;
                         self.git_button_pressed(hwnd, button, &layout);
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                         return;
                     }
                 }
@@ -1868,7 +1868,7 @@ impl App {
                     GitHit::CommitBox => {
                         self.commit_focus = true;
                         self.panel_focus = true;
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     }
                     hit => {
                         // Anywhere else takes the keyboard away from the box.
@@ -1895,7 +1895,7 @@ impl App {
                             }
                             _ => {}
                         }
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     }
                 }
                 return;
@@ -1989,7 +1989,7 @@ impl App {
         // Terminal-height resize handle: a few px straddling its top edge.
         if self.terminal_visible && (y - self.terminal_top(hwnd)).abs() <= self.scale(4) {
             self.terminal_resizing = true;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
             return;
         }
         if self.terminal_visible && y >= self.terminal_top(hwnd) {
@@ -2087,7 +2087,7 @@ impl App {
         }
         if self.split_divider_at(hwnd, x, y) {
             self.divider_dragging = true;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
             return;
         }
         if y < self.tab_strip_bottom() {
@@ -2214,12 +2214,12 @@ impl App {
         self.dragging = true;
         unsafe {
             take_keyboard(hwnd);
-            SetCapture(hwnd);
+            SetCapture(hwnd.0);
         }
         self.refresh_after_editor_input(hwnd, stays_in_editor, &before);
     }
 
-    pub(super) fn mouse_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn mouse_drag(&mut self, hwnd: Win, x: i32, y: i32) {
         if self.column_dragging {
             self.column_drag(hwnd, x, y);
             return;
@@ -2293,9 +2293,9 @@ impl App {
     /// Right-click on the editor's text: the AI actions for the error at the
     /// click and for the selection, then Cut, Copy, Paste and Select All.
     /// False when the click wasn't on editable text.
-    fn editor_context_menu(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    fn editor_context_menu(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let bottom = rect.bottom
             - self.scale(
                 STATUS
@@ -2330,7 +2330,7 @@ impl App {
         self.ai.focused = false;
         self.terminal_focus = false;
         self.panel_focus = false;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
 
         let selected = self.selection_range().is_some();
         let problem = self
@@ -2344,11 +2344,11 @@ impl App {
                 .with_attach(self.doc().path.is_some())
                 .with_claude_code(self.claude_code_on()),
         );
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
-    pub(super) fn mouse_right_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn mouse_right_click(&mut self, hwnd: Win, x: i32, y: i32) {
         self.cancel_rename(hwnd);
         self.dismiss_code_actions(hwnd);
         if self.run_config_panel.is_some() || self.ai_provider.is_some() {
@@ -2357,7 +2357,7 @@ impl App {
         self.dismiss_editor_context(hwnd);
         if self.terminal_visible {
             let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd, &mut rect) };
+            unsafe { GetClientRect(hwnd.0, &mut rect) };
             let left = self.editor_left();
             let top = self.terminal_top(hwnd);
             let right = self.editor_right(hwnd);
@@ -2369,7 +2369,7 @@ impl App {
                     let menu_rect = self.terminal_context_menu_rect(x, y, left, right, bottom);
                     self.terminal_context_menu = Some((pane.id, menu_rect));
                 }
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             if x >= left && x < right && y >= top && y < top + self.scale(TERMINAL_HEADER) {
@@ -2383,7 +2383,7 @@ impl App {
                                 self.terminal_context_menu_rect(x, y, left, right, bottom);
                             self.terminal_context_menu = Some((pane.id, menu_rect));
                         }
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                         return;
                     }
                     TerminalHeaderHit::New | TerminalHeaderHit::ShellPicker => {
@@ -2515,7 +2515,7 @@ impl App {
             }
 
             let mut pt = POINT { x, y };
-            ClientToScreen(hwnd, &mut pt);
+            ClientToScreen(hwnd.0, &mut pt);
 
             let cmd = TrackPopupMenu(
                 menu,
@@ -2523,7 +2523,7 @@ impl App {
                 pt.x,
                 pt.y,
                 0,
-                hwnd,
+                hwnd.0,
                 null(),
             ) as usize;
 
@@ -2557,15 +2557,15 @@ impl App {
                     });
                 }
                 CMD_COPY_PATH => {
-                    let _ = clipboard::copy(hwnd, &clicked_path.to_string_lossy());
+                    let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
                     self.status = "Path copied to clipboard".into();
-                    InvalidateRect(hwnd, null(), 0);
+                    InvalidateRect(hwnd.0, null(), 0);
                 }
                 CMD_COPY_REL_PATH => {
                     let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
-                    let _ = clipboard::copy(hwnd, &rel.to_string_lossy());
+                    let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
                     self.status = "Relative path copied to clipboard".into();
-                    InvalidateRect(hwnd, null(), 0);
+                    InvalidateRect(hwnd.0, null(), 0);
                 }
                 CMD_RENAME => {
                     let old_name = clicked_path

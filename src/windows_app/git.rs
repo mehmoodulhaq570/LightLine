@@ -282,7 +282,7 @@ impl App {
         }
     }
 
-    pub(super) fn apply_repo_state(&mut self, hwnd: HWND, state: RepoState) {
+    pub(super) fn apply_repo_state(&mut self, hwnd: Win, state: RepoState) {
         // A commit, checkout or reset -- from LightLine or a terminal -- moves
         // HEAD, and the gutter compares against HEAD's text, so drop the
         // cached copy and read it again.
@@ -788,7 +788,7 @@ impl App {
 
     /// The list scrolled or changed under a still mouse: the row it lit is
     /// no longer the one under it.
-    pub(super) fn forget_git_hot_row(&mut self, hwnd: HWND) {
+    pub(super) fn forget_git_hot_row(&mut self, hwnd: Win) {
         if self.git_hot_row().is_some() {
             self.clear_hot(hwnd);
         }
@@ -813,7 +813,7 @@ impl App {
     }
 
     /// A click on one of the panel's buttons outside the list.
-    pub(super) fn git_button_pressed(&mut self, hwnd: HWND, button: GitButton, layout: &GitLayout) {
+    pub(super) fn git_button_pressed(&mut self, hwnd: Win, button: GitButton, layout: &GitLayout) {
         match button {
             GitButton::Commit => self.git_commit_pressed(hwnd),
             GitButton::Refresh => self.refresh_git(),
@@ -850,7 +850,7 @@ impl App {
     }
 
     /// Open a changed file in the editor.
-    pub(super) fn git_open_row(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn git_open_row(&mut self, hwnd: Win, index: usize) {
         let Some(GitRow::Change { change, .. }) = self.git_rows().into_iter().nth(index) else {
             return;
         };
@@ -863,7 +863,7 @@ impl App {
     }
 
     /// Discard every unstaged change, after asking.
-    pub(super) fn git_discard_all(&mut self, hwnd: HWND) {
+    pub(super) fn git_discard_all(&mut self, hwnd: Win) {
         let unstaged: Vec<Change> = self
             .changes
             .iter()
@@ -872,7 +872,7 @@ impl App {
             .collect();
         if unstaged.is_empty() {
             self.status = "No changes to discard".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let new_files = unstaged.iter().filter(|change| change.untracked).count();
@@ -909,7 +909,7 @@ impl App {
         }
     }
 
-    pub(super) fn git_toggle_section(&mut self, hwnd: HWND, section: GitSection) {
+    pub(super) fn git_toggle_section(&mut self, hwnd: Win, section: GitSection) {
         let collapsed = match section {
             GitSection::Staged => &mut self.git_staged_collapsed,
             GitSection::Changes => &mut self.git_changes_collapsed,
@@ -929,11 +929,11 @@ impl App {
             self.panel_selected = index;
         }
         self.git_scroll_into_view(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Move the selection to the next row Up/Down can act on.
-    pub(super) fn git_move_selection(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn git_move_selection(&mut self, hwnd: Win, delta: i32) {
         let rows = self.git_rows();
         if rows.is_empty() {
             return;
@@ -954,10 +954,10 @@ impl App {
         }
         self.panel_selected = index;
         self.git_scroll_into_view(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn git_scroll_into_view(&mut self, hwnd: HWND) {
+    fn git_scroll_into_view(&mut self, hwnd: Win) {
         let rows = self.git_rows().len();
         let visible = self.git_visible_rows(hwnd).max(1);
         if self.panel_selected < self.panel_first {
@@ -969,9 +969,9 @@ impl App {
         self.panel_first = self.panel_first.min(rows);
     }
 
-    pub(super) fn git_visible_rows(&self, hwnd: HWND) -> usize {
+    pub(super) fn git_visible_rows(&self, hwnd: Win) -> usize {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let layout = self.git_layout(self.scale(RAIL), self.sidebar_right());
         // The layout is in the panel's coordinates, which start at
         // side_origin in the window.
@@ -980,7 +980,7 @@ impl App {
         (available / self.scale(ROW_CHANGE).max(1)).max(3) as usize
     }
 
-    pub(super) fn git_activate_row(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn git_activate_row(&mut self, hwnd: Win, index: usize) {
         match self.git_rows().into_iter().nth(index) {
             Some(GitRow::Change { change, staged }) => {
                 self.show_diff(hwnd, change.path, staged);
@@ -996,7 +996,7 @@ impl App {
 
     /// Leave the diff and open the reviewed file at the line under `y`. Diff row
     /// numbers are 1-based, and the after side is the file as it stands now.
-    pub(super) fn open_diff_line(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn open_diff_line(&mut self, hwnd: Win, y: i32) {
         let top = self.editor_top() + self.scale(43);
         if y < top || self.line_height <= 0 {
             return;
@@ -1058,7 +1058,7 @@ impl App {
     }
 
     /// A click on a block's Stage button; true when it was one.
-    pub(super) fn stage_button_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn stage_button_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let top = self.editor_top() + self.scale(43);
         if !self.can_stage_blocks() || y < top || self.line_height <= 0 {
             return false;
@@ -1109,7 +1109,7 @@ impl App {
         true
     }
 
-    pub(super) fn git_toggle_row(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn git_toggle_row(&mut self, hwnd: Win, index: usize) {
         if let Some(GitRow::Stash(stash)) = self.git_rows().into_iter().nth(index) {
             self.git_write(hwnd, GitAction::StashPop(stash.oid));
             return;
@@ -1129,7 +1129,7 @@ impl App {
 
     /// Staging a conflicted file tells Git it's resolved. If it still has
     /// conflict markers, ask first: committing them is easy to miss.
-    fn stage_conflicts_anyway(&mut self, hwnd: HWND, changes: &[Change]) -> bool {
+    fn stage_conflicts_anyway(&mut self, hwnd: Win, changes: &[Change]) -> bool {
         let Some(root) = self.git_root.clone() else {
             return true;
         };
@@ -1157,7 +1157,7 @@ impl App {
     }
 
     /// Makes the workspace folder a Git repository.
-    pub(super) fn git_initialize(&mut self, hwnd: HWND) {
+    pub(super) fn git_initialize(&mut self, hwnd: Win) {
         let Some(root) = self.workspace_root.clone() else {
             self.say("Open a folder first");
             return;
@@ -1170,10 +1170,10 @@ impl App {
             }
             Err(error) => self.error(hwnd, &error),
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn git_discard_row(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn git_discard_row(&mut self, hwnd: Win, index: usize) {
         let Some(GitRow::Change { change, staged }) = self.git_rows().into_iter().nth(index) else {
             return;
         };
@@ -1204,28 +1204,28 @@ impl App {
         self.git_write(hwnd, GitAction::Discard { paths, untracked });
     }
 
-    pub(super) fn git_stash(&mut self, hwnd: HWND) {
+    pub(super) fn git_stash(&mut self, hwnd: Win) {
         // Git answers "nothing to save" as a success.
         if self.changes.is_empty() {
             self.status = "No changes to stash".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.git_write(hwnd, GitAction::Stash);
     }
 
-    pub(super) fn git_stage_all(&mut self, hwnd: HWND) {
+    pub(super) fn git_stage_all(&mut self, hwnd: Win) {
         let changes = self.changes.clone();
         if self.stage_conflicts_anyway(hwnd, &changes) {
             self.git_write(hwnd, GitAction::Stage(Vec::new()));
         }
     }
 
-    pub(super) fn git_unstage_all(&mut self, hwnd: HWND) {
+    pub(super) fn git_unstage_all(&mut self, hwnd: Win) {
         self.git_write(hwnd, GitAction::Unstage(Vec::new()));
     }
 
-    pub(super) fn git_commit_pressed(&mut self, hwnd: HWND) {
+    pub(super) fn git_commit_pressed(&mut self, hwnd: Win) {
         match self.git_absent {
             Some(GitAbsent::NotRepository) => {
                 self.say("This folder isn't a Git repository: Initialize Repository makes it one");
@@ -1256,7 +1256,7 @@ impl App {
         if self.commit_message.trim().is_empty() {
             self.status = "Type a commit message first".into();
             self.commit_focus = true;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if !self.changes.iter().any(|change| change.staged) {
@@ -1276,11 +1276,11 @@ impl App {
         self.git_write(hwnd, GitAction::Commit);
     }
 
-    fn confirm_git(&mut self, hwnd: HWND, title: &str, message: &str) -> bool {
+    fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str) -> bool {
         self.panel_focus = true;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             title,
             message,
             dialog::DialogIcon::Question,
@@ -1305,7 +1305,7 @@ impl App {
     /// takes an index lock, and two of our own commands would fight over it.
     /// The answer says whether the action was accepted, because a caller that
     /// queued a follow-up must not wait for a completion that never comes.
-    pub(super) fn git_write(&mut self, hwnd: HWND, action: GitAction) -> bool {
+    pub(super) fn git_write(&mut self, hwnd: Win, action: GitAction) -> bool {
         let Some((root, _)) = self.git_paths() else {
             self.status = "Open a Git workspace to change source control".into();
             return false;
@@ -1340,13 +1340,13 @@ impl App {
             };
             tx.send(WorkerMessage::GitWrite(action, result));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
     pub(super) fn git_write_finished(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         action: &GitAction,
         result: Result<(), String>,
     ) {
@@ -1382,7 +1382,7 @@ impl App {
 
     /// Push, pull and fetch run in the terminal panel, where Git's own output
     /// and its credential prompt stay visible instead of a hidden child.
-    pub(super) fn git_remote(&mut self, hwnd: HWND, action: workflow::RemoteAction) {
+    pub(super) fn git_remote(&mut self, hwnd: Win, action: workflow::RemoteAction) {
         use workflow::RemoteAction;
         let Some(root) = self.git_root.clone().or(self.workspace_root.clone()) else {
             self.say("Open a folder first");

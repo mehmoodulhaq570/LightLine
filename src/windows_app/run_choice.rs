@@ -5,7 +5,7 @@ use lightline::run_config::Configurations;
 pub(super) type ShownName = (PathBuf, Option<(std::time::SystemTime, u64)>, String);
 
 impl App {
-    pub(super) fn run_choice_rect(&self, hwnd: HWND) -> Option<RECT> {
+    pub(super) fn run_choice_rect(&self, hwnd: Win) -> Option<RECT> {
         if self.welcome || self.run_configuration_root().is_none() {
             return None;
         }
@@ -27,7 +27,7 @@ impl App {
         )
     }
 
-    fn run_choice_rows(&self, hwnd: HWND) -> Vec<RECT> {
+    fn run_choice_rows(&self, hwnd: Win) -> Vec<RECT> {
         let Some((saved, _, first)) = &self.run_choice else {
             return Vec::new();
         };
@@ -36,7 +36,7 @@ impl App {
         };
         let mut client = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut client);
+            GetClientRect(hwnd.0, &mut client);
         }
         let row = self.scale(32).max(1);
         let count = ((client.bottom - button.bottom - self.scale(28)) / row).clamp(1, 8) as usize;
@@ -52,7 +52,7 @@ impl App {
             .collect()
     }
 
-    pub(super) fn run_choice_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn run_choice_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         if let Some(rect) = self.run_choice_rect(hwnd)
             && contains(rect, x, y)
         {
@@ -95,7 +95,7 @@ impl App {
         false
     }
 
-    fn select_run_choice(&mut self, hwnd: HWND, index: usize) {
+    fn select_run_choice(&mut self, hwnd: Win, index: usize) {
         let Some((mut saved, _, _)) = self.run_choice.take() else {
             return;
         };
@@ -121,7 +121,7 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn run_choice_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn run_choice_key(&mut self, hwnd: Win, key: u32) -> bool {
         let Some((saved, selected, first)) = &mut self.run_choice else {
             return false;
         };
@@ -179,7 +179,7 @@ impl App {
 
     // The closed button, drawn with the tab strip so popups such as Quick Open
     // cover it.
-    pub(super) fn paint_run_choice_button(&self, hwnd: HWND, hdc: Dc) {
+    pub(super) fn paint_run_choice_button(&self, hwnd: Win, hdc: Dc) {
         let Some(button) = self.run_choice_rect(hwnd) else {
             return;
         };
@@ -221,7 +221,7 @@ impl App {
     }
 
     // The open list, drawn over everything else.
-    pub(super) fn paint_run_choice_list(&self, hwnd: HWND, hdc: Dc) {
+    pub(super) fn paint_run_choice_list(&self, hwnd: Win, hdc: Dc) {
         if let Some((saved, selected, first)) = &self.run_choice {
             for (row, rect) in self.run_choice_rows(hwnd).into_iter().enumerate() {
                 let index = row + first;
@@ -255,7 +255,7 @@ impl App {
 
     // Each message says how to fix its own cause: advice about PATH was wrong
     // under, say, an invalid package.json.
-    pub(super) fn show_run_error(&mut self, hwnd: HWND, error: String) {
+    pub(super) fn show_run_error(&mut self, hwnd: Win, error: String) {
         self.error(hwnd, &format!("Could not run the program\n\n{error}"));
     }
 }

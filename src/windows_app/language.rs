@@ -11,7 +11,7 @@ impl App {
         problem_counts(self.tabs.iter().flat_map(|tab| &tab.diagnostics))
     }
 
-    pub(super) fn ensure_lsp(&mut self, hwnd: HWND) {
+    pub(super) fn ensure_lsp(&mut self, hwnd: Win) {
         // Tools such as spell checkers, with or without a language server
         // of the file's own (language_tools.rs).
         self.ensure_tools(hwnd);
@@ -50,7 +50,7 @@ impl App {
             if language == LspLanguage::Python && self.python_interpreter.is_none() {
                 self.python_interpreter = workflow::detect_python_interpreter(Some(&root));
             }
-            let hwnd_value = hwnd as isize;
+            let hwnd_value = hwnd.0 as isize;
             let wake = Arc::new(move || unsafe {
                 PostMessageW(hwnd_value as HWND, LSP_EVENT_MESSAGE, 0, 0);
             });
@@ -278,7 +278,7 @@ impl App {
         tab.lsp_root = None;
     }
 
-    pub(super) fn lsp_after_save(&mut self, hwnd: HWND, old_path: Option<&Path>) {
+    pub(super) fn lsp_after_save(&mut self, hwnd: Win, old_path: Option<&Path>) {
         let changed_path = old_path != self.doc().path.as_deref();
         if changed_path {
             if self.tab().lsp_opened
@@ -318,7 +318,7 @@ impl App {
         self.tools_saved();
     }
 
-    pub(super) fn poll_lsp(&mut self, hwnd: HWND) {
+    pub(super) fn poll_lsp(&mut self, hwnd: Win) {
         let events: Vec<LspEvent> = self.lsp_events.try_iter().collect();
         if events.is_empty() {
             return;
@@ -816,7 +816,7 @@ impl App {
         }
         self.track_caret(hwnd);
         if repaint_all {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         } else if diagnostics_changed {
             // Underlines on the lines whose problems changed,
             // and the counts in the status bar.
@@ -831,12 +831,12 @@ impl App {
                 }
             }
             for area in areas {
-                unsafe { InvalidateRect(hwnd, &area, 0) };
+                unsafe { InvalidateRect(hwnd.0, &area, 0) };
             }
         }
     }
 
-    fn ask_to_install_pyright(&self, hwnd: HWND) -> bool {
+    fn ask_to_install_pyright(&self, hwnd: Win) -> bool {
         let message = format!(
             "Python language support (errors, completion, go to definition) uses \
              Pyright, which isn't installed.\n\nDownload Pyright {} now? It's about \
@@ -845,7 +845,7 @@ impl App {
             lsp::PYRIGHT_VERSION
         );
         dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "Set up Python support",
             &message,
             dialog::DialogIcon::Question,
@@ -866,12 +866,12 @@ impl App {
         ) == dialog::DLG_YES
     }
 
-    pub(super) fn select_python_interpreter(&mut self, hwnd: HWND) {
+    pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
         let mut buffer = [0u16; 32768];
         let filter = wide("Python executable\0python.exe;pythonw.exe\0All files\0*.*\0");
         let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
         dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd;
+        dialog.hwndOwner = hwnd.0;
         dialog.lpstrFilter = filter.as_ptr();
         dialog.lpstrFile = buffer.as_mut_ptr();
         dialog.nMaxFile = buffer.len() as u32;
@@ -887,7 +887,7 @@ impl App {
         }
     }
 
-    pub(super) fn select_python_environment(&mut self, hwnd: HWND) {
+    pub(super) fn select_python_environment(&mut self, hwnd: Win) {
         if let Some(root) = self.folder_dialog(hwnd) {
             let candidates = [
                 root.join("Scripts").join("python.exe"),
@@ -898,29 +898,29 @@ impl App {
                 self.set_python_interpreter(hwnd, interpreter);
             } else {
                 self.status = "Selected folder is not a Python virtual environment".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
-    fn set_python_interpreter(&mut self, hwnd: HWND, interpreter: PathBuf) {
+    fn set_python_interpreter(&mut self, hwnd: Win, interpreter: PathBuf) {
         self.python_interpreter = Some(interpreter.clone());
         self.reset_language_client(LspLanguage::Python, None);
         self.lsp_failed_at
             .retain(|(language, _), _| *language != LspLanguage::Python);
         self.status = format!("Python interpreter: {}", interpreter.to_string_lossy());
         self.ensure_lsp(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn clear_hover(&mut self, hwnd: HWND) {
+    pub(super) fn clear_hover(&mut self, hwnd: Win) {
         self.hover_mouse = None;
         self.hover_target = None;
         self.hover_card = None;
-        unsafe { KillTimer(hwnd, 6) };
+        unsafe { KillTimer(hwnd.0, 6) };
     }
 
-    pub(super) fn mouse_hover_move(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn mouse_hover_move(&mut self, hwnd: Win, x: i32, y: i32) {
         self.update_hot(hwnd, x, y);
         if self.run_config_panel.is_some() {
             self.run_config_hover(hwnd, x, y);
@@ -942,7 +942,7 @@ impl App {
             if over_problem_scrollbar != self.problem_scrollbar_hover {
                 self.problem_scrollbar_hover = over_problem_scrollbar;
                 if let Some((track, _)) = self.problems_scrollbar(hwnd) {
-                    unsafe { InvalidateRect(hwnd, &track, 0) };
+                    unsafe { InvalidateRect(hwnd.0, &track, 0) };
                 }
             }
             if over_problem_scrollbar {
@@ -957,12 +957,12 @@ impl App {
             // No hover card for the code under the scrollbar.
             if self.hover_mouse.is_some() || self.hover_card.is_some() {
                 self.clear_hover(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let bottom = rect.bottom
             - self.scale(
                 STATUS
@@ -988,7 +988,7 @@ impl App {
             };
             if self.status != hint {
                 self.status = hint.into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1002,7 +1002,7 @@ impl App {
         {
             if self.hover_mouse.is_some() || self.hover_card.is_some() {
                 self.clear_hover(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -1012,16 +1012,16 @@ impl App {
         self.hover_mouse = Some((x, y));
         self.hover_target = None;
         if self.hover_card.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         unsafe {
-            KillTimer(hwnd, 6);
-            SetTimer(hwnd, 6, 500, None);
+            KillTimer(hwnd.0, 6);
+            SetTimer(hwnd.0, 6, 500, None);
         }
     }
 
-    pub(super) fn begin_mouse_hover(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, 6) };
+    pub(super) fn begin_mouse_hover(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, 6) };
         let Some((x, y)) = self.hover_mouse.take() else {
             return;
         };
@@ -1034,7 +1034,7 @@ impl App {
         self.request_hover(hwnd, pane, pos, x + self.scale(14), y + self.scale(18));
     }
 
-    pub(super) fn hover_at_cursor(&mut self, hwnd: HWND) {
+    pub(super) fn hover_at_cursor(&mut self, hwnd: Win) {
         let rect = self.caret_rect(hwnd);
         self.request_hover(
             hwnd,
@@ -1054,7 +1054,7 @@ impl App {
         }
     }
 
-    fn request_hover(&mut self, hwnd: HWND, pane: usize, pos: Pos, x: i32, y: i32) {
+    fn request_hover(&mut self, hwnd: Win, pane: usize, pos: Pos, x: i32, y: i32) {
         let index = self.tab_for_pane(pane);
         if !self.tabs[index].lsp_opened {
             if pane != self.focused_pane {
@@ -1101,7 +1101,7 @@ impl App {
         }
     }
 
-    pub(super) fn goto_definition(&mut self, hwnd: HWND) {
+    pub(super) fn goto_definition(&mut self, hwnd: Win) {
         let pane = self.focused_pane;
         let pos = self.view().cursor;
         let index = self.tab_for_pane(pane);
@@ -1147,26 +1147,26 @@ impl App {
         }
     }
 
-    fn show_location_hits(&mut self, hwnd: HWND, hits: Vec<SearchHit>) {
+    fn show_location_hits(&mut self, hwnd: Win, hits: Vec<SearchHit>) {
         self.search_results = hits;
         self.panel_selected = 0;
         self.panel_first = 0;
         self.welcome = false;
         self.side_view = SideView::Search;
         self.set_sidebar_visible(hwnd, true);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn find_references(&mut self, hwnd: HWND) {
+    pub(super) fn find_references(&mut self, hwnd: Win) {
         self.ask_about_symbol(hwnd, None);
     }
 
-    pub(super) fn show_calls(&mut self, hwnd: HWND, outgoing: bool) {
+    pub(super) fn show_calls(&mut self, hwnd: Win, outgoing: bool) {
         self.ask_about_symbol(hwnd, Some(outgoing));
     }
 
     /// Find All References (`calls` is None) or a call hierarchy list.
-    fn ask_about_symbol(&mut self, hwnd: HWND, calls: Option<bool>) {
+    fn ask_about_symbol(&mut self, hwnd: Win, calls: Option<bool>) {
         let pane = self.focused_pane;
         let pos = self.view().cursor;
         let index = self.tab_for_pane(pane);
@@ -1246,7 +1246,7 @@ impl App {
     // blocks the UI thread the way the old synchronous implementation did.
     // `then_save` is format-on-save: the file was just saved, and is saved
     // again with the result unless it was edited in the meantime.
-    pub(super) fn format_with_external_formatter(&mut self, hwnd: HWND, then_save: bool) {
+    pub(super) fn format_with_external_formatter(&mut self, hwnd: Win, then_save: bool) {
         if self.tab().read_only() {
             return;
         }
@@ -1355,7 +1355,7 @@ impl App {
         true
     }
 
-    pub(super) fn format_document(&mut self, hwnd: HWND) {
+    pub(super) fn format_document(&mut self, hwnd: Win) {
         let pane = self.focused_pane;
         let index = self.tab_for_pane(pane);
         let path = self.tabs[index].document.path.clone();
@@ -1411,7 +1411,7 @@ impl App {
 
     // Ctrl+Space: ask the language server for completions at the caret and
     // remember the identifier prefix that an accepted item should overwrite.
-    pub(super) fn trigger_completion(&mut self, hwnd: HWND) {
+    pub(super) fn trigger_completion(&mut self, hwnd: Win) {
         self.completion = None;
         self.snippet_wait = None;
         // In a relative path in a string, the files there (path_complete.rs),
@@ -1498,7 +1498,7 @@ impl App {
         self.completion.is_some()
     }
 
-    pub(super) fn completion_move(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn completion_move(&mut self, hwnd: Win, delta: i32) {
         let Some(popup) = self.completion.as_mut() else {
             return;
         };
@@ -1511,10 +1511,10 @@ impl App {
         } else {
             (popup.selected + delta as usize).min(count - 1)
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn accept_completion(&mut self, hwnd: HWND) {
+    pub(super) fn accept_completion(&mut self, hwnd: Win) {
         let Some(item) = self
             .completion
             .as_ref()
@@ -1586,7 +1586,7 @@ impl App {
         if folder_chosen {
             self.suggest_paths(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Makes `edits` (last first, all before the caret's edit) in the active
@@ -1647,7 +1647,7 @@ impl App {
     // as their own undo step, when the file is as it was left.
     fn finish_completion_resolve(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         (language, id, uri, version): (LspLanguage, u64, String, i32),
         edits: Vec<lsp::TextEdit>,
     ) {
@@ -1678,13 +1678,13 @@ impl App {
             return;
         }
         self.apply_edits_to_tab(index, resolved);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn dismiss_completion(&mut self, hwnd: HWND) {
+    pub(super) fn dismiss_completion(&mut self, hwnd: Win) {
         let had = self.completion.take().is_some() || self.completion_request.take().is_some();
         if had {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 }

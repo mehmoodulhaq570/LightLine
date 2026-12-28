@@ -37,7 +37,7 @@ impl App {
             view.extra.clear();
         }
         if had {
-            unsafe { InvalidateRect(self.hwnd, null(), 0) };
+            unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
         }
         had
     }
@@ -117,7 +117,7 @@ impl App {
     }
 
     /// Alt+Click: a caret at `pos`, or, on an extra caret, removes it.
-    pub(super) fn toggle_caret_at(&mut self, hwnd: HWND, pos: Pos) {
+    pub(super) fn toggle_caret_at(&mut self, hwnd: Win, pos: Pos) {
         let pos = self.doc().grapheme_position(pos);
         let mut carets = self.carets();
         if let Some(index) = carets
@@ -142,7 +142,7 @@ impl App {
     /// Ctrl+Alt+Up/Down: a caret on the line above the topmost caret, or
     /// below the bottommost, at the same column where the line is long
     /// enough.
-    pub(super) fn add_caret_vertically(&mut self, hwnd: HWND, down: bool) {
+    pub(super) fn add_caret_vertically(&mut self, hwnd: Win, down: bool) {
         let mut carets = self.carets();
         let edge = if down {
             carets.iter().map(|caret| caret.cursor).max()
@@ -182,7 +182,7 @@ impl App {
 
     /// Ctrl+D: selects the word at the caret, or, with a selection, adds
     /// a caret selecting its next match after the last one, wrapping round.
-    pub(super) fn add_next_match(&mut self, hwnd: HWND) {
+    pub(super) fn add_next_match(&mut self, hwnd: Win) {
         let doc = self.doc();
         let view = self.view();
         let Some((start, end)) = self.selection_range() else {
@@ -217,7 +217,7 @@ impl App {
         };
         if start.line != end.line {
             self.status = "Ctrl+D adds matches of a selection within one line".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let needle = doc.line(start.line)[start.byte..end.byte].to_owned();
@@ -235,7 +235,7 @@ impl App {
         }
         let Some(at) = found else {
             self.status = format!("No more matches of {needle}");
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         carets.push(Caret {
@@ -253,10 +253,10 @@ impl App {
 
     // Shows the main caret and redraws everything: carets elsewhere on
     // screen aren't covered by the caret-only repaint.
-    fn after_caret_change(&mut self, hwnd: HWND) {
+    fn after_caret_change(&mut self, hwnd: Win) {
         self.caret_on = true;
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Keys while there are several carets. True when handled here; false
@@ -264,7 +264,7 @@ impl App {
     /// only make sense for one).
     pub(super) fn multi_cursor_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         key: u32,
         ctrl: bool,
         shift: bool,
@@ -375,7 +375,7 @@ impl App {
                 true
             }
             0x56 if ctrl => {
-                match clipboard::paste(hwnd) {
+                match clipboard::paste(hwnd.0) {
                     Ok(Some(text)) => {
                         let text = text.replace("\r\n", "\n");
                         let count = self.carets().len();
@@ -409,7 +409,7 @@ impl App {
     }
 
     /// A typed character while there are several carets; true when taken.
-    pub(super) fn multi_cursor_char(&mut self, hwnd: HWND, ch: char) -> bool {
+    pub(super) fn multi_cursor_char(&mut self, hwnd: Win, ch: char) -> bool {
         if !self.has_extra_carets() || self.tab().read_only() {
             return false;
         }
@@ -427,7 +427,7 @@ impl App {
 
     // Copies each caret's selection, in document order, one per line; with
     // none selected, nothing. True when something was copied.
-    fn copy_carets(&mut self, hwnd: HWND) -> bool {
+    fn copy_carets(&mut self, hwnd: Win) -> bool {
         let mut carets = self.carets();
         carets.sort_by_key(|caret| range_of(*caret).0);
         let parts: Vec<String> = carets
@@ -441,14 +441,14 @@ impl App {
         if parts.is_empty() {
             return false;
         }
-        let _ = clipboard::copy(hwnd, &parts.join("\r\n"));
+        let _ = clipboard::copy(hwnd.0, &parts.join("\r\n"));
         true
     }
 
     // Makes `op` at every caret, as one undo step, from the last caret
     // back so earlier ones keep their places; each caret ends after its
     // edit.
-    fn edit_at_carets(&mut self, hwnd: HWND, op: Op) {
+    fn edit_at_carets(&mut self, hwnd: Win, op: Op) {
         let carets = self.carets();
         let mut order: Vec<usize> = (0..carets.len()).collect();
         order.sort_by_key(|&index| range_of(carets[index]).0);

@@ -950,7 +950,7 @@ impl App {
     }
 
     /// AI: Remove API Key: forgets the key saved for the endpoint's host.
-    pub(super) fn ai_remove_key(&mut self, hwnd: HWND) {
+    pub(super) fn ai_remove_key(&mut self, hwnd: Win) {
         let endpoint = self.settings.ai_endpoint.clone();
         let host = ai::host(&endpoint);
         *self.ai.key_source.borrow_mut() = None;
@@ -965,7 +965,7 @@ impl App {
                 " {variable} is still set, so that key is used instead."
             ));
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn focus_ai_input(&mut self) {
@@ -977,7 +977,7 @@ impl App {
 
     /// Asks the server which models it has: the Connect button, and the
     /// model menu's refresh.
-    pub(super) fn ai_connect(&mut self, hwnd: HWND) {
+    pub(super) fn ai_connect(&mut self, hwnd: Win) {
         if self.ai.connecting {
             return;
         }
@@ -985,20 +985,20 @@ impl App {
         self.ai.problem = None;
         let server = ai::server(&self.settings.ai_endpoint);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Models(models));
             unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The provider card's check: asks `server` for its models on a worker
     /// thread; the answer comes back as AiEvent::Provider.
-    pub(super) fn ai_check_provider(&mut self, hwnd: HWND, server: ai::Server, generation: u64) {
+    pub(super) fn ai_check_provider(&mut self, hwnd: Win, server: ai::Server, generation: u64) {
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Provider(generation, models));
@@ -1007,7 +1007,7 @@ impl App {
     }
 
     /// Takes in what the worker threads sent (AI_EVENT_MESSAGE).
-    pub(super) fn poll_ai(&mut self, hwnd: HWND) {
+    pub(super) fn poll_ai(&mut self, hwnd: Win) {
         let mut changed = false;
         // Only more text of the answer arrived: only the panel changes.
         let mut text_only = true;
@@ -1120,14 +1120,14 @@ impl App {
             self.repaint_answer(hwnd);
         } else if changed {
             self.ai_repaint_done(hwnd);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     // Repaints the panel for more of an answer. While its paint is slow (a
     // long answer is laid out again as it grows) it waits about three times
     // that paint after the last one, so the UI stays free most of the time.
-    fn repaint_answer(&mut self, hwnd: HWND) {
+    fn repaint_answer(&mut self, hwnd: Win) {
         if self.ai.repaint_armed {
             return;
         }
@@ -1139,23 +1139,23 @@ impl App {
         } else {
             let left = (wait - since).as_millis().max(1) as u32;
             self.ai.repaint_armed = true;
-            unsafe { SetTimer(hwnd, AI_REPAINT_TIMER, left, None) };
+            unsafe { SetTimer(hwnd.0, AI_REPAINT_TIMER, left, None) };
         }
     }
 
     /// AI_REPAINT_TIMER: the held-back repaint is due.
-    pub(super) fn ai_repaint_done(&mut self, hwnd: HWND) {
+    pub(super) fn ai_repaint_done(&mut self, hwnd: Win) {
         if std::mem::take(&mut self.ai.repaint_armed) {
-            unsafe { KillTimer(hwnd, AI_REPAINT_TIMER) };
+            unsafe { KillTimer(hwnd.0, AI_REPAINT_TIMER) };
             self.invalidate_ai_panel(hwnd);
         }
     }
 
-    fn invalidate_ai_panel(&self, hwnd: HWND) {
+    fn invalidate_ai_panel(&self, hwnd: Win) {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         rect.left = self.editor_right(hwnd);
-        unsafe { InvalidateRect(hwnd, &rect, 0) };
+        unsafe { InvalidateRect(hwnd.0, &rect, 0) };
     }
 
     pub(super) fn ai_current(&self, id: u64) -> bool {
@@ -1315,7 +1315,7 @@ impl App {
     }
 
     /// Sends the typed message, with the selected code.
-    pub(super) fn ai_send(&mut self, hwnd: HWND) {
+    pub(super) fn ai_send(&mut self, hwnd: Win) {
         let question = self.ai.input.trim().to_string();
         if question.is_empty() || (self.ai.busy() && !self.claude_can_queue()) {
             return;
@@ -1345,7 +1345,7 @@ impl App {
             if added {
                 self.ai.attachments.pop();
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         self.ai.context_skipped = None;
@@ -1366,12 +1366,12 @@ impl App {
 
     /// Runs `task` on the selection (or on the error at the cursor), showing
     /// the answer in the panel.
-    pub(super) fn ai_run_task(&mut self, hwnd: HWND, task: AiTask) {
+    pub(super) fn ai_run_task(&mut self, hwnd: Win, task: AiTask) {
         if !self.ai_assistant_visible {
             self.ai_assistant_visible = true;
             self.keep_active_tab_visible(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         if !self.ai_ready() {
             self.status = "Connect a model in the AI Assistant first".into();
             return;
@@ -1514,7 +1514,7 @@ impl App {
     // the model, with the conversation so far.
     fn ai_ask(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         shown: String,
         instruction: String,
         context: Option<AiContext>,
@@ -1571,14 +1571,14 @@ impl App {
         question.chips = files.into_iter().map(|file| file.chip).collect();
         if queue {
             self.ai.claude_queued.push_back(question);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         } else {
             self.ai_start(hwnd, model, question);
         }
     }
 
     /// Asks the last question again: its answer goes, and a new one comes.
-    pub(super) fn ai_retry(&mut self, hwnd: HWND) {
+    pub(super) fn ai_retry(&mut self, hwnd: Win) {
         let Some(model) = self.settings.ai_model.clone() else {
             return;
         };
@@ -1603,7 +1603,7 @@ impl App {
 
     // Sends `question` (its prompt already holds any code) with the
     // conversation so far, and starts receiving its answer.
-    fn ai_start(&mut self, hwnd: HWND, model: String, question: ChatEntry) {
+    fn ai_start(&mut self, hwnd: Win, model: String, question: ChatEntry) {
         if lightline::claude_code::is_endpoint(&self.settings.ai_endpoint) {
             self.ai_start_claude(hwnd, model, question);
             return;
@@ -1658,7 +1658,7 @@ impl App {
         self.ai.request = Some((id, Arc::clone(&cancel)));
         let server = ai::server(&self.settings.ai_endpoint);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             use super::ai_project::{AiStep, Permission};
             let wake = move || unsafe {
@@ -1799,11 +1799,11 @@ impl App {
             let _ = tx.send(AiEvent::Done(id, result));
             wake();
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Stops the answer being received; what arrived so far stays.
-    pub(super) fn ai_stop(&mut self, hwnd: HWND) {
+    pub(super) fn ai_stop(&mut self, hwnd: Win) {
         if let Some((_, cancel)) = self.ai.request.take() {
             cancel.store(true, Ordering::Relaxed);
             self.claude_drop_ask();
@@ -1819,10 +1819,10 @@ impl App {
             self.claude_idle_arm(hwnd);
             self.claude_unqueue();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn ai_new_chat(&mut self, hwnd: HWND) {
+    pub(super) fn ai_new_chat(&mut self, hwnd: Win) {
         self.ai_stop(hwnd);
         self.ai_end_claude_code();
         self.ai.chat_id = None;
@@ -1839,7 +1839,7 @@ impl App {
         self.ai.scroll.set(0);
         self.ai.follow.set(true);
         self.focus_ai_input();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Whether Insert can put code at the editor's cursor.
@@ -1871,7 +1871,7 @@ impl App {
 
     // Puts `code` from an answer into tab `tab` in place of `start..end`
     // (the cursor, for Insert), indented to fit, as one undo step.
-    fn ai_apply_code(&mut self, hwnd: HWND, code: &str, tab: usize, start: Pos, end: Pos) {
+    fn ai_apply_code(&mut self, hwnd: Win, code: &str, tab: usize, start: Pos, end: Pos) {
         if tab != self.active {
             self.set_active_index(tab);
             self.show_active_tab(hwnd);
@@ -1905,7 +1905,7 @@ impl App {
     }
 
     /// Opens the custom, searchable model picker painted inside the panel.
-    pub(super) fn ai_model_menu(&mut self, hwnd: HWND, _x: i32, _y: i32) {
+    pub(super) fn ai_model_menu(&mut self, hwnd: Win, _x: i32, _y: i32) {
         self.ai.model_menu_open = !self.ai.model_menu_open;
         self.ai.focused = false;
         self.ai.model_query.clear();
@@ -1913,15 +1913,15 @@ impl App {
         if self.ai.model_menu_open {
             take_keyboard(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A click inside the panel.
-    pub(super) fn ai_click(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
+    pub(super) fn ai_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let inside =
             |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let chrome_top = self.chrome_top();
         if y >= chrome_top
             && y <= chrome_top + self.scale(AI_HEADER)
@@ -1952,18 +1952,18 @@ impl App {
             if hits.model_search.as_ref().is_some_and(inside) {
                 self.ai.focused = false;
                 take_keyboard(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             if let Some((_, model)) = hits.model_rows.iter().find(|(rect, _)| inside(rect)) {
                 self.ai.model_menu_open = false;
                 self.set_ai_model(Some(model.clone()));
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             if hits.model_refresh.as_ref().is_some_and(inside) {
                 self.ai_connect(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             if hits.model_provider.as_ref().is_some_and(inside) {
@@ -1976,7 +1976,7 @@ impl App {
                 self.ai_stop(hwnd);
                 self.ai.focused = false;
                 self.set_ai_model(None);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             let inside_menu = hits.model_menu.as_ref().is_some_and(inside);
@@ -1988,7 +1988,7 @@ impl App {
             }
             if !inside_chip {
                 self.ai.model_menu_open = false;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         }
@@ -2091,11 +2091,11 @@ impl App {
         } else if hits.conversation.as_ref().is_some_and(inside) {
             self.ai_chat_press(hwnd, (x, y), extend, picked);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The mouse wheel over the conversation.
-    pub(super) fn ai_scroll(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn ai_scroll(&mut self, hwnd: Win, delta: i32) {
         if self.claude_menu_scroll(hwnd, delta) {
             return;
         }
@@ -2111,7 +2111,7 @@ impl App {
             } else if delta < 0 {
                 self.ai.model_menu_first = (self.ai.model_menu_first + 1).min(max_first);
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let step = self.scale(48) * delta / 120;
@@ -2122,13 +2122,13 @@ impl App {
         if delta > 0 {
             self.ai.follow.set(false);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A key while the message box has focus. Keys that would edit the
     /// document behind it are kept here; app-wide shortcuts (Ctrl+P, Ctrl+S,
     /// F5...) still work.
-    pub(super) fn ai_key(&mut self, hwnd: HWND, key: u32, ctrl: bool, shift: bool) -> bool {
+    pub(super) fn ai_key(&mut self, hwnd: Win, key: u32, ctrl: bool, shift: bool) -> bool {
         if self.ai.history_open {
             return self.ai_history_key(hwnd, key, ctrl);
         }
@@ -2142,22 +2142,22 @@ impl App {
             return match key {
                 k if k == VK_ESCAPE as u32 => {
                     self.ai.model_menu_open = false;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     true
                 }
                 k if k == VK_BACK as u32 => {
                     self.ai.model_query.pop();
                     self.ai.model_menu_first = 0;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     true
                 }
                 0x56 if ctrl => {
-                    if let Ok(Some(text)) = clipboard::paste(hwnd) {
+                    if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
                         for ch in text.chars().filter(|ch| !ch.is_control()) {
                             self.ai.model_query.push(ch);
                         }
                         self.ai.model_menu_first = 0;
-                        unsafe { InvalidateRect(hwnd, null(), 0) };
+                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     }
                     true
                 }
@@ -2190,12 +2190,12 @@ impl App {
                     self.ai_stop(hwnd);
                 } else {
                     self.ai.focused = false;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 true
             }
             0x56 if ctrl => {
-                match clipboard::paste(hwnd) {
+                match clipboard::paste(hwnd.0) {
                     Ok(Some(text)) => self.ai_type(hwnd, &text.replace("\r\n", "\n")),
                     // No text: a copied picture is attached instead.
                     _ => self.ai_paste_image(hwnd),
@@ -2220,7 +2220,7 @@ impl App {
     }
 
     /// A typed character for the message box.
-    pub(super) fn ai_char(&mut self, hwnd: HWND, unit: u16) {
+    pub(super) fn ai_char(&mut self, hwnd: Win, unit: u16) {
         if unit < 32 || unit == 127 {
             return;
         }
@@ -2243,20 +2243,20 @@ impl App {
                     self.ai.model_query.push(ch);
                     self.ai.model_menu_first = 0;
                 }
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             } else {
                 self.ai_type(hwnd, ch.encode_utf8(&mut [0; 4]));
             }
         }
     }
 
-    fn ai_type(&mut self, hwnd: HWND, text: &str) {
+    fn ai_type(&mut self, hwnd: Win, text: &str) {
         // Typing goes on in the message box; the chat's selection goes.
         if self.ai.in_chat {
             self.ai_clear_picked();
         }
         self.ai_insert(text);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

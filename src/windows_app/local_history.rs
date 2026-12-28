@@ -39,12 +39,12 @@ impl App {
     }
 
     /// Lists the active file's kept versions in the Quick Open box.
-    pub(super) fn show_file_history(&mut self, hwnd: HWND) {
+    pub(super) fn show_file_history(&mut self, hwnd: Win) {
         let path = match self.doc().path.clone() {
             Some(path) if !self.tab().is_placeholder() && !self.tab().read_only() => path,
             _ => {
                 self.status = "Open a saved file to see its history".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         };
@@ -58,12 +58,12 @@ impl App {
             } else {
                 "Local History is off: turn on \"localHistory\" in Settings".into()
             };
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.show_quick_open(hwnd);
         self.history_pick = Some(versions);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The picker's rows that match what's typed: label and version index.
@@ -93,7 +93,7 @@ impl App {
     }
 
     /// Compares the picked version with the file as it is in the editor.
-    pub(super) fn pick_history(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn pick_history(&mut self, hwnd: Win, index: usize) {
         let version = self
             .history_picks()
             .get(index)
@@ -108,7 +108,7 @@ impl App {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(error) => {
                 self.status = format!("Could not read that version: {error}");
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         };
@@ -124,12 +124,12 @@ impl App {
                 .into()
         };
         self.history_compare = Some(HistoryCompare { version, text });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Replaces the file's text in the editor with the compared version, as
     /// one edit; it's saved like any other.
-    pub(super) fn restore_history(&mut self, hwnd: HWND) {
+    pub(super) fn restore_history(&mut self, hwnd: Win) {
         let Some(compare) = self.history_compare.take() else {
             return;
         };
@@ -154,7 +154,7 @@ impl App {
     }
 
     /// A click on a line of the compared file goes to that line.
-    pub(super) fn history_diff_click(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn history_diff_click(&mut self, hwnd: Win, y: i32) {
         let top = self.editor_top() + self.scale(43);
         let line = if y >= top && self.line_height > 0 {
             let index = self.diff_first + ((y - top) / self.line_height) as usize;
@@ -173,7 +173,7 @@ impl App {
             .min(self.doc().line_count().saturating_sub(1));
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The diff header's two labels while a version is compared.

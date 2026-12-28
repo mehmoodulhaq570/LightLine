@@ -144,7 +144,7 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
 ];
 
 impl App {
-    pub(super) fn show_quick_open(&mut self, hwnd: HWND) {
+    pub(super) fn show_quick_open(&mut self, hwnd: Win) {
         self.quick_open = true;
         self.language_pick = false;
         self.history_pick = None;
@@ -155,7 +155,7 @@ impl App {
         self.quick_first = 0;
         self.quick_loading = false;
         self.load_quick_files();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Reads the workspace's file list on a worker, for Quick Open and the
@@ -257,13 +257,13 @@ impl App {
     }
 
     /// `quick_layout` for the window as it is, outside a paint.
-    pub(super) fn quick_layout_now(&self, hwnd: HWND) -> QuickLayout {
+    pub(super) fn quick_layout_now(&self, hwnd: Win) -> QuickLayout {
         unsafe {
             let mut client = RECT::default();
-            GetClientRect(hwnd, &mut client);
-            let hdc = GetDC(hwnd);
+            GetClientRect(hwnd.0, &mut client);
+            let hdc = GetDC(hwnd.0);
             let layout = self.quick_layout(GdiCanvas(hdc), client.right, self.quick_count());
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             layout
         }
     }
@@ -279,9 +279,9 @@ impl App {
     /// Where Quick Open's text is typed while it's open: the command
     /// center, widened to the list below it (over the menu titles, which
     /// can't be used while it's open).
-    pub(super) fn quick_input_rect(&self, hwnd: HWND) -> RECT {
+    pub(super) fn quick_input_rect(&self, hwnd: Win) -> RECT {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let (left, right) = self.quick_span(client.right);
         RECT {
             left,
@@ -292,7 +292,7 @@ impl App {
 
     /// A mode button: the query starts with `prefix` (or, when it already
     /// does, goes back to file names), keeping what was typed after it.
-    pub(super) fn quick_mode(&mut self, hwnd: HWND, prefix: char) {
+    pub(super) fn quick_mode(&mut self, hwnd: Win, prefix: char) {
         let rest = self
             .quick_query
             .strip_prefix(['>', '@', '#', ':'])
@@ -307,7 +307,7 @@ impl App {
         self.quick_first = 0;
         self.ensure_symbols(hwnd);
         self.ensure_workspace_symbols();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn quick_count(&self) -> usize {
@@ -339,7 +339,7 @@ impl App {
     }
 
     // Mouse wheel over Quick Open scrolls its list, not the editor behind it.
-    pub(super) fn scroll_quick_open(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn scroll_quick_open(&mut self, hwnd: Win, delta: i32) {
         let max_first = self.quick_count().saturating_sub(QUICK_ROWS);
         let first = if delta > 0 {
             self.quick_first.saturating_sub(3)
@@ -351,13 +351,13 @@ impl App {
             // Keep the selection on screen so Enter never runs a hidden row.
             let last = first + QUICK_ROWS - 1;
             self.quick_selected = self.quick_selected.clamp(first, last);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     /// Runs Command Palette command `id` (the numbers in `quick_commands`);
     /// the menu bar runs its commands through here too.
-    pub(super) fn run_command(&mut self, hwnd: HWND, id: u8) {
+    pub(super) fn run_command(&mut self, hwnd: Win, id: u8) {
         match id {
             0 => self.open_project_search(hwnd),
             super::todo_highlight::FIND_TODOS => self.find_todos(hwnd),
@@ -487,7 +487,7 @@ impl App {
         }
     }
 
-    pub(super) fn activate_quick_item(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn activate_quick_item(&mut self, hwnd: Win, index: usize) {
         if self.language_pick {
             self.pick_language(hwnd, index);
             return;
@@ -523,10 +523,10 @@ impl App {
                 self.open(hwnd, Some(path));
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn open_settings(&mut self, hwnd: HWND) {
+    pub(super) fn open_settings(&mut self, hwnd: Win) {
         if let Some(path) = lightline::settings::Settings::settings_path() {
             if !path.exists() {
                 let _ = lightline::settings::Settings::default().save();
@@ -584,10 +584,10 @@ impl App {
         }
     }
 
-    pub(super) fn open_project_search(&mut self, hwnd: HWND) {
+    pub(super) fn open_project_search(&mut self, hwnd: Win) {
         if self.workspace_root.is_none() {
             self.status = "Open a workspace to search files".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.welcome = false;
@@ -601,7 +601,7 @@ impl App {
         self.panel_first = 0;
         self.panel_selected = 0;
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn quick_matches(&self) -> Vec<PathBuf> {
@@ -673,7 +673,7 @@ impl App {
     // active file's language instead of always assuming a Cargo workspace,
     // which previously made Run silently no-op (or run the wrong thing) for
     // Python and C/C++ files.
-    pub(super) fn run_active_file(&mut self, hwnd: HWND) {
+    pub(super) fn run_active_file(&mut self, hwnd: Win) {
         if self.run_selected_configuration(hwnd) {
             return;
         }
@@ -699,11 +699,11 @@ impl App {
             }
         } else {
             self.status = "Run supports Python, C, C++, JavaScript, TypeScript, Go and Rust: pick this file's language in the status bar".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn run_project(&mut self, hwnd: HWND) {
+    pub(super) fn run_project(&mut self, hwnd: Win) {
         // Cargo reads the files from disk.
         self.finish_background_save(hwnd);
         let root = self
@@ -724,14 +724,14 @@ impl App {
             });
         let Some(root) = root else {
             self.status = "Open a Rust workspace to run tests".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let Some(cargo) = workflow::resolve_command("cargo") else {
             self.status =
                 "Cargo was not found on PATH. Install Rust (rustup.rs) and restart LightLine."
                     .into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         self.run_language_plan(
@@ -746,21 +746,21 @@ impl App {
         );
     }
 
-    pub(super) fn run_c_file(&mut self, hwnd: HWND) {
+    pub(super) fn run_c_file(&mut self, hwnd: Win) {
         let language = self.run_language();
         if !matches!(language, Some(RunLanguage::C | RunLanguage::Cpp)) {
             self.status = "Open a C/C++ file to run it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if !self.save_if_dirty(hwnd) {
             self.status = "Save the file before running it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let Some(file) = self.doc().path.clone() else {
             self.status = "Save the file before running it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let is_cpp = language == Some(RunLanguage::Cpp);
@@ -800,20 +800,20 @@ impl App {
         );
     }
 
-    pub(super) fn run_python_file(&mut self, hwnd: HWND) {
+    pub(super) fn run_python_file(&mut self, hwnd: Win) {
         if self.run_language() != Some(RunLanguage::Python) {
             self.status = "Open a Python file to run it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if !self.save_if_dirty(hwnd) {
             self.status = "Save the Python file before running it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let Some(file) = self.doc().path.clone() else {
             self.status = "Save the Python file before running it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
@@ -848,7 +848,7 @@ impl App {
 
     // Installs debugpy into the interpreter Python debugging uses, in the
     // Output tab so pip's progress and any error stay visible.
-    pub(super) fn install_debugpy(&mut self, hwnd: HWND) {
+    pub(super) fn install_debugpy(&mut self, hwnd: Win) {
         let root = match self.doc().path.clone() {
             Some(file) => workflow::python_project_root(&file, self.workspace_root.as_deref()),
             None => self
@@ -892,10 +892,10 @@ impl App {
         });
     }
 
-    pub(super) fn show_review(&mut self, hwnd: HWND) {
+    pub(super) fn show_review(&mut self, hwnd: Win) {
         if self.workspace_root.is_none() {
             self.status = "Open a Git workspace to review changes".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.welcome = false;
@@ -909,10 +909,10 @@ impl App {
         self.panel_selected = 0;
         self.panel_first = 0;
         self.refresh_git();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn show_diff(&mut self, hwnd: HWND, path: PathBuf, staged: bool) {
+    pub(super) fn show_diff(&mut self, hwnd: Win, path: PathBuf, staged: bool) {
         let Some(root) = self
             .git_root
             .clone()
@@ -932,10 +932,10 @@ impl App {
             let result = workflow::git_diff(&root, &path, scope);
             tx.send(WorkerMessage::Diff(root, path, result));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn poll_workers(&mut self, hwnd: HWND) {
+    pub(super) fn poll_workers(&mut self, hwnd: Win) {
         let mut received = false;
         // Changed-line marks, recomputed after each keystroke in a git file,
         // only show in the code panes' gutters.
@@ -1101,7 +1101,7 @@ impl App {
                     {
                         ext.installed = found && enabled;
                     }
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 WorkerMessage::ExtensionsScanned(scanned) => {
                     self.apply_extension_scan(hwnd, scanned);
@@ -1144,7 +1144,7 @@ impl App {
                         }
                     }
                     self.report_extension_updates();
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 WorkerMessage::UpdateChecked(result) => self.update_checked(hwnd, result),
                 WorkerMessage::UpdateDownloaded(result) => self.update_downloaded(hwnd, result),
@@ -1200,7 +1200,7 @@ impl App {
                             );
                             self.reload_extension_languages();
                             self.refresh(hwnd);
-                            unsafe { InvalidateRect(hwnd, null(), 0) };
+                            unsafe { InvalidateRect(hwnd.0, null(), 0) };
                             // Its server isn't on this PC: asked once, now,
                             // while the user is setting the language up.
                             if let (Some(release), Some(name)) = (setup, names.first()) {
@@ -1359,9 +1359,9 @@ impl App {
         }
         if received && only_gutter {
             let panes = self.editor_area(hwnd, false);
-            unsafe { InvalidateRect(hwnd, &panes, 0) };
+            unsafe { InvalidateRect(hwnd.0, &panes, 0) };
         } else if received {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         if let Some((cancel, targets)) = replace {
             self.finish_replace_all(hwnd, cancel, targets);

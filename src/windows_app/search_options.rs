@@ -118,14 +118,14 @@ impl App {
     }
 
     /// Flips one of the find box's toggles and finds again with it.
-    pub(super) fn flip_find_option(&mut self, hwnd: HWND, toggle: usize) {
+    pub(super) fn flip_find_option(&mut self, hwnd: Win, toggle: usize) {
         flip(&mut self.find_options, toggle);
         self.status = describe(self.find_options);
         self.find_query_changed(hwnd);
     }
 
     /// Flips one of the Search panel's toggles and searches again with it.
-    pub(super) fn flip_search_option(&mut self, hwnd: HWND, toggle: usize) {
+    pub(super) fn flip_search_option(&mut self, hwnd: Win, toggle: usize) {
         flip(&mut self.search_options, toggle);
         let typing = self.search_input;
         if !self.project_query.is_empty() {
@@ -138,7 +138,7 @@ impl App {
         if !self.status.starts_with("Invalid") {
             self.status = describe(self.search_options);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

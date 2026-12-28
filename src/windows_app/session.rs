@@ -119,11 +119,11 @@ impl App {
     // timer at all.
     pub(super) fn arm_recovery(&self) {
         if !self.recovery_armed.replace(true) {
-            unsafe { SetTimer(self.hwnd, RECOVERY_TIMER, 5000, None) };
+            unsafe { SetTimer(self.hwnd.0, RECOVERY_TIMER, 5000, None) };
         }
     }
 
-    pub(super) fn flush_session(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn flush_session(&mut self, hwnd: Win) -> bool {
         match workflow::queue_session(self.capture_session(true), true) {
             Ok(()) => true,
             Err(error) => {
@@ -137,7 +137,7 @@ impl App {
         if let Some(error) = workflow::take_session_error() {
             self.status = format!("Session recovery failed: {error}");
             *self.recovery_key.borrow_mut() = None;
-            unsafe { InvalidateRect(self.hwnd, null(), 0) };
+            unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
         }
         // Still copying the last tick's texts.
         if !self.recovery_copies.is_empty() {
@@ -152,7 +152,7 @@ impl App {
             .map(|tab| tab.document.id())
             .collect();
         if !self.recovery_copies.is_empty() {
-            unsafe { SetTimer(self.hwnd, RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+            unsafe { SetTimer(self.hwnd.0, RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM, None) };
             return;
         }
         self.queue_recovery();
@@ -188,7 +188,7 @@ impl App {
             self.recovery_copies.remove(0);
             return;
         }
-        unsafe { KillTimer(self.hwnd, RECOVERY_COPY_TIMER) };
+        unsafe { KillTimer(self.hwnd.0, RECOVERY_COPY_TIMER) };
         self.queue_recovery();
     }
 
@@ -198,12 +198,12 @@ impl App {
     // others are read when first shown (Tab::unloaded). Reading them all
     // first made startup wait for every tab: with 20 tabs the window took
     // twice as long to respond.
-    pub(super) fn restore_session(&mut self, hwnd: HWND) {
+    pub(super) fn restore_session(&mut self, hwnd: Win) {
         let mut session = workflow::load_session();
         self.ai_user_width = session.ai_width.map(|width| width as i32);
         if session.tabs.iter().any(|tab| tab.recovery.is_some()) {
             let answer = dialog::show_dialog(
-                hwnd,
+                hwnd.0,
                 "Recover unsaved work",
                 "LightLine found unsaved work from your previous session. Restore it? Original files will remain unchanged until you save.",
                 dialog::DialogIcon::Question,
@@ -334,6 +334,6 @@ impl App {
             "Restored previous session".into()
         };
         self.restoring = false;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }

@@ -96,7 +96,7 @@ fn mix(base: u32, over: u32, amount: u32) -> u32 {
 impl App {
     /// `pane`'s minimap strip, when it has one: the setting is on, the pane
     /// shows code, and it's wide enough to keep room for the text.
-    pub(super) fn minimap_rect(&self, hwnd: HWND, pane: usize) -> Option<RECT> {
+    pub(super) fn minimap_rect(&self, hwnd: Win, pane: usize) -> Option<RECT> {
         if !self.settings.minimap || self.welcome {
             return None;
         }
@@ -125,12 +125,12 @@ impl App {
     }
 
     /// How much narrower the minimap makes `pane`'s text.
-    pub(super) fn minimap_width(&self, hwnd: HWND, pane: usize) -> i32 {
+    pub(super) fn minimap_width(&self, hwnd: Win, pane: usize) -> i32 {
         self.minimap_rect(hwnd, pane)
             .map_or(0, |rect| rect.right - rect.left)
     }
 
-    fn minimap_layout(&self, hwnd: HWND, pane: usize) -> Option<Layout> {
+    fn minimap_layout(&self, hwnd: Win, pane: usize) -> Option<Layout> {
         let rect = self.minimap_rect(hwnd, pane)?;
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         let row = self.scale(2).max(2);
@@ -158,7 +158,7 @@ impl App {
         })
     }
 
-    fn minimap_shown_now(&self, hwnd: HWND, pane: usize) -> Option<MinimapShown> {
+    fn minimap_shown_now(&self, hwnd: Win, pane: usize) -> Option<MinimapShown> {
         let layout = self.minimap_layout(hwnd, pane)?;
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         let RECT {
@@ -183,7 +183,7 @@ impl App {
     /// or colors changed waits until typing pauses (MINIMAP_TIMER):
     /// rebuilding it after every keystroke cost about a third more work
     /// per key.
-    pub(super) fn check_minimap(&self, hwnd: HWND) {
+    pub(super) fn check_minimap(&self, hwnd: Win) {
         if !self.settings.minimap || self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -209,28 +209,28 @@ impl App {
                 let waiting = self.minimap_waiting.get();
                 if waiting != Some(now.serial) {
                     self.minimap_waiting.set(Some(now.serial));
-                    unsafe { SetTimer(hwnd, MINIMAP_TIMER, MINIMAP_DELAY_MS, None) };
+                    unsafe { SetTimer(hwnd.0, MINIMAP_TIMER, MINIMAP_DELAY_MS, None) };
                 }
             } else if let Some(rect) = self.minimap_rect(hwnd, pane) {
-                unsafe { InvalidateRect(hwnd, &rect, 0) };
+                unsafe { InvalidateRect(hwnd.0, &rect, 0) };
             }
         }
     }
 
     /// MINIMAP_TIMER: typing paused, the strips are drawn anew.
-    pub(super) fn minimap_timer(&self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, MINIMAP_TIMER) };
+    pub(super) fn minimap_timer(&self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, MINIMAP_TIMER) };
         self.minimap_waiting.set(None);
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
             if let Some(rect) = self.minimap_rect(hwnd, pane) {
-                unsafe { InvalidateRect(hwnd, &rect, 0) };
+                unsafe { InvalidateRect(hwnd.0, &rect, 0) };
             }
         }
     }
 
     /// Draws `pane`'s strip, over the text under it.
-    pub(super) fn paint_minimap(&self, hdc: Dc, hwnd: HWND, pane: usize) {
+    pub(super) fn paint_minimap(&self, hdc: Dc, hwnd: Win, pane: usize) {
         let Some(layout) = self.minimap_layout(hwnd, pane) else {
             self.minimap_shown.borrow_mut()[pane] = None;
             return;
@@ -391,7 +391,7 @@ impl App {
     /// takes hold of them; elsewhere it scrolls so the line under it is in
     /// the middle of the view, then takes hold. Held, the shading follows
     /// the mouse.
-    pub(super) fn minimap_press(&mut self, hwnd: HWND, pane: usize, y: i32) -> bool {
+    pub(super) fn minimap_press(&mut self, hwnd: Win, pane: usize, y: i32) -> bool {
         let Some(layout) = self.minimap_layout(hwnd, pane) else {
             return false;
         };
@@ -406,11 +406,11 @@ impl App {
                 .map_or(0, |layout| y - layout.shade().0);
         }
         self.minimap_grab = Some((pane, offset));
-        unsafe { SetCapture(hwnd) };
+        unsafe { SetCapture(hwnd.0) };
         true
     }
 
-    pub(super) fn minimap_drag(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn minimap_drag(&mut self, hwnd: Win, y: i32) {
         let Some((pane, offset)) = self.minimap_grab else {
             return;
         };
@@ -427,7 +427,7 @@ impl App {
     /// byte; 5 the first line shown and the document's line count; 6 the
     /// minimap's pixels per line and how many lines it has room for.
     #[cfg(debug_assertions)]
-    pub(super) fn geometry_for_test(&self, hwnd: HWND, what: usize) -> LRESULT {
+    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> LRESULT {
         let pane = self.focused_pane;
         let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as LRESULT;
         let cursor = self.view().cursor;
@@ -453,7 +453,7 @@ impl App {
     }
 
     /// Where a click goes: the pane whose strip is at (`x`, `y`).
-    pub(super) fn minimap_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<usize> {
+    pub(super) fn minimap_at(&self, hwnd: Win, x: i32, y: i32) -> Option<usize> {
         if self.quick_open {
             return None;
         }

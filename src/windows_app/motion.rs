@@ -55,7 +55,7 @@ impl App {
 
     /// Called when a frame starts: a popup that wasn't there in the last one
     /// starts fading in. Every place that opens one only sets its state.
-    pub(super) fn sync_popup_fade(&mut self, hwnd: HWND) {
+    pub(super) fn sync_popup_fade(&mut self, hwnd: Win) {
         let open = if self.quick_open { POPUP_QUICK } else { 0 }
             | if self.menu_bar.is_some() {
                 POPUP_MENU
@@ -71,27 +71,27 @@ impl App {
         self.popups_shown = open;
         if new != 0 && self.motion() {
             self.popup_fade = Some((Instant::now(), new));
-            unsafe { SetTimer(hwnd, POPUP_TIMER, FRAME_MS, None) };
+            unsafe { SetTimer(hwnd.0, POPUP_TIMER, FRAME_MS, None) };
         } else if self.popup_fade.is_some_and(|(_, which)| which & open == 0) {
             self.finish_popup_fade(hwnd);
         }
     }
 
-    pub(super) fn advance_popup_fade(&mut self, hwnd: HWND) {
+    pub(super) fn advance_popup_fade(&mut self, hwnd: Win) {
         match self.popup_fade {
             Some((started, _)) if started.elapsed().as_secs_f32() * 1000.0 < POPUP_MS => unsafe {
-                InvalidateRect(hwnd, null(), 0);
+                InvalidateRect(hwnd.0, null(), 0);
             },
             _ => self.finish_popup_fade(hwnd),
         }
     }
 
     /// Shows a fading popup in full at once: its time is up, or a key came.
-    pub(super) fn finish_popup_fade(&mut self, hwnd: HWND) {
+    pub(super) fn finish_popup_fade(&mut self, hwnd: Win) {
         if self.popup_fade.take().is_some() {
             unsafe {
-                KillTimer(hwnd, POPUP_TIMER);
-                InvalidateRect(hwnd, null(), 0);
+                KillTimer(hwnd.0, POPUP_TIMER);
+                InvalidateRect(hwnd.0, null(), 0);
             }
         }
     }
@@ -109,7 +109,7 @@ impl App {
             return;
         };
         let mut client = RECT::default();
-        unsafe { GetClientRect(self.hwnd, &mut client) };
+        unsafe { GetClientRect(self.hwnd.0, &mut client) };
         let (width, height) = (client.right, client.bottom);
         let under = Surface::new(hdc.0, width, height);
         if let Some(under) = &under {
@@ -146,14 +146,14 @@ impl App {
     /// Called when a frame starts: the terminal was shown or hidden since
     /// the last one, so it starts easing there. Every place that shows or
     /// hides it only sets `terminal_visible`.
-    pub(super) fn sync_terminal_motion(&mut self, hwnd: HWND) {
+    pub(super) fn sync_terminal_motion(&mut self, hwnd: Win) {
         if self.terminal_visible == self.terminal_was_visible {
             return;
         }
         self.terminal_was_visible = self.terminal_visible;
         if !self.motion() || self.welcome {
             self.terminal_anim = None;
-            unsafe { KillTimer(hwnd, TERMINAL_TIMER) };
+            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
             return;
         }
         let from = if self.terminal_anim.is_some() {
@@ -165,12 +165,12 @@ impl App {
         };
         self.terminal_shown = from;
         self.terminal_anim = Some((Instant::now(), from));
-        unsafe { SetTimer(hwnd, TERMINAL_TIMER, FRAME_MS, None) };
+        unsafe { SetTimer(hwnd.0, TERMINAL_TIMER, FRAME_MS, None) };
     }
 
-    pub(super) fn advance_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn advance_terminal(&mut self, hwnd: Win) {
         let Some((started, from)) = self.terminal_anim else {
-            unsafe { KillTimer(hwnd, TERMINAL_TIMER) };
+            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
             return;
         };
         let target = if self.terminal_visible {
@@ -182,25 +182,25 @@ impl App {
         self.terminal_shown = from + ((target - from) as f32 * ease_out(t)).round() as i32;
         if t >= 1.0 {
             self.terminal_anim = None;
-            unsafe { KillTimer(hwnd, TERMINAL_TIMER) };
+            unsafe { KillTimer(hwnd.0, TERMINAL_TIMER) };
         }
         // The code panes and the panel share what moved: everything between
         // the tabs and the status bar.
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let area = RECT {
             left: self.editor_left(),
             top: self.editor_top(),
             right: client.right,
             bottom: client.bottom - self.scale(STATUS),
         };
-        unsafe { InvalidateRect(hwnd, &area, 0) };
+        unsafe { InvalidateRect(hwnd.0, &area, 0) };
     }
 
     /// A wheel notch or a page: scrolls `pane` by `rows` screen rows,
     /// gliding there when smooth scrolling is on. The first row moves at
     /// once, so it never feels later than a jump.
-    pub(super) fn glide_scroll(&mut self, hwnd: HWND, pane: usize, rows: isize) {
+    pub(super) fn glide_scroll(&mut self, hwnd: Win, pane: usize, rows: isize) {
         if rows == 0 {
             return;
         }
@@ -221,9 +221,9 @@ impl App {
     }
 
     /// One frame of a glide: a third of what's left, at least a row.
-    pub(super) fn advance_glide(&mut self, hwnd: HWND) {
+    pub(super) fn advance_glide(&mut self, hwnd: Win) {
         let Some((pane, pending)) = self.scroll_glide else {
-            unsafe { KillTimer(hwnd, SCROLL_TIMER) };
+            unsafe { KillTimer(hwnd.0, SCROLL_TIMER) };
             return;
         };
         let step = (pending.abs() + 2) / 3 * pending.signum();
@@ -233,13 +233,13 @@ impl App {
             self.stop_glide(hwnd);
         } else {
             self.scroll_glide = Some((pane, left));
-            unsafe { SetTimer(hwnd, SCROLL_TIMER, FRAME_MS, None) };
+            unsafe { SetTimer(hwnd.0, SCROLL_TIMER, FRAME_MS, None) };
         }
     }
 
     /// Page Up/Down moved the focused pane's view from `before`: it glides
     /// there instead of jumping.
-    pub(super) fn glide_from(&mut self, hwnd: HWND, before: (usize, usize)) {
+    pub(super) fn glide_from(&mut self, hwnd: Win, before: (usize, usize)) {
         let pane = self.focused_pane;
         let after = self.view_top(hwnd, pane);
         if after == before || !(self.settings.smooth_scrolling && self.motion()) {
@@ -265,9 +265,9 @@ impl App {
     }
 
     /// Ends a glide where it is: a key, a click or a jump takes over.
-    pub(super) fn stop_glide(&mut self, hwnd: HWND) {
+    pub(super) fn stop_glide(&mut self, hwnd: Win) {
         if self.scroll_glide.take().is_some() {
-            unsafe { KillTimer(hwnd, SCROLL_TIMER) };
+            unsafe { KillTimer(hwnd.0, SCROLL_TIMER) };
         }
     }
 
@@ -280,17 +280,17 @@ impl App {
     }
 
     /// The mouse moved onto a button: its highlight fades in.
-    pub(super) fn start_hot_fade(&mut self, hwnd: HWND) {
+    pub(super) fn start_hot_fade(&mut self, hwnd: Win) {
         self.hot_since = Instant::now();
         if self.hot.is_some() && self.motion() {
-            unsafe { SetTimer(hwnd, HOVER_TIMER, FRAME_MS, None) };
+            unsafe { SetTimer(hwnd.0, HOVER_TIMER, FRAME_MS, None) };
         }
     }
 
-    pub(super) fn advance_hot_fade(&mut self, hwnd: HWND) {
+    pub(super) fn advance_hot_fade(&mut self, hwnd: Win) {
         self.invalidate_hot(hwnd);
         if self.hot.is_none() || self.hot_level() >= 1.0 {
-            unsafe { KillTimer(hwnd, HOVER_TIMER) };
+            unsafe { KillTimer(hwnd.0, HOVER_TIMER) };
         }
     }
 

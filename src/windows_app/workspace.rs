@@ -66,7 +66,7 @@ impl App {
         }
     }
 
-    pub(super) fn set_workspace(&mut self, hwnd: HWND, root: PathBuf) {
+    pub(super) fn set_workspace(&mut self, hwnd: Win, root: PathBuf) {
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         if !root.is_dir() {
             return;
@@ -121,7 +121,7 @@ impl App {
         self.sidebar_from = SIDEBAR;
         self.sidebar_target = SIDEBAR;
         self.sidebar_started = None;
-        unsafe { KillTimer(hwnd, 5) };
+        unsafe { KillTimer(hwnd.0, 5) };
         self.side_view = SideView::Files;
         self.panel_focus = false;
         self.lsp.clear();
@@ -148,17 +148,17 @@ impl App {
         self.save_session();
     }
 
-    pub(super) fn folder_dialog(&self, hwnd: HWND) -> Option<PathBuf> {
-        file_dialog::pick_folder(hwnd, "Choose a LightLine workspace folder")
+    pub(super) fn folder_dialog(&self, hwnd: Win) -> Option<PathBuf> {
+        file_dialog::pick_folder(hwnd.0, "Choose a LightLine workspace folder")
     }
 
-    pub(super) fn open_folder(&mut self, hwnd: HWND) {
+    pub(super) fn open_folder(&mut self, hwnd: Win) {
         if let Some(root) = self.folder_dialog(hwnd) {
             self.set_workspace(hwnd, root);
         }
     }
 
-    pub(super) fn close_workspace(&mut self, hwnd: HWND) {
+    pub(super) fn close_workspace(&mut self, hwnd: Win) {
         if !self.can_close_window(hwnd) {
             return;
         }
@@ -213,7 +213,7 @@ impl App {
         self.selected_explorer_path = None;
         self.status = "Workspace closed".into();
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         self.save_session();
     }
 
@@ -223,7 +223,7 @@ impl App {
         is_folder: bool,
         is_rename: bool,
         old_path: Option<PathBuf>,
-        hwnd: HWND,
+        hwnd: Win,
     ) {
         self.expanded_dirs.insert(target_dir.clone());
         self.explorer_input = Some(ExplorerInputState {
@@ -236,13 +236,13 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn add_file_to_project(&mut self, hwnd: HWND, parent: &Path) {
+    pub(super) fn add_file_to_project(&mut self, hwnd: Win, parent: &Path) {
         let Some(source) = self.pick_any_file(hwnd) else {
             return;
         };
         let Some(file_name) = source.file_name() else {
             self.status = "Invalid source file".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let file_name_str = file_name.to_string_lossy().into_owned();
@@ -250,7 +250,7 @@ impl App {
 
         if Self::same_path(&source, &target) {
             self.status = "Source and destination files are identical".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
 
@@ -270,12 +270,12 @@ impl App {
             });
             tx.send(WorkerMessage::FileAdded(generation, parent, target, result));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn add_file_finished(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         generation: u64,
         parent: PathBuf,
         target: PathBuf,
@@ -321,17 +321,17 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn create_file_at(&mut self, hwnd: HWND, parent: &Path, name: &str) {
+    pub(super) fn create_file_at(&mut self, hwnd: Win, parent: &Path, name: &str) {
         let name = name.trim();
         if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             self.status = "Invalid file name".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let target = parent.join(name);
         if target.exists() {
             self.status = format!("File '{}' already exists", name);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         match std::fs::File::create(&target) {
@@ -346,22 +346,22 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to create {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
-    pub(super) fn create_folder_at(&mut self, hwnd: HWND, parent: &Path, name: &str) {
+    pub(super) fn create_folder_at(&mut self, hwnd: Win, parent: &Path, name: &str) {
         let name = name.trim();
         if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
             self.status = "Invalid folder name".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let target = parent.join(name);
         if target.exists() {
             self.status = format!("Folder '{}' already exists", name);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         match std::fs::create_dir_all(&target) {
@@ -377,12 +377,12 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to create folder {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
-    pub(super) fn delete_entry(&mut self, hwnd: HWND, path: &Path) {
+    pub(super) fn delete_entry(&mut self, hwnd: Win, path: &Path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let is_dir = path.is_dir();
         let prompt = if is_dir {
@@ -394,7 +394,7 @@ impl App {
             format!("Are you sure you want to permanently delete '{}'?", name)
         };
         let res = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             if is_dir {
                 "Delete Folder"
             } else {
@@ -451,17 +451,17 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to delete {}: {}", name, e);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
 
-    pub(super) fn rename_entry(&mut self, hwnd: HWND, old_path: &Path, new_name: &str) {
+    pub(super) fn rename_entry(&mut self, hwnd: Win, old_path: &Path, new_name: &str) {
         let new_name = new_name.trim();
         if new_name.is_empty() || new_name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         {
             self.status = "Invalid name".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let Some(parent) = old_path.parent() else {
@@ -470,7 +470,7 @@ impl App {
         let new_path = parent.join(new_name);
         if new_path.exists() {
             self.status = format!("'{}' already exists", new_name);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         // A background save would otherwise write the old name back.
@@ -503,7 +503,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Failed to rename: {}", e);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
         }
     }
@@ -537,7 +537,7 @@ impl App {
         self.workspace_root.clone()
     }
 
-    pub(super) fn collapse_all_folders(&mut self, hwnd: HWND) {
+    pub(super) fn collapse_all_folders(&mut self, hwnd: Win) {
         if let Some(root) = &self.workspace_root {
             self.expanded_dirs.retain(|d| d == root);
         } else {

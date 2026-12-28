@@ -41,7 +41,7 @@ impl App {
     pub(in crate::windows_app) fn paint_code_pane(
         &self,
         hdc: Dc,
-        hwnd: HWND,
+        hwnd: Win,
         pane: usize,
         bounds: RECT,
         selection_bg: u32,

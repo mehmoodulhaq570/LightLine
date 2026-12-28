@@ -297,13 +297,13 @@ impl App {
     // the active tab. Returns the new pane's index, or None on spawn failure.
     fn spawn_terminal_pane(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         shell_kind: ShellKind,
         no_profile: bool,
     ) -> Option<usize> {
         let request = self.terminal_launch_request(shell_kind, no_profile);
         let size = self.terminal_size_with(hwnd, self.terminals.len() + 1 >= 2);
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         let mut service = TerminalService::new(move || unsafe {
             PostMessageW(hwnd_value as HWND, TERMINAL_EVENT_MESSAGE, 0, 0);
         });
@@ -350,7 +350,7 @@ impl App {
 
     // Add a new shell session using the default profile, reveal the panel on it,
     // and take keyboard focus with the block cursor shown immediately.
-    pub(super) fn new_terminal(&mut self, hwnd: HWND, no_profile: bool) {
+    pub(super) fn new_terminal(&mut self, hwnd: Win, no_profile: bool) {
         let mut shell_kind = self.settings.default_terminal_profile;
         // A default profile that has since become unavailable (WSL
         // uninstalled, Git Bash removed) falls back to PowerShell rather
@@ -363,7 +363,7 @@ impl App {
 
     pub(super) fn new_terminal_with_shell(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         shell_kind: ShellKind,
         no_profile: bool,
     ) {
@@ -372,7 +372,7 @@ impl App {
         // menu already disables these; the command palette reaches here too.
         if let Err(error) = shell_kind.resolve() {
             self.status = format!("{} is not available: {error}", shell_kind.name());
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.welcome = false;
@@ -385,10 +385,10 @@ impl App {
             self.focus_active_shell(hwnd);
         }
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn focus_active_shell(&mut self, hwnd: HWND) {
+    fn focus_active_shell(&mut self, hwnd: Win) {
         self.terminal_focus = !self.terminals.is_empty();
         if self.terminal_focus {
             // Beat the 530ms blink timer so the caret is visible the instant
@@ -400,7 +400,7 @@ impl App {
 
     // Reveal the Terminal area: start the first shell if none exist yet,
     // otherwise just focus (keeping the already-running sessions alive).
-    pub(super) fn open_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn open_terminal(&mut self, hwnd: Win) {
         if self.terminals.is_empty() {
             self.new_terminal(hwnd, Self::default_no_profile(TerminalTab::Terminal));
             return;
@@ -411,13 +411,13 @@ impl App {
         self.terminal_active = self.terminal_active.min(self.terminals.len() - 1);
         self.focus_active_shell(hwnd);
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Close the active shell: dropping its pane drops the service, which
     // signals stop and lets the owner thread reap the child. Hides the panel
     // once the last terminal is gone.
-    pub(super) fn close_active_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn close_active_terminal(&mut self, hwnd: Win) {
         if self.terminal_tab == TerminalTab::Output {
             self.stop_running_program(hwnd);
             return;
@@ -431,7 +431,7 @@ impl App {
 
     /// Closes shell `index` (its 🗑 in the list, or the toolbar's for the
     /// open one). Hides the panel once the last one is gone.
-    pub(super) fn close_terminal_at(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn close_terminal_at(&mut self, hwnd: Win, index: usize) {
         if index >= self.terminals.len() {
             return;
         }
@@ -457,12 +457,12 @@ impl App {
         // Down to one shell, the list goes and the shell gets its width back.
         self.resize_terminal_to_fit(hwnd);
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Recycle the active shell: spawn a replacement first, then drop the old
     // pane, so indices stay valid and the panel never flashes empty.
-    pub(super) fn restart_terminal(&mut self, hwnd: HWND, no_profile: bool) {
+    pub(super) fn restart_terminal(&mut self, hwnd: Win, no_profile: bool) {
         if self.terminals.is_empty() {
             self.new_terminal(hwnd, no_profile);
             return;
@@ -483,10 +483,10 @@ impl App {
             self.status = format!("Restarted {} terminal\u{2026}", shell_kind.name());
         }
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn select_terminal(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn select_terminal(&mut self, hwnd: Win, index: usize) {
         if index >= self.terminals.len() {
             return;
         }
@@ -495,26 +495,26 @@ impl App {
         self.terminal_tab = TerminalTab::Terminal;
         self.terminal_active = index;
         self.focus_active_shell(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Hide the panel without stopping any session, so shells keep running and
     // reappear where they left off. The far-right close and Esc both do this.
-    pub(super) fn close_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn close_terminal(&mut self, hwnd: Win) {
         self.hide_terminal(hwnd);
     }
 
-    pub(super) fn hide_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn hide_terminal(&mut self, hwnd: Win) {
         self.terminal_visible = false;
         self.terminal_focus = false;
         self.terminal_profile_menu_open = false;
         self.terminal_profile_defaults_open = false;
         self.terminal_profile_availability.clear();
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn toggle_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_terminal(&mut self, hwnd: Win) {
         if self.terminal_visible {
             self.hide_terminal(hwnd);
         } else {
@@ -522,7 +522,7 @@ impl App {
         }
     }
 
-    pub(super) fn switch_terminal_tab(&mut self, hwnd: HWND, tab: TerminalTab) {
+    pub(super) fn switch_terminal_tab(&mut self, hwnd: Win, tab: TerminalTab) {
         match tab {
             // Clicking Terminal should just work, the way opening the panel
             // does in any other editor: focus the shell, or start one if none.
@@ -539,14 +539,14 @@ impl App {
                 }
 
                 take_keyboard(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             TerminalTab::Problems => self.show_problems(hwnd),
             TerminalTab::DebugConsole => self.show_debug_console(hwnd),
         }
     }
 
-    pub(super) fn focus_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn focus_terminal(&mut self, hwnd: Win) {
         self.terminal_visible = true;
         // A finished Output pane is read-only; clicking its body must not
         // start capturing keys. But while a run is still executing, clicking
@@ -561,13 +561,13 @@ impl App {
             }
             take_keyboard(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Show (or create) the dedicated run session on the Output tab. Reusing a
     // still-running session means a new command queues behind whatever is
     // already executing there rather than silently killing it.
-    fn ensure_run_session(&mut self, hwnd: HWND) -> Option<SessionId> {
+    fn ensure_run_session(&mut self, hwnd: Win) -> Option<SessionId> {
         self.welcome = false;
         self.terminal_visible = true;
         self.terminal_tab = TerminalTab::Output;
@@ -608,18 +608,18 @@ impl App {
     // Grab keyboard focus for the live run session so the user can answer a
     // program's own stdin prompts (e.g. Python's input()) without keystrokes
     // leaking into the code editor.
-    fn focus_run_session(&mut self, hwnd: HWND) {
+    fn focus_run_session(&mut self, hwnd: Win) {
         self.terminal_focus = true;
         self.caret_on = true;
         take_keyboard(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Drain terminal events for every shell pane plus the run session, keeping
     // the latest snapshot for each. Exited shells keep their final frame visible
     // (like VS Code) until the user closes the tab; only the run session is
     // auto-reaped on a final status.
-    pub(super) fn poll_terminal(&mut self, hwnd: HWND) {
+    pub(super) fn poll_terminal(&mut self, hwnd: Win) {
         let mut repaint = false;
         for pane in self.terminals.iter_mut() {
             for event in pane.service.poll(MAX_DRAIN_EVENTS) {
@@ -666,7 +666,7 @@ impl App {
             }
         }
         if repaint || !self.terminals.is_empty() || self.run_session.is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
@@ -797,9 +797,9 @@ impl App {
     }
 
     /// Which shell row, and whether its 🗑, is at (x, y), in the window.
-    pub(super) fn shell_list_hit(&self, hwnd: HWND, x: i32, y: i32) -> Option<(usize, bool)> {
+    pub(super) fn shell_list_hit(&self, hwnd: Win, x: i32, y: i32) -> Option<(usize, bool)> {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let list = self.shell_list_rect(
             self.editor_right(hwnd),
             self.terminal_top(hwnd),
@@ -818,7 +818,7 @@ impl App {
     }
 
     /// The header tab, toolbar button or shell row under (x, y).
-    pub(super) fn terminal_hot_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<TerminalHot> {
+    pub(super) fn terminal_hot_at(&self, hwnd: Win, x: i32, y: i32) -> Option<TerminalHot> {
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
@@ -854,7 +854,7 @@ impl App {
     }
 
     /// Where `hot` is, in the window.
-    pub(super) fn terminal_hot_rect(&self, hwnd: HWND, hot: TerminalHot) -> Option<RECT> {
+    pub(super) fn terminal_hot_rect(&self, hwnd: Win, hot: TerminalHot) -> Option<RECT> {
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
@@ -875,7 +875,7 @@ impl App {
             TerminalHot::Hide => layout.hide,
             TerminalHot::Shell(index) => {
                 let mut client = RECT::default();
-                unsafe { GetClientRect(hwnd, &mut client) };
+                unsafe { GetClientRect(hwnd.0, &mut client) };
                 let list = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS))?;
                 self.shell_row_rect(list, index)
             }
@@ -884,9 +884,9 @@ impl App {
 
     /// The bottom panel's maximize button: the panel takes the editor's
     /// height; again, it goes back to the height it had.
-    pub(super) fn toggle_terminal_maximized(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_terminal_maximized(&mut self, hwnd: Win) {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         match self.terminal_restore_height.take() {
             Some(height) => self.terminal_height = height,
             None => {
@@ -896,7 +896,7 @@ impl App {
             }
         }
         self.resize_terminal_to_fit(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn terminal_header_hit(
@@ -965,14 +965,14 @@ impl App {
         }
     }
 
-    pub(super) fn terminal_rename_field_rect(&self, hwnd: HWND) -> Option<RECT> {
+    pub(super) fn terminal_rename_field_rect(&self, hwnd: Win) -> Option<RECT> {
         let (session_id, _) = self.terminal_rename_input.as_ref()?;
         let index = terminal_pane_index(&self.terminals, *session_id)?;
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         if let Some(list) = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS)) {
             let row = self.shell_row_rect(list, index);
             return Some(RECT {
@@ -992,10 +992,10 @@ impl App {
         })
     }
 
-    pub(super) fn rename_terminal(&mut self, hwnd: HWND, session_id: SessionId) {
+    pub(super) fn rename_terminal(&mut self, hwnd: Win, session_id: SessionId) {
         let Some(index) = terminal_pane_index(&self.terminals, session_id) else {
             self.terminal_context_menu = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let Some(pane) = self.terminals.get(index) else {
@@ -1010,27 +1010,27 @@ impl App {
         self.caret_on = true;
         unsafe {
             take_keyboard(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    pub(super) fn finish_terminal_rename(&mut self, hwnd: HWND) {
+    pub(super) fn finish_terminal_rename(&mut self, hwnd: Win) {
         let Some((session_id, input)) = self.terminal_rename_input.clone() else {
             return;
         };
         let Some(title) = normalized_terminal_name(&input) else {
             self.status = "Terminal name cannot be empty".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         if !set_terminal_pane_name(&mut self.terminals, session_id, title) {
             self.terminal_rename_input = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.terminal_rename_input = None;
         self.status = "Terminal renamed".into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn terminal_profile_menu_layout(
@@ -1130,7 +1130,7 @@ impl App {
         TerminalProfileMenuHit::None
     }
 
-    pub(super) fn toggle_terminal_profile_menu(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_terminal_profile_menu(&mut self, hwnd: Win) {
         self.terminal_profile_menu_open = !self.terminal_profile_menu_open;
         self.terminal_profile_defaults_open = false;
         if self.terminal_profile_menu_open {
@@ -1141,7 +1141,7 @@ impl App {
         } else {
             self.terminal_profile_availability.clear();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn terminal_profile_shell_available(&self, shell: ShellKind) -> bool {
@@ -1151,18 +1151,18 @@ impl App {
             .unwrap_or(false)
     }
 
-    pub(super) fn set_default_terminal_profile(&mut self, hwnd: HWND, shell: ShellKind) {
+    pub(super) fn set_default_terminal_profile(&mut self, hwnd: Win, shell: ShellKind) {
         self.settings.default_terminal_profile = shell;
         if let Err(e) = self.settings.save() {
             self.status = format!("Failed to save settings: {e}");
         } else {
             self.status = format!("Default terminal profile set to {}", shell.name());
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     #[allow(dead_code)]
-    pub(super) fn show_shell_picker_menu(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn show_shell_picker_menu(&mut self, hwnd: Win, x: i32, y: i32) {
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             AppendMenuW, CreatePopupMenu, DestroyMenu, MF_CHECKED, MF_DISABLED, MF_GRAYED,
@@ -1289,7 +1289,7 @@ impl App {
         }
 
         let mut pt = POINT { x, y };
-        unsafe { ClientToScreen(hwnd, &mut pt) };
+        unsafe { ClientToScreen(hwnd.0, &mut pt) };
 
         let selected = unsafe {
             TrackPopupMenu(
@@ -1298,7 +1298,7 @@ impl App {
                 pt.x,
                 pt.y,
                 0,
-                hwnd,
+                hwnd.0,
                 null(),
             ) as usize
         };
@@ -1322,15 +1322,15 @@ impl App {
         }
     }
 
-    pub(super) fn terminal_top(&self, hwnd: HWND) -> i32 {
+    pub(super) fn terminal_top(&self, hwnd: Win) -> i32 {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         (rect.bottom - self.scale(STATUS) - self.terminal_panel()).max(0)
     }
 
     // Pixel position to (column, row), matching the geometry paint_terminal
     // draws cells at, so hit-testing and rendering never drift apart.
-    pub(super) fn terminal_cell_at(&self, hwnd: HWND, x: i32, y: i32) -> (u16, u16) {
+    pub(super) fn terminal_cell_at(&self, hwnd: Win, x: i32, y: i32) -> (u16, u16) {
         let cell_width = self.cell_width.max(1);
         let cell_height = self.line_height.max(1);
         let content_left = self.editor_left() + self.scale(TERMINAL_PAD);
@@ -1340,25 +1340,25 @@ impl App {
         (column, row)
     }
 
-    pub(super) fn start_terminal_selection(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn start_terminal_selection(&mut self, hwnd: Win, x: i32, y: i32) {
         let cell = self.terminal_cell_at(hwnd, x, y);
         self.terminal_selecting = true;
         self.terminal_select_anchor = Some(cell);
         self.terminal_select_end = Some(cell);
         unsafe {
-            SetCapture(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            SetCapture(hwnd.0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    pub(super) fn update_terminal_selection(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn update_terminal_selection(&mut self, hwnd: Win, x: i32, y: i32) {
         if !self.terminal_selecting {
             return;
         }
         let cell = self.terminal_cell_at(hwnd, x, y);
         if self.terminal_select_end != Some(cell) {
             self.terminal_select_end = Some(cell);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
@@ -1416,11 +1416,11 @@ impl App {
         if text.is_empty() { None } else { Some(text) }
     }
 
-    pub(super) fn copy_terminal_selection(&mut self, hwnd: HWND) {
+    pub(super) fn copy_terminal_selection(&mut self, hwnd: Win) {
         let Some(text) = self.terminal_selected_text() else {
             return;
         };
-        match clipboard::copy(hwnd, &text) {
+        match clipboard::copy(hwnd.0, &text) {
             Ok(()) => self.status = "Copied selection".into(),
             Err(error) => self.error(hwnd, &error),
         }
@@ -1428,18 +1428,18 @@ impl App {
 
     /// The shells' size in cells: the text area, less the shell list when
     /// there are two shells or more.
-    pub(super) fn terminal_size_for(&self, hwnd: HWND) -> TerminalSize {
+    pub(super) fn terminal_size_for(&self, hwnd: Win) -> TerminalSize {
         self.terminal_size_with(hwnd, self.shell_list_shown())
     }
 
     /// The run session's size in cells: Output has no shell list.
-    fn run_size_for(&self, hwnd: HWND) -> TerminalSize {
+    fn run_size_for(&self, hwnd: Win) -> TerminalSize {
         self.terminal_size_with(hwnd, false)
     }
 
-    fn terminal_size_with(&self, hwnd: HWND, list: bool) -> TerminalSize {
+    fn terminal_size_with(&self, hwnd: Win, list: bool) -> TerminalSize {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let cell_width = self.measure_cell_width(hwnd).max(1);
         let cell_height = self.line_height.max(1);
         let left = self.editor_left() + self.scale(TERMINAL_PAD);
@@ -1461,7 +1461,7 @@ impl App {
         TerminalSize::new(rows, columns).unwrap_or_default()
     }
 
-    pub(super) fn resize_terminal_to_fit(&mut self, hwnd: HWND) {
+    pub(super) fn resize_terminal_to_fit(&mut self, hwnd: Win) {
         let size = self.terminal_size_for(hwnd);
         for pane in self.terminals.iter_mut() {
             if pane.applied_size == Some(size) {
@@ -1484,7 +1484,7 @@ impl App {
     // the session behind the currently active tab.
     pub(super) fn send_terminal_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         vk: u32,
         control: bool,
         shift: bool,
@@ -1523,12 +1523,12 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if delivered {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         delivered
     }
 
-    pub(super) fn send_terminal_char(&mut self, hwnd: HWND, ch: char) {
+    pub(super) fn send_terminal_char(&mut self, hwnd: Win, ch: char) {
         self.reset_terminal_scrollback();
         let mut buffer = [0u8; 4];
         let bytes = ch.encode_utf8(&mut buffer).as_bytes();
@@ -1543,7 +1543,7 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if delivered {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
@@ -1573,7 +1573,7 @@ impl App {
         }
     }
 
-    pub(super) fn scroll_terminal(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn scroll_terminal(&mut self, hwnd: Win, delta: i32) {
         let Some(snapshot) = self.active_snapshot() else {
             return;
         };
@@ -1599,12 +1599,12 @@ impl App {
             TerminalTab::Problems | TerminalTab::DebugConsole => false,
         };
         if ok {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn paste_into_terminal(&mut self, hwnd: HWND) {
-        let text = match clipboard::paste(hwnd) {
+    pub(super) fn paste_into_terminal(&mut self, hwnd: Win) {
+        let text = match clipboard::paste(hwnd.0) {
             Ok(Some(text)) => text,
             Ok(None) => return,
             Err(error) => {
@@ -1626,11 +1626,11 @@ impl App {
         if !sent {
             self.status = "Terminal is busy; try pasting again".into();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Runs `command` in the dedicated Output session, never the user's shell.
-    pub(super) fn run_in_terminal(&mut self, hwnd: HWND, command: &str) {
+    pub(super) fn run_in_terminal(&mut self, hwnd: Win, command: &str) {
         // What Output says is running: the command, shortened.
         let label: String = command.chars().take(40).collect();
         self.run_label = Some(label);
@@ -1639,10 +1639,10 @@ impl App {
             line.push('\r');
             let _ = self.terminal.input(id, line.as_bytes());
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn run_language_plan(&mut self, hwnd: HWND, plan: lightline::runner::RunPlan) {
+    pub(super) fn run_language_plan(&mut self, hwnd: Win, plan: lightline::runner::RunPlan) {
         match plan.powershell_command() {
             Ok(command) => self.start_language_run(hwnd, plan.cwd, command),
             Err(error) => {
@@ -1652,7 +1652,7 @@ impl App {
         }
     }
 
-    pub(super) fn start_language_run(&mut self, hwnd: HWND, cwd: PathBuf, command: String) {
+    pub(super) fn start_language_run(&mut self, hwnd: Win, cwd: PathBuf, command: String) {
         self.poll_terminal(hwnd);
         if self.run_session.is_some() {
             self.status = "A program is already running. Stop it before starting another.".into();
@@ -1687,7 +1687,7 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn stop_running_program(&mut self, hwnd: HWND) {
+    pub(super) fn stop_running_program(&mut self, hwnd: Win) {
         if let Some(id) = self.run_session {
             let _ = self.terminal.stop(id);
             self.status = "Stopping program...".into();
@@ -1701,7 +1701,7 @@ impl App {
     // switching workspaces: the old shell's cwd/venv no longer matches, so
     // nothing should carry over. Clearing `terminals` drops each service,
     // which signals stop and lets its owner thread reap the child.
-    pub(super) fn reset_terminal_sessions(&mut self, hwnd: HWND) {
+    pub(super) fn reset_terminal_sessions(&mut self, hwnd: Win) {
         self.stop_terminal_for_close();
         self.terminals.clear();
         self.terminal_active = 0;
@@ -1730,16 +1730,16 @@ impl App {
         }
     }
 
-    fn measure_cell_width(&self, hwnd: HWND) -> i32 {
+    fn measure_cell_width(&self, hwnd: Win) -> i32 {
         if self.cell_width > 0 {
             return self.cell_width;
         }
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(GdiCanvas(hdc), "M");
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width.max(1)
         }
     }

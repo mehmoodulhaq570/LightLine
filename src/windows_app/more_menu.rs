@@ -237,7 +237,7 @@ impl App {
     }
 
     /// Opens the menu under `pane`'s "..." button, or closes it if it's open.
-    pub(super) fn toggle_more_menu(&mut self, hwnd: HWND, pane: usize) {
+    pub(super) fn toggle_more_menu(&mut self, hwnd: Win, pane: usize) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -246,12 +246,12 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Opens the Extensions ··· menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_extensions_menu(&mut self, hwnd: HWND, button: RECT) {
+    pub(super) fn toggle_extensions_menu(&mut self, hwnd: Win, button: RECT) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -260,12 +260,12 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Opens a Run & Debug menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_debug_menu(&mut self, hwnd: HWND, menu: DebugMenu, button: RECT) {
+    pub(super) fn toggle_debug_menu(&mut self, hwnd: Win, menu: DebugMenu, button: RECT) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -274,12 +274,12 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Opens a Source Control menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_git_menu(&mut self, hwnd: HWND, menu: GitMenu, button: RECT) {
+    pub(super) fn toggle_git_menu(&mut self, hwnd: Win, menu: GitMenu, button: RECT) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -288,11 +288,11 @@ impl App {
                 highlighted: None,
             })
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // The button the menu hangs from, in the window.
-    fn anchor_button(&self, hwnd: HWND, anchor: MenuAnchor) -> RECT {
+    fn anchor_button(&self, hwnd: Win, anchor: MenuAnchor) -> RECT {
         match anchor {
             MenuAnchor::Pane(pane) => self.pane_actions(self.pane_right(hwnd, pane)).1,
             MenuAnchor::Git(_, button)
@@ -301,19 +301,19 @@ impl App {
         }
     }
 
-    pub(super) fn dismiss_more_menu(&mut self, hwnd: HWND) {
+    pub(super) fn dismiss_more_menu(&mut self, hwnd: Win) {
         if self.more_menu.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    fn more_menu_layout(&self, hwnd: HWND) -> Option<MoreLayout> {
+    fn more_menu_layout(&self, hwnd: Win) -> Option<MoreLayout> {
         let menu = self.more_menu.as_ref()?;
         let s = |value: i32| self.scale(value);
         let button = self.anchor_button(hwnd, menu.anchor);
         let actions = self.more_actions();
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let width = s(WIDTH).min(client.right - s(16));
         // Right-aligned under the button, kept inside the window.
         // A right-click's menu starts at the pointer; a button's hangs from
@@ -356,7 +356,7 @@ impl App {
 
     /// A click while the menu is open: runs the item under it, or closes the
     /// menu when the click is elsewhere. True when the menu took the click.
-    pub(super) fn more_menu_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn more_menu_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(layout) = self.more_menu_layout(hwnd) else {
             return false;
         };
@@ -374,7 +374,7 @@ impl App {
         true
     }
 
-    pub(super) fn more_menu_hover(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn more_menu_hover(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(layout) = self.more_menu_layout(hwnd) else {
             return false;
         };
@@ -383,14 +383,14 @@ impl App {
             && menu.highlighted != next
         {
             menu.highlighted = next;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         true
     }
 
     /// Up/Down/Enter/Esc while the menu is open. Any other key closes it and
     /// goes on to do what it normally does.
-    pub(super) fn more_menu_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn more_menu_key(&mut self, hwnd: Win, key: u32) -> bool {
         let Some(menu) = &self.more_menu else {
             return false;
         };
@@ -422,11 +422,11 @@ impl App {
         if let Some(menu) = &mut self.more_menu {
             menu.highlighted = Some(next);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
-    fn run_more_action(&mut self, hwnd: HWND, anchor: MenuAnchor, action: MoreAction) {
+    fn run_more_action(&mut self, hwnd: Win, anchor: MenuAnchor, action: MoreAction) {
         if let MenuAnchor::Pane(pane) = anchor {
             self.focus_pane(hwnd, pane);
         }
@@ -442,7 +442,7 @@ impl App {
             MoreAction::Palette => {
                 self.show_quick_open(hwnd);
                 self.quick_query = ">".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             MoreAction::GitCommit => self.git_commit_pressed(hwnd),
             MoreAction::GitRefresh => self.refresh_git(),
@@ -490,10 +490,10 @@ impl App {
                 self.select_debug_config(hwnd, Some(DebugConfig::PythonFile))
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn paint_more_menu(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_more_menu(&self, hdc: Dc, hwnd: Win) {
         let Some(layout) = self.more_menu_layout(hwnd) else {
             return;
         };
@@ -556,7 +556,7 @@ fn contains(rect: RECT, x: i32, y: i32) -> bool {
 
 impl App {
     /// A History menu's item, for row `row` of `git_rows`.
-    fn git_history_action(&mut self, hwnd: HWND, row: usize, action: MoreAction) {
+    fn git_history_action(&mut self, hwnd: Win, row: usize, action: MoreAction) {
         match (self.git_rows().into_iter().nth(row), action) {
             (Some(git::GitRow::Commit { entry, .. }), MoreAction::GitOpenCommit) => {
                 if self.git_open_commit.as_deref() != Some(entry.oid.as_str()) {
@@ -586,19 +586,19 @@ impl App {
             }
             (Some(git::GitRow::CommitFile { file, .. }), MoreAction::GitCopyPath) => {
                 let text = file.path.to_string_lossy().replace('\\', "/");
-                self.status = match lightline::clipboard::copy(hwnd, &text) {
+                self.status = match lightline::clipboard::copy(hwnd.0, &text) {
                     Ok(()) => format!("Copied {text}"),
                     Err(error) => format!("Could not copy: {error}"),
                 };
             }
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Right-click in the Source Control panel: a History row's menu.
     /// True when it was on one.
-    pub(super) fn git_right_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn git_right_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         if self.side_view != SideView::Review
             || !self.explorer_visible
             || x < self.scale(RAIL)

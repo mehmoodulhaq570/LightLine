@@ -93,7 +93,7 @@ impl App {
     }
 
     /// True when Tab (Shift+Tab with `shift`) was the editor's.
-    pub(super) fn tab_key(&mut self, hwnd: HWND, shift: bool) -> bool {
+    pub(super) fn tab_key(&mut self, hwnd: Win, shift: bool) -> bool {
         if !self.view().extra.is_empty() || self.tab().read_only() || self.tab().is_placeholder() {
             return false;
         }
@@ -155,7 +155,7 @@ impl App {
         view.cursor = moved(cursor);
         view.selection_anchor = anchor.map(moved);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 }

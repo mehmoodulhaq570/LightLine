@@ -30,7 +30,7 @@ impl App {
 
     /// Draws everything with `theme` from now on, including the UI colors
     /// that aren't theme roles (see theme::themed).
-    pub(super) fn apply_theme(&mut self, hwnd: HWND, theme: Theme, extension: Option<String>) {
+    pub(super) fn apply_theme(&mut self, hwnd: Win, theme: Theme, extension: Option<String>) {
         self.theme = theme;
         self.active_color_theme = extension;
         self.syntax_epoch += 1;
@@ -39,7 +39,7 @@ impl App {
         let dark: i32 = (!self.theme.is_light()).into();
         unsafe {
             DwmSetWindowAttribute(
-                hwnd,
+                hwnd.0,
                 DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
                 &dark as *const i32 as *const std::ffi::c_void,
                 size_of::<i32>() as u32,
@@ -49,12 +49,12 @@ impl App {
         for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
             preview.relayout();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Switches to the installed variant `name` (None: LightLine's own
     /// theme) and remembers the choice.
-    pub(super) fn set_color_theme(&mut self, hwnd: HWND, name: Option<String>) {
+    pub(super) fn set_color_theme(&mut self, hwnd: Win, name: Option<String>) {
         self.settings.color_theme = name.clone();
         let (theme, extension) = Self::build_theme(&self.settings);
         if name.is_some() && extension.is_none() {
@@ -80,7 +80,7 @@ impl App {
 
     /// Preferences: Color Theme -- a menu of LightLine's own theme and every
     /// installed theme variant, the current one checked.
-    pub(super) fn show_color_theme_menu(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn show_color_theme_menu(&mut self, hwnd: Win, x: i32, y: i32) {
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             AppendMenuW, CreatePopupMenu, DestroyMenu, MF_CHECKED, MF_GRAYED, MF_SEPARATOR,
@@ -128,14 +128,14 @@ impl App {
                 );
             }
             let mut point = POINT { x, y };
-            ClientToScreen(hwnd, &mut point);
+            ClientToScreen(hwnd.0, &mut point);
             let chosen = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_LEFTALIGN,
                 point.x,
                 point.y,
                 0,
-                hwnd,
+                hwnd.0,
                 null(),
             ) as usize;
             DestroyMenu(menu);

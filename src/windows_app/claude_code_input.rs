@@ -375,7 +375,7 @@ impl App {
             .unwrap_or_else(|| ai::model_label(model))
     }
 
-    fn claude_toggle_menu(&mut self, hwnd: HWND, menu: ClaudeMenu) {
+    fn claude_toggle_menu(&mut self, hwnd: Win, menu: ClaudeMenu) {
         self.ai.claude_menu = (self.ai.claude_menu != Some(menu)).then_some(menu);
         self.ai.model_menu_open = false;
         self.ai.claude_menu_row = self
@@ -391,11 +391,11 @@ impl App {
         self.ai.claude_scroll.set(0);
         self.ai.claude_reveal.set(true);
         self.ai.focused = true;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The wheel over an open menu scrolls its list; true when it did.
-    pub(super) fn claude_menu_scroll(&mut self, hwnd: HWND, delta: i32) -> bool {
+    pub(super) fn claude_menu_scroll(&mut self, hwnd: Win, delta: i32) -> bool {
         if self.ai.claude_menu.is_none() && !self.claude_commands_open() {
             return false;
         }
@@ -404,13 +404,13 @@ impl App {
         let scroll = (self.ai.claude_scroll.get() - step).clamp(0, max.max(0));
         if scroll != self.ai.claude_scroll.get() {
             self.ai.claude_scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         true
     }
 
     /// The list's scrollbar thumb is dragged to `y`.
-    pub(super) fn claude_thumb_drag(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn claude_thumb_drag(&mut self, hwnd: Win, y: i32) {
         let (Some(grab), hits) = (self.ai.claude_thumb_grab, self.ai.hits.borrow()) else {
             return;
         };
@@ -426,7 +426,7 @@ impl App {
         drop(hits);
         if scroll != self.ai.claude_scroll.get() {
             self.ai.claude_scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
@@ -443,7 +443,7 @@ impl App {
     }
 
     /// Does what a row says.
-    pub(super) fn claude_activate(&mut self, hwnd: HWND, item: ClaudeItem) {
+    pub(super) fn claude_activate(&mut self, hwnd: Win, item: ClaudeItem) {
         let mut close = true;
         match item {
             ClaudeItem::Header => close = false,
@@ -535,12 +535,12 @@ impl App {
             self.ai.claude_menu = None;
         }
         self.ai.focused = true;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A / command for a provider other than Claude Code: LightLine's own
     /// AI tasks.
-    fn ai_lightline_command(&mut self, hwnd: HWND, name: &str) {
+    fn ai_lightline_command(&mut self, hwnd: Win, name: &str) {
         match name {
             "clear" => self.ai_new_chat(hwnd),
             "explain" if self.ai_selection_label().is_some() => {
@@ -557,7 +557,7 @@ impl App {
 
     /// Attaches the uncommitted changes (`git diff HEAD`, read on a worker)
     /// as a file; with `review`, then asks for a review of them.
-    pub(super) fn ai_attach_changes(&mut self, hwnd: HWND, review: bool) {
+    pub(super) fn ai_attach_changes(&mut self, hwnd: Win, review: bool) {
         let Some(root) = self.workspace_root.clone() else {
             self.status = "Open a folder first: the changes come from its Git repository".into();
             return;
@@ -571,13 +571,13 @@ impl App {
         std::thread::spawn(move || {
             tx.send(WorkerMessage::AiChanges(changes_file(&root), review));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The worker's answer to `ai_attach_changes`.
     pub(super) fn ai_changes_ready(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         result: Result<PathBuf, String>,
         review: bool,
     ) {
@@ -597,13 +597,13 @@ impl App {
                 }
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Keys for the question box's controls; None when they don't take it.
     pub(super) fn claude_input_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         key: u32,
         ctrl: bool,
         shift: bool,
@@ -615,14 +615,14 @@ impl App {
                     let next = next_access(self.settings.ai_project_access);
                     self.ai_set_access(next);
                     self.status = format!("AI Assistant: {}", access_label(next));
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     Some(true)
                 }
                 k if k == VK_TAB as u32 && shift && !ctrl => {
                     let next = next_mode(&self.settings.claude_code_mode);
                     self.ai_set_claude_mode(next);
                     self.status = format!("Claude Code: {}", mode_label(next));
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     Some(true)
                 }
                 // Ctrl+Shift+A: the + menu.
@@ -705,12 +705,12 @@ impl App {
                 };
             }
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         Some(handled)
     }
 
     /// A click on a Claude Code control; true when it took the click.
-    pub(super) fn claude_input_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn claude_input_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let inside =
             |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let hits = self.ai.hits.borrow().clone();
@@ -718,7 +718,7 @@ impl App {
             let thumb = hits.claude_thumb.unwrap_or(track);
             if inside(&thumb) {
                 self.ai.claude_thumb_grab = Some(y - thumb.top);
-                unsafe { SetCapture(hwnd) };
+                unsafe { SetCapture(hwnd.0) };
             } else {
                 // A click on the track pages toward it.
                 let page = (track.bottom - track.top) * 9 / 10;
@@ -726,7 +726,7 @@ impl App {
                 let scroll = (self.ai.claude_scroll.get() + step).clamp(0, hits.claude_scroll_max);
                 self.ai.claude_scroll.set(scroll);
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if let Some((_, item)) = hits.claude_rows.iter().find(|(rect, _)| inside(rect)) {
@@ -755,11 +755,11 @@ impl App {
             self.ai.claude_menu = None;
             self.focus_ai_input();
             start_voice_typing();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if self.ai.claude_menu.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         false
     }
@@ -1322,12 +1322,12 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
 }
 
 /// Windows' file picker for one or more files.
-fn open_files(hwnd: HWND, filter: &str) -> Vec<PathBuf> {
+fn open_files(hwnd: Win, filter: &str) -> Vec<PathBuf> {
     let mut buffer = vec![0u16; 65536];
     let filter = wide(filter);
     let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
     dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    dialog.hwndOwner = hwnd;
+    dialog.hwndOwner = hwnd.0;
     dialog.lpstrFilter = filter.as_ptr();
     dialog.nFilterIndex = 1;
     dialog.lpstrFile = buffer.as_mut_ptr();

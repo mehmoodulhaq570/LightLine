@@ -1121,7 +1121,7 @@ impl App {
     /// The hover card beside a commit (git_history.rs), over the editor:
     /// who and when, the subject, the body, its branches and tags, then a
     /// footer with the hash and the size of the change.
-    pub(in crate::windows_app) fn paint_git_card(&self, hdc: Dc, hwnd: HWND) {
+    pub(in crate::windows_app) fn paint_git_card(&self, hdc: Dc, hwnd: Win) {
         use super::super::git_history::*;
         let Some(card) = self.git_card_layout(hwnd) else {
             return;

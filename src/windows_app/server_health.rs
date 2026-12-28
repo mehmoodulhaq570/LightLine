@@ -47,14 +47,14 @@ impl App {
 
     /// Redraws the status bar when its message changed since it was last
     /// drawn: key handlers (F12, F1...) set it without repainting.
-    pub(super) fn check_status(&self, hwnd: HWND) {
+    pub(super) fn check_status(&self, hwnd: Win) {
         if self.status == self.status_seen.borrow().0 {
             return;
         }
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         rect.top = rect.bottom - self.scale(STATUS);
-        unsafe { InvalidateRect(hwnd, &rect, 0) };
+        unsafe { InvalidateRect(hwnd.0, &rect, 0) };
     }
 
     /// The state of tab `index`'s server, found without touching the disk
@@ -122,7 +122,7 @@ impl App {
     /// it keeps crashing.
     pub(super) fn server_stopped(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         language: LspLanguage,
         root: PathBuf,
         message: String,
@@ -202,7 +202,7 @@ impl App {
 
     /// Stops the file's language server and starts it again, forgetting
     /// earlier crashes (palette and the status bar).
-    pub(super) fn restart_language_server(&mut self, hwnd: HWND) {
+    pub(super) fn restart_language_server(&mut self, hwnd: Win) {
         let Some(language) = self.tab().lsp_language() else {
             self.say("No language server for this file type");
             return;
@@ -222,12 +222,12 @@ impl App {
         self.server_health.remove(&key);
         self.say(format!("Restarting {}…", server_name(language)));
         self.ensure_lsp(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A click on the status bar's right end: what the server is doing, and
     /// a Restart button.
-    pub(super) fn server_indicator_click(&mut self, hwnd: HWND) {
+    pub(super) fn server_indicator_click(&mut self, hwnd: Win) {
         let Some((phase, language)) = self
             .health_of(self.active)
             .map(|(health, language)| (health.phase.clone(), language))
@@ -254,7 +254,7 @@ impl App {
             ),
         };
         let answer = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             &name,
             &format!("{message}\n\nEditing and running work without it."),
             icon,

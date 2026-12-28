@@ -492,7 +492,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: HWND, hdc: Dc, rect: RECT) {
+    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: Win, hdc: Dc, rect: RECT) {
         let layout = self.welcome_layout(rect);
         let hot = match self.hot {
             Some(Hot::Welcome(index)) => Some(index),
@@ -515,7 +515,7 @@ impl App {
         self.paint_welcome_status(hdc, rect, &layout);
     }
 
-    fn paint_welcome_header(&self, hwnd: HWND, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
+    fn paint_welcome_header(&self, hwnd: Win, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
         let header = RECT {
             left: 0,

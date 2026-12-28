@@ -616,16 +616,16 @@ impl App {
     }
 
     /// The list scrolled or changed under a still mouse.
-    pub(super) fn forget_debug_hot_row(&mut self, hwnd: HWND) {
+    pub(super) fn forget_debug_hot_row(&mut self, hwnd: Win) {
         if self.debug_hot_row().is_some() {
             self.clear_hot(hwnd);
         }
     }
 
     /// How many rows fit below the status line.
-    pub(super) fn debug_visible_rows(&self, hwnd: HWND) -> usize {
+    pub(super) fn debug_visible_rows(&self, hwnd: Win) -> usize {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let layout = self.debug_panel_layout(self.scale(RAIL), self.sidebar_right());
         let available =
             (client.bottom - self.scale(STATUS) - self.side_origin() - layout.list_top).max(0);
@@ -633,14 +633,14 @@ impl App {
     }
 
     /// A click in the panel (panel coordinates).
-    pub(super) fn debug_panel_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn debug_panel_click(&mut self, hwnd: Win, x: i32, y: i32) {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         match self.debug_hit(x, y, left, right) {
             DebugHit::Button(button) => self.debug_button_pressed(hwnd, button),
             DebugHit::Header(section) => self.toggle_debug_section(hwnd, section.index()),
             DebugHit::CollapseVariables => {
                 self.debug_state.expanded.clear();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             DebugHit::RemoveBreakpoints => self.remove_all_breakpoints(hwnd),
             DebugHit::Variable(reference) => self.toggle_debug_variable(hwnd, reference),
@@ -662,13 +662,13 @@ impl App {
                     tab.document.toggle_breakpoint(line);
                 }
                 self.forget_debug_hot_row(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             DebugHit::Nothing => {}
         }
     }
 
-    pub(super) fn debug_button_pressed(&mut self, hwnd: HWND, button: DebugButton) {
+    pub(super) fn debug_button_pressed(&mut self, hwnd: Win, button: DebugButton) {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         let layout = self.debug_panel_layout(left, right);
         let origin = self.side_origin();
@@ -709,15 +709,15 @@ impl App {
                 None => {}
             },
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The configuration picker, dropped from the launch bar (opens the
     /// panel first when it's shut, as the Command Palette's entry does).
-    pub(super) fn show_debug_config_menu(&mut self, hwnd: HWND) {
+    pub(super) fn show_debug_config_menu(&mut self, hwnd: Win) {
         if self.debug_session_shown() {
             self.status = "Stop the debug session to change its configuration".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if !(self.side_view == SideView::Debug && self.explorer_visible) {
@@ -736,7 +736,7 @@ impl App {
         );
     }
 
-    pub(super) fn remove_all_breakpoints(&mut self, hwnd: HWND) {
+    pub(super) fn remove_all_breakpoints(&mut self, hwnd: Win) {
         let mut removed = 0;
         for tab in &mut self.tabs {
             let lines: Vec<usize> = tab.document.breakpoints().iter().copied().collect();
@@ -751,12 +751,12 @@ impl App {
             count => format!("Removed {count} breakpoints"),
         };
         self.forget_debug_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Show `path` at zero-based `line` in the editor, keeping Run & Debug
     /// open in the side panel (opening a file would switch it to Files).
-    pub(super) fn debug_show_line(&mut self, hwnd: HWND, path: PathBuf, line: usize) {
+    pub(super) fn debug_show_line(&mut self, hwnd: Win, path: PathBuf, line: usize) {
         let showing = self
             .doc()
             .path
@@ -772,10 +772,10 @@ impl App {
         self.debug_go_to_line(hwnd, line);
     }
 
-    fn debug_go_to_line(&mut self, hwnd: HWND, line: usize) {
+    fn debug_go_to_line(&mut self, hwnd: Win, line: usize) {
         let line = line.min(self.doc().line_count().saturating_sub(1));
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }

@@ -209,7 +209,7 @@ impl App {
     }
 
     /// The place in the painted text nearest (x, y).
-    fn ai_point_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<ChatPoint> {
+    fn ai_point_at(&self, hwnd: Win, x: i32, y: i32) -> Option<ChatPoint> {
         let texts = self.ai.hits.borrow().texts.clone();
         let nearest = texts.iter().min_by_key(|text| {
             (
@@ -218,7 +218,7 @@ impl App {
             )
         })?;
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let pieces = self.ai_text_pieces(GdiCanvas(hdc), nearest.entry, nearest.text);
             let (x, y) = (x - nearest.rect.left, y - nearest.rect.top);
             let point = nearest_piece(&pieces, x, y).map(|index| {
@@ -242,7 +242,7 @@ impl App {
                     offset: nearest_offset(&piece.text, &extents, x - piece.x),
                 }
             });
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             point
         }
     }
@@ -252,7 +252,7 @@ impl App {
     /// `before` is the selection the click found.
     pub(super) fn ai_chat_press(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         (x, y): (i32, i32),
         extend: bool,
         before: Option<(ChatPoint, ChatPoint)>,
@@ -273,9 +273,9 @@ impl App {
             && (y - last_y).abs() <= near;
         self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
         if double {
-            let hdc = unsafe { GetDC(hwnd) };
+            let hdc = unsafe { GetDC(hwnd.0) };
             let pieces = self.ai_text_pieces(GdiCanvas(hdc), at.entry, at.text);
-            unsafe { ReleaseDC(hwnd, hdc) };
+            unsafe { ReleaseDC(hwnd.0, hdc) };
             let (start, end) = pieces
                 .get(at.piece)
                 .map_or((at.offset, at.offset), |piece| {
@@ -293,13 +293,13 @@ impl App {
         } else {
             self.ai.picked = Some((at, at));
             self.ai.picking = true;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
         }
     }
 
     /// The mouse moved while held on the conversation: the selection runs
     /// from where it went down to here.
-    pub(super) fn ai_chat_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn ai_chat_drag(&mut self, hwnd: Win, x: i32, y: i32) {
         let Some((anchor, head)) = self.ai.picked else {
             return;
         };
@@ -307,14 +307,14 @@ impl App {
             && at != head
         {
             self.ai.picked = Some((anchor, at));
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     /// Keys after a click on the conversation: Ctrl+A selects it all,
     /// Ctrl+C copies the selection, Esc clears it. Any other key leaves the
     /// conversation for the message box. Some(true) when handled here.
-    pub(super) fn ai_chat_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> Option<bool> {
+    pub(super) fn ai_chat_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> Option<bool> {
         if !self.ai.in_chat {
             return None;
         }
@@ -330,26 +330,26 @@ impl App {
                         offset: usize::MAX,
                     },
                 ));
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 Some(true)
             }
             0x43 if ctrl => {
                 let text = self.ai_picked_text(hwnd);
                 if !text.is_empty() {
                     self.ai_copy(hwnd, &text);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 Some(true)
             }
             k if k == VK_CONTROL as u32 || k == VK_SHIFT as u32 || k == VK_MENU as u32 => None,
             k if k == VK_ESCAPE as u32 => {
                 self.ai_clear_picked();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 Some(true)
             }
             _ => {
                 self.ai_clear_picked();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 None
             }
         }
@@ -364,12 +364,12 @@ impl App {
     }
 
     /// The selected text, plain, with a blank line between texts.
-    fn ai_picked_text(&self, hwnd: HWND) -> String {
+    fn ai_picked_text(&self, hwnd: Win) -> String {
         let Some((start, end)) = self.ai_picked() else {
             return String::new();
         };
         let mut copied = String::new();
-        let hdc = unsafe { GetDC(hwnd) };
+        let hdc = unsafe { GetDC(hwnd.0) };
         let last = end.entry.min(self.ai.entries.len().saturating_sub(1));
         for (index, entry) in self.ai.entries.iter().enumerate() {
             if index < start.entry || index > last {
@@ -395,7 +395,7 @@ impl App {
                 copied.push_str(&part);
             }
         }
-        unsafe { ReleaseDC(hwnd, hdc) };
+        unsafe { ReleaseDC(hwnd.0, hdc) };
         copied
     }
 

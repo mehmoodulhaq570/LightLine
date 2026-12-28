@@ -192,13 +192,13 @@ impl App {
 
     /// Ctrl+/: comments out the caret's line or the selected lines, or
     /// uncomments them. One Ctrl+Z undoes it.
-    pub(super) fn toggle_comment(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_comment(&mut self, hwnd: Win) {
         if self.tab().read_only() || self.tab().is_placeholder() || self.showing_diff() {
             return;
         }
         let Some(style) = self.comment_style() else {
             self.status = "This file's language has no comments LightLine knows".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         self.drop_extra_carets();
@@ -257,7 +257,7 @@ impl App {
         view.cursor = moved(cursor);
         view.selection_anchor = anchor.map(moved);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The character typing `ch` closes it with, in an extension language

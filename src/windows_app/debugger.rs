@@ -110,18 +110,18 @@ impl App {
     }
 
     // Shows why a session could not start in both the panel and status bar.
-    fn debug_not_started(&mut self, hwnd: HWND, message: &str) {
+    fn debug_not_started(&mut self, hwnd: Win, message: &str) {
         self.debug_state = DebugState {
             status: message.into(),
             ..Default::default()
         };
         self.status = message.into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Play button / F5: start the selected configuration, or continue when a
     // session is already paused.
-    pub(super) fn start_debug_session(&mut self, hwnd: HWND) {
+    pub(super) fn start_debug_session(&mut self, hwnd: Win) {
         if self.debug.is_some() {
             self.debug_continue(hwnd);
             return;
@@ -143,7 +143,7 @@ impl App {
 
     // Launches the active Python file under debugpy with the interpreter
     // Run Python File would use. There is no build step.
-    fn start_python_debug(&mut self, hwnd: HWND) {
+    fn start_python_debug(&mut self, hwnd: Win) {
         if !Tab::is_python(self.doc()) {
             self.debug_not_started(hwnd, "Open a Python file to debug it");
             return;
@@ -160,7 +160,7 @@ impl App {
     }
 
     // Starts debugpy on `file` with the breakpoints currently set.
-    fn launch_python_debug(&mut self, hwnd: HWND, file: PathBuf) {
+    fn launch_python_debug(&mut self, hwnd: Win, file: PathBuf) {
         let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
         let Some(interpreter) = self.resolve_python_interpreter(&root) else {
             self.debug_not_started(hwnd, super::panels::PYTHON_NOT_FOUND);
@@ -186,11 +186,11 @@ impl App {
                 breakpoints,
             },
         );
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn start_debug_client(&mut self, hwnd: HWND, request: DebugLaunchRequest) {
-        let hwnd_value = hwnd as isize;
+    fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {
+        let hwnd_value = hwnd.0 as isize;
         let wake = Arc::new(move || unsafe {
             PostMessageW(hwnd_value as HWND, DEBUG_EVENT_MESSAGE, 0, 0);
         });
@@ -201,7 +201,7 @@ impl App {
 
     // Builds the workspace, then launches it under lldb-dap (see
     // debug_build_finished) with the breakpoints set across all open tabs.
-    fn start_rust_debug(&mut self, hwnd: HWND) {
+    fn start_rust_debug(&mut self, hwnd: Win) {
         // The build reads the files from disk.
         self.finish_background_save(hwnd);
         // The workspace when it's a Cargo project, else the active file's.
@@ -243,10 +243,10 @@ impl App {
             let result = build_debug_binary(&cargo, &root);
             tx.send(WorkerMessage::DebugBuild(result));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn debug_build_finished(&mut self, hwnd: HWND, result: Result<PathBuf, String>) {
+    pub(super) fn debug_build_finished(&mut self, hwnd: Win, result: Result<PathBuf, String>) {
         match result {
             Ok(program) => {
                 let Some(root) = self.debug_pending_root.take() else {
@@ -280,10 +280,10 @@ impl App {
                 self.status = format!("Debug build failed: {error}");
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn poll_debug(&mut self, hwnd: HWND) {
+    pub(super) fn poll_debug(&mut self, hwnd: Win) {
         let events: Vec<DebugEvent> = self.debug_events.try_iter().collect();
         if events.is_empty() {
             return;
@@ -394,10 +394,10 @@ impl App {
         if only_output {
             self.invalidate_debug_console(hwnd);
             let status = self.status_area(hwnd);
-            unsafe { InvalidateRect(hwnd, &status, 0) };
+            unsafe { InvalidateRect(hwnd.0, &status, 0) };
             return;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Stopped at a breakpoint, step or exception, as opposed to still starting
@@ -408,45 +408,45 @@ impl App {
             && self.debug_state.status.starts_with("Paused")
     }
 
-    pub(super) fn debug_continue(&mut self, hwnd: HWND) {
+    pub(super) fn debug_continue(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Continue);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         } else {
             self.start_debug_session(hwnd);
         }
     }
 
-    pub(super) fn debug_pause(&mut self, hwnd: HWND) {
+    pub(super) fn debug_pause(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Pause);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn debug_step_over(&mut self, hwnd: HWND) {
+    pub(super) fn debug_step_over(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Next);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn debug_step_in(&mut self, hwnd: HWND) {
+    pub(super) fn debug_step_in(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::StepIn);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn debug_step_out(&mut self, hwnd: HWND) {
+    pub(super) fn debug_step_out(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::StepOut);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     // Relaunches what the session was debugging, whichever tab is active now.
-    pub(super) fn debug_restart(&mut self, hwnd: HWND) {
+    pub(super) fn debug_restart(&mut self, hwnd: Win) {
         let config = self.debug_state.config;
         let python_file = self.debug_state.python_file.clone();
         self.debug = None;
@@ -475,7 +475,7 @@ impl App {
         }
     }
 
-    pub(super) fn select_debug_config(&mut self, hwnd: HWND, choice: Option<DebugConfig>) {
+    pub(super) fn select_debug_config(&mut self, hwnd: Win, choice: Option<DebugConfig>) {
         self.debug_config = choice;
         self.debug_state = DebugState {
             status: "Not running".into(),
@@ -485,13 +485,13 @@ impl App {
             Some(config) => format!("Debug configuration: {}", config.label()),
             None => "Debug configuration: Automatic".into(),
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn toggle_debug_section(&mut self, hwnd: HWND, section: usize) {
+    pub(super) fn toggle_debug_section(&mut self, hwnd: Win, section: usize) {
         if let Some(expanded) = self.debug_sections_expanded.get_mut(section) {
             *expanded = !*expanded;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
@@ -499,7 +499,7 @@ impl App {
     // DAP `variablesReference`; a bare/leaf value has 0 and is never clickable
     // (checked by the caller). Expanding for the first time kicks off the
     // fetch; the children arrive later as `DebugEvent::Variables`.
-    pub(super) fn toggle_debug_variable(&mut self, hwnd: HWND, reference: i64) {
+    pub(super) fn toggle_debug_variable(&mut self, hwnd: Win, reference: i64) {
         if reference == 0 {
             return;
         }
@@ -511,10 +511,10 @@ impl App {
                 client.send(DebugCommand::Variables(reference));
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn debug_stop(&mut self, hwnd: HWND) {
+    pub(super) fn debug_stop(&mut self, hwnd: Win) {
         // Dropping the client sends Disconnect and tears the adapter down;
         // forgetting the pending root makes a build still running end there.
         self.debug = None;
@@ -526,7 +526,7 @@ impl App {
             config: self.debug_state.config,
             ..Default::default()
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

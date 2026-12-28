@@ -122,7 +122,7 @@ impl App {
     /// Ctrl+Space where no language server answers: the snippets alone,
     /// once they've been read. False when there's nothing to show, so the
     /// caller can say why.
-    pub(super) fn show_snippets_only(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn show_snippets_only(&mut self, hwnd: Win) -> bool {
         let cursor = self.view().cursor;
         if self.active_snippets().is_none() {
             self.wait_for_snippets(false);
@@ -142,7 +142,7 @@ impl App {
             y: rect.bottom,
             folder: None,
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
@@ -161,7 +161,7 @@ impl App {
 
     /// A language's snippets were read: kept, and shown or added to the
     /// list if one was waiting for them.
-    pub(super) fn snippets_read(&mut self, hwnd: HWND, key: String, list: Vec<Snippet>) {
+    pub(super) fn snippets_read(&mut self, hwnd: Win, key: String, list: Vec<Snippet>) {
         // An install or removal while they were read makes them stale.
         if !matches!(self.snippet_packs.get(&key), Some(SnippetPack::Reading)) {
             return;
@@ -181,7 +181,7 @@ impl App {
         if !wait.merge {
             if !self.show_snippets_only(hwnd) {
                 self.status = "No completions".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             return;
         }
@@ -198,7 +198,7 @@ impl App {
         {
             merge_snippets(&mut popup.items, items, typed);
             popup.selected = 0;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 

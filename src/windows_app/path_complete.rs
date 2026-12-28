@@ -152,7 +152,7 @@ impl App {
     /// After typing, Ctrl+Space or choosing a folder: when the caret is in a
     /// relative path in a string, shows the folder's entries (reading the
     /// folder first if needed). True when it's such a path.
-    pub(super) fn suggest_paths(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn suggest_paths(&mut self, hwnd: Win) -> bool {
         if !self.settings.path_completion
             || self.selection_range().is_some()
             || !self.view().extra.is_empty()
@@ -222,14 +222,14 @@ impl App {
             });
         }
         if had || self.completion.is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         true
     }
 
     /// A folder listing arrived: shows it if it's the one a path being
     /// typed was waiting for and nothing moved since.
-    pub(super) fn path_listing_arrived(&mut self, hwnd: HWND, dir: &Path) {
+    pub(super) fn path_listing_arrived(&mut self, hwnd: Win, dir: &Path) {
         let Some((document, serial, cursor, waiting)) = &self.path_pending else {
             return;
         };

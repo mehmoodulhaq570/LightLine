@@ -208,12 +208,12 @@ fn contains(rect: RECT, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
-pub(super) fn open_in_browser(hwnd: HWND, address: &str) {
+pub(super) fn open_in_browser(hwnd: Win, address: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let (operation, target) = (wide("open"), wide(address));
     unsafe {
         ShellExecuteW(
-            hwnd,
+            hwnd.0,
             operation.as_ptr(),
             target.as_ptr(),
             null(),
@@ -227,7 +227,7 @@ impl App {
     /// Opens the card: AI: Choose Provider, AI: Set API Key, the model
     /// menu, the setup screen and Settings. `to_key` puts the keyboard in
     /// the key field when the current service takes one.
-    pub(super) fn show_ai_provider(&mut self, hwnd: HWND, to_key: bool) {
+    pub(super) fn show_ai_provider(&mut self, hwnd: Win, to_key: bool) {
         let endpoint = self.settings.ai_endpoint.clone();
         let choice = provider_for(&endpoint);
         let mut card = ProviderCard {
@@ -266,20 +266,20 @@ impl App {
         self.provider_check_if_ready(hwnd);
         unsafe {
             take_keyboard(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    fn close_ai_provider(&mut self, hwnd: HWND) {
+    fn close_ai_provider(&mut self, hwnd: Win) {
         self.ai_provider = None;
         self.pending_high_surrogate = None;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Checks the chosen service at once when nothing more is needed from
     // the user: Ollama or another server on this PC, or a service whose key
     // is already known.
-    fn provider_check_if_ready(&mut self, hwnd: HWND) {
+    fn provider_check_if_ready(&mut self, hwnd: Win) {
         let Some(card) = &self.ai_provider else {
             return;
         };
@@ -293,7 +293,7 @@ impl App {
 
     /// Asks the chosen service for its models, with the typed key (or the
     /// saved one).
-    fn provider_check(&mut self, hwnd: HWND) {
+    fn provider_check(&mut self, hwnd: Win) {
         let Some(card) = &mut self.ai_provider else {
             return;
         };
@@ -305,14 +305,14 @@ impl App {
             card.check = Check::Running;
             let generation = card.generation;
             self.ai_check_provider(hwnd, ai::server(&endpoint), generation);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if endpoint.is_empty() {
             card.check = Check::Failed("Type the server's address first.".into());
             card.focus = Focus::Url;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if !endpoint.contains("://") {
@@ -323,7 +323,7 @@ impl App {
             );
             card.focus = Focus::Url;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let remote = card.remote();
@@ -335,7 +335,7 @@ impl App {
             ));
             card.focus = Focus::Key;
             card.save_when_passed = false;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let server = if typed.is_empty() {
@@ -347,13 +347,13 @@ impl App {
         card.check = Check::Running;
         let generation = card.generation;
         self.ai_check_provider(hwnd, server, generation);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The models a check found (AiEvent::Provider).
     pub(super) fn provider_checked(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         generation: u64,
         result: Result<Vec<String>, String>,
     ) {
@@ -416,12 +416,12 @@ impl App {
             self.provider_save(hwnd);
             return;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Save & Connect: keeps the key, the service and the model, then
     /// closes the card with the assistant ready.
-    fn provider_save(&mut self, hwnd: HWND) {
+    fn provider_save(&mut self, hwnd: Win) {
         let Some(card) = &mut self.ai_provider else {
             return;
         };
@@ -437,7 +437,7 @@ impl App {
         let Some(model) = card.model.clone() else {
             card.message = Some("Pick a model first.".into());
             card.focus = Focus::Model;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let endpoint = card.endpoint();
@@ -447,7 +447,7 @@ impl App {
             #[cfg(windows)]
             if let Err(error) = ai::save_key(&endpoint, &key) {
                 card.message = Some(format!("Couldn't save the API key: {error}"));
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         }
@@ -479,10 +479,10 @@ impl App {
             self.toggle_ai_assistant(hwnd);
         }
         self.focus_ai_input();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn provider_choose(&mut self, hwnd: HWND, choice: usize) {
+    fn provider_choose(&mut self, hwnd: Win, choice: usize) {
         let Some(card) = &mut self.ai_provider else {
             return;
         };
@@ -501,10 +501,10 @@ impl App {
                 .flatten();
         }
         self.provider_check_if_ready(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn provider_remove_key(&mut self, hwnd: HWND) {
+    fn provider_remove_key(&mut self, hwnd: Win) {
         let Some(card) = &mut self.ai_provider else {
             return;
         };
@@ -520,10 +520,10 @@ impl App {
         card.check = Check::Idle;
         card.generation += 1;
         self.ai.forget_key_source();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn provider_action(&mut self, hwnd: HWND, hit: Hit) {
+    fn provider_action(&mut self, hwnd: Win, hit: Hit) {
         match hit {
             Hit::Provider(index) => {
                 self.provider_choose(hwnd, index);
@@ -586,7 +586,7 @@ impl App {
                 return;
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     fn provider_focus(&mut self, focus: Focus) {
@@ -596,10 +596,10 @@ impl App {
         }
     }
 
-    fn provider_layout(&self, hwnd: HWND, card: &ProviderCard) -> Layout {
+    fn provider_layout(&self, hwnd: Win, card: &ProviderCard) -> Layout {
         let s = |v| self.scale(v);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let remote = card.remote();
         let mut height = s(80) + PROVIDERS.len() as i32 * s(38) + s(14);
         if card.choice == OTHER {
@@ -732,7 +732,7 @@ impl App {
         }
     }
 
-    fn provider_hit(&self, hwnd: HWND, x: i32, y: i32) -> Option<Hit> {
+    fn provider_hit(&self, hwnd: Win, x: i32, y: i32) -> Option<Hit> {
         let card = self.ai_provider.as_ref()?;
         let layout = self.provider_layout(hwnd, card);
         // The open dropdown lies over everything below the model field.
@@ -763,7 +763,7 @@ impl App {
             .map(Hit::Provider)
     }
 
-    pub(super) fn ai_provider_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn ai_provider_click(&mut self, hwnd: Win, x: i32, y: i32) {
         let hit = self.provider_hit(hwnd, x, y);
         if let Some(card) = &mut self.ai_provider
             && card.model_open
@@ -774,12 +774,12 @@ impl App {
         match hit {
             Some(hit) => self.provider_action(hwnd, hit),
             None => unsafe {
-                InvalidateRect(hwnd, null(), 0);
+                InvalidateRect(hwnd.0, null(), 0);
             },
         }
     }
 
-    pub(super) fn ai_provider_hover(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn ai_provider_hover(&mut self, hwnd: Win, x: i32, y: i32) {
         let hit = self.provider_hit(hwnd, x, y);
         let text = matches!(hit, Some(Hit::Url | Hit::Key));
         let link = matches!(hit, Some(Hit::KeyPage | Hit::RemoveKey));
@@ -799,11 +799,11 @@ impl App {
             && card.hover != hit
         {
             card.hover = hit;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn ai_provider_scroll(&mut self, hwnd: HWND, delta: i32) {
+    pub(super) fn ai_provider_scroll(&mut self, hwnd: Win, delta: i32) {
         if let Some(card) = &mut self.ai_provider
             && card.model_open
         {
@@ -813,18 +813,18 @@ impl App {
             } else {
                 (card.model_first + 1).min(max_first)
             };
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn ai_provider_key(&mut self, hwnd: HWND, key: u32, ctrl: bool, shift: bool) {
+    pub(super) fn ai_provider_key(&mut self, hwnd: Win, key: u32, ctrl: bool, shift: bool) {
         let Some(card) = &mut self.ai_provider else {
             return;
         };
         if key == VK_ESCAPE as u32 {
             if card.model_open {
                 card.model_open = false;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             } else {
                 self.close_ai_provider(hwnd);
             }
@@ -843,7 +843,7 @@ impl App {
                 (at + 1) % order.len()
             }];
             card.model_open = false;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let up = key == VK_UP as u32;
@@ -910,7 +910,7 @@ impl App {
                         text.pop();
                     }
                 } else if ctrl && key == 0x56 {
-                    if let Ok(Some(clip)) = clipboard::paste(hwnd) {
+                    if let Ok(Some(clip)) = clipboard::paste(hwnd.0) {
                         text.extend(clip.trim().chars().filter(|ch| !ch.is_control()));
                         while text.len() > limit {
                             text.pop();
@@ -945,10 +945,10 @@ impl App {
             }
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn ai_provider_character(&mut self, hwnd: HWND, unit: u16) {
+    pub(super) fn ai_provider_character(&mut self, hwnd: Win, unit: u16) {
         let Some(ch) = super::input::decode_utf16_input(&mut self.pending_high_surrogate, unit)
         else {
             return;
@@ -974,10 +974,10 @@ impl App {
         if card.focus == Focus::Url {
             card.key_source = ai::find_key(&card.endpoint()).map(|(_, source)| source);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn paint_ai_provider(&self, hwnd: HWND, hdc: Dc) {
+    pub(super) fn paint_ai_provider(&self, hwnd: Win, hdc: Dc) {
         let Some(card) = &self.ai_provider else {
             return;
         };
@@ -986,7 +986,7 @@ impl App {
         let theme = &self.theme;
         let mut client = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut client);
+            GetClientRect(hwnd.0, &mut client);
             hdc.use_font(self.ui_font);
         }
         Self::fill(

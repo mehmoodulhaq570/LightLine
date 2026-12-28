@@ -24,7 +24,7 @@ pub(super) struct TabDrag {
 
 impl App {
     /// A press on tab `index` (already shown) that may become a drag.
-    pub(super) fn start_tab_drag(&mut self, hwnd: HWND, index: usize, x: i32) {
+    pub(super) fn start_tab_drag(&mut self, hwnd: Win, index: usize, x: i32) {
         if self.tabs[index].is_placeholder() {
             return;
         }
@@ -33,10 +33,10 @@ impl App {
             start_x: x,
             moved: false,
         });
-        unsafe { SetCapture(hwnd) };
+        unsafe { SetCapture(hwnd.0) };
     }
 
-    pub(super) fn tab_drag_move(&mut self, hwnd: HWND, x: i32) {
+    pub(super) fn tab_drag_move(&mut self, hwnd: Win, x: i32) {
         let Some(mut drag) = self.tab_drag else {
             return;
         };
@@ -64,7 +64,7 @@ impl App {
     }
 
     /// Ctrl+Shift+PageUp / PageDown: the active tab one place left or right.
-    pub(super) fn move_active_tab(&mut self, hwnd: HWND, right: bool) {
+    pub(super) fn move_active_tab(&mut self, hwnd: Win, right: bool) {
         if self.tab().is_placeholder() {
             return;
         }
@@ -81,7 +81,7 @@ impl App {
     }
 
     // The tab slot under `x`, kept to the tabs drawn.
-    fn tab_index_at(&self, hwnd: HWND, x: i32) -> usize {
+    fn tab_index_at(&self, hwnd: Win, x: i32) -> usize {
         let width = self.scale(TAB_WIDTH).max(1);
         let shown = self
             .visible_tab_count(hwnd)
@@ -93,7 +93,7 @@ impl App {
 
     /// Moves tab `from` to `to`, keeping every pane on its document. Text,
     /// views and undo history move with the tab.
-    pub(super) fn move_tab(&mut self, hwnd: HWND, from: usize, to: usize) -> bool {
+    pub(super) fn move_tab(&mut self, hwnd: Win, from: usize, to: usize) -> bool {
         if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
             return false;
         }
@@ -110,14 +110,14 @@ impl App {
         true
     }
 
-    fn invalidate_tab_strip(&self, hwnd: HWND) {
+    fn invalidate_tab_strip(&self, hwnd: Win) {
         let strip = RECT {
             left: self.editor_left(),
             top: self.chrome_top(),
             right: self.editor_right(hwnd),
             bottom: self.tab_strip_bottom(),
         };
-        unsafe { InvalidateRect(hwnd, &strip, 0) };
+        unsafe { InvalidateRect(hwnd.0, &strip, 0) };
     }
 }
 

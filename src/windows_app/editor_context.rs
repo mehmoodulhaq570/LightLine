@@ -288,7 +288,7 @@ fn is_ai_action(action: EditorContextAction) -> bool {
 }
 
 impl App {
-    fn editor_context_layout(&self, hwnd: HWND) -> Option<ContextLayout> {
+    fn editor_context_layout(&self, hwnd: Win) -> Option<ContextLayout> {
         let menu = self.editor_context.as_ref()?;
         let s = |value: i32| self.scale(value);
         let mut specs = Vec::new();
@@ -416,7 +416,7 @@ impl App {
         let padding = s(6);
         let height = specs.iter().map(|(_, height)| *height).sum::<i32>() + padding * 2;
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let min_left = self.editor_left() + s(12);
         let max_right = self.editor_right(hwnd) - s(12);
         let width = s(310).min((max_right - min_left).max(s(240)));
@@ -462,7 +462,7 @@ impl App {
 
     pub(super) fn editor_context_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         key: u32,
         ctrl: bool,
         shift: bool,
@@ -472,12 +472,12 @@ impl App {
         };
         if ctrl || shift {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return false;
         }
         if key == VK_ESCAPE as u32 {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         let actions = menu.enabled_actions();
@@ -495,7 +495,7 @@ impl App {
             if let Some(menu) = &mut self.editor_context {
                 menu.highlighted = actions.get(next).copied();
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         if key == VK_RETURN as u32 {
@@ -507,17 +507,17 @@ impl App {
             return true;
         }
         self.editor_context = None;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         false
     }
 
-    pub(super) fn editor_context_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn editor_context_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(layout) = self.editor_context_layout(hwnd) else {
             return false;
         };
         if !in_rect(layout.menu, x, y) {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return false;
         }
         if let Some((action, true)) = layout.hit(x, y) {
@@ -527,7 +527,7 @@ impl App {
         true
     }
 
-    pub(super) fn editor_context_hover(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn editor_context_hover(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(layout) = self.editor_context_layout(hwnd) else {
             return false;
         };
@@ -542,21 +542,21 @@ impl App {
             if let Some(menu) = &mut self.editor_context {
                 menu.highlighted = next;
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         true
     }
 
-    pub(super) fn dismiss_editor_context(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn dismiss_editor_context(&mut self, hwnd: Win) -> bool {
         if self.editor_context.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             true
         } else {
             false
         }
     }
 
-    fn run_editor_context_action(&mut self, hwnd: HWND, action: EditorContextAction) {
+    fn run_editor_context_action(&mut self, hwnd: Win, action: EditorContextAction) {
         match action {
             EditorContextAction::ExplainError => self.ai_run_task(hwnd, AiTask::ExplainError),
             EditorContextAction::FixError => self.ai_run_task(hwnd, AiTask::FixError),
@@ -579,7 +579,7 @@ impl App {
             EditorContextAction::Copy => {
                 self.copy_selection(hwnd);
             }
-            EditorContextAction::Paste => match clipboard::paste(hwnd) {
+            EditorContextAction::Paste => match clipboard::paste(hwnd.0) {
                 Ok(Some(text)) => self.replace_selection(&text),
                 Ok(None) => {}
                 Err(error) => self.error(hwnd, &error),
@@ -604,10 +604,10 @@ impl App {
             }
         }
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn paint_editor_context_menu(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_editor_context_menu(&self, hdc: Dc, hwnd: Win) {
         let Some(menu) = self.editor_context.as_ref() else {
             return;
         };

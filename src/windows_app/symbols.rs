@@ -50,7 +50,7 @@ pub(super) struct SymbolsRequest {
 impl App {
     /// Asks for the active file's symbols when Quick Open is in `@` mode
     /// and the list isn't for this version of the file yet.
-    pub(super) fn ensure_symbols(&mut self, hwnd: HWND) {
+    pub(super) fn ensure_symbols(&mut self, hwnd: Win) {
         if !self.quick_open || self.language_pick || !self.quick_query.starts_with('@') {
             return;
         }
@@ -244,7 +244,7 @@ impl App {
         }
     }
 
-    pub(super) fn jump_to_symbol(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn jump_to_symbol(&mut self, hwnd: Win, index: usize) {
         let Some(position) = self
             .quick_symbols()
             .get(index)
@@ -262,7 +262,7 @@ impl App {
 
 impl App {
     /// Ctrl+T: Quick Open on the project-wide search.
-    pub(super) fn show_workspace_symbols(&mut self, hwnd: HWND) {
+    pub(super) fn show_workspace_symbols(&mut self, hwnd: Win) {
         self.show_quick_open(hwnd);
         self.quick_query = "#".into();
         self.ensure_workspace_symbols();
@@ -338,7 +338,7 @@ impl App {
         }
     }
 
-    pub(super) fn jump_to_workspace_symbol(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn jump_to_workspace_symbol(&mut self, hwnd: Win, index: usize) {
         let Some(found) = self.workspace_search.found.get(index).cloned() else {
             return;
         };

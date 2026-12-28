@@ -93,13 +93,13 @@ impl App {
     /// After an edit: asks again once typing pauses.
     pub(super) fn schedule_inlay_hints(&self) {
         if self.settings.inlay_hints {
-            unsafe { SetTimer(self.hwnd, INLAY_TIMER, INLAY_DELAY_MS, None) };
+            unsafe { SetTimer(self.hwnd.0, INLAY_TIMER, INLAY_DELAY_MS, None) };
         }
     }
 
     pub(super) fn finish_inlay_hints(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         id: u64,
         uri: &str,
         version: i32,
@@ -154,7 +154,7 @@ impl App {
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)
             };
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
     }
 

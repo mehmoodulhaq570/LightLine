@@ -28,7 +28,7 @@ impl App {
     /// After a key or typed character in the editor: asks for the
     /// signature on `(` and `,`, and again after anything while a hint
     /// shows or is on its way.
-    pub(super) fn follow_signature(&mut self, hwnd: HWND, typed: Option<char>) {
+    pub(super) fn follow_signature(&mut self, hwnd: Win, typed: Option<char>) {
         if matches!(typed, Some('(' | ','))
             || self.signature.is_some()
             || self.signature_request.is_some()
@@ -37,7 +37,7 @@ impl App {
         }
     }
 
-    pub(super) fn request_signature(&mut self, hwnd: HWND) {
+    pub(super) fn request_signature(&mut self, hwnd: Win) {
         let tab = self.tab();
         let (Some(language), Some(path), true, false) = (
             tab.lsp_language,
@@ -77,7 +77,7 @@ impl App {
 
     pub(super) fn finish_signature(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         language: LspLanguage,
         id: u64,
         uri: &str,
@@ -131,7 +131,7 @@ impl App {
         self.invalidate_signature(hwnd);
     }
 
-    pub(super) fn hide_signature(&mut self, hwnd: HWND) {
+    pub(super) fn hide_signature(&mut self, hwnd: Win) {
         self.signature_request = None;
         if self.signature.is_some() {
             self.invalidate_signature(hwnd);
@@ -139,14 +139,14 @@ impl App {
         }
     }
 
-    fn invalidate_signature(&self, hwnd: HWND) {
+    fn invalidate_signature(&self, hwnd: Win) {
         if let Some(area) = self.signature_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
     }
 
     // Above the caret's line, or below it at the top of the editor.
-    fn signature_layout(&self, hwnd: HWND) -> Option<RECT> {
+    fn signature_layout(&self, hwnd: Win) -> Option<RECT> {
         let card = self.signature.as_ref()?;
         if self.welcome || self.doc().id() != card.document {
             return None;
@@ -154,11 +154,11 @@ impl App {
         let s = |value: i32| self.scale(value);
         let area = self.editor_area(hwnd, false);
         let width = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(GdiCanvas(hdc), &card.help.label);
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width
         };
         let width = (width + s(PADDING) * 2).min(area.right - area.left - s(16));
@@ -180,7 +180,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_signature(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_signature(&self, hdc: Dc, hwnd: Win) {
         let (Some(card), Some(outer)) = (&self.signature, self.signature_layout(hwnd)) else {
             return;
         };

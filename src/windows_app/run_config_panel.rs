@@ -66,7 +66,7 @@ impl App {
         lightline::runner::prepare(&file)
     }
 
-    pub(super) fn run_selected_configuration(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn run_selected_configuration(&mut self, hwnd: Win) -> bool {
         let Some(root) = self.run_configuration_root() else {
             return false;
         };

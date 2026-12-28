@@ -53,7 +53,7 @@ pub(super) enum Hot {
 
 impl App {
     /// The button at (x, y), if any. None while a popup has the mouse.
-    pub(super) fn hot_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<Hot> {
+    pub(super) fn hot_at(&self, hwnd: Win, x: i32, y: i32) -> Option<Hot> {
         if self.run_choice.is_some()
             || self.run_config_panel.is_some()
             || self.ai_provider.is_some()
@@ -74,7 +74,7 @@ impl App {
                 .map(Hot::QuickRow);
         }
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let chrome_top = self.chrome_top();
         if y < chrome_top {
             let button = self.scale(46);
@@ -219,9 +219,9 @@ impl App {
     }
 
     // Where `hot` is in the window.
-    fn hot_rect(&self, hwnd: HWND, hot: Hot) -> Option<RECT> {
+    fn hot_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let chrome_top = self.chrome_top();
         match hot {
             Hot::TitleButton(index) => {
@@ -301,7 +301,7 @@ impl App {
     }
 
     // What an icon-only button does.
-    fn hot_tip(&self, hwnd: HWND, hot: Hot) -> Option<&'static str> {
+    fn hot_tip(&self, hwnd: Win, hot: Hot) -> Option<&'static str> {
         Some(match hot {
             Hot::RailMenu => "Show or hide the side panel (Ctrl+B)",
             Hot::Rail(0) => "Explorer",
@@ -312,12 +312,12 @@ impl App {
             Hot::Rail(5) => "AI Assistant",
             Hot::RailSettings => "Settings (Ctrl+,)",
             Hot::TitleButton(0) => "Minimize",
-            Hot::TitleButton(1) if unsafe { IsZoomed(hwnd) } != 0 => "Restore down",
+            Hot::TitleButton(1) if unsafe { IsZoomed(hwnd.0) } != 0 => "Restore down",
             Hot::TitleButton(1) => "Maximize",
             Hot::TitleButton(_) => "Close",
             Hot::Welcome(index) => {
                 let mut client = RECT::default();
-                unsafe { GetClientRect(hwnd, &mut client) };
+                unsafe { GetClientRect(hwnd.0, &mut client) };
                 return welcome_tip(&self.welcome_layout(client).targets, index);
             }
             Hot::MenuButton => "Menu (Alt)",
@@ -370,21 +370,21 @@ impl App {
     }
 
     // The tip's card: right of a rail button, or under a title-bar button.
-    fn tip_layout(&self, hwnd: HWND, hot: Hot) -> Option<(RECT, &'static str)> {
+    fn tip_layout(&self, hwnd: Win, hot: Hot) -> Option<(RECT, &'static str)> {
         let text = self.hot_tip(hwnd, hot)?;
         let item = self.hot_rect(hwnd, hot)?;
         let s = |value: i32| self.scale(value);
         let width = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let width = self.text_width(GdiCanvas(hdc), text);
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width
         } + s(20);
         let height = s(28);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         // The Welcome page's own tips (not its rail's) go under the item.
         let on_page = matches!(hot, Hot::Welcome(_)) && item.left >= s(RAIL);
         let card = if let Hot::Settings(SettingsHot::Row(_)) = hot {
@@ -435,14 +435,14 @@ impl App {
     }
 
     /// After the mouse moved to (x, y): lights up what's under it.
-    pub(super) fn update_hot(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn update_hot(&mut self, hwnd: Win, x: i32, y: i32) {
         self.set_hot(hwnd, x, y, true);
     }
 
     // `track`: ask to hear when the mouse leaves the window. A test (see
     // HOVER_TEST_MESSAGE) drives the window with the real mouse elsewhere,
     // and Windows would then report the leave at once.
-    fn set_hot(&mut self, hwnd: HWND, x: i32, y: i32, track: bool) {
+    fn set_hot(&mut self, hwnd: Win, x: i32, y: i32, track: bool) {
         let hot = self.hot_at(hwnd, x, y);
         if hot == self.hot {
             return;
@@ -458,7 +458,7 @@ impl App {
             let mut leave = TRACKMOUSEEVENT {
                 cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                 dwFlags: TME_LEAVE,
-                hwndTrack: hwnd,
+                hwndTrack: hwnd.0,
                 dwHoverTime: 0,
             };
             unsafe { TrackMouseEvent(&mut leave) };
@@ -468,11 +468,11 @@ impl App {
     /// Debug builds: hover at (x, y) as a mouse move would, without
     /// watching for the mouse leaving (see `set_hot`).
     #[cfg(debug_assertions)]
-    pub(super) fn hover_for_test(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn hover_for_test(&mut self, hwnd: Win, x: i32, y: i32) {
         self.set_hot(hwnd, x, y, false);
     }
 
-    pub(super) fn clear_hot(&mut self, hwnd: HWND) {
+    pub(super) fn clear_hot(&mut self, hwnd: Win) {
         if self.hot.is_some() {
             self.invalidate_hot(hwnd);
             self.hot = None;
@@ -480,15 +480,15 @@ impl App {
         }
     }
 
-    pub(super) fn invalidate_hot(&self, hwnd: HWND) {
+    pub(super) fn invalidate_hot(&self, hwnd: Win) {
         let Some(hot) = self.hot else {
             return;
         };
         if let Some(rect) = self.hot_rect(hwnd, hot) {
-            unsafe { InvalidateRect(hwnd, &rect, 0) };
+            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
         }
         if let Some((tip, _)) = self.tip_layout(hwnd, hot) {
-            unsafe { InvalidateRect(hwnd, &tip, 0) };
+            unsafe { InvalidateRect(hwnd.0, &tip, 0) };
         }
     }
 
@@ -503,7 +503,7 @@ impl App {
 
     /// The fill behind a hovered title-bar button: red for close, as in
     /// Windows. Drawn before the button's glyph.
-    pub(super) fn paint_hot_title_button(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_hot_title_button(&self, hdc: Dc, hwnd: Win) {
         if let Some(hot @ Hot::TitleButton(index)) = self.hot
             && let Some(rect) = self.hot_rect(hwnd, hot)
         {
@@ -523,7 +523,7 @@ impl App {
     }
 
     /// The tip of the button under the mouse. Drawn over everything.
-    pub(super) fn paint_hot_tip(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_hot_tip(&self, hdc: Dc, hwnd: Win) {
         let Some((card, text)) = self.hot.and_then(|hot| self.tip_layout(hwnd, hot)) else {
             return;
         };

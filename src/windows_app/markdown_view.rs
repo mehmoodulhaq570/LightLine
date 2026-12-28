@@ -848,7 +848,7 @@ impl Layouter<'_> {
         }
         let downloads = Arc::clone(self.downloads);
         let url = address.to_string();
-        let hwnd = self.app.hwnd as isize;
+        let hwnd = self.app.hwnd.0 as isize;
         std::thread::spawn(move || {
             let outcome = match image_cache::download(&url) {
                 Ok(_) => Download::Done,
@@ -1344,7 +1344,7 @@ impl App {
 
     /// The tab bar's preview button: opens the preview beside the file, or
     /// closes it again when it is already there.
-    pub(super) fn toggle_markdown_preview(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_markdown_preview(&mut self, hwnd: Win) {
         match self.preview_beside() {
             Some(index) => self.close_markdown_preview(hwnd, index),
             None => self.open_markdown_preview(hwnd, true),
@@ -1373,7 +1373,7 @@ impl App {
     // Closes a preview shown beside its file and goes back to one pane
     // showing the file, where it was scrolled to. A preview is never
     // edited, so there is nothing to ask about saving.
-    pub(super) fn close_markdown_preview(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn close_markdown_preview(&mut self, hwnd: Win, index: usize) {
         // The file is in the pane the preview isn't, focused or not.
         let source_pane = usize::from(self.pane_tabs[0] == index);
         let mut source = self.pane_tabs[source_pane];
@@ -1394,7 +1394,7 @@ impl App {
         self.show_active_tab(hwnd);
     }
 
-    pub(super) fn open_markdown_preview(&mut self, hwnd: HWND, beside: bool) {
+    pub(super) fn open_markdown_preview(&mut self, hwnd: Win, beside: bool) {
         let source = self
             .tab()
             .markdown
@@ -1404,7 +1404,7 @@ impl App {
             .filter(|path| markdown::is_markdown_path(path));
         let Some(source) = source else {
             self.status = "Open a Markdown file (.md) to preview it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         if self.web_image_folders.is_none() {
@@ -1425,7 +1425,7 @@ impl App {
             }
         };
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let fits_beside = rect.right - self.editor_left() >= self.scale(430);
         match source_index {
             Some(source_index) if beside && fits_beside => {
@@ -1480,7 +1480,7 @@ impl App {
                 {
                     unsafe {
                         SetTimer(
-                            self.hwnd,
+                            self.hwnd.0,
                             MARKDOWN_TIMER,
                             REFRESH_DELAY.as_millis() as u32,
                             None,
@@ -1865,7 +1865,7 @@ impl App {
 
     // Remembers that previews in this file's folder (its workspace, or its
     // own folder outside one) may load web images, then loads them.
-    fn allow_web_images(&mut self, hwnd: HWND, source: &Path) {
+    fn allow_web_images(&mut self, hwnd: Win, source: &Path) {
         let (_, root) = self.markdown_folders(source);
         if let Err(error) = image_cache::allow_folder(&root) {
             self.status = format!("Web images load for now, but the choice wasn't saved: {error}");
@@ -1878,21 +1878,21 @@ impl App {
         for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
             preview.relayout();
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Scrolls the active preview by `pixels` (positive is down). Painting
     /// clamps it to the document.
-    pub(super) fn scroll_markdown(&mut self, hwnd: HWND, pane: usize, pixels: i32) {
+    pub(super) fn scroll_markdown(&mut self, hwnd: Win, pane: usize, pixels: i32) {
         if let Some(preview) = &self.tabs[self.tab_for_pane(pane)].markdown {
             let scroll = preview.scroll.get().saturating_add(pixels).max(0);
             preview.scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     /// Keyboard scrolling in the preview. Returns true if `key` was used.
-    pub(super) fn markdown_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn markdown_key(&mut self, hwnd: Win, key: u32) -> bool {
         let page = (self.visible_lines(hwnd) as i32 * self.line_height - self.scale(40))
             .max(self.scale(40));
         let pixels = match key {
@@ -1909,7 +1909,7 @@ impl App {
     }
 
     /// Follows the link under a click in a preview pane, if there is one.
-    pub(super) fn click_markdown(&mut self, hwnd: HWND, pane: usize, x: i32, y: i32) {
+    pub(super) fn click_markdown(&mut self, hwnd: Win, pane: usize, x: i32, y: i32) {
         let tab = self.tab_for_pane(pane);
         let Some(preview) = &self.tabs[tab].markdown else {
             return;
@@ -1965,7 +1965,7 @@ impl App {
                 let (operation, target) = (wide("open"), wide(&address));
                 unsafe {
                     ShellExecuteW(
-                        hwnd,
+                        hwnd.0,
                         operation.as_ptr(),
                         target.as_ptr(),
                         null(),
@@ -1990,7 +1990,7 @@ impl App {
                 self.status = format!("LightLine doesn't follow this link: {url}");
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 
