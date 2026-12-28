@@ -82,7 +82,8 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.2a–3.2c | The window, title bar, scale, clipboard, file dialogs | **merged** | #271 | `platform/portable`. Dialogs and menus are drawn inside the window, with pixels of their own. Not yet: AccessKit for screen readers, pictures from the clipboard |
 | 3.3 | The app under Xvfb and in sway | **merged** | #271 | `tools/linux_check.py`, X11 at 1, 1.25 and 2, Wayland at 1 and 1.5: typing, saving, scrolling, menus, dialogs, idle, `kill -TERM` |
 | 3.4 | The speed check on Linux | **merged** | #271 | `tools/linux_perf.py` |
-| 4.1–4.3 | Terminal, processes, paths, tools | todo | | |
+| 4.1 | The terminal | **merged** | #272 | `src/terminal/unix.rs`: a pseudoterminal through `libc`; `portable-pty` gave no way to end a whole session. Asleep while nothing is written. The user's own shell comes first |
+| 4.2, 4.3 | Processes, paths, tools | todo | | |
 | 5.1–5.3 | Linux | todo | | |
 | 6.1–6.4 | macOS | todo | | |
 | 7 | Docs and handover | todo | | |
