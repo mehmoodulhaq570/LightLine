@@ -1,18 +1,23 @@
 //! Dialogs that don't block: asked now, answered later as an event.
 //!
-//! `dialog::show_dialog` runs its own message loop until it's answered, which
-//! winit and macOS don't allow. `App::ask` shows the same dialog and returns
-//! at once. The answer comes back as DIALOG_ANSWER_MESSAGE, and `answered`
-//! does what the asking code would have done after the dialog: the `Then`.
+//! LightLine's dialogs used to run their own message loop until answered
+//! (`show_dialog`), which winit and macOS don't allow. `App::ask` shows the
+//! dialog and returns at once. The answer comes back as
+//! DIALOG_ANSWER_MESSAGE, and `answered` does what the asking code would
+//! have done after the dialog: the `Then`.
 //!
 //! While a dialog is up, the window handles nothing but its paint and the
-//! answer (window.rs), as it did while `show_dialog` held `App`: input is
+//! answer (window.rs), as it did while the old loop held `App`: input is
 //! off anyway (the window is disabled), and work that arrives waits in its
 //! queue until the dialog closes. Its wake is noted and sent again after
 //! the answer (`missed_wake`). Dialogs asked meanwhile wait their turn.
 
 use super::*;
 use dialog::{DialogButton, DialogIcon};
+
+/// What a save that waited for File changed on disk does once it's saved:
+/// usually the command that saved, run again (`App::save_then`).
+pub(super) type AfterSave = Box<dyn FnOnce(&mut App, Win)>;
 
 /// One dialog to show, and what its answer does.
 pub(super) struct Ask {
@@ -24,7 +29,7 @@ pub(super) struct Ask {
 }
 
 /// What happens once a dialog is answered. Each is what the code that
-/// asked used to do after `show_dialog` returned.
+/// asked used to do after the old blocking dialog returned.
 pub(super) enum Then {
     /// A notice: nothing more.
     Nothing,
@@ -51,6 +56,16 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// File changed (or deleted) on disk while saving document `doc` to
+    /// `path`: writes it on Overwrite, then runs `after`.
+    SaveOverDisk {
+        doc: u64,
+        path: PathBuf,
+        save_as: bool,
+        format: bool,
+        background: bool,
+        after: Option<AfterSave>,
+    },
     /// Save changes? before closing the tab at `index`, which shows the
     /// document with this id.
     CloseTab { index: usize, doc: u64 },
@@ -164,6 +179,21 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::SaveOverDisk {
+                doc,
+                path,
+                save_as,
+                format,
+                background,
+                after,
+            } => self.save_over_disk_answered(
+                hwnd,
+                answer,
+                doc,
+                path,
+                (save_as, format, background),
+                after,
+            ),
             Then::Closing {
                 closing,
                 index,

@@ -50,7 +50,7 @@ mod replace_in_files;
 mod window_handle;
 mod workspace_edit;
 mod wrap;
-use ask::{Ask, Then};
+use ask::{AfterSave, Ask, Then};
 use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::{Frame, UpdateArea};

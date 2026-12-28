@@ -175,9 +175,8 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
         };
     };
-    // A dialog is up (ask.rs): only its answer and paints are handled, the
-    // rest as while a blocking dialog held App above. Paints too were left
-    // undone then, so the window behind a dialog showed the frame from before.
+    // A dialog is up (ask.rs): only its answer and paints are handled; the
+    // rest goes to Windows, as while the old blocking dialog held App.
     if app.awaiting_answer() && msg != dialog::DIALOG_ANSWER_MESSAGE && msg != WM_PAINT {
         // A background wake isn't lost: it's sent again after the answer.
         if matches!(
