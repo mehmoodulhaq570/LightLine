@@ -1,6 +1,6 @@
 # Step 3 in detail: making the editor run on Linux and macOS
 
-Follows [PLAN.md](PLAN.md), Step 3. A first version was reviewed on 2026-12-28 from three sides (software engineering, design, Rust) against the real code and the sources of the crates. This is the corrected plan; what changed is at the end.
+Follows [PLAN.md](PLAN.md), Step 3; macOS has more in [STEP6.md](STEP6.md). A first version was reviewed on 2026-12-28 from three sides (software engineering, design, Rust) against the real code and the sources of the crates. This is the corrected plan; what changed is at the end.
 
 ## Where we start
 
@@ -97,7 +97,6 @@ A single instance, dropping files from outside, printing, and remembering the wi
 
 - Screen readers see the window but not the text, on every system.
 - Input methods: their calls are reserved in 3.0g and drawn in Step 5.2.
-- Shortcut labels say "Ctrl" until Step 6.2; "Reveal in File Explorer" needs each system's own name.
 - After packaging: a list of the licences of the crates used.
 
 ## What the reviews changed
