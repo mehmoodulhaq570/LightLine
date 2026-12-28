@@ -12,10 +12,16 @@
 //! - `text.rs`: shaping, glyphs and measuring;
 //! - `runs.rs`: which parts of a text are shaped together, and where lines end;
 //! - `fonts.rs`: which font files are opened, and when;
-//! - `installed.rs`: every installed font, and the characters they have.
+//! - `installed.rs`: every installed font, and the characters they have;
+//! - `pictures.rs`: pictures from files, icons and scaling;
+//! - `desktop.rs`: the desktop's other settings.
 
+mod desktop;
 mod fonts;
 mod installed;
+#[cfg(test)]
+mod picture_tests;
+mod pictures;
 mod runs;
 mod shapes;
 mod surface;
@@ -25,10 +31,12 @@ mod text;
 #[cfg(test)]
 mod text_tests;
 
+pub use desktop::desktop_animations;
 pub use fonts::FontPaths;
+pub use pictures::{AppIcon, IconPage, Picture};
 pub use text::{
-    Font, FontMetrics, family_available, family_files, load_other_fonts, open_fonts,
-    take_loaded_fonts,
+    Font, FontMetrics, family_available, family_files, installed_families, load_other_fonts,
+    open_fonts, take_loaded_fonts,
 };
 
 use crate::canvas::Canvas;
@@ -187,6 +195,56 @@ pub fn measuring<T>(font: Option<Font>, f: impl FnOnce(SkiaCanvas) -> T) -> T {
     result
 }
 
+/// A smooth radio button centered on (`cx`, `cy`): a disc of `body` with a
+/// `ring`-colored outline `width` thick, and an inner dot of `dot` (radius,
+/// color) when chosen. The canvas's own ellipses are on whole pixels; this
+/// one may lie between them.
+#[allow(clippy::too_many_arguments)]
+pub fn smooth_radio(
+    canvas: SkiaCanvas,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    width: f32,
+    ring: u32,
+    body: u32,
+    dot: Option<(f32, u32)>,
+) {
+    canvas.with(|pixels| {
+        let middle = pixels.place_between(cx, cy);
+        pixels.round(middle, radius, pixel(body), None);
+        // The ring stays inside `radius`. A width of 0 is a plain disc.
+        if width > 0.0 {
+            pixels.round(middle, radius, pixel(ring), Some(width));
+        }
+        if let Some((radius, color)) = dot {
+            pixels.round(middle, radius, pixel(color), None);
+        }
+    });
+}
+
+/// A smooth pill (a rectangle with fully round ends, as a switch's track) at
+/// (`x`, `y`), `w` by `h`, filled with `fill`, with an outline of (color,
+/// width) drawn inside its edge.
+#[allow(clippy::too_many_arguments)]
+pub fn smooth_pill(
+    canvas: SkiaCanvas,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    fill: u32,
+    outline: Option<(u32, f32)>,
+) {
+    canvas.with(|pixels| {
+        let at = pixels.place_between(x, y);
+        pixels.pill(at, (w, h), pixel(fill), None);
+        if let Some((color, width)) = outline {
+            pixels.pill(at, (w, h), pixel(color), Some(width));
+        }
+    });
+}
+
 impl SkiaCanvas {
     fn cell(self) -> Option<Rc<RefCell<Pixels>>> {
         SURFACES.with_borrow(|surfaces| {
@@ -229,6 +287,14 @@ impl SkiaCanvas {
         Some(Text::with(|text| {
             work(text, font.unwrap_or(current), spacing)
         }))
+    }
+
+    /// Lays the start of `source`'s rows of `stride`, `size` big, over what
+    /// is at `to`: 0xAARRGGBB, the colors premultiplied. False if the
+    /// surface is gone.
+    fn lay_over(self, to: (i32, i32), size: (i32, i32), source: &[u32], stride: i32) -> bool {
+        self.with(|pixels| pixels.lay_over(pixels.place_point(to), size, source, stride))
+            .is_some()
     }
 
     /// Draws only inside `rects`, in the surface's own pixels, in place of

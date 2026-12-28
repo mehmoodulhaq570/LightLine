@@ -200,6 +200,12 @@ impl Pixels {
         moved_point(point, self.state.origin)
     }
 
+    /// `place_point` for a place between pixels.
+    pub(super) fn place_between(&self, x: f32, y: f32) -> (f32, f32) {
+        let origin = self.state.origin;
+        (x + origin.0 as f32, y + origin.1 as f32)
+    }
+
     /// Where drawing shows, in the surface's own pixels.
     pub(super) fn clip(&self) -> &[Rect] {
         &self.state.clip
@@ -347,6 +353,41 @@ impl Pixels {
                 let under = self.row(y, shown.left, shown.right);
                 for (under, over) in under.iter_mut().zip(over) {
                     *under = mix(*under, *over, u32::from(alpha));
+                }
+            }
+        }
+    }
+
+    /// Lays a picture `size` big, the start of `source`'s rows of `stride`,
+    /// over what is at (`x`, `y`). It is 0xAARRGGBB with the colors
+    /// premultiplied.
+    pub(super) fn lay_over(
+        &mut self,
+        (x, y): (i32, i32),
+        (width, height): (i32, i32),
+        source: &[u32],
+        stride: i32,
+    ) {
+        let area = Rect {
+            left: x,
+            top: y,
+            right: x.saturating_add(width),
+            bottom: y.saturating_add(height),
+        };
+        for part in 0..self.state.clip.len() {
+            let shown = intersection(self.state.clip[part], area);
+            if is_empty(shown) {
+                continue;
+            }
+            for row in shown.top..shown.bottom {
+                let start = (row - y) as usize * stride as usize + (shown.left - x) as usize;
+                let under = self.row(row, shown.left, shown.right);
+                for (under, over) in under.iter_mut().zip(source.get(start..).unwrap_or(&[])) {
+                    match over >> 24 {
+                        0 => {}
+                        255 => *under = over & 0xff_ff_ff,
+                        alpha => *under = mix(*under, 0, alpha) + (over & 0xff_ff_ff),
+                    }
                 }
             }
         }
