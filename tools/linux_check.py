@@ -295,6 +295,22 @@ def check(run):
     run.shot("split")
     run.keys("ctrl+backslash")
 
+    # The terminal: a shell that answers, and ends when it is told to.
+    run.keys("ctrl+grave")
+    time.sleep(2)
+    proof = os.path.join(run.root, "proof")
+    run.type("echo $((6*7)) $TERM > '%s'; ls -la" % proof)
+    run.keys("Return")
+    time.sleep(1)
+    run.shot("terminal")
+    try:
+        with open(proof) as f:
+            answer = f.read().strip()
+    except OSError:
+        answer = None
+    expect("the terminal runs what is typed", "42 xterm-256color", answer)
+    run.keys("ctrl+grave")
+
     # A dialog, and no lost work.
     run.mouse(600, 200, 1)
     run.keys("ctrl+Home")
