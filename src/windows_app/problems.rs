@@ -60,12 +60,12 @@ impl App {
     }
 
     // The panel below its tab strip, while the Problems tab shows.
-    fn problems_body(&self, hwnd: Win) -> Option<RECT> {
+    fn problems_body(&self, hwnd: Win) -> Option<Rect> {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::Problems || self.welcome {
             return None;
         }
         let client = hwnd.client_rect();
-        Some(RECT {
+        Some(Rect {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
             right: self.editor_right(hwnd),
@@ -73,14 +73,14 @@ impl App {
         })
     }
 
-    fn visible_problem_rows(&self, body: RECT) -> usize {
+    fn visible_problem_rows(&self, body: Rect) -> usize {
         ((body.bottom - body.top - self.scale(4)) / self.scale(ROW).max(1)).max(1) as usize
     }
 
     // The row at the list's `slot`th visible place: its rectangle.
-    fn problem_row_rect(&self, body: RECT, slot: usize) -> RECT {
+    fn problem_row_rect(&self, body: Rect, slot: usize) -> Rect {
         let top = body.top + self.scale(4) + slot as i32 * self.scale(ROW);
-        RECT {
+        Rect {
             top,
             bottom: top + self.scale(ROW),
             ..body
@@ -120,7 +120,7 @@ impl App {
             if self.problem_focus && self.problem_first + slot == self.problem_selected {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: rect.left + s(4),
                         right: right - s(4),
                         ..rect
@@ -185,7 +185,7 @@ impl App {
                         text_left,
                         text_top,
                         self.theme.text,
-                        RECT {
+                        Rect {
                             left: text_left,
                             top,
                             right: text_right,
@@ -361,7 +361,7 @@ impl App {
     }
 
     /// The list's scrollbar track and slider, when it doesn't all fit.
-    pub(super) fn problems_scrollbar(&self, hwnd: Win) -> Option<(RECT, RECT)> {
+    pub(super) fn problems_scrollbar(&self, hwnd: Win) -> Option<(Rect, Rect)> {
         let body = self.problems_body(hwnd)?;
         let total = self.problem_rows().len();
         let visible = self.visible_problem_rows(body);
@@ -369,7 +369,7 @@ impl App {
         if total <= visible || height <= 0 {
             return None;
         }
-        let track = RECT {
+        let track = Rect {
             left: body.right - self.scale(SCROLLBAR),
             ..body
         };
@@ -381,7 +381,7 @@ impl App {
             track.top + (room as usize * self.problem_first.min(max_first) / max_first) as i32;
         Some((
             track,
-            RECT {
+            Rect {
                 top,
                 bottom: top + length,
                 ..track

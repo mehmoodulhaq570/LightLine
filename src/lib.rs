@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod ai_tools;
+pub mod canvas;
 pub mod chat_store;
 pub mod claude_code;
 #[cfg(windows)]
@@ -11,6 +12,7 @@ pub mod document;
 pub mod editorconfig;
 pub mod extensions;
 pub mod formatter;
+pub mod geometry;
 pub mod gitignore;
 pub mod icon_theme;
 pub mod image_cache;

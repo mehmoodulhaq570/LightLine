@@ -18,13 +18,13 @@ impl App {
         left: i32,
         right: i32,
         bottom: i32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let layout = self.extensions_layout(left, right, Some(hdc));
         // Hover repaints one row; rows outside the update region are skipped.
-        let mut update = RECT::default();
-        unsafe { GetClipBox(hdc.0, &mut update) };
-        let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
+        let mut update = Rect::default();
+        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+        let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_extensions_icon_button(
             hdc,
@@ -46,7 +46,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: layout.divider,
                 right,
@@ -79,7 +79,7 @@ impl App {
     fn paint_extensions_icon_button(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         button: ExtensionsButton,
         glyph: DebugGlyph,
     ) {
@@ -125,7 +125,7 @@ impl App {
             size,
         );
         let text_left = rect.left + s(30);
-        let limit = RECT {
+        let limit = Rect {
             right: layout.search_action.left - s(4),
             ..rect
         };
@@ -147,7 +147,7 @@ impl App {
             let x = (text_left + self.text_width(hdc, query)).min(limit.right);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x,
                     top: middle - s(8),
                     right: x + 1,
@@ -182,7 +182,7 @@ impl App {
         self.glyph_in(hdc, glyph, color, layout.search_action, size);
     }
 
-    fn paint_extensions_chip(&self, hdc: Dc, rect: RECT, index: usize) {
+    fn paint_extensions_chip(&self, hdc: Dc, rect: Rect, index: usize) {
         let Some((filter, label, _)) = ExtensionsFilter::PILLS.get(index) else {
             return;
         };
@@ -212,10 +212,10 @@ impl App {
         );
     }
 
-    fn paint_extension_row(&self, hdc: Dc, row: &ExtensionRow, rect: RECT, hot: bool, clip: RECT) {
+    fn paint_extension_row(&self, hdc: Dc, row: &ExtensionRow, rect: Rect, hot: bool, clip: Rect) {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
-        let limit = RECT {
+        let limit = Rect {
             right: rect.right - s(10),
             ..rect
         };
@@ -289,7 +289,7 @@ impl App {
                 let value_left = name_left + s(92);
                 let mut value_limit = limit;
                 if theme_row {
-                    let chevron = RECT {
+                    let chevron = Rect {
                         left: limit.right - s(16),
                         ..rect
                     };
@@ -321,7 +321,7 @@ impl App {
 
     /// An extension: icon, name and version, description, publisher and
     /// kind, and its one button.
-    fn paint_extension(&self, hdc: Dc, rect: RECT, index: usize, hot: bool) {
+    fn paint_extension(&self, hdc: Dc, rect: Rect, index: usize, hot: bool) {
         let Some(ext) = self.extensions.get(index) else {
             return;
         };
@@ -329,7 +329,7 @@ impl App {
         if hot {
             Self::fill(hdc, rect, self.extensions_hover_fill());
         }
-        let icon = RECT {
+        let icon = Rect {
             left: rect.left + s(EXTENSION_INDENT),
             top: rect.top + s(10),
             right: rect.left + s(EXTENSION_INDENT + 36),
@@ -353,7 +353,7 @@ impl App {
         // Line 1: the name (14 px), then the version; lines 2 and 3 are in
         // the 12 px font, each on its own band of the 62 px row.
         let line = |n: i32| rect.top + s([5, 24, 40][n as usize]);
-        let limit = RECT {
+        let limit = Rect {
             right: rect.right - s(10),
             ..rect
         };
@@ -407,7 +407,7 @@ impl App {
             text_left,
             line(0),
             self.theme.text,
-            RECT {
+            Rect {
                 right: text_left + title_width,
                 ..rect
             },
@@ -434,7 +434,7 @@ impl App {
             x += version_width + s(6);
         }
         if let Some(width) = badge {
-            let badge = RECT {
+            let badge = Rect {
                 left: x,
                 top: small_top(0) + s(1),
                 right: (x + width).min(limit.right),
@@ -458,7 +458,7 @@ impl App {
             );
         }
         let setup = self.setup_line(hdc, rect, index);
-        let line3_limit = RECT {
+        let line3_limit = Rect {
             right: action.left - s(8),
             ..rect
         };
@@ -509,7 +509,7 @@ impl App {
                     SetupPiece::Missing => self.theme.warning,
                     SetupPiece::Link => self.theme.blue,
                 };
-                self.label_ellipsis(hdc, &text, x, small_top(2), color, RECT { right, ..rect });
+                self.label_ellipsis(hdc, &text, x, small_top(2), color, Rect { right, ..rect });
             }
         } else {
             let publisher = if kind == ExtensionCategory::Unknown {
@@ -593,7 +593,7 @@ impl App {
     /// extensions show its mark for their kind (own_icons.rs). Prettier shows its
     /// own logo (offset bars in its colors) in the same style, and Dracula and
     /// Material, known before they're installed, look as they will after.
-    fn paint_extension_icon(&self, hdc: Dc, icon: RECT, ext: &Extension) {
+    fn paint_extension_icon(&self, hdc: Dc, icon: Rect, ext: &Extension) {
         let s = |value: i32| self.scale(value);
         // LightLine's own extensions carry its mark, installed or not.
         if let Some(own) = OwnIcon::for_extension(ext)
@@ -668,7 +668,7 @@ impl App {
 
     /// A color theme's tile: its background with three short lines of "code"
     /// in its colors.
-    fn paint_swatch(&self, hdc: Dc, icon: RECT, background: u32, edge: u32, lines: &[u32; 3]) {
+    fn paint_swatch(&self, hdc: Dc, icon: Rect, background: u32, edge: u32, lines: &[u32; 3]) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, icon, s(6), edge, background);
         let middle = (icon.top + icon.bottom) / 2;
@@ -676,7 +676,7 @@ impl App {
             let top = middle - s(7) + s(5) * index as i32;
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     left: icon.left + s(7),
                     top,
                     right: icon.left + s(7 + width),
@@ -689,7 +689,7 @@ impl App {
     }
 
     /// Prettier's logo in the tiles' style: its offset bars in its colors.
-    fn paint_prettier_tile(&self, hdc: Dc, icon: RECT) {
+    fn paint_prettier_tile(&self, hdc: Dc, icon: Rect) {
         let s = |value: i32| self.scale(value);
         let background = ui(26, 43, 52);
         self.panel_card(
@@ -711,7 +711,7 @@ impl App {
             let y = top + s(5) * index as i32;
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     left: icon.left + s(left),
                     top: y,
                     right: icon.left + s(left + width),
@@ -725,7 +725,7 @@ impl App {
 
     /// Initials on one of eight hues picked from the id: a tile that's the
     /// same every time for the same extension.
-    fn paint_monogram(&self, hdc: Dc, icon: RECT, id: &str) {
+    fn paint_monogram(&self, hdc: Dc, icon: Rect, id: &str) {
         let (letters, hue) = monogram(id);
         let hue = [
             self.theme.blue,

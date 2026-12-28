@@ -13,9 +13,9 @@ pub(super) struct Frame {
     /// The backbuffer, clipped to what is being redrawn.
     pub(super) c: Dc,
     /// The whole client area.
-    pub(super) window: RECT,
+    pub(super) window: Rect,
     /// The bounding box of what is being redrawn.
-    pub(super) dirty: RECT,
+    pub(super) dirty: Rect,
     /// What is being redrawn, when known more exactly than `dirty`.
     pub(super) update: UpdateArea,
 }
@@ -31,13 +31,13 @@ impl UpdateArea {
     }
 
     /// Whether all of it lies inside `areas`. Only for a known area.
-    pub(super) fn within(self, areas: &[RECT]) -> bool {
+    pub(super) fn within(self, areas: &[Rect]) -> bool {
         region_within(self.0, areas)
     }
 }
 
 // Whether all of `region` lies inside `areas`.
-fn region_within(region: HRGN, areas: &[RECT]) -> bool {
+fn region_within(region: HRGN, areas: &[Rect]) -> bool {
     unsafe {
         let allowed = CreateRectRgn(0, 0, 0, 0);
         let outside = CreateRectRgn(0, 0, 0, 0);
@@ -47,7 +47,7 @@ fn region_within(region: HRGN, areas: &[RECT]) -> bool {
             return false;
         }
         for area in areas {
-            let part = CreateRectRgnIndirect(area);
+            let part = CreateRectRgnIndirect(area.win32());
             CombineRgn(allowed, allowed, part, RGN_OR);
             DeleteObject(part);
         }

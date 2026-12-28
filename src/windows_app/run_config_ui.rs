@@ -2,7 +2,7 @@
 use super::*;
 use lightline::run_config::{Configuration, Configurations};
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -181,12 +181,12 @@ impl RunConfigPanel {
 }
 
 struct Layout {
-    card: RECT,
-    list: RECT,
-    body: RECT,
-    fields: [RECT; 6],
-    buttons: [(usize, RECT); 5],
-    footer: RECT,
+    card: Rect,
+    list: Rect,
+    body: Rect,
+    fields: [Rect; 6],
+    buttons: [(usize, Rect); 5],
+    footer: Rect,
 }
 
 impl App {
@@ -241,26 +241,26 @@ impl App {
         let height = s(680).min((client.bottom - s(90)).max(s(250)));
         let left = (client.right - width) / 2;
         let top = ((client.bottom - height) / 2).max(s(WORKBENCH_HEADER));
-        let card = RECT {
+        let card = Rect {
             left,
             top,
             right: left + width,
             bottom: top + height,
         };
         let divider = left + (width / 4).clamp(s(130), s(220));
-        let footer = RECT {
+        let footer = Rect {
             left: divider + s(18),
             top: card.bottom - s(90),
             right: card.right - s(20),
             bottom: card.bottom - s(16),
         };
-        let list = RECT {
+        let list = Rect {
             left: left + s(16),
             top: top + s(108),
             right: divider - s(12),
             bottom: card.bottom - s(20),
         };
-        let body = RECT {
+        let body = Rect {
             left: divider + s(18),
             top: top + s(70),
             right: card.right - s(20),
@@ -270,7 +270,7 @@ impl App {
         let fields = std::array::from_fn(|i| {
             let offset = if i == 5 { 328 } else { i as i32 * 58 };
             let y = body.top + s(25) + s(offset) - scroll;
-            RECT {
+            Rect {
                 left: body.left,
                 top: y,
                 right: body.right,
@@ -280,7 +280,7 @@ impl App {
         let buttons = [
             (
                 1,
-                RECT {
+                Rect {
                     left: list.left,
                     top: top + s(66),
                     right: list.left + s(74),
@@ -289,7 +289,7 @@ impl App {
             ),
             (
                 2,
-                RECT {
+                Rect {
                     left: list.right - s(76),
                     top: top + s(66),
                     right: list.right,
@@ -298,7 +298,7 @@ impl App {
             ),
             (
                 9,
-                RECT {
+                Rect {
                     left: footer.right - s(248),
                     top: footer.bottom - s(34),
                     right: footer.right - s(158),
@@ -307,7 +307,7 @@ impl App {
             ),
             (
                 10,
-                RECT {
+                Rect {
                     left: footer.right - s(148),
                     top: footer.bottom - s(34),
                     right: footer.right,
@@ -316,7 +316,7 @@ impl App {
             ),
             (
                 11,
-                RECT {
+                Rect {
                     left: card.right - s(48),
                     top: top + s(14),
                     right: card.right - s(16),
@@ -585,12 +585,12 @@ impl App {
         &self,
         hwnd: Win,
         field: &Field,
-        rect: RECT,
+        rect: Rect,
         multiline: bool,
         active: bool,
-        point: POINT,
+        point: Point,
     ) -> usize {
-        let POINT { x, y } = point;
+        let Point { x, y } = point;
         let line_height = self.scale(21).max(1);
         let visible = ((rect.bottom - rect.top - self.scale(12)) / line_height).max(1) as usize;
         let cursor_line = field.text[..field.cursor]
@@ -701,7 +701,7 @@ impl App {
                     layout.fields[index],
                     index >= 4,
                     panel.focus == index + 3,
-                    POINT { x, y },
+                    Point { x, y },
                 );
                 let panel = self.run_config_panel.as_mut().unwrap();
                 panel.focus = index + 3;
@@ -752,7 +752,7 @@ impl App {
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 top: self.chrome_top(),
                 ..client
             },
@@ -779,7 +779,7 @@ impl App {
             layout.card.left + s(22),
             layout.card.top + s(47),
             self.theme.muted,
-            RECT {
+            Rect {
                 right: layout.card.right - s(60),
                 ..layout.card
             },
@@ -831,7 +831,7 @@ impl App {
             if y >= layout.list.bottom {
                 break;
             }
-            let rect = RECT {
+            let rect = Rect {
                 top: y,
                 bottom: y + s(32),
                 ..layout.list
@@ -904,7 +904,7 @@ impl App {
                 self.theme.editor_bg,
             );
             let field = &panel.fields[index];
-            let inner = RECT {
+            let inner = Rect {
                 left: rect.left + s(10),
                 top: rect.top + s(7),
                 right: rect.right - s(10),
@@ -945,7 +945,7 @@ impl App {
                         let to = selection.end.saturating_sub(start).min(line.len());
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x + self.text_width(hdc, &line[..from]),
                                 top: y,
                                 right: x + self.text_width(hdc, &line[..to]),
@@ -970,7 +970,7 @@ impl App {
                         let caret = x + self.text_width(hdc, &line[..field.cursor - start]);
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: caret,
                                 top: y,
                                 right: caret + s(1).max(1),
@@ -1037,7 +1037,7 @@ impl App {
             );
         }
         if self.scale(420) > layout.body.bottom - layout.body.top {
-            let track = RECT {
+            let track = Rect {
                 left: layout.card.right - s(12),
                 top: layout.body.top,
                 right: layout.card.right - s(8),
@@ -1050,7 +1050,7 @@ impl App {
             let top = track.top + panel.scroll * (page - thumb) / (full - page).max(1);
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     top,
                     bottom: top + thumb,
                     ..track

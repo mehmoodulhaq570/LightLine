@@ -17,7 +17,7 @@ const COPIED_FOR_MS: u32 = 1500;
 /// text on it.
 #[derive(Clone, Copy, Default)]
 pub(super) struct ComposerRow {
-    pub(super) rect: RECT,
+    pub(super) rect: Rect,
     pub(super) start: usize,
     pub(super) end: usize,
 }

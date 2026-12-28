@@ -184,7 +184,7 @@ impl App {
         // The code panes and the panel share what moved: everything between
         // the tabs and the status bar.
         let client = hwnd.client_rect();
-        let area = RECT {
+        let area = Rect {
             left: self.editor_left(),
             top: self.editor_top(),
             right: client.right,

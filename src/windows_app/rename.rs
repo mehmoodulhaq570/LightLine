@@ -82,7 +82,7 @@ impl App {
 
     /// The box and its input field, under the name or above it at the
     /// bottom of the editor. None while the name is scrolled out of view.
-    fn rename_layout(&self, hwnd: Win) -> Option<(RECT, RECT)> {
+    fn rename_layout(&self, hwnd: Win) -> Option<(Rect, Rect)> {
         let rename = self.rename_box.as_ref()?;
         let tab = &self.tabs[self.tab_for_pane(rename.pane)];
         if self.welcome || tab.document.id() != rename.document {
@@ -118,13 +118,13 @@ impl App {
         } else {
             row_top - s(4) - height
         };
-        let card = RECT {
+        let card = Rect {
             left,
             top,
             right: left + width,
             bottom: top + height,
         };
-        let field = RECT {
+        let field = Rect {
             left: card.left + s(INSET),
             top: card.top + s(INSET),
             right: card.right - s(INSET),
@@ -134,10 +134,10 @@ impl App {
     }
 
     // What painting the box covers, its shadow included.
-    fn rename_area(&self, hwnd: Win) -> Option<RECT> {
+    fn rename_area(&self, hwnd: Win) -> Option<Rect> {
         let (card, _) = self.rename_layout(hwnd)?;
         let margin = self.scale(6);
-        Some(RECT {
+        Some(Rect {
             left: card.left - margin,
             top: card.top - margin,
             right: card.right + margin,
@@ -151,7 +151,7 @@ impl App {
             return;
         };
         let s = |value: i32| self.scale(value);
-        let shadow = RECT {
+        let shadow = Rect {
             left: card.left + s(4),
             top: card.top + s(5),
             right: card.right + s(4),

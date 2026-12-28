@@ -131,13 +131,13 @@ impl App {
     }
 
     // The panel below its tab strip, while the Debug Console shows.
-    fn debug_console_body(&self, hwnd: Win) -> Option<RECT> {
+    fn debug_console_body(&self, hwnd: Win) -> Option<Rect> {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::DebugConsole || self.welcome
         {
             return None;
         }
         let client = hwnd.client_rect();
-        Some(RECT {
+        Some(Rect {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
             right: self.editor_right(hwnd),
@@ -160,7 +160,7 @@ impl App {
     }
 
     // Rows for lines (the prompt takes the last).
-    fn debug_console_rows(&self, body: RECT) -> usize {
+    fn debug_console_rows(&self, body: Rect) -> usize {
         let rows = ((body.bottom - body.top - self.scale(8)) / self.line_height.max(1)).max(1);
         (rows as usize)
             .saturating_sub(usize::from(self.debug_prompt_shown()))
@@ -169,7 +169,7 @@ impl App {
 
     // The first line shown: the one scrolled to, or those that end with the
     // newest.
-    fn debug_console_first(&self, body: RECT) -> usize {
+    fn debug_console_first(&self, body: Rect) -> usize {
         let last_first = self
             .debug_console
             .count()
@@ -180,9 +180,9 @@ impl App {
     }
 
     // The prompt's row.
-    fn debug_prompt_rect(&self, body: RECT) -> RECT {
+    fn debug_prompt_rect(&self, body: Rect) -> Rect {
         let top = body.bottom - self.scale(4) - self.line_height;
-        RECT {
+        Rect {
             top,
             bottom: top + self.line_height,
             ..body
@@ -211,7 +211,7 @@ impl App {
         hdc.use_font(self.font);
         let first = self.debug_console_first(body);
         let rows = self.debug_console_rows(body);
-        let text_right = RECT {
+        let text_right = Rect {
             right: body.right - s(8),
             ..body
         };
@@ -237,7 +237,7 @@ impl App {
             let prompt = self.debug_prompt_rect(body);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     top: prompt.top - s(2),
                     bottom: prompt.top - s(1),
                     ..prompt
@@ -270,7 +270,7 @@ impl App {
                 let caret_x = input_x + self.text_width(hdc, &self.debug_console.input);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: caret_x,
                         top: prompt.top,
                         right: caret_x + s(2).max(2),

@@ -284,7 +284,7 @@ fn row_height(row: Row) -> i32 {
     }
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -359,7 +359,7 @@ fn setting_count() -> usize {
 struct Placed {
     index: usize,
     row: Row,
-    rect: RECT,
+    rect: Rect,
 }
 
 impl App {
@@ -505,9 +505,9 @@ impl App {
         self.settings_query.trim().to_ascii_lowercase()
     }
 
-    fn settings_field(&self, left: i32, right: i32) -> RECT {
+    fn settings_field(&self, left: i32, right: i32) -> Rect {
         let s = |value: i32| self.scale(value);
-        RECT {
+        Rect {
             left: left + s(12),
             top: s(FIELD_TOP),
             right: right - s(12),
@@ -516,9 +516,9 @@ impl App {
     }
 
     // The { } button in the header, where other views keep theirs.
-    fn settings_json_button(&self, right: i32) -> RECT {
+    fn settings_json_button(&self, right: i32) -> Rect {
         let s = |value: i32| self.scale(value);
-        RECT {
+        Rect {
             left: right - s(36),
             top: s(SIDE_SHIFT),
             right: right - s(14),
@@ -534,7 +534,7 @@ impl App {
         let rows = shown_rows(&self.settings_search())
             .into_iter()
             .map(|(index, row)| {
-                let rect = RECT {
+                let rect = Rect {
                     left,
                     top: top - self.settings_scroll,
                     right,
@@ -548,7 +548,7 @@ impl App {
     }
 
     // The control at the right of a toggle, stepper or choice row.
-    fn setting_control(&self, row: Row, rect: RECT) -> Option<RECT> {
+    fn setting_control(&self, row: Row, rect: Rect) -> Option<Rect> {
         let s = |value: i32| self.scale(value);
         let (width, height) = match row {
             Row::Toggle(_) => (s(SWITCH_WIDTH), s(SWITCH_HEIGHT)),
@@ -563,7 +563,7 @@ impl App {
         };
         let right = rect.right - s(12);
         let top = (rect.top + rect.bottom - height) / 2;
-        Some(RECT {
+        Some(Rect {
             left: right - width,
             top,
             right,
@@ -572,14 +572,14 @@ impl App {
     }
 
     // The − and + ends of a stepper.
-    fn stepper_buttons(&self, control: RECT) -> (RECT, RECT) {
+    fn stepper_buttons(&self, control: Rect) -> (Rect, Rect) {
         let part = self.scale(STEP_PART);
         (
-            RECT {
+            Rect {
                 right: control.left + part,
                 ..control
             },
-            RECT {
+            Rect {
                 left: control.right - part,
                 ..control
             },
@@ -587,10 +587,10 @@ impl App {
     }
 
     // The reset arrow left of a changed row's control.
-    fn reset_button(&self, control: RECT) -> RECT {
+    fn reset_button(&self, control: Rect) -> Rect {
         let s = |value: i32| self.scale(value);
         let middle = (control.top + control.bottom) / 2;
-        RECT {
+        Rect {
             left: control.left - s(28),
             top: middle - s(10),
             right: control.left - s(8),
@@ -599,8 +599,8 @@ impl App {
     }
 
     // The settings.json link in its row (below a gap).
-    fn settings_json_link(&self, row: RECT) -> RECT {
-        RECT {
+    fn settings_json_link(&self, row: Rect) -> Rect {
+        Rect {
             top: row.top + self.scale(JSON_ROW - ROW),
             ..row
         }
@@ -608,7 +608,7 @@ impl App {
 
     fn invalidate_settings_panel(&self, hwnd: Win) {
         let client = hwnd.client_rect();
-        let panel = RECT {
+        let panel = Rect {
             left: self.scale(RAIL),
             top: self.side_origin(),
             right: self.sidebar_right(),
@@ -618,10 +618,10 @@ impl App {
     }
 
     /// The search field's rect in the window, for the caret blink.
-    pub(super) fn settings_field_in_window(&self) -> RECT {
+    pub(super) fn settings_field_in_window(&self) -> Rect {
         let field = self.settings_field(self.scale(RAIL), self.sidebar_right());
         let origin = self.side_origin();
-        RECT {
+        Rect {
             top: field.top + origin,
             bottom: field.bottom + origin,
             ..field
@@ -684,7 +684,7 @@ impl App {
     }
 
     /// Where `hot` is, in the side panel's coordinates.
-    pub(super) fn settings_hot_rect(&self, hot: SettingsHot) -> Option<RECT> {
+    pub(super) fn settings_hot_rect(&self, hot: SettingsHot) -> Option<Rect> {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         match hot {
             SettingsHot::Json => Some(self.settings_json_button(right)),
@@ -922,7 +922,7 @@ impl App {
         self.paint_settings_field(hdc, left, right);
 
         // Below the field, so scrolled rows slide under it.
-        let clip = RECT {
+        let clip = Rect {
             left,
             top: s(LIST_TOP - 4),
             right,
@@ -985,7 +985,7 @@ impl App {
             if changed {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: rect.left + s(6),
                         top: rect.top + s(7),
                         right: rect.left + s(6) + s(2).max(2),
@@ -1013,7 +1013,7 @@ impl App {
                     let value = self.setting_value(setting);
                     let value_right = rect.right - s(12);
                     let width = self.text_width(hdc, &value).min(s(CHOICE_WIDTH));
-                    let value_clip = RECT {
+                    let value_clip = Rect {
                         left: value_right - width,
                         right: value_right,
                         ..rect
@@ -1063,7 +1063,7 @@ impl App {
             hdc,
             DebugGlyph::Search,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: field.left + s(4),
                 right: field.left + s(24),
                 ..field
@@ -1093,7 +1093,7 @@ impl App {
             hdc.use_font(self.ui_font);
             text_right -= width + s(8);
         }
-        let clip = RECT {
+        let clip = Rect {
             left: text_left,
             right: text_right,
             ..field
@@ -1121,7 +1121,7 @@ impl App {
             let x = text_left + self.text_width(hdc, &self.settings_query);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x.min(text_right),
                     top: middle - s(8),
                     right: x.min(text_right) + s(1).max(1),
@@ -1132,10 +1132,10 @@ impl App {
         }
     }
 
-    fn paint_settings_json_link(&self, hdc: Dc, row: RECT) {
+    fn paint_settings_json_link(&self, hdc: Dc, row: Rect) {
         let s = |value: i32| self.scale(value);
         let middle = (row.top + row.bottom) / 2;
-        let icon = RECT {
+        let icon = Rect {
             left: row.left + s(14),
             right: row.left + s(30),
             ..row
@@ -1157,7 +1157,7 @@ impl App {
     // An on/off switch filling `switch`; off is an outline on `background`.
     // Drawn anti-aliased at the display's exact scale (GDI's RoundRect gave
     // stair-stepped, blurred-looking ends at 125%).
-    fn paint_switch(&self, hdc: Dc, switch: RECT, on: bool, background: u32) {
+    fn paint_switch(&self, hdc: Dc, switch: Rect, on: bool, background: u32) {
         let scale = self.scale(1000) as f32 / 1000.0;
         let (x, y) = (switch.left as f32, switch.top as f32);
         let (w, h) = (
@@ -1197,7 +1197,7 @@ impl App {
     }
 
     // − value + in one box.
-    fn paint_stepper(&self, hdc: Dc, control: RECT, value: &str) {
+    fn paint_stepper(&self, hdc: Dc, control: Rect, value: &str) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, control, s(4), self.theme.edge, self.theme.editor_bg);
         let (minus, plus) = self.stepper_buttons(control);
@@ -1207,7 +1207,7 @@ impl App {
         for x in [minus.right, plus.left - s(1).max(1)] {
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x,
                     top: control.top + s(1).max(1),
                     right: x + s(1).max(1),
@@ -1229,11 +1229,11 @@ impl App {
     }
 
     // A drop-down box: the value and a chevron.
-    fn paint_choice(&self, hdc: Dc, control: RECT, value: &str) {
+    fn paint_choice(&self, hdc: Dc, control: Rect, value: &str) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, control, s(4), self.theme.edge, self.theme.editor_bg);
         let middle = (control.top + control.bottom) / 2;
-        let chevron = RECT {
+        let chevron = Rect {
             left: control.right - s(20),
             right: control.right - s(4),
             ..control
@@ -1245,7 +1245,7 @@ impl App {
             chevron,
             s(12),
         );
-        let clip = RECT {
+        let clip = Rect {
             left: control.left + s(8),
             right: chevron.left - s(2),
             ..control

@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::HWND;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Win(pub(super) HWND);
 
-use windows_sys::Win32::Foundation::RECT;
+use lightline::geometry::Rect;
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
@@ -26,8 +26,8 @@ impl Win {
 
     /// Paints `rect` at the next paint, without erasing it first.
     #[inline]
-    pub(super) fn invalidate_rect(self, rect: &RECT) {
-        unsafe { InvalidateRect(self.0, rect, 0) };
+    pub(super) fn invalidate_rect(self, rect: &Rect) {
+        unsafe { InvalidateRect(self.0, rect.win32(), 0) };
     }
 
     /// The system's part of `set_timer` (timers.rs), which code calls.
@@ -109,9 +109,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 impl Win {
     /// The area LightLine draws in, from 0,0, in pixels.
     #[inline]
-    pub(super) fn client_rect(self) -> RECT {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(self.0, &mut rect) };
+    pub(super) fn client_rect(self) -> Rect {
+        let mut rect = Rect::default();
+        unsafe { GetClientRect(self.0, rect.win32_mut()) };
         rect
     }
 

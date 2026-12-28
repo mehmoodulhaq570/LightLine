@@ -71,7 +71,7 @@ impl App {
     }
 
     /// Where "Ready" (and its dot) starts at the status bar's right end.
-    pub(in crate::windows_app) fn status_ready_x(&self, hdc: Dc, rect: RECT) -> i32 {
+    pub(in crate::windows_app) fn status_ready_x(&self, hdc: Dc, rect: Rect) -> i32 {
         rect.right - self.text_width(hdc, &self.status_ready_label().0) - self.scale(16 + 14)
     }
 
@@ -97,7 +97,7 @@ impl App {
     pub(in crate::windows_app) fn status_language_control(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         editor_bottom: i32,
         chip_right: i32,
         branch_x: i32,
@@ -144,7 +144,7 @@ impl App {
             .max(left_bound);
         let indent_left = (mid_x + position_width).min(clip_right);
         let language_left = (indent_left + indent_width + rest_width).min(clip_right);
-        let rect_from = |left: i32, width: i32| RECT {
+        let rect_from = |left: i32, width: i32| Rect {
             left,
             top: editor_bottom,
             right: (left + width).min(clip_right),
@@ -169,7 +169,7 @@ impl App {
     pub(in crate::windows_app) fn click_status_language(
         &mut self,
         hwnd: Win,
-        rect: RECT,
+        rect: Rect,
         x: i32,
         y: i32,
     ) {
@@ -207,14 +207,14 @@ impl App {
 
     // VS Code's "Open Preview to the Side" glyph: a page split in two, lines
     // of text on the left half and a magnifying glass on the right.
-    fn paint_preview_icon(&self, hdc: Dc, button: RECT) {
+    fn paint_preview_icon(&self, hdc: Dc, button: Rect) {
         let s = |value: i32| self.scale(value);
         let size = s(16);
         let x = button.left + (button.right - button.left - size) / 2;
         let y = button.top + (button.bottom - button.top - size) / 2;
         let c = hdc;
         let (color, width) = (self.theme.muted, (s(3) / 2).max(1));
-        let rect = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+        let rect = |left: i32, top: i32, right: i32, bottom: i32| Rect {
             left: x + s(left),
             top: y + s(top),
             right: x + s(right),
@@ -241,14 +241,14 @@ impl App {
         &self,
         hwnd: Win,
         hdc: Dc,
-        dirty: RECT,
-        window: RECT,
+        dirty: Rect,
+        window: Rect,
         update: UpdateArea,
     ) -> bool {
         let pane = self.focused_pane;
         let editor_bottom = (window.bottom - self.scale(STATUS)).max(0);
         let code_bottom = editor_bottom - self.terminal_panel();
-        let bounds = RECT {
+        let bounds = Rect {
             left: self.pane_left(hwnd, pane),
             top: self.editor_top(),
             right: self.pane_right(hwnd, pane),
@@ -256,7 +256,7 @@ impl App {
         };
         // Inside the card's border and rounded corners, the scrollbar strip
         // and the split divider: what the code pane alone draws.
-        let code = RECT {
+        let code = Rect {
             left: bounds.left + self.scale(1).max(1),
             top: bounds.top,
             right: bounds.right - self.scale(SCROLLBAR),
@@ -273,7 +273,7 @@ impl App {
                 && dirty.bottom <= bounds.bottom
         } else {
             // Not the gap below the card, which the code pane leaves alone.
-            let pane = RECT {
+            let pane = Rect {
                 bottom: bounds.bottom - self.chrome_gap(),
                 ..bounds
             };
@@ -332,8 +332,8 @@ impl App {
     }
 
     // The editor card: tab strip, code panes and terminal.
-    fn editor_card(&self, hwnd: Win, editor_bottom: i32) -> RECT {
-        RECT {
+    fn editor_card(&self, hwnd: Win, editor_bottom: i32) -> Rect {
+        Rect {
             left: self.editor_left(),
             top: self.chrome_top(),
             right: self.editor_right(hwnd),
@@ -344,7 +344,7 @@ impl App {
     // The editor card before anything goes in it: the rounded body first,
     // then square fills for the code and gutter below the tab strip, which
     // stay clear of the rounded corners.
-    fn paint_editor_card_body(&self, hdc: Dc, card: RECT) {
+    fn paint_editor_card_body(&self, hdc: Dc, card: Rect) {
         let radius = self.scale(CARD_RADIUS);
         let edge = self.scale(1).max(1);
         let tab_strip_bottom = self.tab_strip_bottom();
@@ -357,7 +357,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + radius,
                 top: tab_strip_bottom,
                 right: card.right - radius,
@@ -367,7 +367,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + edge,
                 top: tab_strip_bottom,
                 right: card.left + self.scale(GUTTER),
@@ -382,7 +382,7 @@ impl App {
         let divider = self.pane_divider(hwnd);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: divider - self.scale(1),
                 top: self.tab_strip_bottom(),
                 right: divider + self.scale(1),
@@ -399,10 +399,10 @@ impl App {
     // The status bar along the bottom of the window, from `editor_bottom`
     // down: background, branch, problem counts, position and the last
     // status message.
-    fn paint_status_bar(&self, hdc: Dc, rect: RECT, editor_bottom: i32) {
+    fn paint_status_bar(&self, hdc: Dc, rect: Rect, editor_bottom: i32) {
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: editor_bottom,
                 right: rect.right,
@@ -418,7 +418,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: editor_bottom,
                 right: rect.right,
@@ -429,7 +429,7 @@ impl App {
         let c = hdc;
         c.use_font(self.small_font);
         // The status bar's contents; its background is filled above.
-        if c.visible(RECT {
+        if c.visible(Rect {
             left: 0,
             top: editor_bottom,
             right: rect.right,
@@ -437,13 +437,13 @@ impl App {
         }) {
             // Durable repository health stays on the left; editor-specific
             // details sit on the right beside the Ready indicator.
-            let bar = RECT {
+            let bar = Rect {
                 top: editor_bottom,
                 ..rect
             };
             let middle = (bar.top + bar.bottom) / 2;
             let icon = self.scale(14);
-            let icon_at = |x: i32| RECT {
+            let icon_at = |x: i32| Rect {
                 left: x,
                 right: x + icon,
                 ..bar
@@ -541,7 +541,7 @@ impl App {
                     left_info_right,
                     ready_x,
                 );
-                let label_clip = RECT {
+                let label_clip = Rect {
                     left: line.mid_x,
                     top: editor_bottom,
                     right: line.clip_right,
@@ -594,7 +594,7 @@ impl App {
                         } else {
                             self.theme.muted
                         },
-                        RECT {
+                        Rect {
                             left,
                             top: editor_bottom,
                             right,
@@ -637,7 +637,7 @@ impl App {
             // blink used to redraw the whole window twice a second. The rest
             // of the backbuffer still holds the last frame. A new backbuffer
             // is blank, so it is drawn in full.
-            let mut dirty = ps.rcPaint;
+            let mut dirty = Rect::from(ps.rcPaint);
             let mut fresh = false;
             if self
                 .backbuffer
@@ -689,7 +689,7 @@ impl App {
                         // copies them and what was drawn in one go: copying
                         // each separately sent most of the pane twice.
                         Some(moved) => {
-                            let both = RECT {
+                            let both = Rect {
                                 left: dirty.left.min(moved.left),
                                 top: dirty.top.min(moved.top),
                                 right: dirty.right.max(moved.right),
@@ -750,7 +750,7 @@ impl App {
     fn draw_frame(&mut self, hwnd: Win, frame: &Frame) {
         let (c, rect, dirty) = (frame.c, frame.window, frame.dirty);
         // Whether any of `area` is being redrawn.
-        let shows = |area: RECT| c.visible(area);
+        let shows = |area: Rect| c.visible(area);
         if self.welcome {
             self.paint_welcome(hwnd, c, rect);
             self.paint_hot_tip(c, hwnd);
@@ -777,7 +777,7 @@ impl App {
         Self::fill(c, rect, self.theme.shell_bg);
         Self::fill(
             c,
-            RECT {
+            Rect {
                 left: 0,
                 top: 0,
                 right: self.scale(RAIL),
@@ -789,7 +789,7 @@ impl App {
         // middle, and the native window controls remain in the OS frame.
         Self::fill(
             c,
-            RECT {
+            Rect {
                 left: 0,
                 top: 0,
                 right: rect.right,
@@ -799,7 +799,7 @@ impl App {
         );
         Self::fill(
             c,
-            RECT {
+            Rect {
                 left: 0,
                 top: chrome_top - self.scale(1).max(1),
                 right: rect.right,
@@ -807,7 +807,7 @@ impl App {
             },
             self.theme.edge,
         );
-        let header = RECT {
+        let header = Rect {
             left: 0,
             top: 0,
             right: rect.right,
@@ -819,7 +819,7 @@ impl App {
             self.paint_title_controls(c, hwnd, chrome_top);
         }
         if self.sidebar_width > 0 {
-            let panel = RECT {
+            let panel = Rect {
                 left: self.scale(RAIL) + gap,
                 top: chrome_top,
                 right: self.sidebar_right(),
@@ -839,7 +839,7 @@ impl App {
         // rounded fill clipped to the strip's height.
         Self::rounded_fill(
             c,
-            RECT {
+            Rect {
                 left: editor_left + self.scale(1).max(1),
                 top: chrome_top + self.scale(1).max(1),
                 right: editor_card.right - self.scale(1).max(1),
@@ -849,7 +849,7 @@ impl App {
             self.theme.tab_bg,
         );
         c.fill(
-            RECT {
+            Rect {
                 left: editor_left + self.scale(1).max(1),
                 top: tab_strip_bottom - card_radius,
                 right: editor_card.right - self.scale(1).max(1),
@@ -861,7 +861,7 @@ impl App {
         // under the tab strip, which the active tab covers, as VS Code.
         Self::fill(
             c,
-            RECT {
+            Rect {
                 left: editor_left + self.scale(1).max(1),
                 top: tab_strip_bottom,
                 right: editor_card.right - self.scale(1).max(1),
@@ -871,7 +871,7 @@ impl App {
         );
         Self::fill(
             c,
-            RECT {
+            Rect {
                 left: editor_left + self.scale(1).max(1),
                 top: tab_strip_bottom - self.scale(1).max(1),
                 right: editor_card.right - self.scale(1).max(1),
@@ -880,7 +880,7 @@ impl App {
             self.theme.edge,
         );
         // Tabs and breadcrumbs: a syntax or gutter update doesn't reach them.
-        if shows(RECT {
+        if shows(Rect {
             left: editor_left,
             top: chrome_top,
             right: editor_card.right,
@@ -916,7 +916,7 @@ impl App {
                     } else {
                         self.theme.muted
                     },
-                    RECT {
+                    Rect {
                         left,
                         top: tab_strip_bottom,
                         right: split_rect.left - self.scale(6),
@@ -933,7 +933,7 @@ impl App {
                 if self.split_visible && pane == self.focused_pane {
                     Self::fill(
                         c,
-                        RECT {
+                        Rect {
                             left,
                             top: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT - 2),
                             right,
@@ -956,7 +956,7 @@ impl App {
                 if left >= editor_card.right {
                     break;
                 }
-                let bounds = RECT {
+                let bounds = Rect {
                     left,
                     top: chrome_top,
                     right: (left + tab_width).min(editor_card.right),
@@ -970,7 +970,7 @@ impl App {
                     Self::fill(c, bounds, self.theme.editor_bg);
                     Self::fill(
                         c,
-                        RECT {
+                        Rect {
                             left,
                             top: chrome_top,
                             right: bounds.right,
@@ -1025,7 +1025,7 @@ impl App {
                 } else {
                     self.theme.muted
                 };
-                let clip = RECT {
+                let clip = Rect {
                     left: left + self.scale(37),
                     top: chrome_top,
                     right: (left + tab_width - self.scale(30)).min(editor_card.right),
@@ -1048,7 +1048,7 @@ impl App {
                     } else {
                         self.theme.muted
                     },
-                    RECT {
+                    Rect {
                         left: left + tab_width - self.scale(30),
                         top: chrome_top,
                         right: left + tab_width - self.scale(8),
@@ -1069,7 +1069,7 @@ impl App {
                             let top = button.top + (button.bottom - button.top - size) / 2;
                             Self::rounded_fill(
                                 c,
-                                RECT {
+                                Rect {
                                     left,
                                     top,
                                     right: left + size,
@@ -1100,7 +1100,7 @@ impl App {
         if command_rect.right > command_rect.left && shows(command_rect) {
             self.paint_command_center(c, hwnd);
         }
-        if shows(RECT {
+        if shows(Rect {
             left: 0,
             top: chrome_top,
             right: self.scale(RAIL),
@@ -1111,7 +1111,7 @@ impl App {
             self.paint_rail(c, editor_bottom - chrome_top);
             c.restore(rail_state);
         }
-        if shows(RECT {
+        if shows(Rect {
             left: self.scale(RAIL) + gap,
             top: chrome_top,
             right: self.sidebar_right(),
@@ -1120,7 +1120,7 @@ impl App {
             let sidebar_state = c.save();
             // Clip the side panel to its card so its contents cannot spill
             // into the gap between the cards.
-            c.clip(RECT {
+            c.clip(Rect {
                 left: self.scale(RAIL) + gap,
                 top: chrome_top,
                 right: self.sidebar_right(),
@@ -1139,7 +1139,7 @@ impl App {
                 {
                     self.load_directory(&root);
                 }
-                let sidebar_clip = RECT {
+                let sidebar_clip = Rect {
                     left: self.scale(RAIL),
                     top: 0,
                     right: editor_left,
@@ -1154,7 +1154,7 @@ impl App {
                     sidebar_clip,
                 );
                 // Collapse all subfolders icon at top right
-                let collapse_all_rect = RECT {
+                let collapse_all_rect = Rect {
                     left: editor_left - self.scale(48),
                     top: self.scale(10),
                     right: editor_left - self.scale(28),
@@ -1162,7 +1162,7 @@ impl App {
                 };
                 self.draw_collapse_all_icon(c, collapse_all_rect, self.theme.muted);
                 // Collapse sidebar button at top right
-                let collapse_rect = RECT {
+                let collapse_rect = Rect {
                     left: editor_left - self.scale(26),
                     top: self.scale(10),
                     right: editor_left - self.scale(6),
@@ -1171,7 +1171,7 @@ impl App {
                 self.draw_close_icon(c, collapse_rect, self.theme.muted);
                 Self::fill(
                     c,
-                    RECT {
+                    Rect {
                         left: self.scale(RAIL),
                         top: self.scale(39),
                         right: editor_left,
@@ -1188,7 +1188,7 @@ impl App {
                     // The workspace row: 40 to EXPLORER_TOP, centred on 52.
                     let root_middle = self.scale(52);
                     self.chevron(c, self.scale(RAIL + 16), root_middle, root_expanded);
-                    let root_clip = RECT {
+                    let root_clip = Rect {
                         left: self.scale(RAIL + 28),
                         top: self.scale(40),
                         right: editor_left - self.scale(96),
@@ -1208,7 +1208,7 @@ impl App {
                     let btn_h = s(20);
 
                     // New File button
-                    let rect_file = RECT {
+                    let rect_file = Rect {
                         left: editor_left - s(92),
                         top: btn_y,
                         right: editor_left - s(72),
@@ -1217,7 +1217,7 @@ impl App {
                     self.draw_new_file_icon(c, rect_file, self.theme.muted);
 
                     // New Folder button
-                    let rect_folder = RECT {
+                    let rect_folder = Rect {
                         left: editor_left - s(70),
                         top: btn_y,
                         right: editor_left - s(50),
@@ -1226,7 +1226,7 @@ impl App {
                     self.draw_new_folder_icon(c, rect_folder, self.theme.muted);
 
                     // Refresh button
-                    let rect_refresh = RECT {
+                    let rect_refresh = Rect {
                         left: editor_left - s(48),
                         top: btn_y,
                         right: editor_left - s(28),
@@ -1235,7 +1235,7 @@ impl App {
                     self.draw_refresh_icon(c, rect_refresh, self.theme.muted);
 
                     // Close Workspace button
-                    let rect_close = RECT {
+                    let rect_close = Rect {
                         left: editor_left - s(26),
                         top: btn_y,
                         right: editor_left - s(6),
@@ -1251,7 +1251,7 @@ impl App {
                         && !input.is_rename
                     {
                         let top = self.scale(EXPLORER_TOP);
-                        let input_rect = RECT {
+                        let input_rect = Rect {
                             left: self.scale(RAIL + 20),
                             top,
                             right: editor_left - self.scale(8),
@@ -1311,7 +1311,7 @@ impl App {
                         if caret_x < input_rect.right - self.scale(4) {
                             Self::fill(
                                 c,
-                                RECT {
+                                Rect {
                                     left: caret_x,
                                     top: top + self.scale(3),
                                     right: caret_x + self.scale(2),
@@ -1353,7 +1353,7 @@ impl App {
                         {
                             Self::rounded_fill(
                                 c,
-                                RECT {
+                                Rect {
                                     left: self.scale(RAIL + 7),
                                     top,
                                     right: editor_left - self.scale(8),
@@ -1364,7 +1364,7 @@ impl App {
                             );
                         }
                         if selected || is_being_renamed {
-                            let sel_rect = RECT {
+                            let sel_rect = Rect {
                                 left: self.scale(RAIL + 7),
                                 top,
                                 right: editor_left - self.scale(8),
@@ -1397,7 +1397,7 @@ impl App {
                             let guide_x = self.scale(RAIL + 23 + d as i32 * 14 + 5);
                             Self::fill(
                                 c,
-                                RECT {
+                                Rect {
                                     left: guide_x,
                                     top,
                                     right: guide_x + 1.max(self.scale(1)),
@@ -1451,7 +1451,7 @@ impl App {
                                 .map(|i| i.buffer.as_str())
                                 .unwrap_or("");
                             let text_x = left + self.scale(36);
-                            let text_clip = RECT {
+                            let text_clip = Rect {
                                 left: text_x,
                                 top,
                                 right: editor_left - self.scale(10),
@@ -1470,7 +1470,7 @@ impl App {
                             if caret_x < text_clip.right {
                                 Self::fill(
                                     c,
-                                    RECT {
+                                    Rect {
                                         left: caret_x,
                                         top: top + self.scale(1),
                                         right: caret_x + self.scale(2),
@@ -1492,7 +1492,7 @@ impl App {
                                 } else {
                                     ui(185, 205, 230)
                                 },
-                                RECT {
+                                Rect {
                                     left: left + self.scale(36),
                                     top,
                                     right: editor_left - self.scale(10),
@@ -1548,7 +1548,7 @@ impl App {
                 c,
                 hwnd,
                 0,
-                RECT {
+                Rect {
                     left: editor_left,
                     top: self.editor_top(),
                     right: divider,
@@ -1561,7 +1561,7 @@ impl App {
                     c,
                     hwnd,
                     1,
-                    RECT {
+                    Rect {
                         left: divider,
                         top: self.editor_top(),
                         right: editor_card.right,
@@ -1579,7 +1579,7 @@ impl App {
             code_bottom,
         );
         if self.terminal_panel() > 0
-            && shows(RECT {
+            && shows(Rect {
                 left: editor_left,
                 top: code_bottom,
                 right: editor_card.right,
@@ -1594,7 +1594,7 @@ impl App {
         if self.sidebar_width > 0 {
             self.card_outline(
                 c,
-                RECT {
+                Rect {
                     left: self.scale(RAIL) + gap,
                     top: chrome_top,
                     right: self.sidebar_right(),
@@ -1606,7 +1606,7 @@ impl App {
         }
         self.card_outline(c, editor_card, card_radius, self.theme.card_edge);
         if self.ai_assistant_visible {
-            let ai_card = RECT {
+            let ai_card = Rect {
                 left: editor_card.right + gap,
                 top: chrome_top,
                 right: rect.right - gap,
@@ -1631,7 +1631,7 @@ impl App {
                 let width = (rect.right - left).max(0);
                 let height = (editor_bottom - top).max(0);
                 c.blend(
-                    RECT {
+                    Rect {
                         left,
                         top,
                         right: left + width,
@@ -1666,23 +1666,23 @@ impl App {
     }
 
     // The Explorer's header buttons, centred in their rects.
-    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFile, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFolder, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Refresh, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Close, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::CollapseAll, color, rect, self.scale(16));
     }
 }
@@ -1693,11 +1693,11 @@ pub(in crate::windows_app) struct StatusMiddle {
     pub clip_right: i32,
     pub position: String,
     pub indent: String,
-    pub indent_rect: RECT,
+    pub indent_rect: Rect,
     pub indent_from_file: bool,
     pub rest: String,
     pub rest_x: i32,
-    pub language_rect: RECT,
+    pub language_rect: Rect,
 }
 
 /// Shortens `text` to fit `max` pixels in the canvas's current font,

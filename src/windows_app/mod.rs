@@ -145,6 +145,7 @@ use lightline::debug::{
     StackFrame as DebugFrame, Variable as DebugVariable,
 };
 use lightline::document::{Document, Pos};
+use lightline::geometry::{Point, Rect, Size};
 use lightline::lsp::{
     self, Client as LspClient, CompletionItem as LspCompletionItem, Diagnostic as LspDiagnostic,
     Event as LspEvent, Language as LspLanguage,

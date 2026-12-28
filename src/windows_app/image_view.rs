@@ -5,6 +5,8 @@
 //! in this app, so no GDI+ calls happen during regular repaints.
 
 use super::*;
+// Named, since GDI+ has a Rect of its own.
+use lightline::geometry::Rect;
 use windows_sys::Win32::Graphics::GdiPlus::*;
 
 const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "bmp", "ico"];
@@ -176,7 +178,7 @@ pub(super) struct ImageAsset {
 
 impl ImageAsset {
     /// Draws the whole image scaled into `rect`.
-    pub(super) fn draw(&self, hdc: Dc, rect: RECT) {
+    pub(super) fn draw(&self, hdc: Dc, rect: Rect) {
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
         unsafe {
             let mem_dc = CreateCompatibleDC(hdc.0);
@@ -429,7 +431,7 @@ impl App {
         &self,
         hdc: Dc,
         image: &ImageAsset,
-        bounds: RECT,
+        bounds: Rect,
     ) {
         unsafe {
             Self::fill(hdc, bounds, self.theme.editor_bg);

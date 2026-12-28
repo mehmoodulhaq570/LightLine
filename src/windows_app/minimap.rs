@@ -43,7 +43,7 @@ pub(super) struct MinimapPixels {
 
 /// Where everything goes in one pane's strip.
 struct Layout {
-    rect: RECT,
+    rect: Rect,
     // Device pixels per line and per character.
     row: i32,
     column: i32,
@@ -96,7 +96,7 @@ fn mix(base: u32, over: u32, amount: u32) -> u32 {
 impl App {
     /// `pane`'s minimap strip, when it has one: the setting is on, the pane
     /// shows code, and it's wide enough to keep room for the text.
-    pub(super) fn minimap_rect(&self, hwnd: Win, pane: usize) -> Option<RECT> {
+    pub(super) fn minimap_rect(&self, hwnd: Win, pane: usize) -> Option<Rect> {
         if !self.settings.minimap || self.welcome {
             return None;
         }
@@ -116,7 +116,7 @@ impl App {
         }
         let track_left = right - self.scale(SCROLLBAR);
         let bottom = self.editor_area(hwnd, false).bottom - self.chrome_gap();
-        (bottom > self.editor_top()).then_some(RECT {
+        (bottom > self.editor_top()).then_some(Rect {
             left: track_left - strip,
             top: self.editor_top(),
             right: track_left,
@@ -161,7 +161,7 @@ impl App {
     fn minimap_shown_now(&self, hwnd: Win, pane: usize) -> Option<MinimapShown> {
         let layout = self.minimap_layout(hwnd, pane)?;
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
-        let RECT {
+        let Rect {
             left,
             top,
             right,
@@ -272,8 +272,8 @@ impl App {
         // Only the rows this paint reaches are copied out (a keystroke's
         // row redraw passes through the strip), with the lines on screen
         // shaded.
-        let mut clip = RECT::default();
-        unsafe { GetClipBox(hdc.0, &mut clip) };
+        let mut clip = Rect::default();
+        unsafe { GetClipBox(hdc.0, clip.win32_mut()) };
         let from = (clip.top - rect.top).clamp(0, height);
         let to = (clip.bottom - rect.top).clamp(from, height);
         if from == to {
@@ -321,7 +321,7 @@ impl App {
     }
 
     // Whether the whole of `rect` is inside what this paint draws.
-    fn minimap_fully_drawn(&self, hdc: Dc, rect: RECT) -> bool {
+    fn minimap_fully_drawn(&self, hdc: Dc, rect: Rect) -> bool {
         hdc.fully_visible(rect)
     }
 

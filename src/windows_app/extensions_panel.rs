@@ -100,11 +100,11 @@ impl ExtensionRow {
 }
 
 pub(super) struct ExtensionsLayout {
-    pub refresh: RECT,
-    pub more: RECT,
-    pub search: RECT,
-    pub search_action: RECT,
-    pub chips: Vec<RECT>,
+    pub refresh: Rect,
+    pub more: Rect,
+    pub search: Rect,
+    pub search_action: Rect,
+    pub chips: Vec<Rect>,
     pub divider: i32,
     pub list_top: i32,
 }
@@ -121,7 +121,7 @@ pub(super) enum SetupPiece {
 
 /// Line 3 of such a row: each piece's text, left edge and right limit,
 /// and where "Set up" is.
-pub(super) type SetupLine = (Vec<(String, i32, i32, SetupPiece)>, Option<RECT>);
+pub(super) type SetupLine = (Vec<(String, i32, i32, SetupPiece)>, Option<Rect>);
 
 pub(super) enum ExtensionsHit {
     Button(ExtensionsButton),
@@ -137,7 +137,7 @@ pub(super) enum ExtensionsHit {
     Nothing,
 }
 
-fn contains(rect: &RECT, x: i32, y: i32) -> bool {
+fn contains(rect: &Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -153,19 +153,19 @@ impl App {
         hdc: Option<Dc>,
     ) -> ExtensionsLayout {
         let s = |value: i32| self.scale(value);
-        let header = |offset: i32| RECT {
+        let header = |offset: i32| Rect {
             left: right - s(offset),
             top: s(SIDE_SHIFT),
             right: right - s(offset) + s(22),
             bottom: s(40),
         };
-        let search = RECT {
+        let search = Rect {
             left: left + s(12),
             top: s(SEARCH_TOP),
             right: right - s(12),
             bottom: s(SEARCH_TOP + SEARCH_HEIGHT),
         };
-        let search_action = RECT {
+        let search_action = Rect {
             left: search.right - s(25),
             top: search.top + s(3),
             right: search.right - s(3),
@@ -188,7 +188,7 @@ impl App {
                     x = search.left;
                     top += s(CHIP_HEIGHT) + s(4);
                 }
-                let rect = RECT {
+                let rect = Rect {
                     left: x,
                     top,
                     right: x + width + s(18),
@@ -416,7 +416,7 @@ impl App {
         left: i32,
         right: i32,
         list_top: i32,
-    ) -> Vec<(usize, RECT)> {
+    ) -> Vec<(usize, Rect)> {
         let mut top = list_top;
         // A list that shrank under the scroll position still shows its end.
         let first = self.extensions_first.min(rows.len().saturating_sub(1));
@@ -424,7 +424,7 @@ impl App {
             .enumerate()
             .skip(first)
             .map(|(index, row)| {
-                let rect = RECT {
+                let rect = Rect {
                     left,
                     top,
                     right,
@@ -445,7 +445,7 @@ impl App {
     /// click "Set up". When it doesn't fit, the kind gives way, then the
     /// program's name is cut, so "Set up" always shows. Paint and clicks
     /// both use it.
-    pub(super) fn setup_line(&self, hdc: Dc, rect: RECT, index: usize) -> Option<SetupLine> {
+    pub(super) fn setup_line(&self, hdc: Dc, rect: Rect, index: usize) -> Option<SetupLine> {
         let ext = self.extensions.get(index)?;
         if !ext.installed || ext.installing {
             return None;
@@ -495,7 +495,7 @@ impl App {
             let piece_right = (x + piece_width).min(right);
             if piece == SetupPiece::Link {
                 let top = rect.top + s(40);
-                link = Some(RECT {
+                link = Some(Rect {
                     left: x - s(2),
                     top,
                     right: piece_right + s(2),
@@ -511,10 +511,10 @@ impl App {
     pub(super) fn extension_action(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         index: usize,
         hot: bool,
-    ) -> (RECT, &'static str) {
+    ) -> (Rect, &'static str) {
         let ext = &self.extensions[index];
         let label = if ext.installing {
             if ext.id == "prettier" {
@@ -551,7 +551,7 @@ impl App {
         let bottom = rect.top + self.scale(59);
         let right = rect.right - self.scale(10);
         (
-            RECT {
+            Rect {
                 left: right - width,
                 top: bottom - self.scale(18),
                 right,
@@ -657,7 +657,7 @@ impl App {
     }
 
     /// Where `hot` is, in the panel's coordinates.
-    pub(super) fn extensions_hot_rect(&self, hot: ExtensionsHot) -> Option<RECT> {
+    pub(super) fn extensions_hot_rect(&self, hot: ExtensionsHot) -> Option<Rect> {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         let layout = self.extensions_layout(left, right, None);
         match hot {
@@ -774,7 +774,7 @@ impl App {
                 let origin = self.side_origin();
                 self.toggle_extensions_menu(
                     hwnd,
-                    RECT {
+                    Rect {
                         top: layout.more.top + origin,
                         bottom: layout.more.bottom + origin,
                         ..layout.more
@@ -977,12 +977,12 @@ impl App {
 
     /// Where the INSTALLED header's "Update all" is, with two or more
     /// updates: the end of its right-hand label.
-    pub(super) fn update_all_link(&self, hdc: Dc, rect: RECT, updates: usize) -> Option<RECT> {
+    pub(super) fn update_all_link(&self, hdc: Dc, rect: Rect, updates: usize) -> Option<Rect> {
         if updates < 2 {
             return None;
         }
         let right = rect.right - self.scale(10);
-        Some(RECT {
+        Some(Rect {
             left: right - self.text_width(hdc, UPDATE_ALL),
             right,
             ..rect

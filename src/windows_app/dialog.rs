@@ -156,7 +156,7 @@ struct DialogButtonItem {
     is_default: bool,
     is_cancel: bool,
     width: i32,
-    rect: RECT,
+    rect: Rect,
 }
 
 struct DialogState {
@@ -181,9 +181,9 @@ struct DialogState {
     pad: i32,
     header_height: i32,
     radius: i32,
-    icon_rect: RECT,
-    text_rect: RECT,
-    close_rect: RECT,
+    icon_rect: Rect,
+    text_rect: Rect,
+    close_rect: Rect,
 }
 
 impl DialogState {
@@ -197,9 +197,9 @@ fn utf16(text: &str) -> Vec<u16> {
 }
 
 fn measure_width(hdc: Dc, text: &[u16]) -> i32 {
-    let mut size = SIZE::default();
+    let mut size = Size::default();
     unsafe {
-        GetTextExtentPoint32W(hdc.0, text.as_ptr(), text.len() as i32, &mut size);
+        GetTextExtentPoint32W(hdc.0, text.as_ptr(), text.len() as i32, size.win32_mut());
     }
     size.cx
 }
@@ -351,14 +351,14 @@ fn create_dialog(
                 is_default: button.is_default,
                 is_cancel: button.is_cancel,
                 width,
-                rect: RECT::default(),
+                rect: Rect::default(),
             });
         }
         row_width -= button_gap;
         let title_width = measure_width(GdiCanvas(measure_dc), &utf16(title));
 
         let message_utf16 = utf16(message);
-        let mut calc = RECT {
+        let mut calc = Rect {
             left: 0,
             top: 0,
             right: (base_width - pad * 2 - icon_size - icon_gap).max(scaled(120, dpi, 100)),
@@ -368,7 +368,7 @@ fn create_dialog(
             measure_dc,
             message_utf16.as_ptr(),
             message_utf16.len() as i32,
-            &mut calc,
+            calc.win32_mut(),
             DT_WORDBREAK | DT_CALCRECT | DT_EDITCONTROL | DT_NOPREFIX,
         );
         let text_height = (calc.bottom - calc.top).max(scaled(20, dpi, 100));
@@ -389,7 +389,7 @@ fn create_dialog(
         // Right-align the button row.
         let mut cursor = width - pad;
         for item in items.iter_mut().rev() {
-            item.rect = RECT {
+            item.rect = Rect {
                 left: cursor - item.width,
                 top: buttons_top,
                 right: cursor,
@@ -398,20 +398,20 @@ fn create_dialog(
             cursor = item.rect.left - button_gap;
         }
 
-        let text_rect = RECT {
+        let text_rect = Rect {
             left: pad + icon_size + icon_gap,
             top: content_top,
             right: width - pad,
             bottom: content_top + text_height,
         };
-        let icon_rect = RECT {
+        let icon_rect = Rect {
             left: pad,
             top: content_top,
             right: pad + icon_size,
             bottom: content_top + icon_size,
         };
         let close_size = scaled(30, dpi, 100);
-        let close_rect = RECT {
+        let close_rect = Rect {
             left: width - pad - close_size,
             top: (header_height - close_size) / 2,
             right: width - pad,
@@ -450,8 +450,8 @@ fn create_dialog(
         let (x, y) = if owner.is_null() {
             (CW_USEDEFAULT, CW_USEDEFAULT)
         } else {
-            let mut frame = RECT::default();
-            GetWindowRect(owner, &mut frame);
+            let mut frame = Rect::default();
+            GetWindowRect(owner, frame.win32_mut());
             let owner_w = frame.right - frame.left;
             let owner_h = frame.bottom - frame.top;
             (
@@ -554,11 +554,11 @@ unsafe extern "system" fn dialog_wnd_proc(
             0
         }
         WM_NCHITTEST => {
-            let mut point = POINT {
+            let mut point = Point {
                 x: (lparam as i32 & 0xffff) as i16 as i32,
                 y: ((lparam as i32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd.0, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
             let on_close = in_rect(&state.close_rect, point.x, point.y);
             if point.y < state.header_height && !on_close {
                 HTCAPTION as LRESULT
@@ -661,7 +661,7 @@ unsafe extern "system" fn dialog_wnd_proc(
     }
 }
 
-fn in_rect(rect: &RECT, x: i32, y: i32) -> bool {
+fn in_rect(rect: &Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
 }
 
@@ -688,8 +688,7 @@ fn paint_dialog(state: &DialogState, hwnd: Win) {
     unsafe {
         let mut paint = PAINTSTRUCT::default();
         let hdc = BeginPaint(hwnd.0, &mut paint);
-        let mut client = RECT::default();
-        GetClientRect(hwnd.0, &mut client);
+        let client = hwnd.client_rect();
         draw_dialog(state, hdc, client);
         EndPaint(hwnd.0, &paint);
     }
@@ -715,17 +714,17 @@ fn shot_for_test(state: &DialogState, hwnd: Win, number: WPARAM) -> LRESULT {
 }
 
 // Draws the whole dialog, `client`'s size, into `hdc`.
-fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
+fn draw_dialog(state: &DialogState, hdc: HDC, client: Rect) {
     unsafe {
         App::fill(GdiCanvas(hdc), client, themed(DLG_BG));
-        let header = RECT {
+        let header = Rect {
             left: 0,
             top: 0,
             right: client.right,
             bottom: state.header_height,
         };
         App::fill(GdiCanvas(hdc), header, themed(DLG_HEADER));
-        let accent = RECT {
+        let accent = Rect {
             left: 0,
             top: 0,
             right: client.right,
@@ -739,7 +738,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
         // Title.
         SelectObject(hdc, state.title_font);
         SetTextColor(hdc, themed(DLG_TEXT));
-        let mut title_rect = RECT {
+        let mut title_rect = Rect {
             left: state.pad,
             top: 0,
             right: state.close_rect.left - state.scale(6),
@@ -749,7 +748,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
             hdc,
             state.title.as_ptr(),
             state.title.len() as i32,
-            &mut title_rect,
+            title_rect.win32_mut(),
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
         // Close glyph.
@@ -767,7 +766,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
             hdc,
             close_glyph.as_ptr(),
             close_glyph.len() as i32,
-            &mut close_rect,
+            close_rect.win32_mut(),
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
 
@@ -781,7 +780,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
             hdc,
             state.message.as_ptr(),
             state.message.len() as i32,
-            &mut text_rect,
+            text_rect.win32_mut(),
             DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX,
         );
 
@@ -815,7 +814,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
                 hdc,
                 button.label.as_ptr(),
                 button.label.len() as i32,
-                &mut rect,
+                rect.win32_mut(),
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
             if state.focus == index {
@@ -838,7 +837,7 @@ fn draw_dialog(state: &DialogState, hdc: HDC, client: RECT) {
     }
 }
 
-fn draw_border(hdc: Dc, rect: RECT, color: u32) {
+fn draw_border(hdc: Dc, rect: Rect, color: u32) {
     unsafe {
         let pen = CreatePen(PS_SOLID, 1, color);
         let previous_pen = SelectObject(hdc.0, pen);
@@ -874,7 +873,7 @@ fn draw_icon(hdc: Dc, state: &DialogState) {
             hdc.0,
             glyph.as_ptr(),
             glyph.len() as i32,
-            &mut rect,
+            rect.win32_mut(),
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
     }

@@ -1249,7 +1249,7 @@ pub(super) struct App {
     pub(super) terminal_profile_menu_open: bool,
     pub(super) terminal_profile_defaults_open: bool,
     pub(super) terminal_profile_availability: Vec<(ShellKind, bool)>,
-    pub(super) terminal_context_menu: Option<(SessionId, RECT)>,
+    pub(super) terminal_context_menu: Option<(SessionId, Rect)>,
     pub(super) terminal_rename_input: Option<(SessionId, String)>,
     pub(super) cell_width: i32,
     // Width of one character of the editor font, for word wrap columns.
@@ -1410,7 +1410,7 @@ pub(super) struct App {
     pub(super) chosen_languages: RefCell<super::run_language::ChosenLanguages>,
     // Backbuffer rows a wheel scroll moved that the screen doesn't show yet
     // (scroll_blit.rs); the next paint copies them out.
-    pub(super) blitted: Option<RECT>,
+    pub(super) blitted: Option<Rect>,
     // Parameter hints: the card shown, and the latest request.
     pub(super) signature: Option<SignatureCard>,
     pub(super) signature_request: Option<SignatureRequest>,
@@ -1721,8 +1721,9 @@ impl App {
             }
             let old = SelectObject(hdc, font);
             let sample: Vec<u16> = "abcdefghijklmnopqrstuvwxyz".encode_utf16().collect();
-            let mut size = SIZE::default();
-            let ok = GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, &mut size);
+            let mut size = Size::default();
+            let ok =
+                GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, size.win32_mut());
             SelectObject(hdc, old);
             ReleaseDC(null_mut(), hdc);
             if ok == 0 {
@@ -2574,7 +2575,7 @@ impl App {
         self.cancel_transition(hwnd);
         self.show_active_tab(hwnd);
     }
-    pub(super) fn ai_width(&self, rect: RECT) -> i32 {
+    pub(super) fn ai_width(&self, rect: Rect) -> i32 {
         if !self.ai_assistant_visible {
             return 0;
         }
@@ -2719,7 +2720,7 @@ impl App {
     // narrows (to 260 px) rather than leave the centre when the menu bar is
     // in the way. Only a window too narrow for that centres it between the
     // menu bar and the window buttons.
-    pub(super) fn command_center_rect(&self, hwnd: Win) -> RECT {
+    pub(super) fn command_center_rect(&self, hwnd: Win) -> Rect {
         let client = hwnd.client_rect();
         // Right of the menu bar (menu_bar.rs).
         let usable_left = self.menu_bar_right(hwnd) + self.scale(menu_bar::SEARCH_GAP);
@@ -2738,7 +2739,7 @@ impl App {
                 .min((available - self.scale(32)).max(self.scale(260)));
             (usable_left + (available - width) / 2, width)
         };
-        RECT {
+        Rect {
             left,
             top: self.scale(4),
             right: left + width,
@@ -2763,17 +2764,17 @@ impl App {
     // rather than in the painter so the glyph and the pixel that reacts to a
     // click are derived from the same numbers. A control sized inside the paint
     // code is a control that can end up drawn where clicks never land.
-    pub(super) fn pane_actions(&self, pane_right: i32) -> (RECT, RECT) {
+    pub(super) fn pane_actions(&self, pane_right: i32) -> (Rect, Rect) {
         let top = self.tab_strip_bottom();
         let bottom = self.editor_top();
         let width = self.scale(24);
-        let more = RECT {
+        let more = Rect {
             left: pane_right - width - self.scale(6),
             top,
             right: pane_right - self.scale(6),
             bottom,
         };
-        let split = RECT {
+        let split = Rect {
             left: more.left - width,
             top,
             right: more.left,
@@ -2811,9 +2812,9 @@ impl App {
 
     // Where that button sits. Painting, clicks and the hover hint all use
     // this, so what is drawn is exactly what responds.
-    pub(super) fn file_action_rect(&self, hwnd: Win) -> RECT {
+    pub(super) fn file_action_rect(&self, hwnd: Win) -> Rect {
         let right = self.editor_right(hwnd);
-        RECT {
+        Rect {
             left: right - self.scale(82),
             top: self.chrome_top(),
             right: right - self.scale(50),
@@ -3462,7 +3463,7 @@ impl App {
     /// screen. None for panes that aren't code (images, Markdown previews,
     /// the diff view) and for one-line files. It counts lines as scrolling
     /// does: a folded block is one, and so is a wrapped line.
-    pub(super) fn scrollbar(&self, hwnd: Win, pane: usize) -> Option<(RECT, RECT)> {
+    pub(super) fn scrollbar(&self, hwnd: Win, pane: usize) -> Option<(Rect, Rect)> {
         let tab = &self.tabs[self.tab_for_pane(pane)];
         if self.welcome
             || tab.image.is_some()
@@ -3474,7 +3475,7 @@ impl App {
         }
         let last = tab.document.visible_line_count().saturating_sub(1);
         let right = self.pane_right(hwnd, pane);
-        let track = RECT {
+        let track = Rect {
             left: right - self.scale(SCROLLBAR),
             top: self.editor_top(),
             right,
@@ -3496,7 +3497,7 @@ impl App {
         let top = track.top + ((height - length) as usize * top_index / last) as i32;
         Some((
             track,
-            RECT {
+            Rect {
                 top,
                 bottom: top + length,
                 ..track
@@ -3582,7 +3583,7 @@ impl App {
             return;
         }
         self.set_view_top(top);
-        let area = RECT {
+        let area = Rect {
             left: self.pane_left(hwnd, pane),
             right: self.pane_right(hwnd, pane),
             ..self.editor_area(hwnd, false)

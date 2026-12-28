@@ -204,7 +204,7 @@ enum Tone {
 /// language tag and text.
 #[derive(Clone)]
 pub(super) struct CodeBlock {
-    pub(super) rect: RECT,
+    pub(super) rect: Rect,
     pub(super) language: String,
     pub(super) text: String,
 }
@@ -299,15 +299,15 @@ enum Item {
         join: Join,
     },
     Fill {
-        rect: RECT,
+        rect: Rect,
         tone: Tone,
     },
     Image {
-        rect: RECT,
+        rect: Rect,
         key: String,
     },
     Check {
-        rect: RECT,
+        rect: Rect,
         checked: bool,
     },
 }
@@ -319,7 +319,7 @@ type LayoutKey = (i32, u32, i32, u64, bool);
 struct Layout {
     key: LayoutKey,
     items: Vec<Item>,
-    links: Vec<(RECT, String)>,
+    links: Vec<(Rect, String)>,
     anchors: Vec<(String, i32)>,
     // Each fenced code block (the chat's Copy, Insert and Replace buttons).
     code_blocks: Vec<CodeBlock>,
@@ -460,7 +460,7 @@ struct Layouter<'a> {
     root: PathBuf,
     y: i32,
     items: Vec<Item>,
-    links: Vec<(RECT, String)>,
+    links: Vec<(Rect, String)>,
     anchors: Vec<(String, i32)>,
     code_blocks: Vec<CodeBlock>,
     // Extra space at the top of each code block for a toolbar (the chat's);
@@ -498,10 +498,15 @@ impl Layouter<'_> {
 
     fn measure(&self, font: Font, text: &str) -> i32 {
         let utf16: Vec<u16> = text.encode_utf16().collect();
-        let mut size = SIZE::default();
+        let mut size = Size::default();
         unsafe {
             SelectObject(self.hdc.0, self.fonts.handle(font));
-            GetTextExtentPoint32W(self.hdc.0, utf16.as_ptr(), utf16.len() as i32, &mut size);
+            GetTextExtentPoint32W(
+                self.hdc.0,
+                utf16.as_ptr(),
+                utf16.len() as i32,
+                size.win32_mut(),
+            );
         }
         size.cx
     }
@@ -553,7 +558,7 @@ impl Layouter<'_> {
         for run in line.drain(..) {
             let x = left + shift + run.x;
             if let Some((key, image_height)) = run.image {
-                let rect = RECT {
+                let rect = Rect {
                     left: x,
                     top: self.y + height - image_height,
                     right: x + run.width,
@@ -569,7 +574,7 @@ impl Layouter<'_> {
             let y = self.y + height - font_height;
             if run.code {
                 self.items.push(Item::Fill {
-                    rect: RECT {
+                    rect: Rect {
                         left: x - self.s(3),
                         top: y,
                         right: x + run.width + self.s(3),
@@ -580,7 +585,7 @@ impl Layouter<'_> {
             }
             if let Some(url) = &run.link {
                 self.links.push((
-                    RECT {
+                    Rect {
                         left: x,
                         top: y,
                         right: x + run.width,
@@ -866,7 +871,7 @@ impl Layouter<'_> {
 
     fn fill(&mut self, left: i32, top: i32, right: i32, bottom: i32, tone: Tone) {
         self.items.push(Item::Fill {
-            rect: RECT {
+            rect: Rect {
                 left,
                 top,
                 right,
@@ -1018,7 +1023,7 @@ impl Layouter<'_> {
                         let box_left = left - self.s(19);
                         let box_top = line_top + (body - size) / 2;
                         self.items.push(Item::Check {
-                            rect: RECT {
+                            rect: Rect {
                                 left: box_left,
                                 top: box_top,
                                 right: box_left + size,
@@ -1056,7 +1061,7 @@ impl Layouter<'_> {
                 let box_top = self.y;
                 self.fill(left, box_top, left + inner, box_top + height, Tone::CodeBg);
                 self.code_blocks.push(CodeBlock {
-                    rect: RECT {
+                    rect: Rect {
                         left,
                         top: box_top,
                         right: left + inner,
@@ -1274,7 +1279,7 @@ impl Layouter<'_> {
                 self.items.insert(
                     first_item,
                     Item::Fill {
-                        rect: RECT {
+                        rect: Rect {
                             left,
                             top: row_top,
                             right: left + table_width,
@@ -1517,7 +1522,7 @@ impl App {
         &self,
         hdc: Dc,
         preview: &MarkdownPreview,
-        bounds: RECT,
+        bounds: Rect,
     ) {
         Self::fill(hdc, bounds, self.theme.editor_bg);
         self.refresh_markdown(preview);
@@ -1637,13 +1642,13 @@ impl App {
         fonts: &Fonts,
         images: &HashMap<String, Option<image_view::ImageAsset>>,
         (origin_x, origin_y): (i32, i32),
-        bounds: RECT,
+        bounds: Rect,
         selection: Option<((usize, usize), (usize, usize))>,
     ) {
         let visible = |top: i32, bottom: i32| {
             bottom + origin_y >= bounds.top && top + origin_y <= bounds.bottom
         };
-        let shift = |rect: &RECT| RECT {
+        let shift = |rect: &Rect| Rect {
             left: rect.left + origin_x,
             top: rect.top + origin_y,
             right: rect.right + origin_x,
@@ -1676,7 +1681,7 @@ impl App {
                     let color = self.tone(*tone);
                     let c = hdc;
                     c.use_font(fonts.handle(*font));
-                    let clip = RECT {
+                    let clip = Rect {
                         left: bounds.left,
                         top: y,
                         right: (clip_right + origin_x).min(bounds.right),
@@ -1694,7 +1699,7 @@ impl App {
                         };
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: at(start),
                                 top: y,
                                 right: at(end).min(clip.right),
@@ -1710,7 +1715,7 @@ impl App {
                         let under = y + height - line;
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x,
                                 top: under,
                                 right,
@@ -1723,7 +1728,7 @@ impl App {
                         let middle = y + height / 2;
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x,
                                 top: middle,
                                 right,
@@ -1760,19 +1765,19 @@ impl App {
                         );
                     } else {
                         for edge in [
-                            RECT {
+                            Rect {
                                 bottom: rect.top + line,
                                 ..rect
                             },
-                            RECT {
+                            Rect {
                                 top: rect.bottom - line,
                                 ..rect
                             },
-                            RECT {
+                            Rect {
                                 right: rect.left + line,
                                 ..rect
                             },
-                            RECT {
+                            Rect {
                                 left: rect.right - line,
                                 ..rect
                             },
@@ -1788,17 +1793,17 @@ impl App {
 
     // The bar shown above a preview whose web images aren't loaded, and its
     // "Load images" button; None when nothing is blocked.
-    fn markdown_banner(&self, bounds: RECT, blocked: usize) -> Option<(RECT, RECT)> {
+    fn markdown_banner(&self, bounds: Rect, blocked: usize) -> Option<(Rect, Rect)> {
         if blocked == 0 {
             return None;
         }
-        let bar = RECT {
+        let bar = Rect {
             left: bounds.left,
             top: bounds.top,
             right: bounds.right,
             bottom: bounds.top + self.scale(38),
         };
-        let button = RECT {
+        let button = Rect {
             left: bar.right - self.scale(128),
             top: bar.top + self.scale(6),
             right: bar.right - self.scale(14),
@@ -1807,11 +1812,11 @@ impl App {
         Some((bar, button))
     }
 
-    fn paint_markdown_banner(&self, hdc: Dc, bar: RECT, button: RECT, blocked: usize) {
+    fn paint_markdown_banner(&self, hdc: Dc, bar: Rect, button: Rect, blocked: usize) {
         Self::fill(hdc, bar, self.theme.line_bg);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 top: bar.bottom - self.scale(1).max(1),
                 ..bar
             },
@@ -1822,7 +1827,7 @@ impl App {
             "{blocked} web image{} not shown: LightLine only goes online when you allow it.",
             if blocked == 1 { " is" } else { "s are" }
         );
-        let text_clip = RECT {
+        let text_clip = Rect {
             right: button.left - self.scale(10),
             ..bar
         };
@@ -1914,7 +1919,7 @@ impl App {
             .layout
             .as_ref()
             .map_or(0, |layout| layout.blocked);
-        let pane_bounds = RECT {
+        let pane_bounds = Rect {
             left: self.pane_left(hwnd, pane),
             top: self.editor_top(),
             right: self.pane_right(hwnd, pane),
@@ -2155,7 +2160,7 @@ impl App {
         snippet: &MarkdownSnippet,
         fonts: &SnippetFonts,
         origin: (i32, i32),
-        bounds: RECT,
+        bounds: Rect,
         selection: Option<((usize, usize), (usize, usize))>,
     ) {
         let fonts = fonts.0.borrow();

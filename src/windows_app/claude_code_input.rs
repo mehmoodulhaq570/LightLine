@@ -712,7 +712,7 @@ impl App {
     /// A click on a Claude Code control; true when it took the click.
     pub(super) fn claude_input_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let hits = self.ai.hits.borrow().clone();
         if let Some(track) = hits.claude_track.filter(inside) {
             let thumb = hits.claude_thumb.unwrap_or(track);
@@ -766,11 +766,11 @@ impl App {
 
     /// The controls under the text: +, the mode on the left; the effort,
     /// the model and the microphone on the right, before Send at `send_left`.
-    pub(super) fn paint_claude_footer(&self, hdc: Dc, input: RECT, row_mid: i32, send_left: i32) {
+    pub(super) fn paint_claude_footer(&self, hdc: Dc, input: Rect, row_mid: i32, send_left: i32) {
         let s = |value: i32| self.scale(value);
         let open = self.ai.claude_menu;
         let lit = blend(self.theme.editor_bg, self.theme.violet, 0.25);
-        let chip_rect = |left: i32, width: i32| RECT {
+        let chip_rect = |left: i32, width: i32| Rect {
             left,
             top: row_mid - s(12),
             right: left + width,
@@ -848,7 +848,7 @@ impl App {
                 model_chip.left + s(8),
                 row_mid - self.text_height(hdc) / 2,
                 blend(self.theme.muted, self.theme.text, 0.5),
-                RECT {
+                Rect {
                     right: model_chip.right - s(18),
                     ..model_chip
                 },
@@ -862,7 +862,7 @@ impl App {
                 hdc,
                 chevron,
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: model_chip.right - s(18),
                     right: model_chip.right - s(4),
                     ..model_chip
@@ -877,46 +877,46 @@ impl App {
     }
 
     // A microphone drawn with shapes: Segoe UI has no glyph for it.
-    fn paint_mic(&self, hdc: Dc, rect: RECT) {
+    fn paint_mic(&self, hdc: Dc, rect: Rect) {
         let s = |value: i32| self.scale(value);
         let color = self.theme.muted;
         let cx = (rect.left + rect.right) / 2;
         let cy = (rect.top + rect.bottom) / 2;
-        let head = RECT {
+        let head = Rect {
             left: cx - s(3),
             top: cy - s(8),
             right: cx + s(3) + 1,
             bottom: cy + s(3),
         };
         Self::rounded_fill(hdc, head, s(6), color);
-        let line = |rect: RECT| Self::fill(hdc, rect, color);
+        let line = |rect: Rect| Self::fill(hdc, rect, color);
         let w = s(1).max(1);
         // The cradle: two sides and a bottom, then the stand.
-        line(RECT {
+        line(Rect {
             left: cx - s(6),
             top: cy - s(2),
             right: cx - s(6) + w,
             bottom: cy + s(3),
         });
-        line(RECT {
+        line(Rect {
             left: cx + s(6),
             top: cy - s(2),
             right: cx + s(6) + w,
             bottom: cy + s(3),
         });
-        line(RECT {
+        line(Rect {
             left: cx - s(6),
             top: cy + s(3),
             right: cx + s(6) + w,
             bottom: cy + s(3) + w,
         });
-        line(RECT {
+        line(Rect {
             left: cx,
             top: cy + s(3),
             right: cx + w,
             bottom: cy + s(7),
         });
-        line(RECT {
+        line(Rect {
             left: cx - s(3),
             top: cy + s(7),
             right: cx + s(4),
@@ -925,7 +925,7 @@ impl App {
     }
 
     /// The open menu (or the / list) above the question box.
-    pub(super) fn paint_claude_menu(&self, hdc: Dc, composer: RECT, top_limit: i32) {
+    pub(super) fn paint_claude_menu(&self, hdc: Dc, composer: Rect, top_limit: i32) {
         let rows = self.claude_menu_rows();
         let mut hits = self.ai.hits.borrow_mut();
         hits.claude_rows.clear();
@@ -982,7 +982,7 @@ impl App {
             Some(_) => (composer.left, (composer.left + s(360)).min(composer.right)),
             None => (composer.left, composer.right),
         };
-        let card = RECT {
+        let card = Rect {
             left,
             top,
             right,
@@ -998,13 +998,13 @@ impl App {
         hits.claude_menu = Some(card);
         let c = hdc;
         let saved = c.save();
-        c.clip(RECT {
+        c.clip(Rect {
             top: card.top + 1,
             bottom: card.bottom - 1,
             ..card
         });
         c.use_font(self.ui_font);
-        let list = RECT {
+        let list = Rect {
             left: card.left + s(1),
             top: card.top + s(4),
             right: card.right - s(1),
@@ -1024,7 +1024,7 @@ impl App {
                 y = list.bottom;
             }
             let in_list = index < fixed_from;
-            let rect = RECT {
+            let rect = Rect {
                 left: card.left + s(1),
                 top: y,
                 right: card.right - if in_list && scrolls { s(10) } else { s(1) },
@@ -1036,7 +1036,7 @@ impl App {
             }
             // Only the part that shows takes clicks.
             let hit = if in_list {
-                RECT {
+                Rect {
                     top: rect.top.max(list.top),
                     bottom: rect.bottom.min(list.bottom),
                     ..rect
@@ -1080,7 +1080,7 @@ impl App {
                     hdc,
                     DebugGlyph::Check,
                     self.theme.violet,
-                    RECT {
+                    Rect {
                         left: rect.left + s(6),
                         right: rect.left + s(24),
                         ..rect
@@ -1104,7 +1104,7 @@ impl App {
                     label_left,
                     rect.top + s(21),
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         right: rect.right - s(8),
                         ..rect
                     },
@@ -1128,7 +1128,7 @@ impl App {
                     detail_left,
                     middle - self.text_height(hdc) / 2,
                     color,
-                    RECT {
+                    Rect {
                         right: rect.right - s(8),
                         ..rect
                     },
@@ -1141,7 +1141,7 @@ impl App {
             c.restore(inner);
         }
         if scrolls {
-            let track = RECT {
+            let track = Rect {
                 left: list.right - s(8),
                 top: list.top + s(2),
                 right: list.right - s(2),
@@ -1151,7 +1151,7 @@ impl App {
             let thumb_height = (span * list_height / list_full).max(s(24)).min(span);
             let thumb_top = track.top
                 + ((span - thumb_height) as i64 * scroll as i64 / scroll_max as i64) as i32;
-            let thumb = RECT {
+            let thumb = Rect {
                 top: thumb_top,
                 bottom: thumb_top + thumb_height,
                 ..track
@@ -1174,11 +1174,11 @@ impl App {
     }
 
     // The menu's footer: a line, the provider in use, and "Change provider ›".
-    fn paint_provider_row(&self, hdc: Dc, rect: RECT, entry: &ClaudeRow, selected: bool) {
+    fn paint_provider_row(&self, hdc: Dc, rect: Rect, entry: &ClaudeRow, selected: bool) {
         let s = |value: i32| self.scale(value);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: rect.left + s(8),
                 top: rect.top + s(4),
                 right: rect.right - s(8),
@@ -1186,7 +1186,7 @@ impl App {
             },
             self.theme.edge,
         );
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(5),
             top: rect.top + s(8),
             right: rect.right - s(5),
@@ -1200,7 +1200,7 @@ impl App {
             hdc,
             DebugGlyph::Sparkle,
             self.theme.orange,
-            RECT {
+            Rect {
                 left: inner.left + s(4),
                 right: inner.left + s(22),
                 ..inner
@@ -1236,7 +1236,7 @@ impl App {
             hdc,
             DebugGlyph::ChevronRight,
             color,
-            RECT {
+            Rect {
                 left: chevron_left,
                 right: chevron_left + chevron,
                 ..inner
@@ -1247,10 +1247,10 @@ impl App {
     }
 
     // Auto, Low … Max as one row of buttons.
-    fn paint_effort_row(&self, hdc: Dc, rect: RECT, rows: &mut Vec<(RECT, ClaudeItem)>) {
+    fn paint_effort_row(&self, hdc: Dc, rect: Rect, rows: &mut Vec<(Rect, ClaudeItem)>) {
         let s = |value: i32| self.scale(value);
         let levels = effort_levels();
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(10),
             top: rect.top + s(3),
             right: rect.right - s(10),
@@ -1260,7 +1260,7 @@ impl App {
         hdc.use_font(self.small_font);
         self.card_outline(hdc, inner, s(5), self.theme.edge);
         for (index, level) in levels.iter().enumerate() {
-            let cell = RECT {
+            let cell = Rect {
                 left: inner.left + width * index as i32,
                 right: if index + 1 == levels.len() {
                     inner.right
