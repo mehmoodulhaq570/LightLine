@@ -75,7 +75,42 @@ fn held_modifiers() -> super::events::Modifiers {
         ctrl: down(VK_CONTROL),
         shift: down(VK_SHIFT),
         alt: down(VK_MENU),
+        altgr_text: false,
     }
+}
+
+/// Whether `key`, pressed with the modifiers held now (Ctrl and Alt among
+/// them), types a character on the keyboard layout in use. Windows reports
+/// AltGr as Ctrl+Alt, so on German, French or Polish layouts these keys are
+/// text that arrives as WM_CHAR, not Ctrl shortcuts.
+fn altgr_types_text(key: u32) -> bool {
+    unsafe {
+        let mut state = [0u8; 256];
+        if GetKeyboardState(state.as_mut_ptr()) == 0 {
+            return false;
+        }
+        let layout = GetKeyboardLayout(0);
+        let scan = MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, layout);
+        let mut out = [0u16; 8];
+        // Flag 4 leaves the keyboard's state alone: a dead key pressed
+        // before stays pending for the WM_CHAR this key makes.
+        let count = ToUnicodeEx(
+            key,
+            scan,
+            state.as_ptr(),
+            out.as_mut_ptr(),
+            out.len() as i32,
+            4,
+            layout,
+        );
+        is_typed_text(count, out[0])
+    }
+}
+
+/// From ToUnicodeEx's result: a character (or a dead key, -1) that isn't a
+/// control code. Layouts without AltGr give nothing or Ctrl's control codes.
+fn is_typed_text(count: i32, first: u16) -> bool {
+    count != 0 && first >= 0x20 && first != 0x7f
 }
 
 fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -143,6 +178,11 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
     // the state as of this message, which is what the handlers read before.
     if is_input_message(msg) {
         app.modifiers = held_modifiers();
+        // Only asked with Ctrl and Alt both held, as before: the layout lookup
+        // is for AltGr, which Windows reports as Ctrl+Alt.
+        if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) && app.modifiers.ctrl && app.modifiers.alt {
+            app.modifiers.altgr_text = altgr_types_text(wparam as u32);
+        }
     }
     match msg {
         WM_ERASEBKGND => 1,
@@ -1197,5 +1237,23 @@ pub fn run() -> io::Result<()> {
             CoUninitialize();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn altgr_characters_count_as_typed_text() {
+        // `@`, `{` and `ą`, and a dead key (-1) such as AltGr+` on some layouts.
+        assert!(is_typed_text(1, '@' as u16));
+        assert!(is_typed_text(1, '{' as u16));
+        assert!(is_typed_text(1, 0x0105));
+        assert!(is_typed_text(-1, '`' as u16));
+        // No character on this layout, or Ctrl's control codes.
+        assert!(!is_typed_text(0, 0));
+        assert!(!is_typed_text(1, 0x01));
+        assert!(!is_typed_text(1, 0x7f));
     }
 }

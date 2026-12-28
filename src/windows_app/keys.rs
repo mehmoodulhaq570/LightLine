@@ -1,7 +1,8 @@
 //! LightLine's key codes.
 //!
-//! A key is a `u32` holding its Windows virtual-key number: these are the
-//! names LightLine's handlers use, with the same values, so Windows needs no
+//! A key holds its Windows virtual-key number (handlers take it as a `u32`;
+//! these constants are `u16`, cast where compared): these are the names
+//! LightLine's handlers use, with the same values, so Windows needs no
 //! translation. Other platforms map their keys to these numbers at the window
 //! layer (letters and digits are their ASCII capitals, `0x41` = A).
 
