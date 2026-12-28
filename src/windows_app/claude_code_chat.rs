@@ -968,6 +968,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(windows)]
     #[test]
     fn steps_name_paths_inside_the_folder_relative_to_it() {
         let folder = Path::new(r"C:\work");
@@ -1028,7 +1029,9 @@ mod tests {
 
     #[test]
     fn tool_lines_name_the_tool_what_it_got_and_what_came_of_it() {
-        let folder = Path::new(r"C:\work");
+        let root = if cfg!(windows) { r"C:\work" } else { "/work" };
+        let folder = Path::new(root);
+        let inside = |name: &str| folder.join(name).to_string_lossy().into_owned();
         let tool = |name: &str, input: Value, output: &str, error: bool| {
             finished_step(name, &input, folder, output, error, None)
                 .tool
@@ -1036,7 +1039,7 @@ mod tests {
         };
         let read = tool(
             "Read",
-            json!({"file_path": r"C:\work\calc.js"}),
+            json!({"file_path": inside("calc.js")}),
             "     1\u{2192}function add(a, b) {\n     2\u{2192}  return a - b;\n\n<system-reminder>x</system-reminder>",
             false,
         );
@@ -1046,7 +1049,7 @@ mod tests {
         );
         let grep = tool(
             "Grep",
-            json!({"pattern": "fn report", "path": r"C:\work\src"}),
+            json!({"pattern": "fn report", "path": inside("src")}),
             "src/report.rs\n",
             false,
         );

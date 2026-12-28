@@ -70,7 +70,7 @@ pub(in crate::windows_app) fn local_minutes(ms: u64) -> i64 {
     let mut local: libc::tm = unsafe { std::mem::zeroed() };
     let time = seconds as libc::time_t;
     let known = !unsafe { libc::localtime_r(&time, &mut local) }.is_null();
-    let offset = if known { i64::from(local.tm_gmtoff) } else { 0 };
+    let offset = if known { local.tm_gmtoff } else { 0 };
     (seconds + offset).div_euclid(60)
 }
 

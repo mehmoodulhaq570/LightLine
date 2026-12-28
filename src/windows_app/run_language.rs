@@ -78,7 +78,10 @@ impl ChosenLanguages {
 // The plain form of a path (no `\\?\` prefix, `\` between names), as the
 // file keeps it.
 fn plain(path: &Path) -> PathBuf {
-    PathBuf::from(display_path(path).replace('/', "\\"))
+    let path = display_path(path);
+    #[cfg(windows)]
+    let path = path.replace('/', "\\");
+    PathBuf::from(path)
 }
 
 // Windows paths: the same file whatever the case or the form.

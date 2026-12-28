@@ -135,7 +135,10 @@ pub struct StoredChat {
 pub fn workspace_dir(base: &Path, workspace: Option<&Path>) -> PathBuf {
     match workspace {
         Some(root) => {
-            let key = root.to_string_lossy().replace('/', "\\").to_lowercase();
+            let key = root.to_string_lossy();
+            // One folder on Windows, however it's written.
+            #[cfg(windows)]
+            let key = key.replace('/', "\\").to_lowercase();
             let key = key.trim_end_matches('\\');
             base.join(format!("{:016x}", fnv1a(key.as_bytes())))
         }

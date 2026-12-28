@@ -187,6 +187,20 @@ def check(run):
     run.shot("explorer-menu")
     run.keys("Escape")
 
+    # The other panels.
+    run.keys("ctrl+comma")
+    run.shot("settings")
+    run.keys("ctrl+shift+f")
+    run.type("HashMap")
+    run.keys("Return")
+    time.sleep(1)
+    run.shot("search")
+    run.keys("ctrl+shift+x")
+    run.shot("extensions")
+    run.keys("ctrl+shift+e", "ctrl+backslash")
+    run.shot("split")
+    run.keys("ctrl+backslash")
+
     # A dialog, and no lost work.
     run.mouse(600, 200, 1)
     run.keys("ctrl+Home")
