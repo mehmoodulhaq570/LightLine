@@ -1,6 +1,6 @@
 # Linux and macOS port: progress
 
-Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new session: read this file, then pick up the first item that isn't **merged**.
+**The plan is finished.** Linux and macOS versions are built and checked by CI, and nothing is released. What is left for the maintainer is in [HANDOVER.md](HANDOVER.md). This file follows [PLAN.md](PLAN.md) and says what was done, where, and what was measured.
 
 ## The idea in plain words
 
@@ -15,7 +15,7 @@ BEFORE:   Editor code  ──────────────►  Windows (G
 
 NOW:      Editor code  ──►  Adapter  ──►  Windows (GDI, Win32)
 
-LATER:    Editor code  ──►  Adapter  ──►  Windows  (GDI, Win32)
+SINCE:    Editor code  ──►  Adapter  ──►  Windows  (GDI, Win32)
                                     └──►  Linux / Mac  (new libraries)
 ```
 
@@ -23,7 +23,7 @@ Now the editor only talks to the adapter. It says "draw this text" or "redraw th
 
 **On Windows, nothing changed for users.** Behind the adapter, the same GDI and Win32 still do the work, so the look and speed are the same. Screenshots match pixel for pixel, and the speed checks show no slowdown.
 
-**Why bother?** Later we plug different libraries into the back of the adapter for Linux and Mac. The editor code stays the same: we don't rewrite it, we only add a new back end.
+**Why bother?** Different libraries plug into the back of the adapter for Linux and Mac. The editor code stays the same: we don't rewrite it, we only add a new back end.
 
 **The adapter pieces we built:**
 
@@ -89,7 +89,7 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 5.2 | X11 and Wayland | **merged** | #271, #275 | Fonts, scale and clipboard came with the window. Composed text shows at the caret, and pictures can be pasted. Screen readers wait for #173, which so far shows them only the window on Windows |
 | 5.3 | Packages for Linux | **merged** | #277 | `installer/linux`: a `.tar.gz` and an AppImage, 10.7 MB each. CI starts both |
 | 6.1–6.4 | macOS | **merged** | #277 | [STEP6.md](STEP6.md). CI runs LightLine on a Mac: keys, the terminal, closing, recovery, idle. Two `.dmg` files of about 8 MB. Signing is written and off |
-| 7 | Docs and handover | open | | [LINUX_MACOS.md](../LINUX_MACOS.md) for users, [HANDOVER.md](HANDOVER.md) for the maintainer |
+| 7 | Docs and handover | **merged** | #278 | [LINUX_MACOS.md](../LINUX_MACOS.md) for users, [HANDOVER.md](HANDOVER.md) for the maintainer |
 
 ## Speed numbers
 
