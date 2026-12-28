@@ -194,6 +194,10 @@ class WaylandRun(Run):
             if sockets and displays:
                 self.env.update(SWAYSOCK=sockets[0], WAYLAND_DISPLAY=os.path.basename(displays[0]))
                 time.sleep(0.5)
+                # wtype plugs in a keyboard for each command, and the first
+                # key can be over before programs hear of it. One that stays,
+                # and a pause before each, are more like a real one.
+                self.keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=self.env)
                 return
             time.sleep(0.1)
         raise Failed("sway doesn't start")
@@ -206,12 +210,12 @@ class WaylandRun(Run):
             *held, key = name.split("+")
             press = [part for one in held for part in ("-M", one)]
             release = [part for one in reversed(held) for part in ("-m", one)]
-            self.x("wtype", *press, "-k", key, *release)
+            self.x("wtype", "-s", "150", *press, "-k", key, *release)
             time.sleep(0.05)
         time.sleep(0.4)
 
     def type(self, text):
-        self.x("wtype", "-d", "25", "--", text)
+        self.x("wtype", "-s", "150", "-d", "25", text)
         time.sleep(0.4)
 
     def mouse(self, x, y, button=None, times=1):
@@ -220,6 +224,12 @@ class WaylandRun(Run):
             for what in ("press", "release"):
                 self.x("swaymsg", "seat", "-", "cursor", what, "button%d" % button)
         time.sleep(0.4)
+
+    def end(self):
+        if getattr(self, "keyboard", None):
+            self.keyboard.kill()
+            self.keyboard.wait()
+        super().end()
 
     def hide(self):
         self.x("swaymsg", "workspace", "2")
