@@ -1152,8 +1152,7 @@ impl App {
     }
 
     fn invalidate_ai_panel(&self, hwnd: Win) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let mut rect = hwnd.client_rect();
         rect.left = self.editor_right(hwnd);
         hwnd.invalidate_rect(&rect);
     }
@@ -1938,7 +1937,7 @@ impl App {
         self.ai.model_query.clear();
         self.ai.model_menu_first = 0;
         if self.ai.model_menu_open {
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
         }
         hwnd.invalidate();
     }
@@ -1947,8 +1946,7 @@ impl App {
     pub(super) fn ai_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let inside =
             |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         if y >= chrome_top
             && y <= chrome_top + self.scale(AI_HEADER)
@@ -1978,7 +1976,7 @@ impl App {
         if self.ai.model_menu_open {
             if hits.model_search.as_ref().is_some_and(inside) {
                 self.ai.focused = false;
-                take_keyboard(hwnd);
+                hwnd.take_keyboard();
                 hwnd.invalidate();
                 return;
             }

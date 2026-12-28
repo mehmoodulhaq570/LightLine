@@ -624,8 +624,7 @@ impl App {
 
     /// How many rows fit below the status line.
     pub(super) fn debug_visible_rows(&self, hwnd: Win) -> usize {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let layout = self.debug_panel_layout(self.scale(RAIL), self.sidebar_right());
         let available =
             (client.bottom - self.scale(STATUS) - self.side_origin() - layout.list_top).max(0);

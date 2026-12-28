@@ -231,8 +231,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
             unsafe { ScreenToClient(hwnd.0, &mut point) };
-            let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd.0, &mut rect) };
+            let rect = hwnd.client_rect();
             let controls_left = rect.right - app.scale(46 * 3);
             let command = app.command_center_rect(hwnd);
             let over_command = point.x >= command.left
@@ -527,63 +526,55 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                     && app
                         .lens_at(hwnd, app.pane_at_x(hwnd, point.x), point.x, point.y)
                         .is_some();
-                let cursor = LoadCursorW(
-                    null_mut(),
-                    if over_lens {
-                        IDC_HAND
-                    } else if over_ai_input {
-                        IDC_IBEAM
-                    } else if over_ai {
-                        IDC_ARROW
-                    } else if app.terminal_resizing
-                        || (app.terminal_visible
-                            && (point.y - app.terminal_top(hwnd)).abs() <= app.scale(4))
-                    {
-                        IDC_SIZENS
-                    } else if app.divider_dragging
-                        || app.sidebar_dragging
-                        || app.ai_dragging
-                        || app.on_ai_edge(hwnd, point.x)
-                        || app.split_divider_at(hwnd, point.x, point.y)
-                        || (app.sidebar_width > 0
-                            && app.sidebar_started.is_none()
-                            && (point.x - app.editor_left()).abs() <= app.scale(4))
-                    {
-                        IDC_SIZEWE
-                    } else if app.welcome
-                        || app.quick_open
-                        || app.scrollbar_grab.is_some()
-                        || app.scrollbar_at(hwnd, point.x, point.y).is_some()
-                        || app.minimap_grab.is_some()
-                        || app.minimap_at(hwnd, point.x, point.y).is_some()
-                        || app.showing_diff()
-                        || point.y < app.editor_top()
-                        || point.x < app.editor_left()
-                        || {
-                            let mut rect = RECT::default();
-                            GetClientRect(hwnd.0, &mut rect);
-                            point.y
-                                >= rect.bottom
-                                    - app.scale(
-                                        STATUS
-                                            + if app.terminal_visible {
-                                                app.terminal_height
-                                            } else {
-                                                0
-                                            },
-                                    )
-                        }
-                    {
-                        IDC_ARROW
-                    } else {
-                        IDC_IBEAM
-                    },
-                );
-                SetCursor(if cursor.is_null() {
-                    LoadCursorW(null_mut(), IDC_ARROW)
+                let cursor = if over_lens {
+                    Cursor::Hand
+                } else if over_ai_input {
+                    Cursor::Text
+                } else if over_ai {
+                    Cursor::Arrow
+                } else if app.terminal_resizing
+                    || (app.terminal_visible
+                        && (point.y - app.terminal_top(hwnd)).abs() <= app.scale(4))
+                {
+                    Cursor::ResizeRow
+                } else if app.divider_dragging
+                    || app.sidebar_dragging
+                    || app.ai_dragging
+                    || app.on_ai_edge(hwnd, point.x)
+                    || app.split_divider_at(hwnd, point.x, point.y)
+                    || (app.sidebar_width > 0
+                        && app.sidebar_started.is_none()
+                        && (point.x - app.editor_left()).abs() <= app.scale(4))
+                {
+                    Cursor::ResizeColumn
+                } else if app.welcome
+                    || app.quick_open
+                    || app.scrollbar_grab.is_some()
+                    || app.scrollbar_at(hwnd, point.x, point.y).is_some()
+                    || app.minimap_grab.is_some()
+                    || app.minimap_at(hwnd, point.x, point.y).is_some()
+                    || app.showing_diff()
+                    || point.y < app.editor_top()
+                    || point.x < app.editor_left()
+                    || {
+                        let rect = hwnd.client_rect();
+                        point.y
+                            >= rect.bottom
+                                - app.scale(
+                                    STATUS
+                                        + if app.terminal_visible {
+                                            app.terminal_height
+                                        } else {
+                                            0
+                                        },
+                                )
+                    }
+                {
+                    Cursor::Arrow
                 } else {
-                    cursor
-                });
+                    Cursor::Text
+                };
+                hwnd.set_cursor(cursor);
             }
             1
         }
@@ -716,7 +707,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         }
         WM_MBUTTONUP => {
             if std::mem::take(&mut app.column_dragging) {
-                unsafe { ReleaseCapture() };
+                hwnd.release_mouse();
             }
             0
         }
@@ -797,9 +788,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             // Selection itself (anchor/end) stays put so it's still visible
             // and copyable with Ctrl+Shift+C after releasing the mouse.
             app.terminal_selecting = false;
-            unsafe {
-                ReleaseCapture();
-            }
+            hwnd.release_mouse();
             0
         }
         WM_CAPTURECHANGED | WM_CANCELMODE => {
@@ -892,8 +881,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
                 app.ai_scroll(hwnd, delta as i32);
                 return 0;
             }
-            let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd.0, &mut rect) };
+            let rect = hwnd.client_rect();
             if app.scroll_problems(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
                 || app.scroll_debug_console(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
             {
@@ -1188,7 +1176,7 @@ pub fn run() -> io::Result<()> {
         ShowWindow(hwnd, SW_SHOW);
         // SetFocus would activate the window even when the launcher asked
         // for it to open without taking the foreground (SW_SHOWNOACTIVATE).
-        take_keyboard(win);
+        win.take_keyboard();
         // Until it's open (or, with unsaved work to recover, until that's
         // answered), gaining focus (SetFocus above) and other early events
         // can't snapshot the still-empty editor over the saved session.

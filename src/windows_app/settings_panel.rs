@@ -607,8 +607,7 @@ impl App {
     }
 
     fn invalidate_settings_panel(&self, hwnd: Win) {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let panel = RECT {
             left: self.scale(RAIL),
             top: self.side_origin(),
@@ -660,8 +659,7 @@ impl App {
     }
 
     pub(super) fn scroll_settings_panel(&mut self, hwnd: Win, delta: i32) {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let visible = client.bottom - self.scale(STATUS) - self.side_origin();
         let (_, content) = self.settings_rows(0, 0);
         let max = (content + self.scale(12) - visible).max(0);

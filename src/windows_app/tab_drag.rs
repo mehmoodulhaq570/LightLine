@@ -33,7 +33,7 @@ impl App {
             start_x: x,
             moved: false,
         });
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
     }
 
     pub(super) fn tab_drag_move(&mut self, hwnd: Win, x: i32) {

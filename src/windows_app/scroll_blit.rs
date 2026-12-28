@@ -170,8 +170,7 @@ impl App {
         let Some((track, _)) = self.scrollbar(hwnd, pane) else {
             return false;
         };
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         // Paint replaces a backbuffer of another size, drawing it whole.
         let Some(buffer) = self
             .backbuffer

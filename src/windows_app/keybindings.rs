@@ -336,12 +336,9 @@ impl App {
     }
 
     fn invalidate_status_bar(&self, hwnd: Win) {
-        let mut rect = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut rect);
-            rect.top = rect.bottom - self.scale(STATUS);
-            hwnd.invalidate_rect(&rect);
-        }
+        let mut rect = hwnd.client_rect();
+        rect.top = rect.bottom - self.scale(STATUS);
+        hwnd.invalidate_rect(&rect);
     }
 
     /// Whether the keys held with `key` are bound, or finish a two-step

@@ -1593,10 +1593,7 @@ impl App {
         }
         self.hide_signature(hwnd);
         self.clear_hover(hwnd);
-        let mut rect = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut rect);
-        }
+        let rect = hwnd.client_rect();
         if let Some((session_id, menu)) = self.terminal_context_menu {
             self.terminal_context_menu = None;
             if x >= menu.left && x < menu.right && y >= menu.top && y < menu.bottom {
@@ -1689,7 +1686,7 @@ impl App {
                         0 => ShowWindow(hwnd.0, SW_MINIMIZE),
                         1 => ShowWindow(
                             hwnd.0,
-                            if IsZoomed(hwnd.0) != 0 {
+                            if hwnd.is_maximized() {
                                 SW_RESTORE
                             } else {
                                 SW_MAXIMIZE
@@ -1716,7 +1713,7 @@ impl App {
         }
         if self.on_ai_edge(hwnd, x) {
             self.ai_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             hwnd.invalidate();
             return;
         }
@@ -1759,7 +1756,7 @@ impl App {
             && (x - editor_left).abs() <= self.scale(4)
         {
             self.sidebar_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if self.sidebar_width > 0 && x < editor_left {
@@ -1989,7 +1986,7 @@ impl App {
         // Terminal-height resize handle: a few px straddling its top edge.
         if self.terminal_visible && (y - self.terminal_top(hwnd)).abs() <= self.scale(4) {
             self.terminal_resizing = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if self.terminal_visible && y >= self.terminal_top(hwnd) {
@@ -2087,7 +2084,7 @@ impl App {
         }
         if self.split_divider_at(hwnd, x, y) {
             self.divider_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if y < self.tab_strip_bottom() {
@@ -2189,7 +2186,7 @@ impl App {
             self.search_input = false;
             self.find_mode = false;
             self.toggle_caret_at(hwnd, pos);
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
             return;
         }
         // Only the editor and the status bar change, unless this click takes
@@ -2212,10 +2209,8 @@ impl App {
         self.replace_mode = false;
         self.move_cursor(pos, extend);
         self.dragging = true;
-        unsafe {
-            take_keyboard(hwnd);
-            SetCapture(hwnd.0);
-        }
+        hwnd.take_keyboard();
+        hwnd.capture_mouse();
         self.refresh_after_editor_input(hwnd, stays_in_editor, &before);
     }
 
@@ -2294,8 +2289,7 @@ impl App {
     /// click and for the selection, then Cut, Copy, Paste and Select All.
     /// False when the click wasn't on editable text.
     fn editor_context_menu(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom
             - self.scale(
                 STATUS
@@ -2356,8 +2350,7 @@ impl App {
         }
         self.dismiss_editor_context(hwnd);
         if self.terminal_visible {
-            let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd.0, &mut rect) };
+            let rect = hwnd.client_rect();
             let left = self.editor_left();
             let top = self.terminal_top(hwnd);
             let right = self.editor_right(hwnd);

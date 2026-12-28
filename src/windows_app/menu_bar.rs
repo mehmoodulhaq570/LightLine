@@ -686,8 +686,7 @@ impl App {
     /// Where the menu titles are in the title bar.
     pub(super) fn menu_titles(&self, hwnd: Win) -> Titles {
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
         let mut left = s(BAR_LEFT);
         let rects: Vec<RECT> = self
@@ -839,8 +838,7 @@ impl App {
     fn menu_drop(&self, hwnd: Win) -> Option<Drop> {
         let state = self.menu_bar.as_ref()?;
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let top = self.chrome_top() - s(2);
         unsafe {
             let hdc = GetDC(hwnd.0);
@@ -914,8 +912,7 @@ impl App {
     // What changes on screen when the menu bar does: the title bar and the
     // open panels with their shadows.
     fn menu_damage(&self, hwnd: Win) -> Vec<RECT> {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let mut areas = vec![RECT {
             left: 0,
             top: 0,

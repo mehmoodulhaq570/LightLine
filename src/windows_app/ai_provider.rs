@@ -264,7 +264,7 @@ impl App {
         self.panel_focus = false;
         self.pending_high_surrogate = None;
         self.provider_check_if_ready(hwnd);
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -596,8 +596,7 @@ impl App {
 
     fn provider_layout(&self, hwnd: Win, card: &ProviderCard) -> Layout {
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let remote = card.remote();
         let mut height = s(80) + PROVIDERS.len() as i32 * s(38) + s(14);
         if card.choice == OTHER {
@@ -779,18 +778,13 @@ impl App {
         let hit = self.provider_hit(hwnd, x, y);
         let text = matches!(hit, Some(Hit::Url | Hit::Key));
         let link = matches!(hit, Some(Hit::KeyPage | Hit::RemoveKey));
-        unsafe {
-            SetCursor(LoadCursorW(
-                null_mut(),
-                if text {
-                    IDC_IBEAM
-                } else if link {
-                    IDC_HAND
-                } else {
-                    IDC_ARROW
-                },
-            ));
-        }
+        hwnd.set_cursor(if text {
+            Cursor::Text
+        } else if link {
+            Cursor::Hand
+        } else {
+            Cursor::Arrow
+        });
         if let Some(card) = &mut self.ai_provider
             && card.hover != hit
         {
@@ -980,11 +974,8 @@ impl App {
         let layout = self.provider_layout(hwnd, card);
         let s = |v| self.scale(v);
         let theme = &self.theme;
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-            hdc.use_font(self.ui_font);
-        }
+        let client = hwnd.client_rect();
+        hdc.use_font(self.ui_font);
         Self::fill(
             hdc,
             RECT {

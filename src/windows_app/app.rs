@@ -578,18 +578,6 @@ pub(super) fn is_c_family_path(path: &Path) -> bool {
 // checks, keybinding hints, ...); the real Zed registry entry is named
 // "material-icon-theme". Every other id (found via registry search) is
 // already the real registry id, so this is the identity function for them.
-/// Gives LightLine's window the keyboard, but only while it's the active
-/// window. SetFocus on an inactive window activates it, so a program starting
-/// in Output or a panel opening would otherwise pull the user away from the
-/// app they're in (and a hidden test window would take their typing).
-pub(super) fn take_keyboard(hwnd: Win) {
-    unsafe {
-        if GetForegroundWindow() == hwnd.0 {
-            SetFocus(hwnd.0);
-        }
-    }
-}
-
 pub(super) fn is_cpp_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -2603,8 +2591,7 @@ impl App {
     }
 
     pub(super) fn editor_right(&self, hwnd: Win) -> i32 {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let gap = self.chrome_gap();
         let total_right = rect.right - gap;
         if self.ai_assistant_visible {
@@ -2622,8 +2609,7 @@ impl App {
             + ((width as f64 * self.split_ratio).round() as i32).clamp(minimum, width - minimum)
     }
     pub(super) fn split_divider_at(&self, hwnd: Win, x: i32, y: i32) -> bool {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = if self.terminal_visible {
             self.terminal_top(hwnd)
         } else {
@@ -2648,8 +2634,7 @@ impl App {
 
     /// Dragging the AI Assistant panel's left edge to `x`.
     pub(super) fn resize_ai_panel(&mut self, hwnd: Win, x: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let right = rect.right - self.chrome_gap();
         let half = self.unscale((rect.right - self.editor_left()) / 2);
         let width = self
@@ -2679,8 +2664,7 @@ impl App {
     }
 
     pub(super) fn resize_terminal_panel(&mut self, hwnd: Win, y: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let max_height = self.unscale((rect.bottom - self.editor_top()).max(0));
         let height = self
             .unscale((rect.bottom - self.scale(STATUS) - y).max(0))
@@ -2736,8 +2720,7 @@ impl App {
     // in the way. Only a window too narrow for that centres it between the
     // menu bar and the window buttons.
     pub(super) fn command_center_rect(&self, hwnd: Win) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         // Right of the menu bar (menu_bar.rs).
         let usable_left = self.menu_bar_right(hwnd) + self.scale(menu_bar::SEARCH_GAP);
         let usable_right = client.right - self.scale(46 * 3 + 16);
@@ -3467,10 +3450,7 @@ impl App {
     }
 
     pub(super) fn visible_lines(&self, hwnd: Win) -> usize {
-        let mut rect = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut rect);
-        }
+        let rect = hwnd.client_rect();
         ((rect.bottom - rect.top - self.editor_top() - self.scale(STATUS) - self.terminal_panel())
             .max(1)
             / self.line_height)
@@ -3580,7 +3560,7 @@ impl App {
             self.scroll_to_index(hwnd, index);
         }
         self.scrollbar_grab = Some((y, index));
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
         self.invalidate_scrollbar(hwnd, pane);
     }
 
@@ -3661,7 +3641,7 @@ impl App {
         };
         let mut shown = self.title_shown.borrow_mut();
         if *shown != title {
-            unsafe { SetWindowTextW(hwnd.0, wide(&title).as_ptr()) };
+            hwnd.set_title(&title);
             *shown = title;
         }
     }
@@ -4523,15 +4503,14 @@ impl App {
         )))
     }
 
-    /// Saves the active file; true once it's written.
-    /// Like `save`, for code that goes on once the file is saved. When the
-    /// file changed on disk, the save waits for File changed on disk to be
-    /// answered and answers false now; `after` runs once it's saved then.
+    /// Saves the active file; true once it's written. When the file changed
+    /// on disk, this answers false and asks File changed on disk; `after`
+    /// runs if that answer saves it, so the caller can go on.
     pub(super) fn save_then(&mut self, hwnd: Win, after: AfterSave) -> bool {
         self.save_in(hwnd, false, true, false, Some(after))
     }
 
-    /// Ctrl+S: like `save`, but a large file is written on a worker
+    /// Ctrl+S: like `save_then`, but a large file is written on a worker
     /// (background_save.rs), so the answer can come before it's on disk.
     pub(super) fn save_command(&mut self, hwnd: Win, save_as: bool) {
         self.save_in(hwnd, save_as, true, true, None);

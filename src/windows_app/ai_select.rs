@@ -293,7 +293,7 @@ impl App {
         } else {
             self.ai.picked = Some((at, at));
             self.ai.picking = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
         }
     }
 

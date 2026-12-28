@@ -126,7 +126,7 @@ impl App {
         self.problem_focus = false;
         self.panel_focus = false;
         self.debug_console.focus = self.debug.is_some();
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -136,8 +136,7 @@ impl App {
         {
             return None;
         }
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         Some(RECT {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
@@ -295,7 +294,7 @@ impl App {
         self.debug_console.focus = self.debug_prompt_shown();
         self.terminal_focus = false;
         self.panel_focus = false;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate_rect(&body);
 
         // The editor's caret hides while the prompt has the keyboard.

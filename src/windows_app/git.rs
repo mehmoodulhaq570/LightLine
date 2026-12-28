@@ -970,8 +970,7 @@ impl App {
     }
 
     pub(super) fn git_visible_rows(&self, hwnd: Win) -> usize {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let layout = self.git_layout(self.scale(RAIL), self.sidebar_right());
         // The layout is in the panel's coordinates, which start at
         // side_origin in the window.

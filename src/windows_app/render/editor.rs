@@ -642,8 +642,7 @@ impl App {
                 EndPaint(hwnd.0, &ps);
                 return;
             }
-            let mut rect = RECT::default();
-            GetClientRect(hwnd.0, &mut rect);
+            let rect = hwnd.client_rect();
             // Only the invalid area is drawn and copied to the screen: a caret
             // blink used to redraw the whole window twice a second. The rest
             // of the backbuffer still holds the last frame. A new backbuffer

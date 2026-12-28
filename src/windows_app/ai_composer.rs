@@ -377,7 +377,7 @@ impl App {
             self.ai.anchor = Some(at);
             self.ai.caret = at;
             self.ai.selecting = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
         }
         hwnd.invalidate();
     }

@@ -236,10 +236,7 @@ impl App {
 
     fn run_config_layout(&self, hwnd: Win) -> Layout {
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-        }
+        let client = hwnd.client_rect();
         let width = s(860).min((client.right - s(24)).max(s(300)));
         let height = s(680).min((client.bottom - s(90)).max(s(250)));
         let left = (client.right - width) / 2;
@@ -665,9 +662,7 @@ impl App {
             panel.scroll = ((y - layout.body.top - grab) * (full - page) / (page - thumb).max(1))
                 .clamp(0, full - page);
             self.dragging = true;
-            unsafe {
-                SetCapture(hwnd.0);
-            }
+            hwnd.capture_mouse();
             self.refresh(hwnd);
             return;
         }
@@ -717,9 +712,7 @@ impl App {
                 if !drag {
                     panel.fields[index].anchor.get_or_insert(position);
                     self.dragging = true;
-                    unsafe {
-                        SetCapture(hwnd.0);
-                    }
+                    hwnd.capture_mouse();
                 }
                 self.refresh(hwnd);
             }
@@ -736,12 +729,7 @@ impl App {
         let field = contains(layout.body, x, y)
             && layout.fields.iter().any(|r| contains(*r, x, y))
             && self.run_config_panel.as_ref().is_some_and(|p| p.enabled());
-        unsafe {
-            SetCursor(LoadCursorW(
-                null_mut(),
-                if field { IDC_IBEAM } else { IDC_ARROW },
-            ));
-        }
+        hwnd.set_cursor(if field { Cursor::Text } else { Cursor::Arrow });
         if let Some(panel) = &mut self.run_config_panel
             && panel.hover != hover
         {
@@ -762,8 +750,7 @@ impl App {
         };
         let layout = self.run_config_layout(hwnd);
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         hdc.use_font(self.ui_font);
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(

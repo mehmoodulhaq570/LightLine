@@ -2,8 +2,8 @@
 //!
 //! Drawing code takes a `Dc` (canvas.rs); everything else takes a `Win`.
 //! On Windows it wraps the HWND, at no cost. A call on the raw handle is
-//! written `hwnd.0`: what is still Windows-only, for Step 2.2 (redraws,
-//! timers, wakeups) and Step 2.4 (window services) to replace.
+//! written `hwnd.0`: what is still Windows-only, for Step 2.4 (window
+//! services) to replace.
 
 use windows_sys::Win32::Foundation::HWND;
 
@@ -81,5 +81,90 @@ impl Win {
     #[inline]
     pub(super) fn waker(self) -> Waker {
         Waker(self.0 as isize)
+    }
+}
+
+/// The mouse pointer's shapes LightLine uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cursor {
+    Arrow,
+    /// Over text that can be selected or typed in.
+    Text,
+    /// Over a link.
+    Hand,
+    /// Over an edge that drags sideways.
+    ResizeColumn,
+    /// Over an edge that drags up and down.
+    ResizeRow,
+}
+
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetForegroundWindow, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZENS, IDC_SIZEWE,
+    IsZoomed, LoadCursorW, SetCursor, SetWindowTextW,
+};
+
+// The window's size, mouse, focus and title.
+impl Win {
+    /// The area LightLine draws in, from 0,0, in pixels.
+    #[inline]
+    pub(super) fn client_rect(self) -> RECT {
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(self.0, &mut rect) };
+        rect
+    }
+
+    /// Sends the mouse here until `release_mouse`, also when it leaves the
+    /// window: what a drag needs.
+    #[inline]
+    pub(super) fn capture_mouse(self) {
+        unsafe { SetCapture(self.0) };
+    }
+
+    #[inline]
+    pub(super) fn release_mouse(self) {
+        unsafe { ReleaseCapture() };
+    }
+
+    /// Shows this pointer shape until the mouse moves again.
+    pub(super) fn set_cursor(self, cursor: Cursor) {
+        let id = match cursor {
+            Cursor::Arrow => IDC_ARROW,
+            Cursor::Text => IDC_IBEAM,
+            Cursor::Hand => IDC_HAND,
+            Cursor::ResizeColumn => IDC_SIZEWE,
+            Cursor::ResizeRow => IDC_SIZENS,
+        };
+        unsafe {
+            let mut shape = LoadCursorW(std::ptr::null_mut(), id);
+            if shape.is_null() {
+                shape = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+            }
+            SetCursor(shape);
+        }
+    }
+
+    /// Gives LightLine's window the keyboard, but only while it's the active
+    /// window. SetFocus on an inactive window activates it, so a program
+    /// starting in Output or a panel opening would otherwise pull the user
+    /// away from the app they're in (and a hidden test window would take
+    /// their typing).
+    pub(super) fn take_keyboard(self) {
+        unsafe {
+            if GetForegroundWindow() == self.0 {
+                SetFocus(self.0);
+            }
+        }
+    }
+
+    #[inline]
+    pub(super) fn is_maximized(self) -> bool {
+        unsafe { IsZoomed(self.0) != 0 }
+    }
+
+    /// The title in the taskbar and Alt+Tab.
+    pub(super) fn set_title(self, title: &str) {
+        let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        unsafe { SetWindowTextW(self.0, title.as_ptr()) };
     }
 }

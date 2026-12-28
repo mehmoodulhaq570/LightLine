@@ -312,8 +312,7 @@ impl App {
         let s = |value: i32| self.scale(value);
         let button = self.anchor_button(hwnd, menu.anchor);
         let actions = self.more_actions();
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let width = s(WIDTH).min(client.right - s(16));
         // Right-aligned under the button, kept inside the window.
         // A right-click's menu starts at the pointer; a button's hangs from

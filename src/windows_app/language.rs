@@ -993,8 +993,7 @@ impl App {
             }
             return;
         }
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom
             - self.scale(
                 STATUS

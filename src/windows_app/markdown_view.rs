@@ -1424,8 +1424,7 @@ impl App {
                 self.tabs.len() - 1
             }
         };
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let fits_beside = rect.right - self.editor_left() >= self.scale(430);
         match source_index {
             Some(source_index) if beside && fits_beside => {
