@@ -36,6 +36,22 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
+	<!-- macOS asks in LightLine's name for what the programs in its terminal
+	     want, and refuses at once without a text here. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>A program running in LightLine wants to control another application.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A program running in LightLine wants to use the microphone.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A program running in LightLine wants to use the camera.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>A program running in LightLine wants to use your contacts.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>A program running in LightLine wants to use your calendars.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>A program running in LightLine wants to use your calendars.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>A program running in LightLine wants to reach devices on your local network.</string>
 	<!-- "Alternate": LightLine is offered under Open With, and doesn't take
 	     files over from the program that opens them now. -->
 	<key>CFBundleDocumentTypes</key>

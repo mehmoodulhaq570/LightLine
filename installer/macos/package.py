@@ -2,11 +2,13 @@
 """Packs LightLine for macOS: LightLine.app in a .dmg.
 
     python3 -I installer/macos/package.py <built lightline> <arm64 or x64> <output folder>
+    python3 -I installer/macos/package.py --sign <a .dmg from that> <output folder>
 
-Runs on macOS, whose own tools do all of it. The app is signed with the
-certificate that MACOS_SIGN_IDENTITY names, else "ad hoc": that says only that
-it wasn't changed, which Apple Silicon asks of every program, and macOS warns
-who downloads it."""
+Runs on macOS, whose own tools do all of it. The first signs the app "ad hoc":
+that says only that it wasn't changed, which Apple Silicon asks of every
+program, and macOS warns who downloads it. The second packs it again, signed
+with the certificate that MACOS_SIGN_IDENTITY names. It runs nothing of what it
+signs."""
 
 import os
 import plistlib
@@ -81,22 +83,44 @@ def make_image(folder, image):
     raise SystemExit("hdiutil doesn't make %s" % image)
 
 
+def pack(folder, image):
+    # To drag the app onto.
+    os.symlink("/Applications", os.path.join(folder, "Applications"))
+    make_image(folder, image)
+    print("%s: %.1f MB" % (os.path.basename(image), os.path.getsize(image) / 1e6))
+
+
+def sign_again(unsigned, out):
+    identity = os.environ.get("MACOS_SIGN_IDENTITY")
+    if not identity:
+        raise SystemExit("MACOS_SIGN_IDENTITY names no certificate")
+    image = os.path.join(out, os.path.basename(unsigned))
+    with tempfile.TemporaryDirectory() as work:
+        folder, disk = os.path.join(work, "image"), os.path.join(work, "disk")
+        app = os.path.join(folder, "LightLine.app")
+        run("hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", disk, unsigned)
+        try:
+            shutil.copytree(os.path.join(disk, "LightLine.app"), app, symlinks=True)
+        finally:
+            run("hdiutil", "detach", "-force", disk)
+        sign(app, identity)
+        pack(folder, image)
+    run("codesign", "--timestamp", "--sign", identity, image)
+
+
 def main():
-    built, arch, out = os.path.abspath(sys.argv[1]), sys.argv[2], os.path.abspath(sys.argv[3])
-    identity = os.environ.get("MACOS_SIGN_IDENTITY") or "-"
+    out = os.path.abspath(sys.argv[-1])
     os.makedirs(out, exist_ok=True)
-    image = os.path.join(out, "lightline-macos-%s.dmg" % arch)
+    if sys.argv[1] == "--sign":
+        sign_again(os.path.abspath(sys.argv[2]), out)
+        return
+    built, arch = os.path.abspath(sys.argv[1]), sys.argv[2]
     with tempfile.TemporaryDirectory() as work:
         folder = os.path.join(work, "image")
         app = os.path.join(folder, "LightLine.app")
         make_app(built, app, work)
-        sign(app, identity)
-        # To drag the app onto.
-        os.symlink("/Applications", os.path.join(folder, "Applications"))
-        make_image(folder, image)
-    if identity != "-":
-        run("codesign", "--timestamp", "--sign", identity, image)
-    print("%s: %.1f MB" % (os.path.basename(image), os.path.getsize(image) / 1e6))
+        sign(app, "-")
+        pack(folder, os.path.join(out, "lightline-macos-%s.dmg" % arch))
 
 
 if __name__ == "__main__":

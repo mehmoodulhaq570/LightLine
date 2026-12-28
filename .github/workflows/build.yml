@@ -89,15 +89,51 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
 
-      # Off until the repository variable MACOS_SIGNING_ENABLED is 'true'. It
-      # needs an Apple Developer account, and these secrets from it:
-      #   MACOS_CERTIFICATE           a "Developer ID Application" .p12, base64
-      #   MACOS_CERTIFICATE_PASSWORD  its password
-      #   MACOS_SIGN_IDENTITY         "Developer ID Application: Name (TEAMID)"
-      #   MACOS_NOTARY_KEY            an App Store Connect API key (.p8), base64
-      #   MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER  its ids
-      - name: Unlock the signing certificate
-        if: vars.MACOS_SIGNING_ENABLED == 'true'
+      - name: Pack
+        run: |
+          python3 -I installer/macos/package.py target/aarch64-apple-darwin/release/lightline arm64 packages
+          python3 -I installer/macos/package.py target/x86_64-apple-darwin/release/lightline x64 packages
+
+      - name: Start them
+        run: |
+          python3 -I installer/macos/try_package.py packages/lightline-macos-arm64.dmg
+          python3 -I installer/macos/try_package.py packages/lightline-macos-x64.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lightline-macos
+          path: packages
+          if-no-files-found: error
+          retention-days: 7
+
+  # The same .dmg files signed with a certificate and checked by Apple, from
+  # `main` only. A job of its own, so that nothing that builds (a dependency's
+  # build script, say) runs where the secrets are.
+  #
+  # Off until the maintainer, who needs an Apple Developer account:
+  #   1. makes the environment `macos-signing` (Settings, Environments), with
+  #      themselves as required reviewer and `main` as the only branch;
+  #   2. puts these secrets into that environment, not into the repository's:
+  #        MACOS_CERTIFICATE           a "Developer ID Application" .p12, base64
+  #        MACOS_CERTIFICATE_PASSWORD  its password
+  #        MACOS_SIGN_IDENTITY         "Developer ID Application: Name (TEAMID)"
+  #        MACOS_NOTARY_KEY            an App Store Connect API key (.p8), base64
+  #        MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER  its ids
+  #   3. sets the repository variable MACOS_SIGNING_ENABLED to 'true'.
+  macos-signed:
+    needs: macos
+    if: vars.MACOS_SIGNING_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    environment: macos-signing
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: lightline-macos
+          path: unsigned
+
+      - name: Unlock the certificate
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -113,42 +149,42 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
 
-      - name: Pack
+      - name: Sign
         env:
-          # Empty while signing is off: package.py signs ad hoc then.
-          MACOS_SIGN_IDENTITY: ${{ vars.MACOS_SIGNING_ENABLED == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
-          python3 -I installer/macos/package.py target/aarch64-apple-darwin/release/lightline arm64 packages
-          python3 -I installer/macos/package.py target/x86_64-apple-darwin/release/lightline x64 packages
+          for image in unsigned/*.dmg; do
+            python3 -I installer/macos/package.py --sign "$image" signed
+          done
 
       - name: Have Apple check them
-        if: vars.MACOS_SIGNING_ENABLED == 'true'
         env:
           NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: |
           printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
-          for image in packages/*.dmg; do
-            xcrun notarytool submit "$image" --wait --timeout 30m \
+          for image in signed/*.dmg; do
+            xcrun notarytool submit "$image" --wait --timeout 25m \
               --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
             xcrun stapler staple "$image"
           done
 
       - name: Forget the certificate
-        if: always() && vars.MACOS_SIGNING_ENABLED == 'true'
+        if: always()
         run: |
           rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
+      # The hardened runtime forbids more than the ad-hoc signature did.
       - name: Start them
         run: |
-          python3 -I installer/macos/try_package.py packages/lightline-macos-arm64.dmg
-          python3 -I installer/macos/try_package.py packages/lightline-macos-x64.dmg
+          python3 -I installer/macos/try_package.py signed/lightline-macos-arm64.dmg
+          python3 -I installer/macos/try_package.py signed/lightline-macos-x64.dmg
 
       - uses: actions/upload-artifact@v7
         with:
-          name: lightline-macos
-          path: packages
+          name: lightline-macos-signed
+          path: signed
           if-no-files-found: error
           retention-days: 7
