@@ -218,9 +218,9 @@ impl App {
         }
         unsafe {
             let hdc = GetDC(null_mut());
-            let old = SelectObject(hdc, self.ui_font);
+            let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let result = f(hdc);
-            SelectObject(hdc, old);
+            GdiCanvas(hdc).use_font(old);
             ReleaseDC(null_mut(), hdc);
             result
         }

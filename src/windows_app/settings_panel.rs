@@ -930,8 +930,8 @@ impl App {
             right,
             bottom,
         };
-        let state = unsafe { SaveDC(hdc) };
-        unsafe { IntersectClipRect(hdc, clip.left, clip.top, clip.right, clip.bottom) };
+        let state = GdiCanvas(hdc).save();
+        GdiCanvas(hdc).clip(clip);
         let hot_row = match self.hot {
             Some(Hot::Settings(SettingsHot::Row(index))) => Some(index),
             _ => None,
@@ -1048,7 +1048,7 @@ impl App {
                 self.theme.sky,
             );
         }
-        unsafe { RestoreDC(hdc, state) };
+        GdiCanvas(hdc).restore(state);
     }
 
     fn paint_settings_field(&self, hdc: HDC, left: i32, right: i32) {
