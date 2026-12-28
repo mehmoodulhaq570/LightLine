@@ -64,8 +64,10 @@ class Run:
         began = time.monotonic()
         self.program = subprocess.Popen([self.exe], env=self.env, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL)
-        # Waits in the X server instead of asking again and again.
-        found = x(self.env, "xdotool", "search", "--sync", "--onlyvisible", "--name", "LightLine")
+        # xdotool's own --sync looks only twice a second.
+        found = ""
+        while not found.strip():
+            found = x(self.env, "xdotool", "search", "--onlyvisible", "--name", "LightLine")
         took = (time.monotonic() - began) * 1000
         self.window = found.split()[-1]
         return took
