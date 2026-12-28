@@ -1457,9 +1457,7 @@ impl App {
         let text = tab.document.line(line);
         let row_left = self.pane_left(hwnd, pane) + self.scale(GUTTER + PAD) - self.scroll_x(pane)
             + layout.indent(row, self.char_width);
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
+        hwnd.measuring(Some(self.font), |hdc| {
             let (row_start, row_end) = (layout.start(row), layout.end(row, text.len()));
             // Inlay hints before the click aren't text: their widths come
             // off, and a click on one is at its place.
@@ -1470,11 +1468,11 @@ impl App {
                 if hint.byte < row_start || hint.byte > row_end {
                     continue;
                 }
-                let left = self.text_width(GdiCanvas(hdc), &text[row_start..hint.byte]) + shift;
+                let left = self.text_width(hdc, &text[row_start..hint.byte]) + shift;
                 if x < left {
                     break;
                 }
-                let width = self.text_width(GdiCanvas(hdc), &hint.label);
+                let width = self.text_width(hdc, &hint.label);
                 if x < left + width {
                     on_hint = Some(hint.byte);
                     break;
@@ -1483,18 +1481,10 @@ impl App {
             }
             x -= shift;
             let byte = on_hint.unwrap_or_else(|| {
-                self.nearest_byte(
-                    GdiCanvas(hdc),
-                    text,
-                    (row_start, row_end),
-                    layout.is_last(row),
-                    x,
-                )
+                self.nearest_byte(hdc, text, (row_start, row_end), layout.is_last(row), x)
             });
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             Pos { line, byte }
-        }
+        })
     }
 
     // Every welcome-screen target maps onto an existing command, so the page
@@ -1648,12 +1638,7 @@ impl App {
         }
         if self.quick_open {
             let count = self.quick_count();
-            let layout = unsafe {
-                let hdc = GetDC(hwnd.0);
-                let layout = self.quick_layout(GdiCanvas(hdc), rect.right, count);
-                ReleaseDC(hwnd.0, hdc);
-                layout
-            };
+            let layout = hwnd.measuring(None, |hdc| self.quick_layout(hdc, rect.right, count));
             let inside =
                 |area: RECT| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
             if inside(layout.card) {

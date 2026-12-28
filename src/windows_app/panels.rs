@@ -258,13 +258,10 @@ impl App {
 
     /// `quick_layout` for the window as it is, outside a paint.
     pub(super) fn quick_layout_now(&self, hwnd: Win) -> QuickLayout {
-        unsafe {
-            let client = hwnd.client_rect();
-            let hdc = GetDC(hwnd.0);
-            let layout = self.quick_layout(GdiCanvas(hdc), client.right, self.quick_count());
-            ReleaseDC(hwnd.0, hdc);
-            layout
-        }
+        let client = hwnd.client_rect();
+        hwnd.measuring(None, |hdc| {
+            self.quick_layout(hdc, client.right, self.quick_count())
+        })
     }
 
     /// Quick Open's left and right edges, centred on the window.

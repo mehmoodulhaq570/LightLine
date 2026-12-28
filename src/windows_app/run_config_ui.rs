@@ -603,37 +603,34 @@ impl App {
             0
         };
         let row = first + ((y - rect.top - self.scale(7)).max(0) / line_height) as usize;
-        let dc = unsafe { GetDC(hwnd.0) };
-        let previous = GdiCanvas(dc).swap_font(self.ui_font);
-        let caret_width =
-            self.text_width(GdiCanvas(dc), &field.text[field.line_start()..field.cursor]);
-        let offset = if active {
-            (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
-        } else {
-            0
-        };
-        let mut start = 0;
-        let mut result = field.text.len();
-        for (line_index, line) in field.text.split('\n').enumerate() {
-            if line_index == row {
-                let position = (x - rect.left - self.scale(10) + offset).max(0);
-                result = start + line.len();
-                let mut previous_width = 0;
-                for (byte, ch) in line.char_indices() {
-                    let width = self.text_width(GdiCanvas(dc), &line[..byte + ch.len_utf8()]);
-                    if position < (previous_width + width) / 2 {
-                        result = start + byte;
-                        break;
+        hwnd.measuring(Some(self.ui_font), |dc| {
+            let caret_width = self.text_width(dc, &field.text[field.line_start()..field.cursor]);
+            let offset = if active {
+                (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
+            } else {
+                0
+            };
+            let mut start = 0;
+            let mut result = field.text.len();
+            for (line_index, line) in field.text.split('\n').enumerate() {
+                if line_index == row {
+                    let position = (x - rect.left - self.scale(10) + offset).max(0);
+                    result = start + line.len();
+                    let mut previous_width = 0;
+                    for (byte, ch) in line.char_indices() {
+                        let width = self.text_width(dc, &line[..byte + ch.len_utf8()]);
+                        if position < (previous_width + width) / 2 {
+                            result = start + byte;
+                            break;
+                        }
+                        previous_width = width;
                     }
-                    previous_width = width;
+                    break;
                 }
-                break;
+                start += line.len() + 1;
             }
-            start += line.len() + 1;
-        }
-        GdiCanvas(dc).use_font(previous);
-        unsafe { ReleaseDC(hwnd.0, dc) };
-        result
+            result
+        })
     }
 
     pub(super) fn run_config_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool, drag: bool) {

@@ -487,25 +487,15 @@ impl App {
         let body_text = reflow(lines);
 
         // Wrap with the fonts the card is drawn in.
-        let (subject, body) = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.semibold_font);
-            let subject = clamp_lines(
-                self.wrapped(GdiCanvas(hdc), &subject_text, inner),
-                CARD_SUBJECT_LINES,
-            );
-            GdiCanvas(hdc).use_font(self.small_font);
+        let (subject, body) = hwnd.measuring(Some(self.semibold_font), |hdc| {
+            let subject = clamp_lines(self.wrapped(hdc, &subject_text, inner), CARD_SUBJECT_LINES);
+            hdc.use_font(self.small_font);
             let body = match &note {
-                Some(error) => self.wrapped(GdiCanvas(hdc), error, inner),
-                None => clamp_lines(
-                    self.wrapped(GdiCanvas(hdc), &body_text, inner),
-                    CARD_BODY_LINES,
-                ),
+                Some(error) => self.wrapped(hdc, error, inner),
+                None => clamp_lines(self.wrapped(hdc, &body_text, inner), CARD_BODY_LINES),
             };
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             (subject, body)
-        };
+        });
         let when = match (long_age(time, now), commit_when(time)) {
             (age, date) if age.is_empty() => date,
             (age, date) if date.is_empty() => age,

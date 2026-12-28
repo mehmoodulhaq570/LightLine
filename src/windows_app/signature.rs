@@ -153,14 +153,9 @@ impl App {
         }
         let s = |value: i32| self.scale(value);
         let area = self.editor_area(hwnd, false);
-        let width = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), &card.help.label);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        };
+        let width = hwnd.measuring(Some(self.font), |hdc| {
+            self.text_width(hdc, &card.help.label)
+        });
         let width = (width + s(PADDING) * 2).min(area.right - area.left - s(16));
         let height = self.line_height + s(PADDING) * 2;
         let left = (card.x - s(PADDING))

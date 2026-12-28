@@ -309,14 +309,7 @@ impl App {
 
     // The width of `text` in the message box's font.
     fn ai_measure(&self, hwnd: Win, text: &str) -> i32 {
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let width = self.text_width(GdiCanvas(hdc), text);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        }
+        hwnd.measuring(Some(self.ui_font), |hdc| self.text_width(hdc, text))
     }
 
     // The place in the bytes `start..end` of the box's text nearest to `x`
@@ -324,19 +317,15 @@ impl App {
     fn ai_byte_at(&self, hwnd: Win, (start, end): (usize, usize), x: i32) -> usize {
         let line = &self.ai.input[start..end];
         let mut best = (start, x.abs());
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        hwnd.measuring(Some(self.ui_font), |hdc| {
             for (index, ch) in line.char_indices() {
                 let after = index + ch.len_utf8();
-                let distance = (self.text_width(GdiCanvas(hdc), &line[..after]) - x).abs();
+                let distance = (self.text_width(hdc, &line[..after]) - x).abs();
                 if distance < best.1 {
                     best = (start + after, distance);
                 }
             }
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-        }
+        });
         best.0
     }
 

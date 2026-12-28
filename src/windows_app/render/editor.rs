@@ -177,25 +177,15 @@ impl App {
             return;
         }
         let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
-        let (health_left, health_right, middle, ready_x) = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let c = GdiCanvas(hdc);
-            let saved = c.save();
-            c.use_font(self.small_font);
-            let left = self.status_left(GdiCanvas(hdc));
-            let (health_left, left_info_right) = (left.health_left, left.health_right);
-            let ready_x = self.status_ready_x(GdiCanvas(hdc), rect);
-            let middle = self.status_language_control(
-                GdiCanvas(hdc),
-                rect,
-                editor_bottom,
-                left_info_right,
-                ready_x,
-            );
-            c.restore(saved);
-            ReleaseDC(hwnd.0, hdc);
-            (health_left, left_info_right, middle, ready_x)
-        };
+        let (health_left, health_right, middle, ready_x) =
+            hwnd.measuring(Some(self.small_font), |c| {
+                let left = self.status_left(c);
+                let (health_left, left_info_right) = (left.health_left, left.health_right);
+                let ready_x = self.status_ready_x(c, rect);
+                let middle =
+                    self.status_language_control(c, rect, editor_bottom, left_info_right, ready_x);
+                (health_left, left_info_right, middle, ready_x)
+            });
         let (language_rect, indent_rect) = (middle.language_rect, middle.indent_rect);
         // The language server's state at the right end says what it's doing
         // and offers a restart.

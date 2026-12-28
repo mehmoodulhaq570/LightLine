@@ -52,7 +52,7 @@ mod window_handle;
 mod workspace_edit;
 mod wrap;
 use ask::{AfterSave, Ask, Then};
-use canvas::{Canvas, Dc, GdiCanvas};
+use canvas::{Canvas, Dc, GdiCanvas, measuring};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 use file_dialog::{ALL_FILES, FileFilter};
 use frame::{Frame, UpdateArea};

@@ -371,14 +371,7 @@ impl App {
         let text = self.hot_tip(hwnd, hot)?;
         let item = self.hot_rect(hwnd, hot)?;
         let s = |value: i32| self.scale(value);
-        let width = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let width = self.text_width(GdiCanvas(hdc), text);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        } + s(20);
+        let width = hwnd.measuring(Some(self.ui_font), |hdc| self.text_width(hdc, text)) + s(20);
         let height = s(28);
         let client = hwnd.client_rect();
         // The Welcome page's own tips (not its rail's) go under the item.

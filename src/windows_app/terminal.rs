@@ -746,14 +746,7 @@ impl App {
     /// Runs `f` with a screen DC holding `font`, to measure text outside a
     /// paint.
     pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(Dc) -> T) -> T {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            let old = GdiCanvas(hdc).swap_font(font);
-            let result = f(GdiCanvas(hdc));
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(null_mut(), hdc);
-            result
-        }
+        measuring(Some(font), f)
     }
 
     /// Whether the shells get a list at the side: from two shells on, as in
@@ -1561,14 +1554,10 @@ impl App {
         if self.cell_width > 0 {
             return self.cell_width;
         }
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), "M");
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
+        hwnd.measuring(Some(self.font), |hdc| {
+            let width = self.text_width(hdc, "M");
             width.max(1)
-        }
+        })
     }
 }
 

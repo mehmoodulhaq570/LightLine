@@ -196,14 +196,7 @@ impl App {
         let link = self.debug_status().link?;
         let width = match hdc {
             Some(hdc) => self.text_width(hdc, link),
-            None => unsafe {
-                let hdc = GetDC(null_mut());
-                let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                let width = self.text_width(GdiCanvas(hdc), link);
-                GdiCanvas(hdc).use_font(old);
-                ReleaseDC(null_mut(), hdc);
-                width
-            },
+            None => measuring(Some(self.ui_font), |hdc| self.text_width(hdc, link)),
         };
         Some(RECT {
             left: layout.state.right - width,
@@ -522,14 +515,9 @@ impl App {
             }
             DebugRow::Frame(frame) => DebugHit::Frame(*frame),
             DebugRow::Breakpoint { tab, line } => {
-                let remove = unsafe {
-                    let hdc = GetDC(null_mut());
-                    let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                    let rect = self.debug_breakpoint_remove(rect, GdiCanvas(hdc), *line);
-                    GdiCanvas(hdc).use_font(old);
-                    ReleaseDC(null_mut(), hdc);
-                    rect
-                };
+                let remove = measuring(Some(self.ui_font), |hdc| {
+                    self.debug_breakpoint_remove(rect, hdc, *line)
+                });
                 if contains(&remove, x, y) {
                     DebugHit::RemoveBreakpoint {
                         tab: *tab,
