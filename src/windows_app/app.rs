@@ -168,14 +168,14 @@ pub(super) const WATCHER_EVENT_MESSAGE: u32 = WM_APP + 12;
 #[derive(Clone)]
 pub(super) struct WorkerSender {
     tx: Sender<WorkerMessage>,
-    hwnd: isize,
+    waker: Waker,
 }
 
 impl WorkerSender {
     // Fails only once the window is gone, when the result has nowhere to go.
     pub(super) fn send(&self, message: WorkerMessage) {
         if self.tx.send(message).is_ok() {
-            unsafe { PostMessageW(self.hwnd as HWND, WORKER_EVENT_MESSAGE, 0, 0) };
+            self.waker.wake(WORKER_EVENT_MESSAGE);
         }
     }
 }
@@ -1962,10 +1962,8 @@ impl App {
             replace_focus: false,
             replace_request: None,
             terminal: TerminalService::new({
-                let hwnd_value = hwnd.0 as isize;
-                move || unsafe {
-                    PostMessageW(hwnd_value as HWND, TERMINAL_EVENT_MESSAGE, 0, 0);
-                }
+                let waker = hwnd.waker();
+                move || waker.wake(TERMINAL_EVENT_MESSAGE)
             }),
             terminal_tab: TerminalTab::Terminal,
             terminals: Vec::new(),
@@ -2034,7 +2032,7 @@ impl App {
             recent: workflow::recent_workspaces(),
             worker_tx: WorkerSender {
                 tx: worker_tx,
-                hwnd: hwnd.0 as isize,
+                waker: hwnd.waker(),
             },
             worker_rx,
             lsp: Vec::new(),
@@ -2097,10 +2095,8 @@ impl App {
             hot_since: Instant::now(),
             restoring: true,
             watcher: Some({
-                let hwnd = hwnd.0 as isize;
-                lightline::watcher::FileWatcher::start(move || unsafe {
-                    PostMessageW(hwnd as HWND, WATCHER_EVENT_MESSAGE, 0, 0);
-                })
+                let waker = hwnd.waker();
+                lightline::watcher::FileWatcher::start(move || waker.wake(WATCHER_EVENT_MESSAGE))
             }),
             settings,
             git_diff_cache: HashMap::new(),

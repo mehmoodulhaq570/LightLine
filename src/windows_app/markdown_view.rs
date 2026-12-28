@@ -848,7 +848,7 @@ impl Layouter<'_> {
         }
         let downloads = Arc::clone(self.downloads);
         let url = address.to_string();
-        let hwnd = self.app.hwnd.0 as isize;
+        let waker = self.app.hwnd.waker();
         std::thread::spawn(move || {
             let outcome = match image_cache::download(&url) {
                 Ok(_) => Download::Done,
@@ -860,7 +860,7 @@ impl Layouter<'_> {
                 .unwrap_or_else(|error| error.into_inner())
                 .insert(url, outcome);
             downloads.generation.fetch_add(1, Ordering::Release);
-            unsafe { PostMessageW(hwnd as HWND, WM_TIMER, MARKDOWN_TIMER, 0) };
+            waker.wake_timer(MARKDOWN_TIMER);
         });
     }
 
