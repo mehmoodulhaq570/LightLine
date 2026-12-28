@@ -256,10 +256,12 @@ impl Pixels {
         if !self.state.clipped || is_empty(rect) {
             return true;
         }
-        let area = |rect: Rect| {
-            (i64::from(rect.right) - i64::from(rect.left))
-                * (i64::from(rect.bottom) - i64::from(rect.top))
-        };
+        // Also keeps the areas small enough to count.
+        if intersection(around(&self.state.clip), rect) != rect {
+            return false;
+        }
+        let area =
+            |rect: Rect| i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
         // The parts don't overlap, so what they show of it adds up.
         let shown: i64 = self
             .state

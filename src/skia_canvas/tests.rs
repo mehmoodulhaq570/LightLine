@@ -411,6 +411,58 @@ fn a_dotted_box_has_three_on_and_three_off() {
     );
 }
 
+#[test]
+fn a_wide_dotted_box_stays_dotted() {
+    // Unlike GDI's, which turns solid.
+    let surface = drawn(13, 13, |c| c.dotted_rect(rect(1, 1, 13, 13), INK, 2));
+    assert_eq!(
+        picture(&surface),
+        [
+            "######.......",
+            "######.....##",
+            "...........##",
+            "...........##",
+            "##.........##",
+            "##.........##",
+            "##.........##",
+            "##...........",
+            "##...........",
+            "##...........",
+            ".............",
+            ".....######..",
+            ".....######..",
+        ]
+    );
+}
+
+#[test]
+fn boxes_without_end_neither_stop_nor_hang_it() {
+    let endless = rect(i32::MIN, i32::MIN, i32::MAX, i32::MAX);
+    let wide = rect(i32::MIN, 0, i32::MAX, 9);
+    let surface = drawn(12, 9, |c| {
+        c.set_origin(5, 5);
+        c.clip_to(&[rect(0, 0, 12, 9)]);
+        assert!(!c.fully_visible(endless));
+        assert!(!c.fully_visible(wide));
+        assert!(c.visible(endless));
+        for width in [1, 2, 3, i32::MAX] {
+            c.dotted_rect(endless, INK, width);
+            c.stroke_rect(endless, INK, width);
+            c.stroke_round_rect(endless, i32::MAX, INK, width);
+            c.line((i32::MIN, i32::MIN), (i32::MAX, i32::MAX), INK, width);
+            c.line((i32::MIN, 3), (i32::MAX, 4), INK, width);
+        }
+        c.rounded_fill(endless, i32::MAX, INK);
+        c.gradient(endless, i32::MAX, INK, INK);
+        c.ellipse(endless, Some(INK), Some((INK, 1)));
+        c.set_origin(0, 0);
+        c.fill(endless, 0);
+        c.dotted_rect(wide, INK, 1);
+    });
+    let top = &picture(&surface)[0];
+    assert!(top.contains("...") && top.contains("###"), "{top}");
+}
+
 /// Whether the pixels of `area` are the same seen in a mirror, either way.
 fn assert_symmetric(surface: &Surface, area: Rect) {
     let pixels = pixels(surface);

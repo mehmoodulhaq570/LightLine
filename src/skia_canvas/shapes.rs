@@ -19,6 +19,14 @@ use tiny_skia::{FillRule, IntSize, LineCap, LineJoin, Mask, Path, PathBuilder, S
 /// filled and outlined.
 const CORNER_CACHE: usize = 32;
 
+/// Corners larger than this, which the UI has none of, aren't kept but drawn
+/// with their box.
+const CORNER_LIMIT: i32 = 256;
+
+/// Slanted and curved shapes that reach further than this from the surface's
+/// corner aren't drawn: nothing in the UI does, by a factor of hundreds.
+const PATH_LIMIT: f32 = (1 << 22) as f32;
+
 /// How far a quarter circle's control points are along its sides, as a part
 /// of its radius.
 const QUARTER: f32 = 0.552_284_8;
@@ -122,6 +130,11 @@ fn pen_offset(width: i32) -> f32 {
     if width % 2 == 0 { 0.0 } else { 0.5 }
 }
 
+/// Half of `size`, rounded up.
+fn half_up(size: i32) -> i32 {
+    size / 2 + size % 2
+}
+
 /// A box with corners rounded by `across` and `down` (half the ellipse).
 fn rounded_path(
     (left, top): (f32, f32),
@@ -163,8 +176,7 @@ impl Corner {
             width,
         } = size;
         // To the first column and row the straight edges cover alone.
-        let columns = (width + across + 1) / 2;
-        let rows = (width + down + 1) / 2;
+        let (columns, rows) = (half_up(width + across), half_up(width + down));
         let (right, bottom) = (columns as f32, rows as f32);
         let (rx, ry) = (across as f32 / 2.0, down as f32 / 2.0);
         let edge = width as f32 / 2.0;
@@ -217,6 +229,11 @@ impl Pixels {
     /// Fills the inside of `path`, each row `y` of the surface in `color(y)`.
     fn fill_path(&mut self, path: &Path, rule: FillRule, color: impl Fn(i32) -> u32) {
         let bounds = path.bounds();
+        // `tiny-skia` counts in fixed point and would overflow.
+        let far = |edge: f32| edge.abs() > PATH_LIMIT;
+        if far(bounds.left()) || far(bounds.top()) || far(bounds.right()) || far(bounds.bottom()) {
+            return;
+        }
         let area = Rect {
             left: bounds.left().floor() as i32,
             top: bounds.top().floor() as i32,
@@ -337,9 +354,9 @@ impl Pixels {
             down,
             width: 0,
         };
-        let (columns, rows) = ((across + 1) / 2, (down + 1) / 2);
+        let (columns, rows) = (half_up(across), half_up(down));
         // Corners that share a middle column or row are drawn as one shape.
-        if columns.saturating_mul(2) > width || rows.saturating_mul(2) > height {
+        if across.max(down) > CORNER_LIMIT || columns * 2 > width || rows * 2 > height {
             if let Some(path) = rounded_path(
                 (rect.left as f32, rect.top as f32),
                 (rect.right as f32, rect.bottom as f32),
@@ -427,8 +444,9 @@ impl Pixels {
         }
     }
 
-    /// Dots three pen widths long, as far apart, clockwise from the top
-    /// left.
+    /// Dots three pen widths long, as far apart, clockwise from the top left.
+    /// GDI has dots only for a pen one pixel wide and draws a wider one
+    /// solid; here they stay dots at every scale.
     pub(super) fn dotted_rect(&mut self, rect: Rect, color: u32, width: i32) {
         let width = width.max(1);
         if is_empty(rect) {
@@ -439,35 +457,48 @@ impl Pixels {
             self.fill(outer, color);
             return;
         }
-        let (across, down) = (inner.right - outer.left, inner.bottom - outer.top);
-        let mut along = 0;
-        for side in 0..4 {
-            let length = if side % 2 == 0 { across } else { down };
-            for step in 0..length {
-                let drawn = along / width.saturating_mul(3) % 2 == 0;
-                along += 1;
-                if !drawn {
+        let across = i64::from(inner.right) - i64::from(outer.left);
+        let down = i64::from(inner.bottom) - i64::from(outer.top);
+        // Each side: where it starts, which way it goes, and its length.
+        let sides = [
+            (outer.left, 1, across),
+            (outer.top, 1, down),
+            (outer.right.saturating_sub(1), -1, across),
+            (outer.bottom.saturating_sub(1), -1, down),
+        ];
+        let mut before = 0;
+        for (side, (start, way, length)) in sides.into_iter().enumerate() {
+            let limit = if side % 2 == 0 {
+                self.width
+            } else {
+                self.height
+            };
+            // Only the part on the surface, which may be far along the side.
+            for place in 0..limit {
+                let step = (i64::from(place) - i64::from(start)) * way;
+                let along = before + step;
+                if !(0..length).contains(&step) || along / (i64::from(width) * 3) % 2 != 0 {
                     continue;
                 }
-                let (left, top) = match side {
-                    0 => (outer.left + step, outer.top),
-                    1 => (inner.right, outer.top + step),
-                    2 => (outer.right - 1 - step, inner.bottom),
-                    _ => (outer.left, outer.bottom - 1 - step),
+                let next = place + 1;
+                let dot = match side {
+                    0 => (place, outer.top, next, inner.top),
+                    1 => (inner.right, place, outer.right, next),
+                    2 => (place, inner.bottom, next, outer.bottom),
+                    _ => (outer.left, place, inner.left, next),
                 };
-                let (across, down) = if side % 2 == 0 {
-                    (1, width)
-                } else {
-                    (width, 1)
-                };
-                let dot = Rect {
-                    left,
-                    top,
-                    right: left + across,
-                    bottom: top + down,
-                };
-                self.fill(dot, color);
+                let (left, top, right, bottom) = dot;
+                self.fill(
+                    Rect {
+                        left,
+                        top,
+                        right,
+                        bottom,
+                    },
+                    color,
+                );
             }
+            before += length;
         }
     }
 
@@ -483,10 +514,19 @@ impl Pixels {
             return;
         }
         let (outer, inner) = Self::frame(rect, width);
-        let (columns, rows) = ((width + across + 1) / 2, (width + down + 1) / 2);
-        let (left, right) = (outer.left + columns, outer.right - columns);
-        let (top, bottom) = (outer.top + rows, outer.bottom - rows);
-        if left > right || top > bottom {
+        let (columns, rows) = (
+            half_up(width.saturating_add(across)),
+            half_up(width.saturating_add(down)),
+        );
+        let (left, right) = (
+            outer.left.saturating_add(columns),
+            outer.right.saturating_sub(columns),
+        );
+        let (top, bottom) = (
+            outer.top.saturating_add(rows),
+            outer.bottom.saturating_sub(rows),
+        );
+        if across.max(down).max(width) > CORNER_LIMIT || left > right || top > bottom {
             let offset = pen_offset(width);
             if let Some(path) = rounded_path(
                 (rect.left as f32 + offset, rect.top as f32 + offset),
@@ -648,7 +688,8 @@ impl Pixels {
         // Half a pixel back at both ends: the first pixel is covered whole
         // and the last not at all.
         let half_step = |from: (i32, i32), to: (i32, i32)| {
-            let (x, y) = ((to.0 - from.0) as f32, (to.1 - from.1) as f32);
+            // As they may be further apart than an `i32` holds.
+            let (x, y) = (to.0 as f32 - from.0 as f32, to.1 as f32 - from.1 as f32);
             let steps = x.abs().max(y.abs());
             (x / steps / 2.0, y / steps / 2.0)
         };
