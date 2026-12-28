@@ -2,13 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-LightLine is a native Windows code editor in Rust (no Electron, no GUI toolkit). It draws every pixel itself through Win32 + GDI. The product's differentiator is speed, so **performance ranks above features**: startup time, idle wakeups, and typing/scroll paint cost are treated as constraints on every change (see "Decision rules" in `docs/TECHNICAL_DIRECTION.md`).
+LightLine is a native code editor in Rust (no Electron, no GUI toolkit) for Windows, with Linux and macOS as an unreleased preview. It draws every pixel itself: through Win32 + GDI on Windows, tiny-skia elsewhere. The product's differentiator is speed, so **performance ranks above features**: startup time, idle wakeups, and typing/scroll paint cost are treated as constraints on every change (see "Decision rules" in `docs/TECHNICAL_DIRECTION.md`).
 
 ## Commands
 
 **Build on GitHub, not on the dev PC** (it is short on RAM and disk). Locally run only `cargo fmt --check`; push a branch and open a PR so CI builds, tests and runs Clippy. For an `.exe` to try, run `gh workflow run build.yml --ref <branch>`. Merging and releasing still wait for the maintainer. The commands below are for CI and for when a local build is asked for.
 
-Windows only (Win32). Needs the Rust toolchain and the Visual Studio C++ Build Tools. CI pins Rust 1.98.0 and runs on x64 and Windows ARM64.
+On Windows: the Rust toolchain and the Visual Studio C++ Build Tools. On Linux and macOS the UI builds only with `RUSTFLAGS="--cfg port_ui"`; without it the binary is an empty stand-in. CI pins Rust 1.98.0 and runs on Windows x64 and ARM64 (`rust.yml`), Linux and macOS (`portable.yml`, `linux-app.yml`).
 
 ```powershell
 cargo run                                  # debug build; debug-only test hooks are compiled in
@@ -31,34 +31,38 @@ Disk space on the dev machine is tight. Prefer `CARGO_INCREMENTAL=0` for long se
 - **`src/lib.rs` → crate `lightline`**: everything that doesn't touch Win32 windows. That includes:
   - the text model (`document.rs`) and Tree-sitter syntax (`syntax.rs`, run on a worker with incremental edits);
   - the LSP client (`lsp.rs`) and DAP client (`debug.rs`);
-  - ConPTY terminals (`terminal/`) and the language runners (`runner.rs`, `run_config.rs`);
+  - terminals (`terminal/`: ConPTY in `windows.rs`, a pseudoterminal in `unix.rs`) and the language runners (`runner.rs`, `run_config.rs`);
   - settings (`settings.rs`);
   - Git, search, session and diff helpers (`workflow.rs`);
   - matching for Find/Search (`text_search.rs`) and save history (`local_history.rs`);
   - extensions and themes (`extensions/`, `color_theme.rs`, `icon_theme.rs`);
   - child-process lifetime (`jobs.rs`).
 
-  This crate is meant to stay portable: `docs/TECHNICAL_DIRECTION.md` has the macOS plan.
-- **`src/main.rs` + `src/windows_app/` → binary**: the whole UI, Windows-only.
+  This crate runs on Windows, Linux and macOS. What differs sits in files beside each other (`jobs/windows.rs`, `jobs/unix.rs`).
+- **`src/main.rs` + `src/windows_app/` → binary**: the whole UI, on every system (the folder's name is older than that).
 
 ## How the UI is structured
 
 - **One `App` struct** (`windows_app/app.rs`) holds all editor state. Features don't get their own types for UI state. Each feature file adds an `impl App { ... }` block and starts with `use super::*;`. `windows_app/mod.rs` re-exports the shared imports and types (`Document`, `Pos`, `Matcher`, Win32 items...).
-- **Message routing**: `window.rs::handle_message` routes Win32 messages to `App` methods.
-  - Keys and mouse go through `input.rs`.
-  - Alt chords arrive as `WM_SYSKEYDOWN`. They reach `App::key` only if `window.rs` lists them in its `routed` condition.
-  - Modifiers are read with `GetKeyState`.
+- **The platform layer** (`windows_app/platform/`) is the only place in the UI that calls the system. `windows/` (Win32, GDI) and `portable/` (Linux and macOS: winit, softbuffer, `src/skia_canvas`) offer the same names: `Win`, `Waker`, `Canvas`/`Dc`, `Surface`, `Paint`, `Cursor`, `make_font`... `platform/mod.rs` picks one.
+  - A new system call goes in there, under one name for all three systems. Outside it, `cfg!(windows)` is for texts and conventions only.
+  - Text is drawn and measured on a `Canvas`; shapes and pictures too. Positions are whole pixels.
+  - Never wait for an answer: dialogs, file dialogs and menus go through `App::ask`, `App::pick` and `App::popup` (`ask.rs`), which run the rest later. Linux and macOS have no nested message loop.
+  - Pixels must not change on Windows: `tools/screenshot_check.py` compares 39 views in CI.
+- **Events**: each `platform/*/window.rs` turns the system's events into calls on `App` (`events.rs`, `mouse.rs`): `key_pressed`, `typed`, `left_press`, `timer_due(Timer)`, `woken(Wake)`...
+  - Keys go through `input.rs`. On Windows, Alt chords arrive as `WM_SYSKEYDOWN` and reach `App::key` only if `App::alt_key_pressed` lists them.
+  - Modifiers are in `App::modifiers`. `ctrl` is the shortcut key (Command on macOS), `control` the Control key.
 - **Painting** goes into a persistent backbuffer (`render/editor.rs::paint`) and redraws only the invalid region:
   - `paint_code_area_only` is the fast path. Typing, the caret blink and wheel scrolls must stay on it.
   - The full-frame path redraws the chrome.
   - Code that changes state should invalidate the smallest rect that changed. `scroll_blit.rs` moves rows inside the backbuffer on a wheel notch instead of redrawing them.
   - Each drawn text row costs real time (GDI `ExtTextOut`), so per-row work matters.
 - **No polling timers.** Background work runs on threads and wakes the window:
-  - Workers send a `WorkerMessage` through a `WorkerSender`, which posts `WORKER_EVENT_MESSAGE`.
-  - The file watcher (`watcher.rs`) uses `ReadDirectoryChangesW`.
-  - LSP, DAP and terminal events each have their own `WM_APP+n` message.
+  - Workers send a `WorkerMessage` through a `WorkerSender`, which wakes the window (`Waker::wake`).
+  - The file watcher (`watcher.rs`) uses `ReadDirectoryChangesW`, inotify or FSEvents.
+  - LSP, DAP and terminal events each have their own `Wake` (`events.rs`); on Windows it's a `WM_APP+n` message.
   - Results carry ids or generations, so stale ones can be dropped.
-- **Child processes** (LSP, DAP, formatters, runs, git clone) go into a kill-on-close job (`jobs.rs`). They die with LightLine. LSP clients are kept per (language, workspace root).
+- **Child processes** (LSP, DAP, formatters, runs, git clone) go into a kill-on-close job (`jobs.rs`; a session of their own on Linux and macOS). They die with LightLine. LSP clients are kept per (language, workspace root).
 - **Quick Open is several modes in one box**: `>` commands, `@` file symbols, `#` workspace symbols, `:` go to line. Picker flags such as `language_pick` and `history_pick` reuse the same box. Adding a mode means touching each of these:
   - `quick_count`
   - `activate_quick_item` (and `run_command` for a command)
@@ -71,7 +75,7 @@ Disk space on the dev machine is tight. Prefer `CARGO_INCREMENTAL=0` for long se
 
 ## User data and settings
 
-- Per-user state lives in `%APPDATA%\LightLine\`: `settings.json`, `session.json` (tabs plus unsaved-text recovery), `history\` (Local History), `chats\` (earlier AI chats, one folder per workspace), `extensions\`, `pyright\`.
+- Per-user state lives in `%APPDATA%\LightLine\` (`~/.config/lightline` on Linux, `~/Library/Application Support/LightLine` on macOS): `settings.json`, `session.json` (tabs plus unsaved-text recovery), `history\` (Local History), `chats\` (earlier AI chats, one folder per workspace), `extensions\`, `pyright\`.
 - **Adding a setting means editing `settings.rs` in five places**: the struct field, `Default`, parsing, serializing, and the `OWN_KEYS` list. Document it in the settings table in `docs/USER_GUIDE.md`.
 - Settings the library needs globally are pushed in at load and on reload via setters, such as `syntax::set_parse_limit_kb` and `local_history::set_enabled`. Do the same for any new one.
 

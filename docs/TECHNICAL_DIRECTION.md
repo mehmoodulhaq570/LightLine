@@ -42,18 +42,18 @@ Ownership and state changes need explicit rules. UI commands change core state; 
 
 ### Current code organization
 
-The code is two crates in one package. The library crate (`src/lib.rs`, crate `lightline`) holds everything that doesn't touch a window: the text model (`document.rs`), syntax (`syntax.rs`), the LSP and DAP clients (`lsp.rs`, `debug.rs`), terminals (`terminal/`), runners, formatters, settings, search, Local History, extensions, AI and workspace services (`workflow.rs`). It is meant to stay portable, so Win32 calls there are limited to `terminal/windows.rs`, `clipboard.rs`, `credentials.rs` and `jobs.rs`.
+The code is two crates in one package. The library crate (`src/lib.rs`, crate `lightline`) holds everything that doesn't touch a window: the text model (`document.rs`), syntax (`syntax.rs`), the LSP and DAP clients (`lsp.rs`, `debug.rs`), terminals (`terminal/`), runners, formatters, settings, search, Local History, extensions, AI and workspace services (`workflow.rs`). It is meant to stay portable, so Win32 calls there are limited to `terminal/windows.rs`, `clipboard.rs` and the `windows.rs` files of `credentials/`, `jobs/` and `watcher/`.
 
-The binary crate (`src/main.rs` and `src/windows_app/`) is the whole Windows UI. `src/main.rs` is only the entry point; `window.rs` owns window creation and Win32 message routing, `app.rs` owns all editor state in one `App` struct, and `input.rs` handles keyboard and mouse actions. Each feature (find, merge conflicts, debugger, minimap, AI chat and so on) lives in its own file that adds an `impl App` block. Rendering lives under `render/`, with editor painting, panel painting, and shared GDI primitives in separate files. This is a responsibility split rather than a line-count rule; the UI still shares one `App` state and can be refined as new features make ownership boundaries clearer. `ARCHITECTURE.md` has the subsystem diagram.
+The binary crate (`src/main.rs` and `src/windows_app/`) is the whole UI. `src/main.rs` is only the entry point; `platform/` has the window, its events and drawing for each system (`windows/` with Win32 and GDI, `portable/` for Linux and macOS), `app.rs` owns all editor state in one `App` struct, and `input.rs` handles keyboard and mouse actions. Each feature (find, merge conflicts, debugger, minimap, AI chat and so on) lives in its own file that adds an `impl App` block. Rendering lives under `render/`, with editor painting, panel painting, and shared GDI primitives in separate files. This is a responsibility split rather than a line-count rule; the UI still shares one `App` state and can be refined as new features make ownership boundaries clearer. `ARCHITECTURE.md` has the subsystem diagram.
 
 ## Technology direction
 
 | Area | Direction | Status in v0.8.0 |
 | --- | --- | --- |
 | Primary language | Rust for the core, editor, UI, services, and performance-critical code | Stable principle |
-| Target platform | Windows 10 and 11, x64 and ARM64 | In use. Native Linux and macOS versions are being built ([port plan](port/PLAN.md), [progress](port/PROGRESS.md)); Windows keeps GDI |
+| Target platform | Windows 10 and 11, x64 and ARM64 | In use. Native Linux and macOS versions exist as a [preview](LINUX_MACOS.md), not released yet; Windows keeps GDI |
 | UI | Self-drawn through Win32, no GUI toolkit | In use. GPUI was the first candidate and was not adopted |
-| Rendering | GDI into a persistent backbuffer; redraw only the invalid region; scroll by moving rows in the backbuffer | In use. `tiny-skia` + `softbuffer` is the portable replacement if a port happens |
+| Rendering | GDI into a persistent backbuffer; redraw only the invalid region; scroll by moving rows in the backbuffer | In use on Windows. Linux and macOS draw with `tiny-skia` and `cosmic-text` into the same kind of backbuffer, shown through shared memory (`softbuffer` on Linux, IOSurfaces on macOS) |
 | Text buffer | One `String` per line (`Vec<String>`), files up to 128 MB | In use. Benchmarked up to 121 MiB ([results](TEXT_MODEL_BENCHMARK.md)): kept, because typing costs about 1 µs at every size. If line-splitting edits in very large files need to get faster, chunk the lines rather than switch to a byte rope |
 | Syntax parsing | Tree-sitter with incremental edits, on a worker thread | In use for Rust, Python, C and C++ (C grammar), JavaScript, TypeScript/TSX and JSON; Markdown has its own highlighter |
 | Language intelligence | Existing language servers through LSP | In use: rust-analyzer, Pyright, clangd, typescript-language-server, gopls |
@@ -174,7 +174,7 @@ These are proposals for the maintainer to accept, reorder or drop, in suggested 
 | 3 | Language extensions from the Zed registry | Load Tree-sitter grammars and language configuration from Zed language extensions, only when a file needs them, so more languages get colors without growing the exe. Then comments, brackets and indentation from the extension, the new languages in the language picker, and letting an extension name the language server to start, still spoken to by LightLine's own LSP client | 2, 7 | Done: grammars compiled at install, syntax colors from `highlights.scm`; comments (`Ctrl+/`), brackets, auto-close, indentation and `tab_size` from `config.toml`; installed languages in the language picker; the declared language server started from PATH through a table of well-known commands and the `languageServers` setting. Left: `indents.scm`, `injections.scm`, `outline.scm`, and servers only an extension's WASM can download |
 | 4 | Code signing | Sign release builds through SignPath (already wired into `release.yml`, off until `SIGNPATH_ENABLED` is set) so SmartScreen stops warning; closes issue #13 | 9 | Waiting on SignPath approval |
 | 5 | Extensions that run code | A WASM adapter (Zed's extensions target `wasm32-wasip2` with `wasmtime`) or separate processes, with explicit capabilities, so a broken extension can't stall typing or crash the editor | 1, 7 | Not started; depends on 3 |
-| 6 | Another platform | Only if the maintainer revives issue #35. Follow the [macOS plan](#macos-support); its step 1 (a `Canvas` trait in front of GDI) should cost nothing measurable on Windows before it lands | 9, 10 | In progress: [port plan](port/PLAN.md) |
+| 6 | Another platform | Only if the maintainer revives issue #35. Follow the [macOS plan](#macos-support); its step 1 (a `Canvas` trait in front of GDI) should cost nothing measurable on Windows before it lands | 9, 10 | Built, as a preview: [what is left](port/HANDOVER.md) |
 
 Still outside the plan: cloud sync, collaboration, a marketplace of our own, a persistent project index (until search measurements need one), and a built-in package manager.
 
@@ -192,35 +192,24 @@ Background work runs on threads that wake the window with a posted message; ther
 
 ## macOS support
 
-**Status: in progress.** The build plan is [docs/port/PLAN.md](port/PLAN.md), and [docs/port/PROGRESS.md](port/PROGRESS.md) tracks it. That plan supersedes the steps below in two ways: Windows keeps GDI permanently (the portable backend is for Linux and macOS), and the riskiest parts (text speed, keyboard input and the event loop, dialogs) are tested first. The section below is kept for its background.
+**Status: built, together with Linux, and not released.** [LightLine on Linux and macOS](LINUX_MACOS.md) says how to try it, [docs/port/HANDOVER.md](port/HANDOVER.md) what is left to do, and [docs/port/PROGRESS.md](port/PROGRESS.md) how it was built and what was measured.
 
-LightLine runs only on Windows because its UI layer, `src/windows_app/`, is written directly against Win32: window creation, GDI drawing, and mouse and keyboard messages. The library underneath is mostly portable already: the text document, Tree-sitter syntax, LSP client, Git, debugger protocol, formatters and Markdown. Only a few library pieces are Windows-specific: the ConPTY terminal, the clipboard, API keys in Windows Credential Manager (`credentials.rs`), the kill-on-close job object for child processes (`jobs.rs`), and `%APPDATA%` and `\\?\` paths.
+**Approach: everything is still painted by LightLine itself, on a layer for each system.** The editor asks for a window, a canvas or a dialog under the same names everywhere (`src/windows_app/platform/`). Windows answers with the Win32 and GDI calls it always made, so nothing changed there:
 
-**Approach: keep painting everything ourselves, on a cross-platform base.** LightLine already draws every pixel itself, so the port swaps the platform layer under that painting rather than adopting a widget framework:
+| | Windows | Linux and macOS |
+| --- | --- | --- |
+| Window and events | Win32 | `winit` |
+| Drawing into a backbuffer | GDI | `tiny-skia`, shown by `softbuffer` on Linux and IOSurfaces on macOS |
+| Text | GDI | `cosmic-text` |
+| Dialogs and popup menus | Windows of their own; the system's menus | Drawn inside LightLine's window |
+| File dialogs | The system's | The system's, through `rfd` |
+| Terminal | ConPTY | A pseudoterminal, through `libc` |
+| Clipboard | Win32 | `arboard` |
+| Settings folder | `%APPDATA%\LightLine` | `~/.config/lightline`; `~/Library/Application Support/LightLine` |
+| AI keys | Credential Manager | Secret Service; Keychain |
+| Ending what was started | A kill-on-close job | Sessions, and a small shell script that waits for LightLine's end |
 
-| Today (Windows only) | Portable replacement |
-| --- | --- |
-| Win32 window and message loop | `winit` |
-| GDI drawing into a backbuffer | `tiny-skia` (already used for SVG icons), presented with `softbuffer` |
-| GDI text output and measurement | `cosmic-text` for shaping, layout and glyphs |
-| ConPTY terminal | `portable-pty` (ConPTY on Windows, a Unix PTY on macOS) |
-| Win32 clipboard | a cross-platform clipboard crate |
-| `%APPDATA%`, `\\?\` paths | a per-platform config folder (`~/Library/Application Support` on macOS) |
-| Windows Credential Manager | the platform keychain (Keychain on macOS) |
-| Kill-on-close job object | process groups, killed on exit |
-
-This keeps one codebase, the current look and the same performance model (redraw only what changed), and brings Linux nearly for free. It replaces the GPUI idea from the original plan (never adopted; see [Technology direction](#technology-direction)) as the path off Windows-only.
-
-**Steps, each one shippable on its own:**
-
-1. **A drawing interface in front of GDI.** Route every fill, line, text and image call through a small `Canvas` trait implemented with GDI. There is no visible change on Windows, and every paint path stops depending on Win32 directly.
-2. **Platform services behind interfaces.** Do the same for the window and input events, clipboard, file dialogs, cursors, timers and the config folder.
-3. **The portable backend, on Windows first.** Implement `Canvas` with `tiny-skia` and `cosmic-text`, and the window with `winit`. Compare startup, memory, typing latency and scrolling against GDI on the same machine; switch only when it matches or beats GDI.
-4. **The terminal on `portable-pty`**, with zsh and bash as the macOS shells.
-5. **The macOS build.** Menus and shortcuts (`Cmd` for `Ctrl`), Retina scaling, and a `.app` bundle. Add a `macos-latest` job to CI and a macOS release asset.
-6. **Signing and notarization.** An Apple Developer account ($99 a year) is required; without it, macOS blocks the app more strictly than SmartScreen does.
-
-**Needs:** a Mac to develop and test the UI on (GitHub's macOS runners can build and test, but not judge look and feel), and the benchmarks in [Performance discipline](#performance-discipline) recorded before and after step 3.
+This keeps one codebase, the same look and the same performance model (redraw only what changed). New crates are dependencies of Linux and macOS only.
 
 Other options considered: a separate native AppKit frontend (the most native feel, but two UIs to maintain), a Rust GUI framework such as GPUI, `iced`, `egui` or Slint (close to a full UI rewrite), and Tauri or Electron (fastest to ship, but it gives up the small, fast footprint that defines LightLine).
 

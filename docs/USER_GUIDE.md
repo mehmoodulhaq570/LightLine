@@ -1,5 +1,7 @@
 # LightLine User Guide
 
+LightLine on Windows. [What is different on Linux and macOS](LINUX_MACOS.md) has a page of its own.
+
 Everything the [README](../README.md) leaves out: every shortcut, every setting, and how to set up languages, the debugger, the AI Assistant and extensions.
 
 - [The Welcome page](#the-welcome-page)
@@ -30,6 +32,8 @@ LightLine opens on the Welcome page when no files are restored; `Ctrl+Shift+H` b
 In a narrow window the two halves stack; in a narrow or short one, Get started drops its descriptions, and rows that don't fit are left out.
 
 ## Keyboard shortcuts
+
+These are the keys on Windows and Linux. On macOS, Command takes the place of `Ctrl`, with [a few exceptions](LINUX_MACOS.md#shortcuts-on-macos).
 
 ### Menu bar
 
@@ -240,7 +244,7 @@ No runner extension is required. Install the language's runtime or compiler:
 
 For JavaScript/TypeScript projects, a `start` script in the nearest `package.json` takes precedence; otherwise a `dev` script is used when present. These run from the package directory with `npm run`. Without a script, files run directly. Runtime configuration and project dependencies still apply; `tsx` runs TypeScript without type-checking it.
 
-**A file Run doesn't recognize**, such as a script without an extension: click the language name in the status bar (or use **Run: Choose the File's Language** in the Command Palette) and pick Python, C, C++, JavaScript, TypeScript, Go or Rust. Run then treats the file as that language, and the choice is remembered for that file, also after you close it or restart LightLine (in `%APPDATA%\LightLine\run-languages.json`). **Auto Detect** goes back to what the file's name says. The same list has the languages of installed [language extensions](#extensions): choosing one colors and edits the file as that language instead.
+**A file Run doesn't recognize**, such as a script without an extension: click the language name in the status bar (or use **Run: Choose the File's Language** in the Command Palette) and pick Python, C, C++, JavaScript, TypeScript, Go or Rust. Run then treats the file as that language, and the choice is remembered for that file, also after you close it or restart LightLine (in `%APPDATA%\LightLine\run-languages.json`). **Auto Detect** goes back to what the file's name says. The same list has the languages of installed [language extensions](#extensions-and-themes): choosing one colors and edits the file as that language instead.
 
 Rust **Run** executes the program; **Ctrl+Shift+B** and **Run Rust tests** run tests separately. Standalone Rust executables are built into a `lightline-run` folder in your temp directory, not beside the source file. Go packages must be executable `main` packages. JSON and other data files have no Run action.
 
@@ -358,7 +362,7 @@ To edit the file directly, click the **{ }** button in the panel's header, **Ope
 | `claudeCodeAllowSkipQuestions` | Offer Claude Code's **Skip all questions** mode (off by default) |
 | `aiKeepChats` | The AI Assistant keeps earlier chats on this PC, the last 50 per folder, in `%APPDATA%\LightLine\chats` (on by default; **Keep earlier chats** in Settings) |
 | `aiIncludeOpenFile` | The AI Assistant offers the file you're in as a chip in the question box, sent with the question unless you take it off with its **✕** (on by default; **Include the open file** in Settings) |
-| `languageServers` | Commands for the language servers of [language extensions](#extensions), by the server's name or the language's, such as `{"lua-language-server": {"command": "C:\\tools\\lua-ls\\bin\\lua-language-server.exe", "args": []}, "Gleam": "gleam lsp"}`. A string is split at spaces; use `command` and `args` when a path has spaces. Used the next time a file of that language is opened |
+| `languageServers` | Commands for the language servers of [language extensions](#extensions-and-themes), by the server's name or the language's, such as `{"lua-language-server": {"command": "C:\\tools\\lua-ls\\bin\\lua-language-server.exe", "args": []}, "Gleam": "gleam lsp"}`. A string is split at spaces; use `command` and `args` when a path has spaces. Used the next time a file of that language is opened |
 | `terminalSymbolFont` | The font for the symbols in terminal prompts (a Nerd Font, such as `"CaskaydiaCove Nerd Font Mono"`); leave it out to use the first Nerd Font installed. The terminal's text keeps the editor's font |
 | `colors` | Override individual theme colors, on top of the color theme |
 
@@ -563,7 +567,7 @@ LightLine isn't code-signed yet, so the first time you run it, Windows SmartScre
 
 ## Running on Linux with Wine
 
-LightLine is made for Windows, but the Windows `lightline.exe` also runs on Linux under [Wine](https://www.winehq.org). This isn't officially supported. It was tried with LightLine v0.22.0 and Wine 9.0 on Ubuntu 24.04.
+There is a [native preview for Linux](LINUX_MACOS.md), which does everything the Windows version does. The Windows `lightline.exe` also runs under [Wine](https://www.winehq.org). This isn't officially supported. It was tried with LightLine v0.22.0 and Wine 9.0 on Ubuntu 24.04.
 
 To try it on Ubuntu or Debian:
 

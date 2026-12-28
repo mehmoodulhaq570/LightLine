@@ -59,7 +59,7 @@ scoop install lightline
 
 Update with `scoop update lightline`. Scoop adds LightLine to the Start menu and lets you run `lightline` from any terminal.
 
-**On Linux**, the Windows `lightline.exe` runs under [Wine](https://www.winehq.org). This isn't officially supported: editing works, but the built-in terminal and language servers don't. ([More](docs/USER_GUIDE.md#running-on-linux-with-wine))
+**On Linux and macOS**, native versions exist as a preview: you can build them or try test packages, but they aren't part of a release yet. ([More](docs/LINUX_MACOS.md))
 
 LightLine isn't code-signed yet, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**. To check your download is genuine first, compare it with the release's `SHA256SUMS.txt` ([how to](docs/USER_GUIDE.md#verifying-a-download)).
 
@@ -102,6 +102,7 @@ The panel uses LightLine's own controls, theme and fonts, with keyboard navigati
 ## Documentation
 
 - [User Guide](docs/USER_GUIDE.md): shortcuts, settings, language setup, AI Assistant, extensions
+- [Linux and macOS](docs/LINUX_MACOS.md): the preview, how to get it and what is different
 - [Changelog](CHANGELOG.md): what's new in each release
 - [Contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Architecture](ARCHITECTURE.md): how LightLine is built

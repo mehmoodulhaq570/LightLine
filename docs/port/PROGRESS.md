@@ -1,6 +1,6 @@
 # Linux and macOS port: progress
 
-Follows [PLAN.md](PLAN.md). Updated in every port PR. To continue in a new session: read this file, then pick up the first item that isn't **merged**.
+**The plan is finished.** Linux and macOS versions are built and checked by CI, and nothing is released. What is left for the maintainer is in [HANDOVER.md](HANDOVER.md). This file follows [PLAN.md](PLAN.md) and says what was done, where, and what was measured.
 
 ## The idea in plain words
 
@@ -15,7 +15,7 @@ BEFORE:   Editor code  ──────────────►  Windows (G
 
 NOW:      Editor code  ──►  Adapter  ──►  Windows (GDI, Win32)
 
-LATER:    Editor code  ──►  Adapter  ──►  Windows  (GDI, Win32)
+SINCE:    Editor code  ──►  Adapter  ──►  Windows  (GDI, Win32)
                                     └──►  Linux / Mac  (new libraries)
 ```
 
@@ -23,7 +23,7 @@ Now the editor only talks to the adapter. It says "draw this text" or "redraw th
 
 **On Windows, nothing changed for users.** Behind the adapter, the same GDI and Win32 still do the work, so the look and speed are the same. Screenshots match pixel for pixel, and the speed checks show no slowdown.
 
-**Why bother?** Later we plug different libraries into the back of the adapter for Linux and Mac. The editor code stays the same: we don't rewrite it, we only add a new back end.
+**Why bother?** Different libraries plug into the back of the adapter for Linux and Mac. The editor code stays the same: we don't rewrite it, we only add a new back end.
 
 **The adapter pieces we built:**
 
@@ -68,7 +68,7 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 2.5 | Library platform code behind traits | **merged** | #261 | 2.5a: `jobs::background` replaces a dozen copies of the no-console-window code; `jobs.rs` has a Windows backend (jobs, as before) and a Unix one (sessions, so a program and what it starts end together; ending with LightLine itself is Step 4.2). Saving a file on Linux and macOS keeps its group and permissions, as far as the system allows. Known gap for Step 4.2: extra access lists (ACLs) are not kept. `windows-sys` and `accesskit_windows` are dependencies of the Windows build alone; its dependency tree is unchanged. 2.5b: `watcher.rs` keeps what is watched and what to report, with a backend per system: `ReadDirectoryChangesW` as before, and `notify` (inotify, FSEvents), which watches a moved folder again once it is back. Known gaps for Step 6: on macOS, a change made while a folder starts or stops being watched can be missed, and some of the system's “changes were lost” notices don't reach us. 2.5c: `credentials.rs` has a backend per system: Credential Manager as before, `secret-service` 6 on Linux and the Keychain on macOS (`keyring` 3 was dropped: it needs a `zbus` with a known flaw, RUSTSEC-2026-0724). Looking for a key never asks the user to unlock the store. Left to their own steps: the terminal (4.1) and the clipboard (3.2) |
 | 2.6 | Linux/macOS `cargo check` job | **merged** | #261 | `portable.yml` checks the project and runs the library's tests on Linux and macOS, with warnings as errors. All library tests pass on Linux. The UI (`src/windows_app`) is not covered: it still uses Windows' types (rectangles, points, fonts, icons), which need LightLine's own before Step 3.1 can compile it elsewhere |
 | 3.0-check | The screenshot check sees 39 views | **merged** | #264 | Proven in #265 (one pixel: 1 changed in all 39 views) and #266 (stale pixels: 81,636 found), both closed. Two views that look the same fail it, since a step then did nothing. Not covered: the drawings used when file icons fail to load |
-| 3.0-present | What showing a frame costs | open |  | Linux: 12 µs for a keystroke, 0.4 ms for a whole 1400×940 window. macOS waits for a runner |
+| 3.0-present | What showing a frame costs | **done** | #277 | Linux: 12 µs for a keystroke, 0.4 ms for a whole 1400×940 window. macOS missed the bar with `softbuffer` and shows IOSurfaces of LightLine's own now (Step 6) |
 | 3.0a | `Rect`, `Point`, `Size` and the `Canvas` trait in the library | **merged** | #263 | `src/geometry.rs` and `src/canvas.rs`; on Windows they are laid out as `RECT`, `POINT` and `SIZE`, so nothing is copied |
 | 3.0b | `platform/windows` and `platform/portable` | **merged** | #269 | The UI asks `platform` for what differs between systems; each system's folder has the same names |
 | 3.0c | Fonts by role | **merged** | #269 | `Face::Ui`, `UiSemibold`, `Code`, and `FontHandle`. One less slow look at Windows' font list at the start |
@@ -87,9 +87,9 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 4.3 | Run, Debug and tool downloads | **merged** | #273 | Rust with lldb-dap, gdb 14 or CodeLLDB, Python with debugpy. Downloads for Linux and macOS are pinned, and `tools/check_pins.py` compares the pins with GitHub's digests: 43 match, 6 files have none there. Pyright still installs through npm without a lockfile, as on Windows |
 | 5.1 | Linux in CI | **merged** | #271–#273 | `linux-app.yml` and `portable.yml`: build, tests, Clippy, the app on virtual screens, live tools |
 | 5.2 | X11 and Wayland | **merged** | #271, #275 | Fonts, scale and clipboard came with the window. Composed text shows at the caret, and pictures can be pasted. Screen readers wait for #173, which so far shows them only the window on Windows |
-| 5.3 | Packages for Linux | todo | | |
-| 6.1–6.4 | macOS | todo | | |
-| 7 | Docs and handover | todo | | |
+| 5.3 | Packages for Linux | **merged** | #277 | `installer/linux`: a `.tar.gz` and an AppImage, 10.7 MB each. CI starts both |
+| 6.1–6.4 | macOS | **merged** | #277 | [STEP6.md](STEP6.md). CI runs LightLine on a Mac: keys, the terminal, closing, recovery, idle. Two `.dmg` files of about 8 MB. Signing is written and off |
+| 7 | Docs and handover | **merged** | #278 | [LINUX_MACOS.md](../LINUX_MACOS.md) for users, [HANDOVER.md](HANDOVER.md) for the maintainer |
 
 ## Speed numbers
 
@@ -158,3 +158,28 @@ Release build, medians of rounds taken in turn. Windows' numbers are `perf.yml`'
 Idle was watched for a minute: the save five seconds after the last change, a look five seconds later that finds nothing new, then no wake at all.
 
 One run after the review's fixes read a third higher. Both versions were then measured in turn on one runner, the older one twice: the newer lies between the two copies, so that was the machine.
+
+### Step 6: the app on macOS (`tools/mac_perf.py`, GitHub runner, Apple Silicon, a virtual machine)
+
+Release build, medians of five rounds. CPU time is that of all threads; the same on Linux is 1.3 ms a key.
+
+| | With `softbuffer` | With IOSurfaces (#277) |
+| --- | ---: | ---: |
+| CPU per key | 6.1 ms | 2.1 ms |
+| CPU per wheel notch | 3.9 ms | 1.5 ms |
+| CPU for a blink of the caret | about 4.7 ms | about 1.6 ms |
+| Wakeups, idle | 0 | 0 |
+
+2.1 ms are 6 to 7 million cycles, with the coloring in the background; the window's thread alone takes 4.7 to 6.4 million on Windows. So typing is within the bar.
+
+**Starting** isn't, by the letter: Windows shows its window after about 30 ms. The time is macOS' own, and the maintainer accepted it (28 December 2026):
+
+| Milliseconds since the process began | An empty AppKit app | LightLine |
+| --- | ---: | ---: |
+| `main` | 19 | 16 |
+| The application object | 81 | 70 |
+| Launched | 130 | 93 |
+| The window exists | 194 | 166 |
+| First picture | 224 | 208 |
+
+Between the window and its first picture LightLine does about 3 ms of its own (icons, fonts, the editor's state); the rest is AppKit showing the window.
