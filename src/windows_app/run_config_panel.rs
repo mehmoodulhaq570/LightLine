@@ -77,7 +77,10 @@ impl App {
             };
             // A background save, of this tab or the entry's, finishes first.
             self.finish_background_save(hwnd);
-            if self.doc().is_dirty() && !self.tab().read_only() && !self.save(hwnd, false) {
+            let again: AfterSave = Box::new(|app, hwnd| {
+                app.run_selected_configuration(hwnd);
+            });
+            if self.doc().is_dirty() && !self.tab().read_only() && !self.save_then(hwnd, again) {
                 return Err("Save the file before running this configuration".into());
             }
             // Keep unsaved editor changes out of the launch, including an entry tab.

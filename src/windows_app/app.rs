@@ -200,6 +200,11 @@ fn extension_servers_of(registry_id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// File changed on disk: Overwrite (or Save Again for a deleted file) and
+/// Reload.
+const OVERWRITE: isize = dialog::DLG_YES;
+const RELOAD: isize = dialog::DLG_NO;
+
 /// What closes once every unsaved tab is answered (`can_close_window`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Closing {
@@ -1089,6 +1094,9 @@ pub(super) struct App {
     // Every unsaved tab was answered: the next WM_CLOSE closes the window
     // without asking again.
     pub(super) close_confirmed: bool,
+    // File changed on disk was answered Overwrite for this document: its
+    // next save writes to this path without asking again.
+    pub(super) overwrite_confirmed: Option<(u64, PathBuf)>,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1906,6 +1914,7 @@ impl App {
             asking: None,
             missed_wakes: Vec::new(),
             close_confirmed: false,
+            overwrite_confirmed: None,
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,
@@ -3176,7 +3185,10 @@ impl App {
         };
         if answer == dialog::DLG_YES {
             self.activate_tab(hwnd, index);
-            if !self.save(hwnd, false) {
+            // Saved after File changed on disk: closed then, as for No.
+            let after: AfterSave =
+                Box::new(move |app, hwnd| app.close_tab_answered(hwnd, dialog::DLG_NO, index, doc));
+            if !self.save_then(hwnd, after) {
                 return;
             }
         } else if answer != dialog::DLG_NO {
@@ -3289,7 +3301,13 @@ impl App {
         }
         if answer == dialog::DLG_YES {
             self.activate_tab(hwnd, index);
-            if !self.save(hwnd, false) {
+            // Saved after File changed on disk: closing goes on then, as
+            // for No (the tab is saved, so it isn't put away).
+            let rest = discarded.clone();
+            let after: AfterSave = Box::new(move |app, hwnd| {
+                app.closing_answered(hwnd, dialog::DLG_NO, closing, index, rest)
+            });
+            if !self.save_then(hwnd, after) {
                 return;
             }
         } else if answer != dialog::DLG_NO {
@@ -4506,36 +4524,54 @@ impl App {
     }
 
     /// Saves the active file; true once it's written.
-    pub(super) fn save(&mut self, hwnd: Win, save_as: bool) -> bool {
-        self.save_with(hwnd, save_as, true)
+    /// Like `save`, for code that goes on once the file is saved. When the
+    /// file changed on disk, the save waits for File changed on disk to be
+    /// answered and answers false now; `after` runs once it's saved then.
+    pub(super) fn save_then(&mut self, hwnd: Win, after: AfterSave) -> bool {
+        self.save_in(hwnd, false, true, false, Some(after))
     }
 
     /// Ctrl+S: like `save`, but a large file is written on a worker
     /// (background_save.rs), so the answer can come before it's on disk.
     pub(super) fn save_command(&mut self, hwnd: Win, save_as: bool) {
-        self.save_in(hwnd, save_as, true, true);
+        self.save_in(hwnd, save_as, true, true, None);
     }
 
     /// Saves the active file if it has unsaved changes, after any background
     /// save has finished; true once the file on disk has the text. For
-    /// commands that read the file from disk, such as Run.
-    pub(super) fn save_if_dirty(&mut self, hwnd: Win) -> bool {
+    /// commands that read the file from disk, such as Run: `again` runs the
+    /// command again if the save waits for File changed on disk.
+    pub(super) fn save_if_dirty(&mut self, hwnd: Win, again: AfterSave) -> bool {
         self.finish_background_save(hwnd);
-        !self.doc().is_dirty() || self.save(hwnd, false)
+        !self.doc().is_dirty() || self.save_then(hwnd, again)
     }
 
     // `format` is false for the save that follows format-on-save.
     pub(super) fn save_with(&mut self, hwnd: Win, save_as: bool, format: bool) -> bool {
-        self.save_in(hwnd, save_as, format, false)
+        self.save_in(hwnd, save_as, format, false, None)
     }
 
     // `background` lets a large file save on a worker; true then means the
-    // save has started.
-    fn save_in(&mut self, hwnd: Win, save_as: bool, format: bool, background: bool) -> bool {
+    // save has started. `after`: see `save_then`.
+    fn save_in(
+        &mut self,
+        hwnd: Win,
+        save_as: bool,
+        format: bool,
+        background: bool,
+        after: Option<AfterSave>,
+    ) -> bool {
+        // Overwrite or Save Again was answered for this file: written to the
+        // path it was asked about, without asking again.
+        let doc_id = self.doc().id();
+        let confirmed = self
+            .overwrite_confirmed
+            .take()
+            .filter(|(doc, _)| *doc == doc_id)
+            .map(|(_, path)| path);
         // One save at a time: a background one finishes first. If that was
         // this file and nothing was typed since, it's saved already.
         // Ctrl+S again while this file's text is still being copied.
-        let doc_id = self.doc().id();
         if background && !save_as && self.repeat_background_save(hwnd, doc_id) {
             return true;
         }
@@ -4561,7 +4597,9 @@ impl App {
             return false;
         }
         let old_path = self.doc().path.clone();
-        let path = if save_as || self.doc().path.is_none() {
+        let path = if let Some(path) = confirmed.clone() {
+            path
+        } else if save_as || self.doc().path.is_none() {
             match self.dialog(hwnd, true) {
                 Some(path) => path,
                 None => return false,
@@ -4584,7 +4622,16 @@ impl App {
             .as_deref()
             .is_some_and(|old| Self::same_path(old, &path));
         let overwrite = same_file && self.doc().changed_on_disk();
-        if overwrite && !self.keep_own_version(hwnd, &path) {
+        if overwrite && confirmed.is_none() {
+            let then = Then::SaveOverDisk {
+                doc: doc_id,
+                path: path.clone(),
+                save_as,
+                format,
+                background,
+                after,
+            };
+            self.ask_keep_own_version(hwnd, &path, then);
             return false;
         }
         // The project's .editorconfig: trailing whitespace, final newline,
@@ -4693,28 +4740,25 @@ impl App {
 
     // The active file changed or was deleted on disk since it was read, and
     // it's being saved: asks whether to write this version over that change.
-    // Reload takes the disk version instead. True means go ahead and write.
-    fn keep_own_version(&mut self, hwnd: Win, path: &Path) -> bool {
+    // Reload takes the disk version instead. `then` writes it on Overwrite.
+    fn ask_keep_own_version(&mut self, hwnd: Win, path: &Path, then: Then) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        const OVERWRITE: isize = dialog::DLG_YES;
-        const RELOAD: isize = dialog::DLG_NO;
-        let cancel = dialog::DialogButton {
+        const CANCEL: dialog::DialogButton = dialog::DialogButton {
             label: "Cancel",
             id: dialog::DLG_CANCEL,
             is_default: false,
             is_cancel: true,
         };
-        let answer = if path.exists() {
-            dialog::show_dialog(
-                hwnd.0,
-                "File changed on disk",
-                &format!(
+        let ask = if path.exists() {
+            Ask {
+                title: "File changed on disk".into(),
+                message: format!(
                     "{name} was changed by another program since you opened it.\n\n\
                      Overwrite saves your version over that change. Reload replaces \
                      your unsaved edits with the version on disk."
                 ),
-                dialog::DialogIcon::Question,
-                &[
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Overwrite",
                         id: OVERWRITE,
@@ -4727,27 +4771,57 @@ impl App {
                         is_default: false,
                         is_cancel: false,
                     },
-                    cancel,
+                    CANCEL,
                 ],
-            )
+                then,
+            }
         } else {
-            dialog::show_dialog(
-                hwnd.0,
-                "File deleted on disk",
-                &format!("{name} was deleted by another program. Save it again?"),
-                dialog::DialogIcon::Question,
-                &[
+            Ask {
+                title: "File deleted on disk".into(),
+                message: format!("{name} was deleted by another program. Save it again?"),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Save Again",
                         id: OVERWRITE,
                         is_default: true,
                         is_cancel: false,
                     },
-                    cancel,
+                    CANCEL,
                 ],
-            )
+                then,
+            }
         };
-        if answer == RELOAD {
+        self.ask(hwnd, ask);
+    }
+
+    /// File changed (or deleted) on disk was answered while saving document
+    /// `doc` to `path`: Overwrite saves it there, then runs `after`; Reload
+    /// takes the version on disk; Cancel leaves it unsaved.
+    pub(super) fn save_over_disk_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        doc: u64,
+        path: PathBuf,
+        (save_as, format, background): (bool, bool, bool),
+        after: Option<AfterSave>,
+    ) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.document.id() == doc) else {
+            return;
+        };
+        if index != self.active {
+            self.activate_tab(hwnd, index);
+        }
+        if answer == OVERWRITE {
+            self.overwrite_confirmed = Some((doc, path));
+            if self.save_in(hwnd, save_as, format, background, None)
+                && let Some(after) = after
+            {
+                after(self, hwnd);
+            }
+        } else if answer == RELOAD {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
             self.status = if self.reload_tab_from_disk(hwnd, self.active) {
                 format!("Reloaded {name} from disk")
             } else {
@@ -4755,7 +4829,6 @@ impl App {
             };
             self.refresh(hwnd);
         }
-        answer == OVERWRITE
     }
 
     /// Asks Save changes? when the active tab is unsaved, and answers whether

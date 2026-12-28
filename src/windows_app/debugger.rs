@@ -148,7 +148,7 @@ impl App {
             self.debug_not_started(hwnd, "Open a Python file to debug it");
             return;
         }
-        if !self.save_if_dirty(hwnd) {
+        if !self.save_if_dirty(hwnd, Box::new(|app, hwnd| app.start_python_debug(hwnd))) {
             self.debug_not_started(hwnd, "Save the Python file before debugging it");
             return;
         }
@@ -462,7 +462,10 @@ impl App {
                     .is_some_and(|open| Self::same_path(open, &file));
                 // A background save of the file, in any tab, finishes first.
                 self.finish_background_save(hwnd);
-                if editing && self.doc().is_dirty() && !self.save(hwnd, false) {
+                let saved = file.clone();
+                let again: AfterSave =
+                    Box::new(move |app, hwnd| app.launch_python_debug(hwnd, saved));
+                if editing && self.doc().is_dirty() && !self.save_then(hwnd, again) {
                     self.debug_not_started(hwnd, "Save the Python file before debugging it");
                     return;
                 }

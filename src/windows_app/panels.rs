@@ -683,7 +683,7 @@ impl App {
         } else if matches!(language, Some(RunLanguage::C | RunLanguage::Cpp)) {
             self.run_c_file(hwnd);
         } else if let Some(runner) = language.and_then(RunLanguage::runner) {
-            if !self.save_if_dirty(hwnd) {
+            if !self.save_if_dirty(hwnd, Box::new(|app, hwnd| app.run_active_file(hwnd))) {
                 self.status = "Save the file before running it".into();
                 self.refresh(hwnd);
                 return;
@@ -753,7 +753,7 @@ impl App {
             hwnd.invalidate();
             return;
         }
-        if !self.save_if_dirty(hwnd) {
+        if !self.save_if_dirty(hwnd, Box::new(|app, hwnd| app.run_c_file(hwnd))) {
             self.status = "Save the file before running it".into();
             hwnd.invalidate();
             return;
@@ -806,7 +806,7 @@ impl App {
             hwnd.invalidate();
             return;
         }
-        if !self.save_if_dirty(hwnd) {
+        if !self.save_if_dirty(hwnd, Box::new(|app, hwnd| app.run_python_file(hwnd))) {
             self.status = "Save the Python file before running it".into();
             hwnd.invalidate();
             return;
