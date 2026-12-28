@@ -192,11 +192,7 @@ pub fn debugpy_available(interpreter: &std::path::Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     command.status().is_ok_and(|status| status.success())
 }
 
@@ -380,11 +376,7 @@ fn run_adapter(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        process.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut process);
     let mut child = match process.spawn() {
         Ok(child) => {
             // The program being debugged is started by the adapter later on,

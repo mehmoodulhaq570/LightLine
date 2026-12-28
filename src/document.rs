@@ -1559,15 +1559,22 @@ fn write_file(
     let target = resolve_links(path);
     crate::local_history::before_save(path);
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    // The new file takes the old one's place, so it gets its permissions; until
+    // then only the user can read it.
+    #[cfg(not(windows))]
+    let replaced = replaced_file(&target)?;
+    #[cfg(not(windows))]
+    if replaced.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
     let mut temporary = None;
     for n in 0..100 {
         let name = format!(".lightline-{}-{n}.tmp", std::process::id());
         let candidate = parent.join(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
+        match options.open(&candidate) {
             Ok(file) => {
                 temporary = Some((candidate, file));
                 break;
@@ -1585,6 +1592,10 @@ fn write_file(
     // Buffered: writing each line and line ending straight to the file
     // was one system call apiece, which took seconds on large files.
     let write_result = (|| -> io::Result<()> {
+        #[cfg(not(windows))]
+        if let Some(replaced) = &replaced {
+            keep_permissions(&file, replaced);
+        }
         let mut writer = io::BufWriter::with_capacity(256 * 1024, file);
         contents(&mut writer)?;
         writer
@@ -1640,6 +1651,51 @@ fn resolve_links(path: &Path) -> PathBuf {
     current
 }
 
+/// The file a save replaces, if there is one. A read-only file is refused,
+/// as Windows refuses it: a rename asks only the folder.
+#[cfg(not(windows))]
+fn replaced_file(target: &Path) -> io::Result<Option<fs::Metadata>> {
+    let metadata = match fs::metadata(target) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if metadata.permissions().readonly() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "The file is read-only",
+        ));
+    }
+    Ok(Some(metadata))
+}
+
+/// Gives `file` the group and permissions of the file it replaces, as far as
+/// the system allows. Not being allowed is no reason to fail the save: on a
+/// shared or FAT drive every file can belong to someone else, whatever its
+/// permissions.
+#[cfg(not(windows))]
+fn keep_permissions(file: &fs::File, replaced: &fs::Metadata) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let Ok(new) = file.metadata() else {
+        return;
+    };
+    let mut mode = replaced.mode() & 0o7777;
+    // Before the permissions, which it can take away from.
+    let same_group = new.gid() == replaced.gid()
+        || std::os::unix::fs::fchown(file, None, Some(replaced.gid())).is_ok();
+    if !same_group {
+        // What the old group could do isn't for another one.
+        mode &= !0o070;
+    }
+    if !same_group || new.uid() != replaced.uid() {
+        // Nor does it run as someone else now.
+        mode &= 0o777;
+    }
+    let _ = file.set_permissions(fs::Permissions::from_mode(mode));
+}
+
+/// Moves `from` over `to` in one step: `to` is the old file or the new one,
+/// never part of either.
 #[cfg(windows)]
 pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -1665,6 +1721,18 @@ pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     } else {
         Ok(())
     }
+}
+
+/// The same on Linux and macOS, where a rename replaces. Syncing the folder
+/// makes the rename itself last, as MOVEFILE_WRITE_THROUGH does; a file
+/// system that can't is no reason to call the save failed.
+#[cfg(not(windows))]
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    if let Some(folder) = to.parent().filter(|folder| !folder.as_os_str().is_empty()) {
+        let _ = fs::File::open(folder).and_then(|folder| folder.sync_all());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1901,6 +1969,30 @@ mod tests {
         doc.save(&link).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"end\n");
         fs::remove_dir_all(target.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn saving_keeps_a_files_permissions_and_refuses_a_read_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o755, 0o600] {
+            let path = temp_file(&format!("mode-{mode:o}"), b"old\n");
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            let mut doc = Document::open(path.clone()).unwrap();
+            doc.replace(Pos::default(), Pos { line: 0, byte: 3 }, "new");
+            doc.save(&path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"new\n");
+            let saved = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(saved, mode);
+            fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        }
+        let path = temp_file("mode-read-only", b"old\n");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let mut doc = Document::open(path.clone()).unwrap();
+        doc.replace(Pos::default(), Pos { line: 0, byte: 3 }, "new");
+        assert!(doc.save(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old\n");
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

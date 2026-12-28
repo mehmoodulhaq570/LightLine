@@ -240,11 +240,7 @@ fn git(args: &[&std::ffi::OsStr], git_url: &str) -> Result<(), String> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let output =
         crate::jobs::output(&mut command).map_err(|error| format!("could not run git: {error}"))?;
     if output.status.success() {
