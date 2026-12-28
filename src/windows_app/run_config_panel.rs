@@ -70,6 +70,9 @@ impl App {
         let Some(root) = self.run_configuration_root() else {
             return false;
         };
+        // File changed on disk is being asked: the run starts after
+        // Overwrite, so it's handled, and isn't an error yet.
+        let mut waiting = false;
         let result = (|| {
             let saved = Configurations::load(&root)?;
             let Some(config) = saved.active() else {
@@ -81,6 +84,10 @@ impl App {
                 app.run_selected_configuration(hwnd);
             });
             if self.doc().is_dirty() && !self.tab().read_only() && !self.save_then(hwnd, again) {
+                if self.awaiting_answer() {
+                    waiting = true;
+                    return Ok(None);
+                }
                 return Err("Save the file before running this configuration".into());
             }
             // Keep unsaved editor changes out of the launch, including an entry tab.
@@ -113,6 +120,9 @@ impl App {
             let command = plan.powershell_command_with_environment(&config.environment)?;
             Ok(Some((plan.cwd, command, config.name.clone())))
         })();
+        if waiting {
+            return true;
+        }
         match result {
             Ok(None) => false,
             Ok(Some((cwd, command, name))) => {
