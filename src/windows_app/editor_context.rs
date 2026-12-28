@@ -415,8 +415,7 @@ impl App {
 
         let padding = s(6);
         let height = specs.iter().map(|(_, height)| *height).sum::<i32>() + padding * 2;
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let min_left = self.editor_left() + s(12);
         let max_right = self.editor_right(hwnd) - s(12);
         let width = s(310).min((max_right - min_left).max(s(240)));

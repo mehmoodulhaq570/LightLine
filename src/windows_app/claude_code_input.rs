@@ -718,7 +718,7 @@ impl App {
             let thumb = hits.claude_thumb.unwrap_or(track);
             if inside(&thumb) {
                 self.ai.claude_thumb_grab = Some(y - thumb.top);
-                unsafe { SetCapture(hwnd.0) };
+                hwnd.capture_mouse();
             } else {
                 // A click on the track pages toward it.
                 let page = (track.bottom - track.top) * 9 / 10;

@@ -73,8 +73,7 @@ impl App {
                 .position(|row| x >= row.left && x < row.right && y >= row.top && y < row.bottom)
                 .map(Hot::QuickRow);
         }
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         if y < chrome_top {
             let button = self.scale(46);
@@ -220,8 +219,7 @@ impl App {
 
     // Where `hot` is in the window.
     fn hot_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         match hot {
             Hot::TitleButton(index) => {
@@ -312,12 +310,11 @@ impl App {
             Hot::Rail(5) => "AI Assistant",
             Hot::RailSettings => "Settings (Ctrl+,)",
             Hot::TitleButton(0) => "Minimize",
-            Hot::TitleButton(1) if unsafe { IsZoomed(hwnd.0) } != 0 => "Restore down",
+            Hot::TitleButton(1) if hwnd.is_maximized() => "Restore down",
             Hot::TitleButton(1) => "Maximize",
             Hot::TitleButton(_) => "Close",
             Hot::Welcome(index) => {
-                let mut client = RECT::default();
-                unsafe { GetClientRect(hwnd.0, &mut client) };
+                let client = hwnd.client_rect();
                 return welcome_tip(&self.welcome_layout(client).targets, index);
             }
             Hot::MenuButton => "Menu (Alt)",
@@ -383,8 +380,7 @@ impl App {
             width
         } + s(20);
         let height = s(28);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         // The Welcome page's own tips (not its rail's) go under the item.
         let on_page = matches!(hot, Hot::Welcome(_)) && item.left >= s(RAIL);
         let card = if let Hot::Settings(SettingsHot::Row(_)) = hot {

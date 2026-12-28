@@ -259,8 +259,7 @@ impl App {
     /// `quick_layout` for the window as it is, outside a paint.
     pub(super) fn quick_layout_now(&self, hwnd: Win) -> QuickLayout {
         unsafe {
-            let mut client = RECT::default();
-            GetClientRect(hwnd.0, &mut client);
+            let client = hwnd.client_rect();
             let hdc = GetDC(hwnd.0);
             let layout = self.quick_layout(GdiCanvas(hdc), client.right, self.quick_count());
             ReleaseDC(hwnd.0, hdc);
@@ -280,8 +279,7 @@ impl App {
     /// center, widened to the list below it (over the menu titles, which
     /// can't be used while it's open).
     pub(super) fn quick_input_rect(&self, hwnd: Win) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let (left, right) = self.quick_span(client.right);
         RECT {
             left,

@@ -393,7 +393,7 @@ impl App {
             // focus lands in the terminal rather than after half a cycle.
             self.caret_on = true;
         }
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
     }
 
     // Reveal the Terminal area: start the first shell if none exist yet,
@@ -536,7 +536,7 @@ impl App {
                     self.caret_on = true;
                 }
 
-                take_keyboard(hwnd);
+                hwnd.take_keyboard();
                 hwnd.invalidate();
             }
             TerminalTab::Problems => self.show_problems(hwnd),
@@ -557,7 +557,7 @@ impl App {
             if self.terminal_focus {
                 self.caret_on = true;
             }
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
         }
         hwnd.invalidate();
     }
@@ -609,7 +609,7 @@ impl App {
     fn focus_run_session(&mut self, hwnd: Win) {
         self.terminal_focus = true;
         self.caret_on = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -796,8 +796,7 @@ impl App {
 
     /// Which shell row, and whether its 🗑, is at (x, y), in the window.
     pub(super) fn shell_list_hit(&self, hwnd: Win, x: i32, y: i32) -> Option<(usize, bool)> {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let list = self.shell_list_rect(
             self.editor_right(hwnd),
             self.terminal_top(hwnd),
@@ -872,8 +871,7 @@ impl App {
             TerminalHot::Maximize => layout.maximize,
             TerminalHot::Hide => layout.hide,
             TerminalHot::Shell(index) => {
-                let mut client = RECT::default();
-                unsafe { GetClientRect(hwnd.0, &mut client) };
+                let client = hwnd.client_rect();
                 let list = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS))?;
                 self.shell_row_rect(list, index)
             }
@@ -883,8 +881,7 @@ impl App {
     /// The bottom panel's maximize button: the panel takes the editor's
     /// height; again, it goes back to the height it had.
     pub(super) fn toggle_terminal_maximized(&mut self, hwnd: Win) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         match self.terminal_restore_height.take() {
             Some(height) => self.terminal_height = height,
             None => {
@@ -969,8 +966,7 @@ impl App {
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         if let Some(list) = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS)) {
             let row = self.shell_row_rect(list, index);
             return Some(RECT {
@@ -1006,7 +1002,7 @@ impl App {
         self.terminal_focus = true;
         self.terminal_rename_input = Some(rename_state);
         self.caret_on = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -1319,8 +1315,7 @@ impl App {
     }
 
     pub(super) fn terminal_top(&self, hwnd: Win) -> i32 {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         (rect.bottom - self.scale(STATUS) - self.terminal_panel()).max(0)
     }
 
@@ -1341,10 +1336,8 @@ impl App {
         self.terminal_selecting = true;
         self.terminal_select_anchor = Some(cell);
         self.terminal_select_end = Some(cell);
-        unsafe {
-            SetCapture(hwnd.0);
-            hwnd.invalidate();
-        }
+        hwnd.capture_mouse();
+        hwnd.invalidate();
     }
 
     pub(super) fn update_terminal_selection(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -1434,8 +1427,7 @@ impl App {
     }
 
     fn terminal_size_with(&self, hwnd: Win, list: bool) -> TerminalSize {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let cell_width = self.measure_cell_width(hwnd).max(1);
         let cell_height = self.line_height.max(1);
         let left = self.editor_left() + self.scale(TERMINAL_PAD);

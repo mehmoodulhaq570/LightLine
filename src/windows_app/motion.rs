@@ -106,8 +106,7 @@ impl App {
             draw();
             return;
         };
-        let mut client = RECT::default();
-        unsafe { GetClientRect(self.hwnd.0, &mut client) };
+        let client = self.hwnd.client_rect();
         let (width, height) = (client.right, client.bottom);
         let under = Surface::new(hdc.0, width, height);
         if let Some(under) = &under {
@@ -184,8 +183,7 @@ impl App {
         }
         // The code panes and the panel share what moved: everything between
         // the tabs and the status bar.
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let area = RECT {
             left: self.editor_left(),
             top: self.editor_top(),

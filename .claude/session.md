@@ -19,18 +19,17 @@ Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
 - Step 1: Canvas (#228–#238).
 - Step 2.1: input (#239–#241).
 - Step 2.2: the window, redraw, timers, `Waker`, and the paint entry (#242–#245).
-- Step 2.3a–i: dialogs that don't block (#248–#253). `App::ask(hwnd, Ask { .., then: Then })` in `ask.rs` shows the dialog and returns at once. The answer comes back as DIALOG_ANSWER_MESSAGE (WM_APP+14), and `answered` runs the `Then`. While a dialog is up, window.rs handles only the answer and WM_PAINT. Background wakes are kept in `missed_wakes` and sent again afterwards. Close and save prompts go on through `close_from`/`closing_answered` (`Closing::Window | Workspace`, `close_confirmed`).
+- Step 2.3: dialogs that don't block (#248–#254). `App::ask(hwnd, Ask { .., then: Then })` in `ask.rs` shows the dialog and returns at once. The answer comes back as DIALOG_ANSWER_MESSAGE (WM_APP+14), and `answered` runs the `Then`. While a dialog is up, window.rs handles only the answer and WM_PAINT. Background wakes are kept in `missed_wakes` and sent again afterwards. Close and save prompts go on through `close_from`/`closing_answered` (`Closing::Window | Workspace`, `close_confirmed`).
 
-**Open: #254** (2.3j, the last of 2.3), on branch `claude/awesome-galileo-ymtwlz`.
+**2.3j, merged as #254:**
 - "File changed on disk" while saving asks (`ask_keep_own_version`, `Then::SaveOverDisk`).
 - Callers pass what to do once saved: `save_then(hwnd, after)` and `save_if_dirty(hwnd, again)`. After Overwrite, Run, Debug and similar commands run again, and closing goes on (`overwrite_confirmed` makes the second save skip the question).
 - `show_dialog` and its nested message loop are removed.
 - A review found one bug, fixed in ff7a6c3: a run configuration showed a false error after Overwrite. While asking it now returns "handled".
-- To do: once CI and `perf.yml` on the head are green with no slowdown, squash-merge, then mark 2.3 merged in PROGRESS.md.
 - Not tried in the real app: Ctrl+S, Run and closing a tab on a file another program changed or deleted.
 
 **Next:**
-- 2.4: window services (cursor, clipboard, file pickers, IME, DPI…). Timers still fire while a dialog is up; handle that here too.
+- 2.4: window services. 2.4a (size, mouse capture, pointer, focus, title as `Win` methods) is on branch `claude/exciting-mayer-hx8pz8`; what's left is listed in PROGRESS.md. Timers still fire while a dialog is up; handle that here too.
 - 2.5: library platform code (windows_sys in `document.rs`, `terminal/launch.rs` and `watcher.rs`).
 - 2.6: a Linux/macOS `cargo check` job.
 

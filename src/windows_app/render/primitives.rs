@@ -281,11 +281,10 @@ impl App {
     /// bar's right end, `height` tall; the one under the mouse lit.
     pub(in crate::windows_app) fn paint_title_controls(&self, hdc: Dc, hwnd: Win, height: i32) {
         self.paint_hot_title_button(hdc, hwnd);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let button = self.scale(46);
         let left = client.right - button * 3;
-        let maximized = unsafe { IsZoomed(hwnd.0) } != 0;
+        let maximized = hwnd.is_maximized();
         let glyphs = [
             DebugGlyph::Minimize,
             if maximized {
@@ -526,8 +525,7 @@ impl App {
     /// The code panes, and with `with_tabs` the tab strip and breadcrumbs
     /// above them; never a terminal below them.
     pub(in crate::windows_app) fn editor_area(&self, hwnd: Win, with_tabs: bool) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let editor_bottom = (client.bottom - self.scale(STATUS)).max(0);
         let terminal = self.terminal_panel();
         RECT {
@@ -543,8 +541,7 @@ impl App {
     }
 
     pub(in crate::windows_app) fn status_area(&self, hwnd: Win) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         RECT {
             top: client.bottom - self.scale(STATUS),
             ..client

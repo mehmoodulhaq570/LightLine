@@ -34,10 +34,7 @@ impl App {
         let Some(button) = self.run_choice_rect(hwnd) else {
             return Vec::new();
         };
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-        }
+        let client = hwnd.client_rect();
         let row = self.scale(32).max(1);
         let count = ((client.bottom - button.bottom - self.scale(28)) / row).clamp(1, 8) as usize;
         let width = self.scale(260).min(client.right - self.scale(16));

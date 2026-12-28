@@ -51,8 +51,7 @@ impl App {
         if self.status == self.status_seen.borrow().0 {
             return;
         }
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let mut rect = hwnd.client_rect();
         rect.top = rect.bottom - self.scale(STATUS);
         hwnd.invalidate_rect(&rect);
     }

@@ -240,10 +240,8 @@ impl App {
         self.find_mode = false;
         self.replace_mode = false;
         self.column_dragging = true;
-        unsafe {
-            take_keyboard(hwnd);
-            SetCapture(hwnd.0);
-        }
+        hwnd.take_keyboard();
+        hwnd.capture_mouse();
         self.select_box(hwnd, pane, anchor, corner);
     }
 
@@ -261,8 +259,7 @@ impl App {
     /// The middle button pressed: a column drag when it's on an editor's
     /// text and nothing is open over it.
     pub(super) fn middle_press(&mut self, hwnd: Win, x: i32, y: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom - self.scale(STATUS) - self.terminal_panel();
         if self.welcome
             || self.quick_open

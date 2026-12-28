@@ -448,8 +448,7 @@ impl App {
         })?;
         let row = self.git_hot_rect(git::GitHot::Row(index))?;
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let left = self.sidebar_right() + s(6);
         let width = s(CARD_WIDTH).min(client.right - left - s(8));
         if width < s(200) {

@@ -700,8 +700,7 @@ impl App {
 
     /// How many 22 px rows fit below the filters (for the wheel's bound).
     pub(super) fn extensions_visible_rows(&self, hwnd: Win) -> usize {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let layout = self.extensions_layout(self.scale(RAIL), self.sidebar_right(), None);
         let available =
             (client.bottom - self.scale(STATUS) - self.side_origin() - layout.list_top).max(0);

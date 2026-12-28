@@ -406,7 +406,7 @@ impl App {
                 .map_or(0, |layout| y - layout.shade().0);
         }
         self.minimap_grab = Some((pane, offset));
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
         true
     }
 

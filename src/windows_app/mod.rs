@@ -55,7 +55,7 @@ use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::{Frame, UpdateArea};
 use keys::*;
-use window_handle::{Waker, Win};
+use window_handle::{Cursor, Waker, Win};
 mod debug_console;
 mod editor_config;
 mod hot;
@@ -103,7 +103,7 @@ use app::{
     App, Closing, EditorView, ExplorerEntry, ExplorerInputState, ExplorerRow, Extension,
     ExtensionInstallKind, ExtensionsFilter, FileAction, GhostText, GitAction, SideView, Tab,
     TerminalPane, TerminalTab, WATCHER_EVENT_MESSAGE, WORKER_EVENT_MESSAGE, WorkerMessage,
-    is_c_family_path, is_cpp_path, take_keyboard,
+    is_c_family_path, is_cpp_path,
 };
 use auto_save::AutoSaveReason;
 use debug_panel::{DebugButton, DebugHot};

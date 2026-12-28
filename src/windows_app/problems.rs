@@ -55,7 +55,7 @@ impl App {
         self.problem_focus = true;
         self.problem_selected = 0;
         self.problem_first = 0;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -64,8 +64,7 @@ impl App {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::Problems || self.welcome {
             return None;
         }
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         Some(RECT {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
@@ -228,7 +227,7 @@ impl App {
         }
         // The list keeps the keyboard, so Up and Down go on from here.
         self.problem_focus = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         true
     }
 
@@ -252,7 +251,7 @@ impl App {
         self.problem_selected = index;
         self.open_problem(hwnd, index);
         self.problem_focus = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         let can_rename = self.tab().lsp_language().is_some();
         self.editor_context = Some(
             EditorContextMenu::new(x, y, Some(diagnostic), false, false)
@@ -418,10 +417,8 @@ impl App {
                 ((offset * max_first + room as usize / 2) / room as usize).min(max_first);
         }
         self.problem_scrollbar_grab = Some((y, self.problem_first));
-        unsafe {
-            SetCapture(hwnd.0);
-            hwnd.invalidate_rect(&track);
-        }
+        hwnd.capture_mouse();
+        hwnd.invalidate_rect(&track);
         self.invalidate_problems(hwnd);
     }
 
