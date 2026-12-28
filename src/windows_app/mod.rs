@@ -36,6 +36,7 @@ mod goto_line;
 mod hscroll;
 mod image_view;
 mod keybindings;
+mod keys;
 mod local_history;
 mod markdown_view;
 mod menu_bar;
@@ -48,6 +49,7 @@ mod workspace_edit;
 mod wrap;
 use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
+use keys::*;
 mod debug_console;
 mod editor_config;
 mod hot;
@@ -171,7 +173,13 @@ use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+// The keyboard and mouse services below are window services (Step 2.4);
+// key codes are LightLine's own (`keys.rs`).
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetDoubleClickTime, GetKeyState, GetKeyboardLayout, GetKeyboardState,
+    MAPVK_VK_TO_VSC, MapVirtualKeyExW, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE,
+    TRACKMOUSEEVENT, ToUnicodeEx, TrackMouseEvent,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // Compact workbench proportions, as VS Code's (design/layout-smooth-design.html):
