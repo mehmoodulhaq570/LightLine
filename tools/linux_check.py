@@ -15,6 +15,8 @@ import json
 import os
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -71,6 +73,7 @@ class Run:
         self.env.pop("WAYLAND_DISPLAY", None)
         self.env.pop("DISPLAY", None)
         self.program = self.window = self.server = None
+        self.pictures = {}
         self.log = open(os.path.join(self.out, "log-%s.txt" % self.name), "a")
 
     def start_screen(self):
@@ -141,6 +144,9 @@ class Run:
         self.alive()
         path = os.path.join(self.out, "%s-%s.png" % (name, self.name))
         self.picture(path)
+        with open(path + ".rgb", "wb") as f:
+            subprocess.run(["convert", path, "rgb:-"], stdout=f, check=True)
+        self.pictures[name] = path + ".rgb"
         colors = int(self.x("identify", "-format", "%k", path))
         print("shot %s-%s: %d colors" % (name, self.name, colors), flush=True)
         if os.environ.get("LIGHTLINE_PRINT_SHOTS"):
@@ -151,6 +157,16 @@ class Run:
             os.remove(small)
         if colors < 8:
             raise Failed("%s: the picture is empty (%d colors)" % (name, colors))
+
+    def changed(self, before, after):
+        """Fails unless enough of the picture changed to be more than the
+        caret: a step that did nothing would otherwise go unnoticed."""
+        with open(self.pictures[before], "rb") as a, open(self.pictures[after], "rb") as b:
+            a, b = a.read(), b.read()
+        differing = sum(a[i:i + 3] != b[i:i + 3] for i in range(0, min(len(a), len(b)), 3))
+        if differing < 2000 * self.scale:
+            raise Failed("%s looks like %s: %d pixels differ" % (after, before, differing))
+        print("ok: %s differs from %s" % (after, before), flush=True)
 
     def cpu_ticks(self):
         with open("/proc/%d/stat" % self.program.pid) as f:
@@ -173,6 +189,60 @@ class Run:
             self.server.kill()
             self.server.wait()
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+class WaylandMouse:
+    """A mouse plugged into sway, as a Wayland client of its own: no tool
+    offers one that stays (wlr-virtual-pointer-unstable-v1)."""
+
+    def __init__(self, path, width, height):
+        self.size = width, height
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.connect(path)
+        self.socket.settimeout(5)
+        self.send(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
+        self.send(1, 0, struct.pack("=I", 3))  # wl_display.sync
+        found, data = {}, b""
+        while True:
+            data += self.socket.recv(65536)
+            while len(data) >= 8 and len(data) >= struct.unpack_from("=IHH", data)[2]:
+                target, event, size = struct.unpack_from("=IHH", data)
+                body, data = data[8:size], data[size:]
+                if (target, event) == (2, 0):  # wl_registry.global
+                    name, length = struct.unpack_from("=II", body)
+                    found[body[8:8 + length - 1].decode()] = name
+                elif target == 3:  # that was all of them
+                    manager = found.get("zwlr_virtual_pointer_manager_v1")
+                    if manager is None:
+                        raise Failed("this desktop takes no virtual mouse")
+                    interface = b"zwlr_virtual_pointer_manager_v1\0"
+                    interface += b"\0" * (-len(interface) % 4)
+                    self.send(2, 0, struct.pack("=II", manager, len("zwlr_virtual_pointer_manager_v1") + 1)
+                              + interface + struct.pack("=II", 1, 4))
+                    self.send(4, 0, struct.pack("=II", 0, 5))  # create_virtual_pointer
+                    return
+
+    def send(self, target, request, body=b""):
+        self.socket.sendall(struct.pack("=IHH", target, request, 8 + len(body)) + body)
+
+    def now(self):
+        return int(time.monotonic() * 1000) & 0xFFFFFFFF
+
+    def move(self, x, y):
+        self.send(5, 1, struct.pack("=IIIII", self.now(), x, y, *self.size))
+        self.send(5, 4)
+
+    def click(self, button):
+        for down in (1, 0):
+            self.send(5, 2, struct.pack("=III", self.now(), button, down))
+            self.send(5, 4)
+            time.sleep(0.05)
+
+    def wheel(self, notches):
+        self.send(5, 5, struct.pack("=I", 0))  # a wheel, not a touchpad
+        self.send(5, 7, struct.pack("=IIii", self.now(), 0, 15 * 256 * notches, notches))
+        self.send(5, 4)
+        time.sleep(0.05)
 
 
 class WaylandRun(Run):
@@ -198,6 +268,7 @@ class WaylandRun(Run):
                 # key can be over before programs hear of it. One that stays,
                 # and a pause before each, are more like a real one.
                 self.keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=self.env)
+                self.pointer = WaylandMouse(displays[0], 1400, 1000)
                 return
             time.sleep(0.1)
         raise Failed("sway doesn't start")
@@ -219,10 +290,13 @@ class WaylandRun(Run):
         time.sleep(0.4)
 
     def mouse(self, x, y, button=None, times=1):
-        self.x("swaymsg", "seat", "-", "cursor", "set", str(x), str(y))
+        self.pointer.move(x, y)
+        time.sleep(0.05)
         for _ in range(times if button else 0):
-            for what in ("press", "release"):
-                self.x("swaymsg", "seat", "-", "cursor", what, "button%d" % button)
+            if button == 5:
+                self.pointer.wheel(1)
+            else:
+                self.pointer.click({1: 0x110, 3: 0x111}[button])
         time.sleep(0.4)
 
     def end(self):
@@ -266,6 +340,7 @@ def check(run):
     # Scrolling, a selection, the menus and boxes.
     run.mouse(600, 300, 5, times=6)
     run.shot("scrolled")
+    run.changed("typed", "scrolled")
     run.keys("ctrl+Home", "shift+Down", "shift+Down", "shift+End")
     run.shot("selected")
     run.keys("ctrl+f")
@@ -277,8 +352,11 @@ def check(run):
     run.keys("Return")
     run.shot("menu")
     run.keys("Escape")
+    run.shot("menu-closed")
+    run.changed("menu-closed", "menu")
     run.mouse(140, 150, 3)
     run.shot("explorer-menu")
+    run.changed("menu-closed", "explorer-menu")
     run.keys("Escape")
 
     # The other panels.
@@ -303,6 +381,7 @@ def check(run):
     run.shot("dialog")
     run.keys("Escape")
     run.shot("dialog-cancelled")
+    run.changed("dialog-cancelled", "dialog")
 
     # Asleep when idle and not focused.
     run.hide()
@@ -345,6 +424,8 @@ def main():
                 pass
         finally:
             run.end()
+            for path in glob.glob(os.path.join(out, "*.rgb")):
+                os.remove(path)
     sys.exit(failed)
 
 
