@@ -29,7 +29,7 @@ Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
 - Not tried in the real app: Ctrl+S, Run and closing a tab on a file another program changed or deleted.
 
 **Next:**
-- 2.4: window services. 2.4a (size, mouse capture, pointer, focus, title as `Win` methods) is on branch `claude/exciting-mayer-hx8pz8`; what's left is listed in PROGRESS.md. Timers still fire while a dialog is up; handle that here too.
+- 2.4: window services. 2.4a is merged (#255); 2.4b (popup menus, opening links) is on branch `claude/exciting-mayer-hx8pz8`. What's left is listed in PROGRESS.md. Timers still fire while a dialog is up; handle that here too.
 - 2.5: library platform code (windows_sys in `document.rs`, `terminal/launch.rs` and `watcher.rs`).
 - 2.6: a Linux/macOS `cargo check` job.
 
