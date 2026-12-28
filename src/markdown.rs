@@ -931,8 +931,12 @@ mod tests {
 
     #[test]
     fn links_resolve_only_inside_the_allowed_folder() {
-        let root = Path::new(r"C:\work\repo");
-        let docs = Path::new(r"C:\work\repo\docs");
+        let root = Path::new(if cfg!(windows) {
+            r"C:\work\repo"
+        } else {
+            "/work/repo"
+        });
+        let docs = &root.join("docs");
         assert_eq!(
             resolve_link("https://github.com", docs, root),
             LinkTarget::Web("https://github.com".into())
@@ -943,11 +947,11 @@ mod tests {
         );
         assert_eq!(
             resolve_link("../README.md#top", docs, root),
-            LinkTarget::File(PathBuf::from(r"C:\work\repo\README.md"))
+            LinkTarget::File(root.join("README.md"))
         );
         assert_eq!(
             resolve_link("img/a%20b.png", docs, root),
-            LinkTarget::File(PathBuf::from(r"C:\work\repo\docs\img\a b.png"))
+            LinkTarget::File(docs.join("img").join("a b.png"))
         );
         for refused in [
             "../../secret.txt",
@@ -955,6 +959,8 @@ mod tests {
             "file:///C:/Windows/win.ini",
             r"C:\Windows\win.ini",
             "/etc/passwd",
+            // A file name elsewhere, and so inside the folder.
+            #[cfg(windows)]
             r"\\server\share\x",
         ] {
             assert_eq!(
