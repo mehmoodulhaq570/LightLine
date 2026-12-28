@@ -228,3 +228,76 @@ impl Win {
         unsafe { GetDoubleClickTime() }
     }
 }
+
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    IsIconic, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WM_CLOSE,
+};
+
+// The window's state and frame.
+impl Win {
+    pub(super) fn minimize(self) {
+        unsafe { ShowWindow(self.0, SW_MINIMIZE) };
+    }
+
+    /// Fills the screen, or goes back to the size before.
+    pub(super) fn toggle_maximized(self) {
+        let state = if self.is_maximized() {
+            SW_RESTORE
+        } else {
+            SW_MAXIMIZE
+        };
+        unsafe { ShowWindow(self.0, state) };
+    }
+
+    #[inline]
+    pub(super) fn is_minimized(self) -> bool {
+        unsafe { IsIconic(self.0) != 0 }
+    }
+
+    /// Asks the window to close, as its close button does: later, from the
+    /// message queue, and after the questions about unsaved files.
+    pub(super) fn request_close(self) {
+        unsafe { PostMessageW(self.0, WM_CLOSE, 0, 0) };
+    }
+
+    /// The scale of the screen the window is on: 96 is 100%.
+    pub(super) fn dpi(self) -> u32 {
+        unsafe { GetDpiForWindow(self.0) }
+    }
+
+    /// Asks to be told once when the mouse leaves the window, so nothing it
+    /// was over stays lit.
+    pub(super) fn watch_mouse_leave(self) {
+        let mut leave = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.0,
+            dwHoverTime: 0,
+        };
+        unsafe { TrackMouseEvent(&mut leave) };
+    }
+
+    /// Paints what is waiting to be painted before going on.
+    #[cfg(debug_assertions)]
+    pub(super) fn paint_now(self) {
+        unsafe { windows_sys::Win32::Graphics::Gdi::UpdateWindow(self.0) };
+    }
+
+    /// Whether the system draws the window's edges dark or light.
+    pub(super) fn set_dark_frame(self, dark: bool) {
+        let dark = i32::from(dark);
+        unsafe {
+            DwmSetWindowAttribute(
+                self.0,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&raw const dark).cast(),
+                size_of::<i32>() as u32,
+            )
+        };
+    }
+}

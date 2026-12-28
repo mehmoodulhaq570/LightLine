@@ -1681,19 +1681,10 @@ impl App {
             let controls_left = rect.right - title_button * 3;
             if x >= controls_left {
                 let button = ((x - controls_left) / title_button.max(1)).clamp(0, 2);
-                unsafe {
-                    match button {
-                        0 => ShowWindow(hwnd.0, SW_MINIMIZE),
-                        1 => ShowWindow(
-                            hwnd.0,
-                            if hwnd.is_maximized() {
-                                SW_RESTORE
-                            } else {
-                                SW_MAXIMIZE
-                            },
-                        ),
-                        _ => PostMessageW(hwnd.0, WM_CLOSE, 0, 0),
-                    };
+                match button {
+                    0 => hwnd.minimize(),
+                    1 => hwnd.toggle_maximized(),
+                    _ => hwnd.request_close(),
                 }
                 return;
             }

@@ -1839,7 +1839,7 @@ impl App {
     }
 
     pub(super) fn new(hwnd: Win, hero_icon: HICON) -> Self {
-        let dpi = unsafe { GetDpiForWindow(hwnd.0) }.max(96);
+        let dpi = hwnd.dpi().max(96);
         let zoom = 100;
         let settings = lightline::settings::Settings::load();
         lightline::syntax::set_parse_limit_kb(settings.parse_limit_kb);
@@ -3308,7 +3308,7 @@ impl App {
             // the flag cleared (ask.rs), so a later close asks again.
             Closing::Window => {
                 self.close_confirmed = true;
-                unsafe { PostMessageW(hwnd.0, WM_CLOSE, 0, 0) };
+                hwnd.request_close();
             }
             Closing::Workspace => self.clear_workspace(hwnd),
         }
@@ -3532,13 +3532,7 @@ impl App {
         }
         self.scrollbar_hover = pane;
         if pane.is_some() {
-            let mut leave = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd.0,
-                dwHoverTime: 0,
-            };
-            unsafe { TrackMouseEvent(&mut leave) };
+            hwnd.watch_mouse_leave();
         }
     }
 
@@ -3599,7 +3593,7 @@ impl App {
     pub(super) fn keep_cursor_visible(&mut self, hwnd: Win) {
         // A minimized window has no rows; scrolling the caret into that view
         // would leave the editor scrolled to the caret line after restoring.
-        if unsafe { IsIconic(hwnd.0) } != 0 {
+        if hwnd.is_minimized() {
             return;
         }
         let visible = self.visible_lines(hwnd);
