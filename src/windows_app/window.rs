@@ -181,10 +181,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     // Shown with App free: the window paints behind it, and its messages find
     // App waiting for an answer, as behind LightLine's own dialogs.
     if msg == SHOW_ASKED_MESSAGE {
-        let show = cell
-            .try_borrow_mut()
-            .ok()
-            .and_then(|mut app| app.take_show());
+        let Ok(show) = cell.try_borrow_mut().map(|mut app| app.take_show()) else {
+            // App is busy: later, or it would wait for an answer for ever.
+            hwnd.show_asked();
+            return 0;
+        };
         if let Some(show) = show {
             let shown = hwnd.show(&show);
             if let Ok(mut app) = cell.try_borrow_mut() {
@@ -208,6 +209,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         && Wake::from_message(msg).is_none()
         && !(msg == WM_TIMER && Timer::from_id(wparam).is_some())
     {
+        drop(app);
         return if msg == WM_CLOSE {
             0
         } else {
