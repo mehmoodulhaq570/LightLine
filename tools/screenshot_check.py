@@ -33,7 +33,7 @@ something differently, 2 when the check couldn't judge (a view is unstable,
 or a build didn't answer). A base build without SHOT_MESSAGE gives 0 with a
 note.
 """
-import collections, concurrent.futures, ctypes as C, json, os, shutil, stat, struct, subprocess, sys
+import collections, concurrent.futures, ctypes as C, hashlib, json, os, shutil, stat, struct, subprocess, sys
 import tempfile, threading, time, traceback, zlib
 from ctypes import wintypes as W
 
@@ -852,6 +852,17 @@ def check_group(group, exes, hooks, repo, root, out):
     return results, stale, note
 
 
+def lookalikes(folder):
+    """Groups of views whose pictures are the same. Each view is there to show
+    something of its own, so this means a key or a click did nothing: in both
+    builds alike, where comparing them can't tell."""
+    seen = collections.defaultdict(list)
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        with open(os.path.join(folder, name), "rb") as f:
+            seen[hashlib.sha256(f.read()).digest()].append(name.removesuffix(".png"))
+    return [names for names in seen.values() if len(names) > 1]
+
+
 def table(results, hooks):
     lines = ["| View | Pixels changed by this PR | Stable between two runs of one build |", "| --- | ---: | --- |"]
     lacking = "the base build" if hooks["base"] < hooks["head"] else "the PR's build"
@@ -906,6 +917,9 @@ def main():
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write("### Screenshot check (Windows)\n\n" + report + "\n")
+    same = lookalikes(os.path.join(out, "views"))
+    for names in same:
+        print("These views look the same, so a step in the script did nothing: " + ", ".join(names))
     unstable = any(result.noise[0] for result in results)
     if unstable:
         print("Some views differ between two runs of the same build: the check can't judge them.")
@@ -913,7 +927,7 @@ def main():
         print("Scrolling or dragging left more stale pixels than the base build does.")
     if stale_bad or any(result.changed[0] and not result.noise[0] for result in results):
         return 1
-    return 2 if unstable else 0
+    return 2 if unstable or same else 0
 
 
 if __name__ == "__main__":
