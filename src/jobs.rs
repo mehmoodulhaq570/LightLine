@@ -1,7 +1,9 @@
 //! Keeps the programs LightLine starts from outliving it. Language servers,
 //! the debug adapter, formatters, builds and runs are put in a Windows job
 //! that ends them when LightLine exits, however it exits: the job's handle
-//! closes with the process, even on a crash or a forced kill.
+//! closes with the process, even on a crash or a forced kill. Linux and
+//! macOS use process groups (`unix.rs`), which don't cover LightLine's own end
+//! yet.
 //!
 //! Only what LightLine runs for its own work belongs here: a window it opens
 //! for the user (Explorer, a browser) must survive it, so nothing is adopted
@@ -10,86 +12,45 @@
 //! A program is adopted just after it starts. Anything it starts in that
 //! moment, before adoption, is not covered; what it starts afterwards is.
 
+#[cfg(windows)]
+#[path = "jobs/windows.rs"]
+mod platform;
+#[cfg(not(windows))]
+#[path = "jobs/unix.rs"]
+mod platform;
+
 use std::io;
-use std::os::windows::io::AsRawHandle;
 use std::process::{Child, Command, ExitStatus, Output};
-use std::ptr::null;
-use std::sync::OnceLock;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
-};
 
-struct Job(HANDLE);
-// The handle is owned here and only closed in Drop.
-unsafe impl Send for Job {}
-unsafe impl Sync for Job {}
-
-impl Job {
-    fn new() -> Option<Self> {
-        let handle = unsafe { CreateJobObjectW(null(), null()) };
-        if handle.is_null() {
-            return None;
-        }
-        let job = Job(handle);
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let set = unsafe {
-            SetInformationJobObject(
-                job.0,
-                JobObjectExtendedLimitInformation,
-                (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )
-        };
-        (set != 0).then_some(job)
-    }
-
-    fn assign(&self, child: &Child) -> bool {
-        unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) != 0 }
-    }
+/// Sets `command` up to run in the background: without a console window on
+/// Windows, and on Linux and macOS in a group of its own, so `ProcessTree`
+/// can end all of it.
+pub fn background(command: &mut Command) -> &mut Command {
+    platform::background(command);
+    command
 }
 
-impl Drop for Job {
-    fn drop(&mut self) {
-        unsafe { CloseHandle(self.0) };
-    }
-}
-
-// Never dropped: its handle closes when LightLine's process ends.
-fn lifetime_job() -> Option<&'static Job> {
-    static JOB: OnceLock<Option<Job>> = OnceLock::new();
-    JOB.get_or_init(Job::new).as_ref()
-}
-
-/// Ends `child`, and whatever it starts from now on, when LightLine ends.
+/// Ends `child`, and whatever it starts from now on, when LightLine ends
+/// (on Windows so far).
 pub fn adopt(child: &Child) {
-    if let Some(job) = lifetime_job() {
-        job.assign(child);
-    }
+    platform::adopt(child);
 }
 
 /// A started program and everything it starts, ended together by `kill` or
 /// when this is dropped. `child.kill()` alone ends only the program itself:
 /// for an npm `.cmd` launcher that is `cmd.exe`, and the `node` under it
 /// keeps running.
-pub struct ProcessTree(Option<Job>);
+pub struct ProcessTree(platform::Tree);
 
 impl ProcessTree {
     /// Adopts `child` (see `adopt`) and gathers it in a tree of its own.
     pub fn new(child: &Child) -> Self {
         adopt(child);
-        // A job inside the lifetime job: ending it leaves LightLine's other
-        // programs alone.
-        Self(Job::new().filter(|job| job.assign(child)))
+        Self(platform::Tree::new(child))
     }
 
     pub fn kill(&self) {
-        if let Some(job) = &self.0 {
-            unsafe { TerminateJobObject(job.0, 1) };
-        }
+        self.0.kill();
     }
 }
 
@@ -121,15 +82,18 @@ mod tests {
     fn killing_a_tree_ends_what_its_program_started() {
         // cmd starts ping, the way an npm .cmd launcher starts node. Both
         // hold the output pipe, so it only closes once both have ended.
-        let mut child = Command::new("cmd")
-            .args(["/C", "ping -n 30 127.0.0.1"])
+        #[cfg(windows)]
+        let (shell, arguments) = ("cmd", ["/C", "ping -n 30 127.0.0.1"]);
+        #[cfg(not(windows))]
+        let (shell, arguments) = ("sh", ["-c", "(echo started; sleep 30) & wait"]);
+        let mut child = background(Command::new(shell).args(arguments))
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let tree = ProcessTree::new(&child);
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
-        // Ping's first lines show it is running.
+        // The first lines show it is running.
         while line.trim().is_empty() {
             line.clear();
             output.read_line(&mut line).unwrap();
@@ -141,7 +105,7 @@ mod tests {
         child.wait().unwrap();
         assert!(
             started.elapsed() < Duration::from_secs(5),
-            "ping outlived its tree"
+            "what it started outlived its tree"
         );
     }
 }

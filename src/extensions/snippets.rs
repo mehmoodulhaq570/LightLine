@@ -465,11 +465,16 @@ mod tests {
     #[test]
     fn manifest_paths_stay_inside_the_extension() {
         let dir = fixture("paths");
+        let absolute = if cfg!(windows) {
+            "C:/abs.json"
+        } else {
+            "/abs.json"
+        };
         write(
             &dir.join("extension.toml"),
             &format!(
                 "{MANIFEST}snippets = [\"./snippets/python.json\", \"../evil.json\", \
-                 \"C:/abs.json\", \"snippets/readme.md\", \"snippets/shell script.json\"]\n"
+                 \"{absolute}\", \"snippets/readme.md\", \"snippets/shell script.json\"]\n"
             ),
         );
         let files = snippet_files(&dir);
