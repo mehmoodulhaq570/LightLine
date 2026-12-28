@@ -1954,18 +1954,7 @@ impl App {
         let (document_dir, root) = self.markdown_folders(&preview.source);
         match markdown::resolve_link(&url, &document_dir, &root) {
             LinkTarget::Web(address) => {
-                use windows_sys::Win32::UI::Shell::ShellExecuteW;
-                let (operation, target) = (wide("open"), wide(&address));
-                unsafe {
-                    ShellExecuteW(
-                        hwnd.0,
-                        operation.as_ptr(),
-                        target.as_ptr(),
-                        null(),
-                        null(),
-                        SW_SHOWNORMAL,
-                    );
-                }
+                hwnd.open_externally(&address);
                 self.status = format!("Opened {address} in your browser");
             }
             LinkTarget::Anchor(anchor) => match anchors.iter().find(|(slug, _)| *slug == anchor) {

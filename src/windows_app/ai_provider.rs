@@ -208,21 +208,6 @@ fn contains(rect: RECT, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
-pub(super) fn open_in_browser(hwnd: Win, address: &str) {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    let (operation, target) = (wide("open"), wide(address));
-    unsafe {
-        ShellExecuteW(
-            hwnd.0,
-            operation.as_ptr(),
-            target.as_ptr(),
-            null(),
-            null(),
-            SW_SHOWNORMAL,
-        );
-    }
-}
-
 impl App {
     /// Opens the card: AI: Choose Provider, AI: Set API Key, the model
     /// menu, the setup screen and Settings. `to_key` puts the keyboard in
@@ -543,10 +528,10 @@ impl App {
                     .as_ref()
                     .and_then(|card| PROVIDERS[card.choice].key_page);
                 if let Some(page) = page {
-                    open_in_browser(hwnd, page);
+                    hwnd.open_externally(page);
                     self.status = format!("Opened {page} in your browser");
                 } else {
-                    open_in_browser(hwnd, OLLAMA_DOWNLOAD);
+                    hwnd.open_externally(OLLAMA_DOWNLOAD);
                     self.status = format!("Opened {OLLAMA_DOWNLOAD} in your browser");
                 }
             }

@@ -164,7 +164,28 @@ impl Win {
 
     /// The title in the taskbar and Alt+Tab.
     pub(super) fn set_title(self, title: &str) {
-        let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        let title = super::wide(title);
         unsafe { SetWindowTextW(self.0, title.as_ptr()) };
+    }
+}
+
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+// The desktop around the window.
+impl Win {
+    /// Opens a web address in the user's browser, or a file in its own app.
+    pub(super) fn open_externally(self, address: &str) {
+        let (operation, target) = (super::wide("open"), super::wide(address));
+        unsafe {
+            ShellExecuteW(
+                self.0,
+                operation.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            );
+        }
     }
 }

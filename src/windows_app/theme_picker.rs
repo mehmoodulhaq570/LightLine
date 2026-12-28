@@ -81,70 +81,36 @@ impl App {
     /// Preferences: Color Theme -- a menu of LightLine's own theme and every
     /// installed theme variant, the current one checked.
     pub(super) fn show_color_theme_menu(&mut self, hwnd: Win, x: i32, y: i32) {
-        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, MF_CHECKED, MF_GRAYED, MF_SEPARATOR,
-            MF_STRING, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu,
-        };
         let variants: Vec<(String, ZedColorTheme)> = workflow::extensions_dir()
             .map(|dir| zed_themes::installed(&dir))
             .unwrap_or_default();
         let current = self.color_theme_name();
-        let chosen = unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            let flags = |name: &str| {
-                if name == current {
-                    MF_STRING | MF_CHECKED
-                } else {
-                    MF_STRING
-                }
+        let mut items = vec![MenuItem::checked(
+            1,
+            format!("{DEFAULT_THEME_NAME} (default)"),
+            current == DEFAULT_THEME_NAME,
+        )];
+        if !variants.is_empty() {
+            items.push(MenuItem::Separator);
+        }
+        for (index, (_, variant)) in variants.iter().enumerate() {
+            let label = if variant.dark {
+                variant.name.clone()
+            } else {
+                format!("{} (light)", variant.name)
             };
-            AppendMenuW(
-                menu,
-                flags(DEFAULT_THEME_NAME),
-                1,
-                wide(&format!("{DEFAULT_THEME_NAME} (default)")).as_ptr(),
-            );
-            if !variants.is_empty() {
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            }
-            for (index, (_, variant)) in variants.iter().enumerate() {
-                let label = if variant.dark {
-                    variant.name.clone()
-                } else {
-                    format!("{} (light)", variant.name)
-                };
-                AppendMenuW(menu, flags(&variant.name), index + 2, wide(&label).as_ptr());
-            }
-            if variants.is_empty() {
-                AppendMenuW(
-                    menu,
-                    MF_STRING | MF_GRAYED,
-                    0,
-                    wide("Install color themes from Extensions (Ctrl+Shift+X)").as_ptr(),
-                );
-            }
-            let mut point = POINT { x, y };
-            ClientToScreen(hwnd.0, &mut point);
-            let chosen = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_LEFTALIGN,
-                point.x,
-                point.y,
-                0,
-                hwnd.0,
-                null(),
-            ) as usize;
-            DestroyMenu(menu);
-            chosen
-        };
+            items.push(MenuItem::checked(index + 2, label, variant.name == current));
+        }
+        if variants.is_empty() {
+            items.push(MenuItem::Note(
+                "Install color themes from Extensions (Ctrl+Shift+X)".into(),
+            ));
+        }
+        let chosen = hwnd.popup_menu(&items, x, y, MenuPlace::Below);
         match chosen {
-            0 => {}
-            1 => self.set_color_theme(hwnd, None),
-            index => {
+            None => {}
+            Some(1) => self.set_color_theme(hwnd, None),
+            Some(index) => {
                 if let Some((_, variant)) = variants.get(index - 2) {
                     self.set_color_theme(hwnd, Some(variant.name.clone()));
                 }
