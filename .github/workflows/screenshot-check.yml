@@ -55,7 +55,11 @@ jobs:
             "base=$(cygpath -m "$RUNNER_TEMP/base.exe")" "head=$(cygpath -m "$RUNNER_TEMP/head.exe")"
 
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: screenshots
-          path: ${{ runner.temp }}/shots/*.png
+          # views/ has the PR's picture of every view; beside it, both
+          # builds' pictures of the views that differ.
+          path: ${{ runner.temp }}/shots/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14

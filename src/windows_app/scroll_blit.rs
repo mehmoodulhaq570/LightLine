@@ -82,18 +82,19 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
 }
 
 /// Debug builds: redraws the whole window and writes the backbuffer to
-/// `$LIGHTLINE_SHOT_PATH.<wparam>.raw` (width and height as two
-/// little-endian u32, then BGRX pixels), for CI's screenshot check
-/// (`tools/screenshot_check.py`). Answers width << 16 | height, or -1.
+/// `$LIGHTLINE_SHOT_PATH.<wparam>.raw` (see `screenshot::write_shot`), for
+/// CI's screenshot check (`tools/screenshot_check.py`). A dialog's window
+/// answers it too, with the dialog (dialog.rs). Answers width << 16 |
+/// height, or -1.
 #[cfg(debug_assertions)]
 pub(super) const SHOT_MESSAGE: u32 = WM_APP + 95;
 
 /// Handles SHOT_MESSAGE. Not borrowing `cell` while it paints.
 #[cfg(debug_assertions)]
 pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> LRESULT {
-    let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
+    if !screenshot::checking() {
         return -1;
-    };
+    }
     // The caret steady on, so a blink doesn't show as a change.
     cell.borrow_mut().caret_on = true;
     hwnd.invalidate();
@@ -102,20 +103,7 @@ pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> L
     let Some(buffer) = app.backbuffer.as_ref() else {
         return -1;
     };
-    let mut bits = vec![0u32; (buffer.width * buffer.height) as usize];
-    let size = (bits.len() * 4) as i32;
-    if unsafe { GetBitmapBits(buffer.bitmap, size, bits.as_mut_ptr().cast()) } != size {
-        return -1;
-    }
-    let mut file = Vec::with_capacity(8 + bits.len() * 4);
-    file.extend_from_slice(&(buffer.width as u32).to_le_bytes());
-    file.extend_from_slice(&(buffer.height as u32).to_le_bytes());
-    file.extend(bits.iter().flat_map(|pixel| pixel.to_le_bytes()));
-    let target = format!("{}.{number}.raw", path.to_string_lossy());
-    if std::fs::write(target, file).is_err() {
-        return -1;
-    }
-    ((buffer.width as LRESULT) << 16) | buffer.height as LRESULT
+    screenshot::write_shot(buffer.bitmap, buffer.width, buffer.height, number)
 }
 
 impl App {
