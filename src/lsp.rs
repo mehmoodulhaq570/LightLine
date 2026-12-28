@@ -929,7 +929,8 @@ fn not_installed(config: &ServerConfig) -> String {
         }
         Language::C => "Install it with your package manager (`sudo apt install clangd`)",
         Language::TypeScript => {
-            "Install it with `npm install -g typescript-language-server typescript`"
+            // The server uses TypeScript's own `tsserver`, which 7 dropped.
+            "Install it with `npm install -g typescript-language-server typescript@6`"
         }
         Language::Go => "Install it with `go install golang.org/x/tools/gopls@latest`",
         Language::Extension(_) => "Install it",
@@ -955,6 +956,15 @@ fn stop_message(config: &ServerConfig, error: &str, stderr: &str) -> (String, bo
     }
     if stderr.contains("is not recognized as an internal or external command") {
         return (not_installed(config), true);
+    }
+    // It has no TypeScript, or only 7 (see `not_installed`).
+    if config.language == Language::TypeScript && error.contains("valid TypeScript installation") {
+        return (
+            "The language server needs TypeScript 6 or older. Run \
+             `npm install -g typescript@6`, then restart it."
+                .into(),
+            true,
+        );
     }
     // The first lines say what went wrong (a panic, an error); the rest is
     // usually a backtrace.
@@ -3036,6 +3046,17 @@ mod tests {
         );
         assert!(missing);
         assert!(rust_message.contains("rustup component add"));
+        let typescript = server_config(Language::TypeScript, None);
+        assert!(not_installed(&typescript).contains("typescript@6"));
+        for error in [
+            "Could not find a valid TypeScript installation. Please ensure that",
+            "No other valid TypeScript installation was found. Exiting.",
+        ] {
+            let error = format!("TypeScript initialization failed: {error}");
+            let (message, missing) = stop_message(&typescript, &error, "");
+            assert!(missing);
+            assert!(message.contains("npm install -g typescript@6"), "{message}");
+        }
     }
 
     #[test]
