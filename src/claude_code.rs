@@ -102,11 +102,7 @@ pub fn find_program() -> Option<PathBuf> {
 
 fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     command
 }
 

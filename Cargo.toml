@@ -16,6 +16,21 @@ tree-sitter-typescript = "0.23.2"
 tree-sitter-json = "0.24.8"
 vt100 = "0.18.1"
 accesskit = "0.25.2"
+serde = { version = "1.0.229", features = ["derive"] }
+resvg = "0.48.1"
+tiny-skia = "0.12.0"
+toml = "1.1.6"
+ureq = "3.4.2"
+wait-timeout = "0.2.1"
+pulldown-cmark = { version = "0.13", default-features = false }
+unicode-width = "0.2"
+unicode-segmentation = "1.13.3"
+libloading = "0.9"
+tree-sitter-language = "0.1.8"
+find-msvc-tools = "0.1.12"
+
+# Only the Windows build uses these.
+[target.'cfg(windows)'.dependencies]
 accesskit_windows = "0.35.3"
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
@@ -45,18 +60,17 @@ windows-sys = { version = "0.101.0", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
-serde = { version = "1.0.229", features = ["derive"] }
-resvg = "0.48.1"
-tiny-skia = "0.12.0"
-toml = "1.1.6"
-ureq = "3.4.2"
-wait-timeout = "0.2.1"
-pulldown-cmark = { version = "0.13", default-features = false }
-unicode-width = "0.2"
-unicode-segmentation = "1.13.3"
-libloading = "0.9"
-tree-sitter-language = "0.1.8"
-find-msvc-tools = "0.1.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.189"
+notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# In pure Rust: no libdbus needed to build or run.
+secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 
 [profile.release]
 lto = "thin"
