@@ -218,6 +218,8 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         #[cfg(debug_assertions)]
         minimap::GEOMETRY_TEST_MESSAGE => app.geometry_for_test(hwnd, wparam),
         #[cfg(debug_assertions)]
+        screenshot::SETUP_MESSAGE => screenshot::setup(&mut app, hwnd, wparam),
+        #[cfg(debug_assertions)]
         hot::HOVER_TEST_MESSAGE => {
             app.hover_for_test(
                 hwnd,
