@@ -1,0 +1,57 @@
+name: Linux app
+
+# LightLine itself on a virtual Linux screen: docs/port/STEP3.md, 3.3. The app
+# isn't released for Linux yet; `--cfg port_ui` builds it.
+on:
+  pull_request:
+    branches: [main]
+    paths: ["src/**", "Cargo.*", "tools/linux_check.py", ".github/workflows/linux-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: --cfg port_ui
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin as rust.yml and release.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+          components: clippy, rustfmt
+
+      - name: Install a virtual screen and fonts
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y xvfb xdotool imagemagick fonts-dejavu-core fonts-noto-cjk libxkbcommon-x11-0
+
+      - name: Build
+        run: cargo build --locked
+      # The pictures are also printed into the log, for a reader who can't
+      # download the artifact.
+      - name: Run it
+        run: python3 -I tools/linux_check.py target/debug/lightline shots
+        env:
+          LIGHTLINE_PRINT_SHOTS: "1"
+      - name: Test the app
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --bin lightline
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --bin lightline -- -D warnings
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-screenshots
+          path: shots
