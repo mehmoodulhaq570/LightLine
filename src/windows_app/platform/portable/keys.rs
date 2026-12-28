@@ -11,6 +11,11 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 /// for.
 pub(super) fn code_of(event: &KeyEvent) -> Option<u32> {
     let numpad = event.location == KeyLocation::Numpad;
+    // With NumLock on, X11 and Wayland count the number pad's digits as what
+    // its keys type with a modifier: without, they are the arrows.
+    if numpad && let Some(code) = digit_code(&event.logical_key) {
+        return Some(code);
+    }
     match event.key_without_modifiers() {
         Key::Named(named) => named_code(named),
         Key::Character(text) => {
@@ -23,6 +28,19 @@ pub(super) fn code_of(event: &KeyEvent) -> Option<u32> {
         _ => None,
     }
     .or_else(|| place_code(event.physical_key))
+}
+
+/// The code of a key on the number pad that types a digit or a sign.
+fn digit_code(key: &Key) -> Option<u32> {
+    let Key::Character(text) = key else {
+        return None;
+    };
+    let mut letters = text.chars();
+    let letter = letters.next()?;
+    letters
+        .next()
+        .is_none()
+        .then(|| character_code(letter, true))?
 }
 
 fn named_code(key: NamedKey) -> Option<u32> {
@@ -165,6 +183,10 @@ mod tests {
         assert_eq!(character_code('-', false), Some(VK_OEM_MINUS.into()));
         assert_eq!(character_code('-', true), Some(VK_SUBTRACT.into()));
         assert_eq!(character_code('ф', false), None);
+        let typed = |text: &str| digit_code(&Key::Character(text.into()));
+        assert_eq!(typed("4"), Some(u32::from(VK_NUMPAD0) + 4));
+        assert_eq!(typed("."), Some(110));
+        assert_eq!(digit_code(&Key::Named(NamedKey::ArrowLeft)), None);
         let place = PhysicalKey::Code(KeyCode::KeyA);
         assert_eq!(place_code(place), Some(0x41), "ф is on the A key");
         assert_eq!(named_code(NamedKey::F12), Some(VK_F12.into()));

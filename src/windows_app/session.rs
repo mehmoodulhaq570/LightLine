@@ -93,6 +93,11 @@ impl App {
     // Writes a snapshot now and waits for it, without dialogs: for the crash
     // handler, which can't show LightLine's own UI.
     pub(super) fn save_recovery_now(&self) -> Result<(), String> {
+        // The work on disk is still being offered or opened, and the editor
+        // is empty: what is there stays.
+        if self.restoring {
+            return Ok(());
+        }
         workflow::queue_session(self.capture_session(true), true)
     }
 

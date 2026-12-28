@@ -25,6 +25,9 @@ pub(super) struct Screen {
 /// Buffers older than this are filled whole.
 const FRAMES_KEPT: usize = 4;
 
+/// How often a frame that can't be shown is tried again at once.
+const TRIES: u32 = 5;
+
 impl Screen {
     pub(super) fn new(window: &Rc<Window>) -> Option<Self> {
         let context = softbuffer::Context::new(window.clone()).ok()?;
@@ -155,15 +158,23 @@ impl Paint {
             }
             host.window.pre_present_notify();
             let size = (host.width, host.height);
-            if let Some(screen) = &mut host.screen
-                && screen
+            let shown = host.screen.as_mut().is_some_and(|screen| {
+                screen
                     .show(canvas, size, changed, host.overlay.as_ref())
-                    .is_err()
-            {
-                // The buffers are gone (the display server's doing): new
-                // ones, and all of it again.
-                host.screen = Screen::new(&host.window);
-                host.damage.add(whole, whole);
+                    .is_ok()
+            });
+            if shown {
+                host.not_shown = 0;
+                return;
+            }
+            // The buffers are gone (the display server's doing): new ones,
+            // and all of it again. Not for ever, should that never work.
+            host.not_shown += 1;
+            host.screen = Screen::new(&host.window);
+            if host.not_shown < TRIES {
+                host.redraw(whole);
+            } else if host.not_shown == TRIES {
+                eprintln!("LightLine: the display server doesn't show the window's contents");
             }
         });
     }

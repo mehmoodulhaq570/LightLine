@@ -62,6 +62,11 @@ pub(super) struct Host {
     pub(super) height: i32,
     pub(super) dpi: u32,
     pub(super) damage: Damage,
+    /// The system was asked for a redraw. One that comes unasked means that
+    /// it lost what was shown.
+    pub(super) redraw_asked: bool,
+    /// How many frames in a row could not be shown.
+    pub(super) not_shown: u32,
     /// A dialog or menu over the window.
     pub(super) overlay: Option<Overlay>,
     /// A dialog's answer, for the event loop to hand over.
@@ -73,6 +78,9 @@ pub(super) struct Host {
     cursor: Option<CursorIcon>,
     timers: Vec<Running>,
 }
+
+/// How long a paste waits for the program the text was copied in.
+const PASTE_WAIT: Duration = Duration::from_secs(2);
 
 thread_local! {
     static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
@@ -115,6 +123,7 @@ impl Host {
         let whole = self.whole();
         self.damage.add(rect, whole);
         if !self.damage.is_empty() {
+            self.redraw_asked = true;
             self.window.request_redraw();
         }
     }
@@ -147,6 +156,8 @@ impl Win {
             height: size.height as i32,
             dpi,
             damage: Damage::default(),
+            redraw_asked: false,
+            not_shown: 0,
             overlay: None,
             answer: None,
             show_asked: false,
@@ -264,8 +275,11 @@ impl Win {
         host(|host| host.window.is_maximized()).unwrap_or(false)
     }
 
+    /// Whether there is no room to draw in, as Windows leaves a minimized
+    /// window. Elsewhere it keeps its size, and asking about it means waiting
+    /// for the display server at every key.
     pub(in crate::windows_app) fn is_minimized(self) -> bool {
-        host(|host| host.window.is_minimized() == Some(true) || host.width <= 0).unwrap_or(false)
+        host(|host| host.width <= 0 || host.height <= 0).unwrap_or(false)
     }
 
     pub(in crate::windows_app) fn minimize(self) {
@@ -316,11 +330,23 @@ impl Win {
 
     /// The clipboard's text. `None` when it holds something else.
     pub(in crate::windows_app) fn paste_text(self) -> io::Result<Option<String>> {
-        with_clipboard(|clipboard| match clipboard.get_text() {
-            Ok(text) => Ok(Some(text)),
-            Err(arboard::Error::ContentNotAvailable) => Ok(None),
-            Err(error) => Err(error),
-        })
+        // Opened here first: closing the last one gives up what was copied.
+        with_clipboard(|_| Ok(()))?;
+        // On Linux the text comes from the program it was copied in, which
+        // may hang. So it's asked on another thread, and not for ever.
+        let (sender, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let text = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text());
+            let _ = sender.send(text);
+        });
+        match answer.recv_timeout(PASTE_WAIT) {
+            Ok(Ok(text)) => Ok(Some(text)),
+            Ok(Err(arboard::Error::ContentNotAvailable)) => Ok(None),
+            Ok(Err(error)) => Err(io::Error::other(error)),
+            Err(_) => Err(io::Error::other(
+                "the program it was copied in doesn't answer",
+            )),
+        }
     }
 
     /// Pictures aren't read from the clipboard yet (Step 5).
@@ -345,6 +371,8 @@ impl Win {
     }
 
     /// Hands App a dialog's answer once the current event is handled.
+    /// Only the tests' fixed answers come this way: `overlay.rs` has its own.
+    #[cfg(debug_assertions)]
     pub(in crate::windows_app) fn answer_dialog(self, answer: isize) {
         host(|host| host.answer = Some(answer));
     }
