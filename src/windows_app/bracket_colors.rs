@@ -378,7 +378,7 @@ impl App {
     }
 
     // The x of the guide at `level` in `pane`.
-    pub(super) fn guide_x(&self, hwnd: HWND, pane: usize, level: usize, space_width: i32) -> i32 {
+    pub(super) fn guide_x(&self, hwnd: Win, pane: usize, level: usize, space_width: i32) -> i32 {
         self.pane_left(hwnd, pane)
             + self.scale(GUTTER + PAD)
             + (level * self.guide_unit(pane)) as i32 * space_width
@@ -389,7 +389,7 @@ impl App {
     /// Message-loop hook: redraws the rows whose bracket depth changed (an
     /// edit above them, or a string closed) and the active guide's columns
     /// when the caret moved to another block.
-    pub(super) fn check_brackets(&self, hwnd: HWND) {
+    pub(super) fn check_brackets(&self, hwnd: Win) {
         if self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -436,7 +436,7 @@ impl App {
                     line = doc.next_visible_line(line);
                 }
                 for area in self.rows_showing(hwnd, pane, &changed) {
-                    unsafe { InvalidateRect(hwnd, &area, 0) };
+                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
                 }
             }
             if before.guide != now.guide {
@@ -446,7 +446,7 @@ impl App {
     }
 
     // The columns of `guides`, down the rows of their lines.
-    fn invalidate_guides(&self, hwnd: HWND, pane: usize, guides: [Option<ActiveGuide>; 2]) {
+    fn invalidate_guides(&self, hwnd: Win, pane: usize, guides: [Option<ActiveGuide>; 2]) {
         let space_width = self.char_width.max(1);
         for guide in guides.into_iter().flatten() {
             let x = self.guide_x(hwnd, pane, guide.level, space_width);
@@ -456,7 +456,7 @@ impl App {
                     right: x + 2,
                     ..area
                 };
-                unsafe { InvalidateRect(hwnd, &column, 0) };
+                unsafe { InvalidateRect(hwnd.0, &column, 0) };
             }
         }
     }

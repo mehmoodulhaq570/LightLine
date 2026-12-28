@@ -47,7 +47,7 @@ pub(super) struct BackgroundSave {
 impl App {
     /// Starts saving the active document to `path`: its text is copied a
     /// slice at a time on SAVE_COPY_TIMER, then written on a worker.
-    pub(super) fn start_background_save(&mut self, hwnd: HWND, path: &Path) {
+    pub(super) fn start_background_save(&mut self, hwnd: Win, path: &Path) {
         debug_assert!(self.background_save.is_none());
         self.doc_mut().start_save_copy(path);
         self.background_save_serial += 1;
@@ -58,13 +58,13 @@ impl App {
             path: path.to_owned(),
             worker: None,
         });
-        unsafe { SetTimer(hwnd, SAVE_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+        unsafe { SetTimer(hwnd.0, SAVE_COPY_TIMER, USER_TIMER_MINIMUM, None) };
         self.status = format!(
             "Saving {}...",
             path.file_name().unwrap_or_default().to_string_lossy()
         );
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // The tab holding the document being saved.
@@ -74,19 +74,19 @@ impl App {
 
     /// SAVE_COPY_TIMER: copies the next slice, and once it's all copied
     /// starts the worker that writes it.
-    pub(super) fn save_copy_timer(&mut self, hwnd: HWND) {
+    pub(super) fn save_copy_timer(&mut self, hwnd: Win) {
         let copying = self
             .background_save
             .as_ref()
             .filter(|save| save.worker.is_none())
             .map(|save| (save.doc_id, save.id));
         let Some((doc_id, id)) = copying else {
-            unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+            unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
             return;
         };
         let Some(index) = self.background_save_tab(doc_id) else {
             // Its document is gone, and with it the copy: nothing to write.
-            unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+            unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
             self.background_save = None;
             return;
         };
@@ -94,7 +94,7 @@ impl App {
         if !document.continue_save_copy(SAVE_COPY_LINES) {
             return;
         }
-        unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+        unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
         let Some(snapshot) = document.take_save_copy() else {
             self.background_save = None;
             return;
@@ -125,7 +125,7 @@ impl App {
     /// copied. True when nothing was typed since, so that save carries on and
     /// there's nothing more to do. Otherwise it's dropped, since nothing is
     /// written yet and this save writes the newer text.
-    pub(super) fn repeat_background_save(&mut self, hwnd: HWND, doc_id: u64) -> bool {
+    pub(super) fn repeat_background_save(&mut self, hwnd: Win, doc_id: u64) -> bool {
         let Some(save) = self
             .background_save
             .as_ref()
@@ -136,7 +136,7 @@ impl App {
         if save.revision == self.doc().revision() && self.doc().id() == doc_id {
             return true;
         }
-        unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+        unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
         self.background_save = None;
         if let Some(index) = self.background_save_tab(doc_id) {
             self.tabs[index].document.cancel_save_copy();
@@ -145,7 +145,7 @@ impl App {
     }
 
     /// The worker said save `id` is done.
-    pub(super) fn background_save_done(&mut self, hwnd: HWND, id: u64) {
+    pub(super) fn background_save_done(&mut self, hwnd: Win, id: u64) {
         if self
             .background_save
             .as_ref()
@@ -166,7 +166,7 @@ impl App {
     /// result as a synchronous save would: the document marked saved and the
     /// after-save steps, or the error shown and the document left unsaved.
     /// Returns the saved document's id when it succeeded.
-    pub(super) fn finish_background_save(&mut self, hwnd: HWND) -> Option<u64> {
+    pub(super) fn finish_background_save(&mut self, hwnd: Win) -> Option<u64> {
         let save = self.background_save.take()?;
         let result = match save.worker {
             Some(worker) => worker.join().unwrap_or_else(|_| {
@@ -176,7 +176,7 @@ impl App {
             }),
             // Still copying: the rest is copied and written here.
             None => {
-                unsafe { KillTimer(hwnd, SAVE_COPY_TIMER) };
+                unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
                 let index = self.background_save_tab(save.doc_id)?;
                 let snapshot = self.tabs[index].document.take_save_copy()?;
                 snapshot.write()
@@ -197,7 +197,7 @@ impl App {
                     .finish_save(&save.path, stamp, save.revision);
                 self.after_save(hwnd, index, Some(&save.path), &save.path);
                 self.update_title(hwnd);
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 Some(save.doc_id)
             }
             // Written, but its tab was closed or now holds another file:
@@ -207,7 +207,7 @@ impl App {
                     "Saved {}",
                     save.path.file_name().unwrap_or_default().to_string_lossy()
                 );
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 None
             }
             (Err(error), _) => {

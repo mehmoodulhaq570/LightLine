@@ -226,7 +226,7 @@ impl App {
 
     /// The width of `pane`'s text area: from where text starts to the
     /// minimap or scrollbar.
-    pub(super) fn text_view_width(&self, hwnd: HWND, pane: usize) -> i32 {
+    pub(super) fn text_view_width(&self, hwnd: Win, pane: usize) -> i32 {
         let text_left = self.pane_left(hwnd, pane) + self.scale(GUTTER + PAD);
         (self.pane_right(hwnd, pane)
             - text_left
@@ -298,7 +298,7 @@ impl App {
 
     /// Scrolls `pane` sideways so its caret shows, a few characters in from
     /// the edge it went past. Returns whether the offset changed.
-    pub(super) fn reveal_caret_x(&mut self, hwnd: HWND, pane: usize) -> bool {
+    pub(super) fn reveal_caret_x(&mut self, hwnd: Win, pane: usize) -> bool {
         let tab = self.tab_for_pane(pane);
         if self.wraps(tab) {
             return false;
@@ -309,7 +309,7 @@ impl App {
             return false;
         }
         let x = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let x = self.line_prefix_width(GdiCanvas(hdc), doc, cursor.line, cursor.byte)
                 + self.hint_shift(
@@ -320,7 +320,7 @@ impl App {
                     false,
                 );
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             x
         };
         let width = self.text_view_width(hwnd, pane);
@@ -345,7 +345,7 @@ impl App {
     /// a touchpad swipe, or Shift with the ordinary wheel. Scrolls the code
     /// pane under the mouse; `delta` is in wheel units, positive to the
     /// right, 120 a notch.
-    pub(super) fn wheel_sideways(&mut self, hwnd: HWND, point: POINT, delta: i32) {
+    pub(super) fn wheel_sideways(&mut self, hwnd: Win, point: POINT, delta: i32) {
         if self.welcome
             || self.quick_open
             || self.run_choice.is_some()
@@ -383,7 +383,7 @@ impl App {
 
     /// Scrolls `pane` sideways by `pixels` (positive: towards the lines'
     /// ends), no further than the widest line in view needs.
-    pub(super) fn scroll_pane_x(&mut self, hwnd: HWND, pane: usize, pixels: i32) {
+    pub(super) fn scroll_pane_x(&mut self, hwnd: Win, pane: usize, pixels: i32) {
         if self.wraps(self.tab_for_pane(pane)) || pixels == 0 {
             return;
         }
@@ -401,14 +401,14 @@ impl App {
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)
             };
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
     }
 
     /// How far `pane` can scroll: until the end of the widest line in view
     /// is a few characters in from the right edge. Counted in columns, so a
     /// long line isn't measured.
-    fn max_scroll_x(&self, hwnd: HWND, pane: usize) -> i32 {
+    fn max_scroll_x(&self, hwnd: Win, pane: usize) -> i32 {
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         let tab_width = self.tab_width_for(self.tab_for_pane(pane));
         let (mut line, _) = self.view_top(hwnd, pane);

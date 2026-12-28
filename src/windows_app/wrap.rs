@@ -158,7 +158,7 @@ impl App {
 
     /// How many character columns fit in `pane`'s text area when its tab
     /// wraps; None when it doesn't.
-    pub(super) fn wrap_columns(&self, hwnd: HWND, pane: usize) -> Option<usize> {
+    pub(super) fn wrap_columns(&self, hwnd: Win, pane: usize) -> Option<usize> {
         if !self.wraps(self.tab_for_pane(pane)) {
             return None;
         }
@@ -171,7 +171,7 @@ impl App {
         Some((width / self.char_width.max(1)).max(8) as usize)
     }
 
-    pub(super) fn line_rows(&self, hwnd: HWND, pane: usize, line: usize) -> LineRows {
+    pub(super) fn line_rows(&self, hwnd: Win, pane: usize, line: usize) -> LineRows {
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         layout_line(
             doc.line(line.min(doc.line_count() - 1)),
@@ -182,7 +182,7 @@ impl App {
 
     /// The view's top: the first document line shown and which of its rows
     /// is at the top, kept inside the document and outside folded text.
-    pub(super) fn view_top(&self, hwnd: HWND, pane: usize) -> (usize, usize) {
+    pub(super) fn view_top(&self, hwnd: Win, pane: usize) -> (usize, usize) {
         let view = self.view_for_pane(pane);
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         let line = doc
@@ -196,7 +196,7 @@ impl App {
     /// through wrapped rows and over folded lines, stopping at either end.
     pub(super) fn step_rows(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         pane: usize,
         from: (usize, usize),
         rows: isize,
@@ -239,7 +239,7 @@ impl App {
     /// None when it is above the view or more than `max_rows` rows below.
     pub(super) fn locate(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         pane: usize,
         pos: Pos,
         max_rows: usize,
@@ -290,7 +290,7 @@ impl App {
     /// top of `pane`'s view; None past the end of the document.
     pub(super) fn at_screen_row(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         pane: usize,
         screen_row: usize,
     ) -> Option<(usize, usize)> {
@@ -324,7 +324,7 @@ impl App {
 
     /// Scrolls `pane` by `rows` screen rows. The focus stays where it is.
     /// Returns how many rows it moved, less than `rows` at either end.
-    pub(super) fn scroll_pane_rows(&mut self, hwnd: HWND, pane: usize, rows: isize) -> isize {
+    pub(super) fn scroll_pane_rows(&mut self, hwnd: Win, pane: usize, rows: isize) -> isize {
         let mut top = self.view_top(hwnd, pane);
         let mut moved = 0;
         while moved != rows {
@@ -382,7 +382,7 @@ impl App {
     /// Where Up/Down (`rows` = ±1) or Page Up/Down lands the caret: the same
     /// horizontal position, `rows` screen rows away, so moving through a
     /// wrapped paragraph goes row by row as it does in VS Code.
-    pub(super) fn cursor_moved_by_rows(&self, hwnd: HWND, rows: isize) -> Pos {
+    pub(super) fn cursor_moved_by_rows(&self, hwnd: Win, rows: isize) -> Pos {
         let pane = self.focused_pane;
         let doc = self.doc();
         let cursor = doc.clamp(self.view().cursor);
@@ -395,7 +395,7 @@ impl App {
             return cursor;
         }
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let text = doc.line(line);
             let x = layout.indent(row, self.char_width)
@@ -414,7 +414,7 @@ impl App {
                 x - target.indent(target_row, self.char_width),
             );
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             Pos {
                 line: target_line,
                 byte,
@@ -423,7 +423,7 @@ impl App {
     }
 
     /// Alt+Z: turns word wrap on or off for the active tab.
-    pub(super) fn toggle_word_wrap(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_word_wrap(&mut self, hwnd: Win) {
         if self.tab().read_only() {
             return;
         }

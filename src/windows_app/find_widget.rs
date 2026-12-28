@@ -129,7 +129,7 @@ impl App {
     /// Opens the find box, with the replace row when `replace` is set. The
     /// query starts from the selected text when it's on one line, and shows
     /// as selected so typing replaces it.
-    pub(super) fn open_find(&mut self, hwnd: HWND, replace: bool) {
+    pub(super) fn open_find(&mut self, hwnd: Win, replace: bool) {
         if self.welcome || self.tab().is_placeholder() || self.tab().read_only() {
             return;
         }
@@ -155,19 +155,19 @@ impl App {
             .selection_range()
             .map_or(self.view().cursor, |(start, _)| start);
         self.update_find_count();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn close_find(&mut self, hwnd: HWND) {
+    pub(super) fn close_find(&mut self, hwnd: Win) {
         self.find_mode = false;
         self.replace_mode = false;
         self.find_index = None;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Types `text` into the focused field of the find box; `None` is
     /// Backspace. Selected find text is replaced as a whole.
-    pub(super) fn find_box_input(&mut self, hwnd: HWND, text: Option<&str>) {
+    pub(super) fn find_box_input(&mut self, hwnd: Win, text: Option<&str>) {
         if self.replace_mode && self.replace_field == 1 {
             match text {
                 Some(text) => self.replace_query.push_str(text),
@@ -175,7 +175,7 @@ impl App {
                     self.replace_query.pop();
                 }
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         if std::mem::take(&mut self.find_text_selected) {
@@ -191,7 +191,7 @@ impl App {
 
     /// After the query changes, selects its first match from where the search
     /// started, so matches show while typing.
-    pub(super) fn find_query_changed(&mut self, hwnd: HWND) {
+    pub(super) fn find_query_changed(&mut self, hwnd: Win) {
         let origin = self.find_origin;
         let matcher = self.find_matcher().ok();
         // In a big file only the lines near the caret are searched now: a
@@ -222,7 +222,7 @@ impl App {
         }
         self.start_find_count(seek);
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn update_find_count(&mut self) {
@@ -330,18 +330,18 @@ impl App {
         }
         unsafe {
             if done {
-                KillTimer(self.hwnd, FIND_COUNT_TIMER);
+                KillTimer(self.hwnd.0, FIND_COUNT_TIMER);
             } else {
-                SetTimer(self.hwnd, FIND_COUNT_TIMER, 1, None);
+                SetTimer(self.hwnd.0, FIND_COUNT_TIMER, 1, None);
             }
         }
     }
 
     /// FIND_COUNT_TIMER: counts the next slice of a big file. An edit, a
     /// switch to another file or a closed box starts it over or ends it.
-    pub(super) fn find_count_timer(&mut self, hwnd: HWND) {
+    pub(super) fn find_count_timer(&mut self, hwnd: Win) {
         let Some(mut counting) = self.find_counting.take() else {
-            unsafe { KillTimer(hwnd, FIND_COUNT_TIMER) };
+            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
             return;
         };
         let doc = &self.tabs[self.active].document;
@@ -349,7 +349,7 @@ impl App {
             || doc.id() != counting.document
             || doc.change_serial() != counting.serial
         {
-            unsafe { KillTimer(hwnd, FIND_COUNT_TIMER) };
+            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
             if self.find_mode {
                 self.update_find_count();
                 self.invalidate_find_count(hwnd);
@@ -360,11 +360,11 @@ impl App {
         let done = counting.done(doc);
         if self.select_found(&mut counting, done) {
             self.refresh(hwnd);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         self.find_count = counting.counted;
         if done {
-            unsafe { KillTimer(hwnd, FIND_COUNT_TIMER) };
+            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
             self.find_index = Some(counting.into_index());
         } else {
             self.find_counting = Some(counting);
@@ -402,13 +402,13 @@ impl App {
     }
 
     /// Redraws the find box's count only.
-    fn invalidate_find_count(&self, hwnd: HWND) {
+    fn invalidate_find_count(&self, hwnd: Win) {
         if let Some(layout) = self.find_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd, &layout.count, 0) };
+            unsafe { InvalidateRect(hwnd.0, &layout.count, 0) };
         }
     }
 
-    pub(super) fn find_layout(&self, hwnd: HWND) -> Option<FindLayout> {
+    pub(super) fn find_layout(&self, hwnd: Win) -> Option<FindLayout> {
         if !self.find_mode || self.welcome || self.tab().is_placeholder() || self.tab().read_only()
         {
             return None;
@@ -469,7 +469,7 @@ impl App {
 
     /// Focuses the field under a click on the find box. True when the click
     /// was on the box, so the editor underneath doesn't take it too.
-    pub(super) fn find_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn find_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(layout) = self.find_layout(hwnd) else {
             return false;
         };
@@ -489,11 +489,11 @@ impl App {
         self.panel_focus = false;
         self.terminal_focus = false;
         self.search_input = false;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
-    pub(super) fn paint_find_widget(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_find_widget(&self, hdc: Dc, hwnd: Win) {
         let Some(layout) = self.find_layout(hwnd) else {
             return;
         };

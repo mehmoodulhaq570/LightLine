@@ -47,19 +47,19 @@ pub(super) struct CodeActionMenu {
 }
 
 impl App {
-    pub(super) fn request_code_actions(&mut self, hwnd: HWND) {
+    pub(super) fn request_code_actions(&mut self, hwnd: Win) {
         self.ask_code_actions(hwnd, Kinds::Fixes);
     }
 
-    pub(super) fn request_source_actions(&mut self, hwnd: HWND) {
+    pub(super) fn request_source_actions(&mut self, hwnd: Win) {
         self.ask_code_actions(hwnd, Kinds::Source);
     }
 
-    pub(super) fn organize_imports(&mut self, hwnd: HWND) {
+    pub(super) fn organize_imports(&mut self, hwnd: Win) {
         self.ask_code_actions(hwnd, Kinds::OrganizeImports);
     }
 
-    fn ask_code_actions(&mut self, hwnd: HWND, kinds: Kinds) {
+    fn ask_code_actions(&mut self, hwnd: Win, kinds: Kinds) {
         self.dismiss_code_actions(hwnd);
         if self.welcome || self.tab().read_only() || self.tab().is_placeholder() {
             return;
@@ -73,7 +73,7 @@ impl App {
             if self.tab().lsp_language().is_none() {
                 self.status =
                     "Code actions need a language server, and this file type has none".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             if !self.tab().lsp_opened {
@@ -87,7 +87,7 @@ impl App {
             tool.is_some() || tab.lsp_opened,
         ) else {
             self.say(self.no_server_reason());
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         let doc = &tab.document;
@@ -173,7 +173,7 @@ impl App {
         } else {
             self.say(self.no_server_reason());
         }
-        unsafe { InvalidateRect(hwnd, &self.status_area(hwnd), 0) };
+        unsafe { InvalidateRect(hwnd.0, &self.status_area(hwnd), 0) };
     }
 
     /// The language server's answer to `request_code_actions`.
@@ -264,15 +264,15 @@ impl App {
         }
     }
 
-    pub(super) fn dismiss_code_actions(&mut self, hwnd: HWND) {
+    pub(super) fn dismiss_code_actions(&mut self, hwnd: Win) {
         self.code_action_request = None;
         if self.code_actions.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     // The list, under the caret or above it at the bottom of the editor.
-    fn code_action_layout(&self, hwnd: HWND) -> Option<RECT> {
+    fn code_action_layout(&self, hwnd: Win) -> Option<RECT> {
         let menu = self.code_actions.as_ref()?;
         if self.welcome || self.doc().id() != menu.document {
             return None;
@@ -297,7 +297,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_code_actions(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_code_actions(&self, hdc: Dc, hwnd: Win) {
         let (Some(menu), Some(outer)) = (&self.code_actions, self.code_action_layout(hwnd)) else {
             return;
         };
@@ -351,7 +351,7 @@ impl App {
 
     /// Keys while the list is open: true when it took the key. Others
     /// close it and go on to the editor.
-    pub(super) fn code_action_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn code_action_key(&mut self, hwnd: Win, key: u32) -> bool {
         let Some(menu) = &mut self.code_actions else {
             return false;
         };
@@ -385,14 +385,14 @@ impl App {
             menu.first = selected + 1 - ROWS;
         }
         if let Some(area) = self.code_action_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
         true
     }
 
     /// A click on a row applies it (true); one elsewhere closes the list
     /// and goes on to what was clicked.
-    pub(super) fn code_action_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn code_action_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(outer) = self.code_action_layout(hwnd) else {
             self.code_actions = None;
             return false;
@@ -411,11 +411,11 @@ impl App {
         true
     }
 
-    fn apply_code_action(&mut self, hwnd: HWND, index: usize) {
+    fn apply_code_action(&mut self, hwnd: Win, index: usize) {
         let Some(menu) = self.code_actions.take() else {
             return;
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         if let Some(action) = menu.actions.into_iter().nth(index) {
             self.run_code_action(menu.language, action);
         }

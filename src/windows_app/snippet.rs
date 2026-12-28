@@ -54,7 +54,7 @@ fn shift(at: Pos, start: Pos, end: Pos, new_end: Pos, is_start: bool) -> Pos {
 impl App {
     /// Inserts a completion's snippet over `start..end` and selects its
     /// first place.
-    pub(super) fn insert_snippet(&mut self, hwnd: HWND, start: Pos, end: Pos, snippet: &str) {
+    pub(super) fn insert_snippet(&mut self, hwnd: Win, start: Pos, end: Pos, snippet: &str) {
         let indent: String = self
             .doc()
             .line(start.line)
@@ -84,7 +84,7 @@ impl App {
     }
 
     // Selects the current place; at $0 the snippet is done.
-    fn select_snippet_place(&mut self, hwnd: HWND) {
+    fn select_snippet_place(&mut self, hwnd: Win) {
         let Some(session) = &self.snippet else {
             return;
         };
@@ -97,13 +97,13 @@ impl App {
             self.move_cursor(to, true);
         }
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Tab and Shift+Tab move between the snippet's places; Escape ends it
     /// (and still does what it otherwise would). True when the key was the
     /// snippet's.
-    pub(super) fn snippet_key(&mut self, hwnd: HWND, key: u32, shift: bool) -> bool {
+    pub(super) fn snippet_key(&mut self, hwnd: Win, key: u32, shift: bool) -> bool {
         let Some(session) = &self.snippet else {
             return false;
         };

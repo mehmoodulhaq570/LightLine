@@ -52,7 +52,7 @@ impl App {
 
     /// After a key or click: when the caret has moved, forgets highlights
     /// it has left and asks again once it rests.
-    pub(super) fn track_caret(&mut self, hwnd: HWND) {
+    pub(super) fn track_caret(&mut self, hwnd: Win) {
         if self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -86,9 +86,9 @@ impl App {
         };
         unsafe {
             if self.settings.occurrences_highlight && on_name && self.tab().lsp_opened {
-                SetTimer(hwnd, OCCURRENCE_TIMER, OCCURRENCE_DELAY_MS, None);
+                SetTimer(hwnd.0, OCCURRENCE_TIMER, OCCURRENCE_DELAY_MS, None);
             } else {
-                KillTimer(hwnd, OCCURRENCE_TIMER);
+                KillTimer(hwnd.0, OCCURRENCE_TIMER);
             }
         }
     }
@@ -122,12 +122,7 @@ impl App {
         }
     }
 
-    pub(super) fn finish_occurrences(
-        &mut self,
-        hwnd: HWND,
-        id: u64,
-        ranges: Option<Vec<LspRange>>,
-    ) {
+    pub(super) fn finish_occurrences(&mut self, hwnd: Win, id: u64, ranges: Option<Vec<LspRange>>) {
         let Some((asked, key)) = self.occurrences.request else {
             return;
         };
@@ -163,7 +158,7 @@ impl App {
     }
 
     // Replaces the highlights, redrawing the rows of the old and new ones.
-    fn set_occurrences(&mut self, hwnd: HWND, key: CaretKey, ranges: Vec<(Pos, Pos)>) {
+    fn set_occurrences(&mut self, hwnd: Win, key: CaretKey, ranges: Vec<(Pos, Pos)>) {
         let old = &self.occurrences;
         if old.ranges == ranges && old.document == key.document && old.version == key.version {
             return;
@@ -186,7 +181,7 @@ impl App {
             let tab = self.tab_for_pane(pane);
             if tab == self.active || Some(tab) == shown_in {
                 for area in self.rows_showing(hwnd, pane, &lines) {
-                    unsafe { InvalidateRect(hwnd, &area, 0) };
+                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
                 }
             }
         }

@@ -11,10 +11,10 @@ use lightline::extensions::tool_download::{self, Release};
 /// Asks before downloading `release`. `intro` says what it is and does.
 /// When it runs on Node.js and that isn't installed, says so instead and
 /// returns false.
-pub(super) fn ask_to_download(hwnd: HWND, title: &str, intro: &str, release: &Release) -> bool {
+pub(super) fn ask_to_download(hwnd: Win, title: &str, intro: &str, release: &Release) -> bool {
     if release.needs_node() && !tool_download::node_available() {
         dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             title,
             &format!(
                 "{intro}\n\nIt runs on Node.js, which isn't installed. Install Node.js from \
@@ -53,7 +53,7 @@ pub(super) fn ask_to_download(hwnd: HWND, title: &str, intro: &str, release: &Re
         )
     };
     dialog::show_dialog(
-        hwnd,
+        hwnd.0,
         title,
         &format!("{intro}\n\n{how}"),
         dialog::DialogIcon::Question,
@@ -116,7 +116,7 @@ pub(super) fn missing_server(folder: &Path) -> Option<(String, String)> {
 impl App {
     /// After a language extension installs: its server isn't on this PC
     /// and LightLine can download it, so ask once.
-    pub(super) fn offer_language_server(&mut self, hwnd: HWND, language: &str, release: Release) {
+    pub(super) fn offer_language_server(&mut self, hwnd: Win, language: &str, release: Release) {
         if self.tools_downloading.contains(&release.server) {
             return;
         }
@@ -127,7 +127,7 @@ impl App {
     }
 
     // Downloads `release` on a worker; `language_server_downloaded` follows.
-    fn download_language_server(&mut self, hwnd: HWND, language: String, release: Release) {
+    fn download_language_server(&mut self, hwnd: Win, language: String, release: Release) {
         self.tools_downloading.insert(release.server.clone());
         self.set_server_failure(&release.server, None);
         self.status = format!(
@@ -135,7 +135,7 @@ impl App {
             release.command, release.version, release.megabytes
         );
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
             let result = tool_download::download(&release);
@@ -152,7 +152,7 @@ impl App {
     /// the status bar says why not.
     pub(super) fn language_server_downloaded(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         server: String,
         command: String,
         language: String,
@@ -178,7 +178,7 @@ impl App {
         }
         self.scan_installed_extensions();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Shows or clears why setting up `server` failed, on the rows of the
@@ -197,7 +197,7 @@ impl App {
 
     /// The "Set up" link on an installed extension's row: asks to download
     /// the server it's missing, as after its install.
-    pub(super) fn set_up_extension_server(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn set_up_extension_server(&mut self, hwnd: Win, index: usize) {
         let Some(id) = self.extensions.get(index).map(|ext| ext.id.clone()) else {
             return;
         };
@@ -236,7 +236,7 @@ impl App {
     /// Before an extension's files go: the programs LightLine downloaded
     /// for its servers, if the user agrees to delete them too. Asked only
     /// when there are some.
-    pub(super) fn ask_to_remove_servers(&self, hwnd: HWND, name: &str, servers: &[String]) -> bool {
+    pub(super) fn ask_to_remove_servers(&self, hwnd: Win, name: &str, servers: &[String]) -> bool {
         let (releases, megabytes) = tool_download::downloaded(servers);
         if releases.is_empty() {
             return false;
@@ -247,7 +247,7 @@ impl App {
             .collect::<Vec<_>>()
             .join(", ");
         dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             &format!("Remove {name}"),
             &format!(
                 "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\nDelete it \

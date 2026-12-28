@@ -206,7 +206,7 @@ impl App {
 
     /// A commit row was clicked, or Enter pressed on it: list its files
     /// under it, or fold them away.
-    pub(super) fn git_toggle_commit(&mut self, hwnd: HWND, oid: String) {
+    pub(super) fn git_toggle_commit(&mut self, hwnd: Win, oid: String) {
         if self.git_open_commit.as_deref() == Some(oid.as_str()) {
             self.git_open_commit = None;
         } else {
@@ -215,7 +215,7 @@ impl App {
         }
         let rows = self.git_rows().len();
         self.panel_first = self.panel_first.min(rows.saturating_sub(1));
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     fn request_commit_files(&mut self, oid: &str) {
@@ -256,7 +256,7 @@ impl App {
 
     pub(super) fn commit_files_arrived(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         root: PathBuf,
         oid: String,
         result: FilesResult,
@@ -268,12 +268,12 @@ impl App {
             .asked
             .retain(|key| *key != format!("files {oid}"));
         remember(&mut self.git_commits.files, oid, result);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn commit_details_arrived(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         root: PathBuf,
         oid: String,
         result: Result<CommitDetails, String>,
@@ -293,7 +293,7 @@ impl App {
 
     /// A file under an opened commit was clicked: what the commit changed
     /// in it, in the diff view.
-    pub(super) fn git_open_commit_file(&mut self, hwnd: HWND, oid: String, path: PathBuf) {
+    pub(super) fn git_open_commit_file(&mut self, hwnd: Win, oid: String, path: PathBuf) {
         let Some(root) = self.history_root() else {
             return;
         };
@@ -308,7 +308,7 @@ impl App {
             let result = workflow::commit_diff(&root, &oid, &path);
             tx.send(WorkerMessage::CommitDiff(root, oid, path, result));
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The diff header's labels while a commit's change is shown.
@@ -341,7 +341,7 @@ impl App {
 
     /// The History header's file button: only the commits that touched the
     /// file being edited, or the whole branch again.
-    pub(super) fn git_toggle_file_history(&mut self, hwnd: HWND) {
+    pub(super) fn git_toggle_file_history(&mut self, hwnd: Win) {
         if self.git_history_query.path.take().is_none() {
             match self.doc().path.clone() {
                 Some(path) if !self.tab().is_placeholder() => {
@@ -349,7 +349,7 @@ impl App {
                 }
                 _ => {
                     self.status = "Open a file to see its history".into();
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return;
                 }
             }
@@ -358,7 +358,7 @@ impl App {
         self.git_open_commit = None;
         self.panel_first = 0;
         self.refresh_git();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Another tab came to the front: a file's history follows it.
@@ -390,14 +390,14 @@ impl App {
 
     /// The mouse moved to another row or button: a commit row arms the
     /// card, anything else takes it away.
-    pub(super) fn git_card_follow_hot(&mut self, hwnd: HWND) {
+    pub(super) fn git_card_follow_hot(&mut self, hwnd: Win) {
         let oid = self.hot_commit();
         if self.git_card.is_some() && self.git_card != oid {
             self.hide_git_card(hwnd);
         }
-        unsafe { KillTimer(hwnd, GIT_CARD_TIMER) };
+        unsafe { KillTimer(hwnd.0, GIT_CARD_TIMER) };
         if oid.is_some() && self.git_card.is_none() {
-            unsafe { SetTimer(hwnd, GIT_CARD_TIMER, CARD_DELAY_MS, None) };
+            unsafe { SetTimer(hwnd.0, GIT_CARD_TIMER, CARD_DELAY_MS, None) };
         }
     }
 
@@ -412,8 +412,8 @@ impl App {
         }
     }
 
-    pub(super) fn git_card_timer(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, GIT_CARD_TIMER) };
+    pub(super) fn git_card_timer(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, GIT_CARD_TIMER) };
         if let Some(oid) = self.hot_commit() {
             self.request_commit_details(&oid);
             self.git_card = Some(oid);
@@ -421,25 +421,25 @@ impl App {
         }
     }
 
-    pub(super) fn hide_git_card(&mut self, hwnd: HWND) {
+    pub(super) fn hide_git_card(&mut self, hwnd: Win) {
         if self.git_card.is_some() {
             // Its rectangle while it's still set.
             self.invalidate_git_card(hwnd);
             self.git_card = None;
             // The editor under it.
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    fn invalidate_git_card(&self, hwnd: HWND) {
+    fn invalidate_git_card(&self, hwnd: Win) {
         if let Some(card) = self.git_card_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd, &card.rect, 0) };
+            unsafe { InvalidateRect(hwnd.0, &card.rect, 0) };
         }
     }
 
     /// The card beside the commit's row, in the window's coordinates, with
     /// its text already wrapped to its width.
-    pub(super) fn git_card_layout(&self, hwnd: HWND) -> Option<GitCard> {
+    pub(super) fn git_card_layout(&self, hwnd: Win) -> Option<GitCard> {
         let oid = self.git_card.as_ref()?;
         let rows = self.git_rows();
         let (index, entry) = rows.iter().enumerate().find_map(|(index, row)| match row {
@@ -449,7 +449,7 @@ impl App {
         let row = self.git_hot_rect(git::GitHot::Row(index))?;
         let s = |value: i32| self.scale(value);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let left = self.sidebar_right() + s(6);
         let width = s(CARD_WIDTH).min(client.right - left - s(8));
         if width < s(200) {
@@ -489,7 +489,7 @@ impl App {
 
         // Wrap with the fonts the card is drawn in.
         let (subject, body) = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.semibold_font);
             let subject = clamp_lines(
                 self.wrapped(GdiCanvas(hdc), &subject_text, inner),
@@ -504,7 +504,7 @@ impl App {
                 ),
             };
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             (subject, body)
         };
         let when = match (long_age(time, now), commit_when(time)) {
@@ -548,7 +548,7 @@ impl App {
 
     /// Copies the commit's hash, or its message (the whole message once
     /// the card or menu has read it, else the subject).
-    pub(super) fn git_copy_commit(&mut self, hwnd: HWND, oid: &str, message: bool) {
+    pub(super) fn git_copy_commit(&mut self, hwnd: Win, oid: &str, message: bool) {
         let text = if message {
             match self.git_commits.details(oid) {
                 Some(Ok(details)) => details.message.clone(),
@@ -563,12 +563,12 @@ impl App {
         } else {
             oid.to_owned()
         };
-        self.status = match lightline::clipboard::copy(hwnd, &text) {
+        self.status = match lightline::clipboard::copy(hwnd.0, &text) {
             Ok(()) if message => "Copied the commit message".into(),
             Ok(()) => format!("Copied {oid}"),
             Err(error) => format!("Could not copy: {error}"),
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

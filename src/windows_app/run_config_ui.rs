@@ -190,7 +190,7 @@ struct Layout {
 }
 
 impl App {
-    pub(super) fn show_run_configurations(&mut self, hwnd: HWND) {
+    pub(super) fn show_run_configurations(&mut self, hwnd: Win) {
         self.run_choice = None;
         let Some(root) = self.run_configuration_root() else {
             self.status = "Open a folder or save a file before creating Run configurations".into();
@@ -234,11 +234,11 @@ impl App {
         self.refresh(hwnd);
     }
 
-    fn run_config_layout(&self, hwnd: HWND) -> Layout {
+    fn run_config_layout(&self, hwnd: Win) -> Layout {
         let s = |v| self.scale(v);
         let mut client = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut client);
+            GetClientRect(hwnd.0, &mut client);
         }
         let width = s(860).min((client.right - s(24)).max(s(300)));
         let height = s(680).min((client.bottom - s(90)).max(s(250)));
@@ -337,7 +337,7 @@ impl App {
         }
     }
 
-    fn run_config_reveal(&mut self, hwnd: HWND) {
+    fn run_config_reveal(&mut self, hwnd: Win) {
         let layout = self.run_config_layout(hwnd);
         let max = (self.scale(420) - (layout.body.bottom - layout.body.top)).max(0);
         let label_height = self.scale(25);
@@ -354,7 +354,7 @@ impl App {
         }
     }
 
-    fn run_config_action(&mut self, hwnd: HWND, action: usize) {
+    fn run_config_action(&mut self, hwnd: Win, action: usize) {
         let Some(panel) = &mut self.run_config_panel else {
             return;
         };
@@ -398,7 +398,7 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn run_config_key(&mut self, hwnd: HWND, key: u32, ctrl: bool, shift: bool) {
+    pub(super) fn run_config_key(&mut self, hwnd: Win, key: u32, ctrl: bool, shift: bool) {
         if key == VK_ESCAPE as u32 {
             self.run_config_action(hwnd, 9);
             return;
@@ -460,13 +460,13 @@ impl App {
             } else if ctrl && (key == 0x43 || key == 0x58) {
                 let selection = field.selection();
                 if !selection.is_empty() {
-                    let _ = clipboard::copy(hwnd, &field.text[selection]);
+                    let _ = clipboard::copy(hwnd.0, &field.text[selection]);
                     if key == 0x58 {
                         field.replace("");
                     }
                 }
             } else if ctrl && key == 0x56 {
-                if let Ok(Some(text)) = clipboard::paste(hwnd) {
+                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
                     let text = text.replace("\r\n", "\n").replace('\r', "\n");
                     field.replace(&if index >= 4 {
                         text
@@ -546,7 +546,7 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn run_config_character(&mut self, hwnd: HWND, unit: u16) {
+    pub(super) fn run_config_character(&mut self, hwnd: Win, unit: u16) {
         if let Some(ch) = super::input::decode_utf16_input(&mut self.pending_high_surrogate, unit)
             && !ch.is_control()
             && let Some(panel) = &mut self.run_config_panel
@@ -558,7 +558,7 @@ impl App {
         }
     }
 
-    pub(super) fn run_config_scroll(&mut self, hwnd: HWND, delta: i32, x: i32) {
+    pub(super) fn run_config_scroll(&mut self, hwnd: Win, delta: i32, x: i32) {
         let layout = self.run_config_layout(hwnd);
         let step = self.scale(44);
         let max = (self.scale(420) - (layout.body.bottom - layout.body.top)).max(0);
@@ -586,7 +586,7 @@ impl App {
 
     fn run_config_field_position(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         field: &Field,
         rect: RECT,
         multiline: bool,
@@ -606,7 +606,7 @@ impl App {
             0
         };
         let row = first + ((y - rect.top - self.scale(7)).max(0) / line_height) as usize;
-        let dc = unsafe { GetDC(hwnd) };
+        let dc = unsafe { GetDC(hwnd.0) };
         let previous = GdiCanvas(dc).swap_font(self.ui_font);
         let caret_width =
             self.text_width(GdiCanvas(dc), &field.text[field.line_start()..field.cursor]);
@@ -635,18 +635,11 @@ impl App {
             start += line.len() + 1;
         }
         GdiCanvas(dc).use_font(previous);
-        unsafe { ReleaseDC(hwnd, dc) };
+        unsafe { ReleaseDC(hwnd.0, dc) };
         result
     }
 
-    pub(super) fn run_config_click(
-        &mut self,
-        hwnd: HWND,
-        x: i32,
-        y: i32,
-        extend: bool,
-        drag: bool,
-    ) {
+    pub(super) fn run_config_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool, drag: bool) {
         let layout = self.run_config_layout(hwnd);
         let full = self.scale(420);
         let page = layout.body.bottom - layout.body.top;
@@ -673,7 +666,7 @@ impl App {
                 .clamp(0, full - page);
             self.dragging = true;
             unsafe {
-                SetCapture(hwnd);
+                SetCapture(hwnd.0);
             }
             self.refresh(hwnd);
             return;
@@ -725,7 +718,7 @@ impl App {
                     panel.fields[index].anchor.get_or_insert(position);
                     self.dragging = true;
                     unsafe {
-                        SetCapture(hwnd);
+                        SetCapture(hwnd.0);
                     }
                 }
                 self.refresh(hwnd);
@@ -733,7 +726,7 @@ impl App {
         }
     }
 
-    pub(super) fn run_config_hover(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn run_config_hover(&mut self, hwnd: Win, x: i32, y: i32) {
         let layout = self.run_config_layout(hwnd);
         let hover = layout
             .buttons
@@ -763,14 +756,14 @@ impl App {
         }
     }
 
-    pub(super) fn paint_run_configurations(&self, hwnd: HWND, hdc: Dc) {
+    pub(super) fn paint_run_configurations(&self, hwnd: Win, hdc: Dc) {
         let Some(panel) = &self.run_config_panel else {
             return;
         };
         let layout = self.run_config_layout(hwnd);
         let s = |v| self.scale(v);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         hdc.use_font(self.ui_font);
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(

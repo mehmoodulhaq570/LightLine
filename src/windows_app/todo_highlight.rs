@@ -132,7 +132,7 @@ impl App {
     /// the marker's colour at its line's height. When the file changed
     /// since they were counted, they're counted again once typing pauses
     /// (TODO_TIMER); until then the last count shows.
-    pub(super) fn paint_todo_marks(&self, hdc: Dc, hwnd: HWND, pane: usize, track: RECT) {
+    pub(super) fn paint_todo_marks(&self, hdc: Dc, hwnd: Win, pane: usize, track: RECT) {
         if !self.settings.todo_highlight {
             return;
         }
@@ -143,7 +143,7 @@ impl App {
             .as_ref()
             .is_some_and(|lines| (lines.serial, lines.colored) == self.todo_key(index));
         if !current {
-            unsafe { SetTimer(hwnd, TODO_TIMER, COUNT_DELAY_MS, None) };
+            unsafe { SetTimer(hwnd.0, TODO_TIMER, COUNT_DELAY_MS, None) };
         }
         let Some(lines) = counted.as_ref() else {
             return;
@@ -169,8 +169,8 @@ impl App {
 
     /// TODO_TIMER: counts the markers of the files shown again, and redraws
     /// a scrollbar whose marks changed.
-    pub(super) fn todo_timer(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, TODO_TIMER) };
+    pub(super) fn todo_timer(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, TODO_TIMER) };
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
             let index = self.tab_for_pane(pane);
@@ -182,17 +182,17 @@ impl App {
                 .is_none_or(|old| old.marks != fresh.marks);
             *self.tabs[index].todo_lines.borrow_mut() = Some(fresh);
             if changed && let Some((track, _)) = self.scrollbar(hwnd, pane) {
-                unsafe { InvalidateRect(hwnd, &track, 0) };
+                unsafe { InvalidateRect(hwnd.0, &track, 0) };
             }
         }
     }
 
     /// Command Palette: Find TODOs in Workspace. The project search, set to
     /// a regular expression matching case, with the markers' pattern.
-    pub(super) fn find_todos(&mut self, hwnd: HWND) {
+    pub(super) fn find_todos(&mut self, hwnd: Win) {
         if self.workspace_root.is_none() {
             self.status = "Open a workspace to find its TODOs".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.open_project_search(hwnd);
@@ -201,7 +201,7 @@ impl App {
         self.search_options.match_case = true;
         self.search_options.whole_word = false;
         self.search_project();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

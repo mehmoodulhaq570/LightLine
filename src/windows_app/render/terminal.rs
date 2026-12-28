@@ -12,7 +12,7 @@ const CURSOR_BG: u32 = rgb(158, 178, 214);
 impl App {
     pub(in crate::windows_app) fn paint_terminal(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         hdc: Dc,
         left: i32,
         right: i32,
@@ -36,7 +36,7 @@ impl App {
 
     fn paint_terminal_panel(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         hdc: Dc,
         left: i32,
         right: i32,

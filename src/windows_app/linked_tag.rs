@@ -244,7 +244,7 @@ impl App {
 
     /// After a key or click: finds the pair at the caret when the caret or
     /// the text changed, and redraws the rows whose outline changed.
-    pub(super) fn check_tag_pair(&mut self, hwnd: HWND) {
+    pub(super) fn check_tag_pair(&mut self, hwnd: Win) {
         if self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -272,12 +272,12 @@ impl App {
     }
 
     // Redraws `lines` of the active tab in each pane showing it.
-    fn invalidate_lines(&self, hwnd: HWND, lines: &[(usize, usize)]) {
+    fn invalidate_lines(&self, hwnd: Win, lines: &[(usize, usize)]) {
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
             if self.tab_for_pane(pane) == self.active {
                 for area in self.rows_showing(hwnd, pane, lines) {
-                    unsafe { InvalidateRect(hwnd, &area, 0) };
+                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
                 }
             }
         }
@@ -298,7 +298,7 @@ impl App {
     /// Typing `text` (name characters) at the caret, in a tag name with a
     /// matching tag: both names get it, as one undo step. False when the
     /// caret isn't in such a name, for the usual typing to happen.
-    pub(super) fn type_in_linked_tag(&mut self, hwnd: HWND, text: &str) -> bool {
+    pub(super) fn type_in_linked_tag(&mut self, hwnd: Win, text: &str) -> bool {
         if !text.bytes().all(name_char) {
             return false;
         }
@@ -318,7 +318,7 @@ impl App {
     /// Backspace (`forward` false) or Delete at the caret in a linked tag
     /// name: the same character goes from both names. False when it isn't
     /// such a name, or the name would be left empty.
-    pub(super) fn delete_in_linked_tag(&mut self, hwnd: HWND, forward: bool) -> bool {
+    pub(super) fn delete_in_linked_tag(&mut self, hwnd: Win, forward: bool) -> bool {
         let cursor = self.view().cursor;
         let Some(pair) = self.tag_pair_here() else {
             return false;
@@ -353,7 +353,7 @@ impl App {
     // Replaces `here` (at the caret) and `mirror` (in the other name) with
     // `text` in one undo group, the later one first so the earlier one's
     // positions hold, and leaves the caret after `here`'s new text.
-    fn linked_edit(&mut self, hwnd: HWND, here: (Pos, Pos), mirror: (Pos, Pos), text: &str) {
+    fn linked_edit(&mut self, hwnd: Win, here: (Pos, Pos), mirror: (Pos, Pos), text: &str) {
         let mirror_first = mirror.0 > here.0;
         self.doc_mut().begin_group();
         if mirror_first {

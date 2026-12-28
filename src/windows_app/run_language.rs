@@ -322,7 +322,7 @@ impl App {
     }
 
     /// Opens the language picker in the Quick Open box.
-    pub(super) fn show_language_pick(&mut self, hwnd: HWND) {
+    pub(super) fn show_language_pick(&mut self, hwnd: Win) {
         self.quick_open = true;
         self.language_pick = true;
         self.history_pick = None;
@@ -345,7 +345,7 @@ impl App {
             })
             .unwrap_or(0);
         self.quick_select(self.quick_selected);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Where the extension language the active tab is colored as sits in
@@ -416,7 +416,7 @@ impl App {
             .collect()
     }
 
-    pub(super) fn pick_language(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn pick_language(&mut self, hwnd: Win, index: usize) {
         let Some(pick) = self.language_picks().get(index).map(|(_, pick)| *pick) else {
             return;
         };
@@ -462,7 +462,7 @@ impl App {
                 }
             }
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

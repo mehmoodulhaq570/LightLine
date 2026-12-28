@@ -35,7 +35,7 @@ impl App {
         if self.settings.auto_save == AutoSave::AfterDelay && self.doc().path.is_some() {
             unsafe {
                 SetTimer(
-                    self.hwnd,
+                    self.hwnd.0,
                     AUTO_SAVE_TIMER,
                     self.settings.auto_save_delay,
                     None,
@@ -44,8 +44,8 @@ impl App {
         }
     }
 
-    pub(super) fn auto_save_timer(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, AUTO_SAVE_TIMER) };
+    pub(super) fn auto_save_timer(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, AUTO_SAVE_TIMER) };
         if self.settings.auto_save == AutoSave::AfterDelay {
             self.auto_save(hwnd, AutoSaveReason::Delay);
         }
@@ -53,7 +53,7 @@ impl App {
 
     /// The active tab is about to be left (another tab, a new tab, the other
     /// pane) or LightLine lost activation to another program.
-    pub(super) fn auto_save_on_focus_change(&mut self, hwnd: HWND, reason: AutoSaveReason) {
+    pub(super) fn auto_save_on_focus_change(&mut self, hwnd: Win, reason: AutoSaveReason) {
         if self.settings.auto_save == AutoSave::OnFocusChange && !self.restoring {
             self.auto_save(hwnd, reason);
         }
@@ -61,7 +61,7 @@ impl App {
 
     /// File > Toggle Auto Save and the palette: "off" <-> the last mode that
     /// was on ("afterDelay" the first time).
-    pub(super) fn toggle_auto_save(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_auto_save(&mut self, hwnd: Win) {
         self.settings.auto_save = match self.settings.auto_save {
             AutoSave::Off => AutoSave::AfterDelay,
             _ => AutoSave::Off,
@@ -74,21 +74,21 @@ impl App {
         if let Err(error) = self.settings.save() {
             self.status = error;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// After `autoSave` changed (toggle, Settings panel, settings.json):
     /// turning "afterDelay" on saves what's unsaved after the delay, as if
     /// it had just been edited; turning it off cancels a pending save.
-    pub(super) fn auto_save_mode_changed(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, AUTO_SAVE_TIMER) };
+    pub(super) fn auto_save_mode_changed(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, AUTO_SAVE_TIMER) };
         if self.settings.auto_save == AutoSave::AfterDelay
             && self
                 .tabs
                 .iter()
                 .any(|tab| auto_saveable(tab) && tab.document.is_dirty())
         {
-            unsafe { SetTimer(hwnd, AUTO_SAVE_TIMER, self.settings.auto_save_delay, None) };
+            unsafe { SetTimer(hwnd.0, AUTO_SAVE_TIMER, self.settings.auto_save_delay, None) };
         }
     }
 
@@ -101,7 +101,7 @@ impl App {
         }
     }
 
-    fn auto_save(&mut self, hwnd: HWND, reason: AutoSaveReason) {
+    fn auto_save(&mut self, hwnd: Win, reason: AutoSaveReason) {
         // A large file being written on a worker: try again later rather
         // than wait for it here.
         if self.background_save.is_some() && reason == AutoSaveReason::Delay {
@@ -152,13 +152,13 @@ impl App {
         }
         if saved || noted {
             self.update_title(hwnd);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     fn auto_save_tab(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         index: usize,
         reason: AutoSaveReason,
     ) -> Result<(), String> {

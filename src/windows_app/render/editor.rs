@@ -190,7 +190,7 @@ impl App {
     // click-to-cursor mapping outside of a paint call.
     pub(in crate::windows_app) fn click_status_language(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         rect: RECT,
         x: i32,
         y: i32,
@@ -200,7 +200,7 @@ impl App {
         }
         let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
         let (health_left, health_right, middle, ready_x) = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let c = GdiCanvas(hdc);
             let saved = c.save();
             c.use_font(self.small_font);
@@ -215,7 +215,7 @@ impl App {
                 ready_x,
             );
             c.restore(saved);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             (health_left, left_info_right, middle, ready_x)
         };
         let (language_rect, indent_rect) = (middle.language_rect, middle.indent_rect);
@@ -271,7 +271,7 @@ impl App {
     // is needed.
     fn paint_code_area_only(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         hdc: Dc,
         dirty: RECT,
         window: RECT,
@@ -364,7 +364,7 @@ impl App {
     }
 
     // The editor card: tab strip, code panes and terminal.
-    fn editor_card(&self, hwnd: HWND, editor_bottom: i32) -> RECT {
+    fn editor_card(&self, hwnd: Win, editor_bottom: i32) -> RECT {
         RECT {
             left: self.editor_left(),
             top: self.chrome_top(),
@@ -410,7 +410,7 @@ impl App {
     }
 
     // The line between split panes, lit while it's dragged.
-    fn paint_pane_divider(&self, hdc: Dc, hwnd: HWND, code_bottom: i32) {
+    fn paint_pane_divider(&self, hdc: Dc, hwnd: Win, code_bottom: i32) {
         let divider = self.pane_divider(hwnd);
         Self::fill(
             hdc,
@@ -638,7 +638,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn paint(&mut self, hwnd: HWND) {
+    pub(in crate::windows_app) fn paint(&mut self, hwnd: Win) {
         // Launch to first frame, for the Welcome page: one call, once.
         if self.startup_ms.is_none() {
             self.startup_ms = Some(process_age_ms().unwrap_or(0));
@@ -652,20 +652,20 @@ impl App {
             let region = if update.is_null() {
                 ERROR
             } else {
-                GetUpdateRgn(hwnd, update, 0)
+                GetUpdateRgn(hwnd.0, update, 0)
             };
             let has_update = region == SIMPLEREGION || region == COMPLEXREGION;
             let mut ps = PAINTSTRUCT::default();
-            let window_dc = BeginPaint(hwnd, &mut ps);
+            let window_dc = BeginPaint(hwnd.0, &mut ps);
             // Nothing to redraw (an empty update region): the whole frame's
             // logic would run only to be clipped away.
             if region == NULLREGION {
                 DeleteObject(update);
-                EndPaint(hwnd, &ps);
+                EndPaint(hwnd.0, &ps);
                 return;
             }
             let mut rect = RECT::default();
-            GetClientRect(hwnd, &mut rect);
+            GetClientRect(hwnd.0, &mut rect);
             // Only the invalid area is drawn and copied to the screen: a caret
             // blink used to redraw the whole window twice a second. The rest
             // of the backbuffer still holds the last frame. A new backbuffer
@@ -679,7 +679,7 @@ impl App {
             {
                 self.backbuffer = Surface::new(window_dc, rect.right, rect.bottom);
                 self.transition = None;
-                KillTimer(hwnd, 3);
+                KillTimer(hwnd.0, 3);
                 dirty = rect;
                 fresh = true;
             }
@@ -730,7 +730,7 @@ impl App {
                                 right: dirty.right.max(moved.right),
                                 bottom: dirty.bottom.max(moved.bottom),
                             };
-                            let screen = GetDC(hwnd);
+                            let screen = GetDC(hwnd.0);
                             BitBlt(
                                 screen,
                                 both.left,
@@ -742,7 +742,7 @@ impl App {
                                 both.top,
                                 SRCCOPY,
                             );
-                            ReleaseDC(hwnd, screen);
+                            ReleaseDC(hwnd.0, screen);
                         }
                         None => {
                             BitBlt(
@@ -772,7 +772,7 @@ impl App {
                 self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
                 SelectObject(hdc, old_font);
                 present(hdc);
-                EndPaint(hwnd, &ps);
+                EndPaint(hwnd.0, &ps);
                 free_update();
                 return;
             }
@@ -781,7 +781,7 @@ impl App {
             if fast {
                 SelectObject(hdc, old_font);
                 present(hdc);
-                EndPaint(hwnd, &ps);
+                EndPaint(hwnd.0, &ps);
                 return;
             }
             let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
@@ -1677,7 +1677,7 @@ impl App {
                     );
                 } else {
                     self.transition = None;
-                    KillTimer(hwnd, 3);
+                    KillTimer(hwnd.0, 3);
                 }
             }
             c.use_font(self.ui_font);
@@ -1700,7 +1700,7 @@ impl App {
             self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
             SelectObject(hdc, old_font);
             present(hdc);
-            EndPaint(hwnd, &ps);
+            EndPaint(hwnd.0, &ps);
         }
     }
 

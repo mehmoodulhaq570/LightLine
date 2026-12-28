@@ -62,11 +62,11 @@ fn snap(x: i32, column: i32) -> i32 {
 impl App {
     /// The left edge of `pane`'s text in window pixels, before a wrapped
     /// row's indent.
-    fn column_text_left(&self, hwnd: HWND, pane: usize) -> i32 {
+    fn column_text_left(&self, hwnd: Win, pane: usize) -> i32 {
         self.pane_left(hwnd, pane) + self.scale(GUTTER + PAD) - self.scroll_x(pane)
     }
 
-    fn corner_at(&self, hwnd: HWND, pane: usize, x: i32, y: i32) -> Corner {
+    fn corner_at(&self, hwnd: Win, pane: usize, x: i32, y: i32) -> Corner {
         let (line, row) = self.row_at_y(hwnd, pane, y);
         Corner {
             line,
@@ -76,7 +76,7 @@ impl App {
     }
 
     /// Where the main caret is, as a corner.
-    fn corner_at_cursor(&self, hwnd: HWND, pane: usize) -> Corner {
+    fn corner_at_cursor(&self, hwnd: Win, pane: usize) -> Corner {
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         let cursor = doc.clamp(self.view_for_pane(pane).cursor);
         let line = doc.visible_line_for(cursor.line);
@@ -84,11 +84,11 @@ impl App {
         let layout = self.line_rows(hwnd, pane, line);
         let row = layout.row_of(byte);
         let x = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(GdiCanvas(hdc), &doc.line(line)[layout.start(row)..byte]);
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width
         };
         Corner {
@@ -110,7 +110,7 @@ impl App {
 
     /// The carets for the box from `anchor` to `head` in `pane` (the focused
     /// one), the main caret on the head's row.
-    fn select_box(&mut self, hwnd: HWND, pane: usize, anchor: Corner, head: Corner) {
+    fn select_box(&mut self, hwnd: Win, pane: usize, anchor: Corner, head: Corner) {
         let tab = self.tab_for_pane(pane);
         // The screen rows from the anchor's to the head's, over folds.
         let step = if (head.line, head.row) >= (anchor.line, anchor.row) {
@@ -140,7 +140,7 @@ impl App {
         };
         let doc = &self.tabs[tab].document;
         let carets: Vec<Caret> = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let carets = rows
                 .iter()
@@ -164,7 +164,7 @@ impl App {
                 })
                 .collect();
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             carets
         };
         let first = rows.iter().map(|row| row.0).min().unwrap_or(anchor.line);
@@ -214,7 +214,7 @@ impl App {
             let mut areas = self.caret_changes(hwnd, &before);
             areas.extend(self.rows_showing(hwnd, pane, &lines));
             for area in areas {
-                unsafe { InvalidateRect(hwnd, &area, 0) };
+                unsafe { InvalidateRect(hwnd.0, &area, 0) };
             }
         } else {
             self.refresh(hwnd);
@@ -225,7 +225,7 @@ impl App {
     /// pane: Shift+Alt, the middle button, or any press in Column Selection
     /// Mode. With `extend` (Shift in that mode) the box grows from the one
     /// there is, or from the caret.
-    pub(super) fn start_column_drag(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
+    pub(super) fn start_column_drag(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let pane = self.focused_pane;
         let corner = self.corner_at(hwnd, pane, x, y);
         let anchor = if extend {
@@ -242,13 +242,13 @@ impl App {
         self.column_dragging = true;
         unsafe {
             take_keyboard(hwnd);
-            SetCapture(hwnd);
+            SetCapture(hwnd.0);
         }
         self.select_box(hwnd, pane, anchor, corner);
     }
 
     /// A mouse move while a column drag is held.
-    pub(super) fn column_drag(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn column_drag(&mut self, hwnd: Win, x: i32, y: i32) {
         let Some(live) = self.column_box else {
             return;
         };
@@ -260,9 +260,9 @@ impl App {
 
     /// The middle button pressed: a column drag when it's on an editor's
     /// text and nothing is open over it.
-    pub(super) fn middle_press(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn middle_press(&mut self, hwnd: Win, x: i32, y: i32) {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let bottom = rect.bottom - self.scale(STATUS) - self.terminal_panel();
         if self.welcome
             || self.quick_open
@@ -299,7 +299,7 @@ impl App {
     /// a page. True when handled.
     pub(super) fn column_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         key: u32,
         ctrl: bool,
         shift: bool,
@@ -342,14 +342,14 @@ impl App {
 
     /// Selection: Column Selection Mode, on or off. It lasts until LightLine
     /// closes.
-    pub(super) fn toggle_column_mode(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_column_mode(&mut self, hwnd: Win) {
         self.column_mode = !self.column_mode;
         self.status = if self.column_mode {
             "Column selection mode is on: dragging or Shift+arrows select a column".into()
         } else {
             "Column selection mode is off".into()
         };
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

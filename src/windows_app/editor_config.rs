@@ -147,7 +147,7 @@ impl App {
 
     /// The status bar's ".editorconfig" was clicked: a menu of the rules
     /// that apply, and a way to open the file they come from.
-    pub(super) fn show_editorconfig_rules(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn show_editorconfig_rules(&mut self, hwnd: Win, x: i32, y: i32) {
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             AppendMenuW, CreatePopupMenu, DestroyMenu, MF_GRAYED, MF_SEPARATOR, MF_STRING,
@@ -174,14 +174,14 @@ impl App {
             AppendMenuW(menu, MF_SEPARATOR, 0, null());
             AppendMenuW(menu, MF_STRING, 1, wide("Open .editorconfig").as_ptr());
             let mut point = POINT { x, y };
-            ClientToScreen(hwnd, &mut point);
+            ClientToScreen(hwnd.0, &mut point);
             let chosen = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
                 point.x,
                 point.y,
                 0,
-                hwnd,
+                hwnd.0,
                 null(),
             );
             DestroyMenu(menu);

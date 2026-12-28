@@ -72,14 +72,14 @@ pub(super) fn screen_reader_on() -> bool {
 /// Starts the adapter if it isn't running. AccessKit must not be set up
 /// inside `WM_GETOBJECT` itself: callers are the window's creation,
 /// `WM_SETTINGCHANGE` and `ACCESSIBILITY_START_MESSAGE`.
-pub(super) fn start(hwnd: HWND, focused: bool) {
+pub(super) fn start(hwnd: Win, focused: bool) {
     ADAPTER.with(|slot| {
         let Ok(mut slot) = slot.try_borrow_mut() else {
             return;
         };
         if slot.is_none() {
             *slot = Some(Adapter::new(
-                accesskit_windows::HWND(hwnd),
+                accesskit_windows::HWND(hwnd.0),
                 focused,
                 Actions,
             ));
@@ -88,12 +88,12 @@ pub(super) fn start(hwnd: HWND, focused: bool) {
 }
 
 /// Answers `WM_GETOBJECT`, or `None` to let `DefWindowProc` answer.
-pub(super) fn get_object(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+pub(super) fn get_object(hwnd: Win, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     let reply = ADAPTER.with(|slot| {
         let mut slot = slot.try_borrow_mut().ok()?;
         let Some(adapter) = slot.as_mut() else {
             if lparam as i32 == UIA_ROOT_OBJECT_ID {
-                unsafe { PostMessageW(hwnd, ACCESSIBILITY_START_MESSAGE, 0, 0) };
+                unsafe { PostMessageW(hwnd.0, ACCESSIBILITY_START_MESSAGE, 0, 0) };
             }
             return None;
         };

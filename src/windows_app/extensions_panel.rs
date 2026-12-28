@@ -692,16 +692,16 @@ impl App {
     }
 
     /// The list changed or scrolled under a still mouse.
-    pub(super) fn forget_extensions_hot_row(&mut self, hwnd: HWND) {
+    pub(super) fn forget_extensions_hot_row(&mut self, hwnd: Win) {
         if self.extensions_hot_row().is_some() {
             self.clear_hot(hwnd);
         }
     }
 
     /// How many 22 px rows fit below the filters (for the wheel's bound).
-    pub(super) fn extensions_visible_rows(&self, hwnd: HWND) -> usize {
+    pub(super) fn extensions_visible_rows(&self, hwnd: Win) -> usize {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let layout = self.extensions_layout(self.scale(RAIL), self.sidebar_right(), None);
         let available =
             (client.bottom - self.scale(STATUS) - self.side_origin() - layout.list_top).max(0);
@@ -709,7 +709,7 @@ impl App {
     }
 
     /// A click in the panel (panel coordinates).
-    pub(super) fn extensions_panel_click(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn extensions_panel_click(&mut self, hwnd: Win, x: i32, y: i32) {
         let hit = self.extensions_hit(x, y);
         if !matches!(
             hit,
@@ -771,10 +771,10 @@ impl App {
             }
             ExtensionsHit::Nothing => {}
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn extensions_button_pressed(&mut self, hwnd: HWND, button: ExtensionsButton) {
+    fn extensions_button_pressed(&mut self, hwnd: Win, button: ExtensionsButton) {
         match button {
             ExtensionsButton::Refresh => self.check_extension_updates(),
             ExtensionsButton::More => {
@@ -811,7 +811,7 @@ impl App {
             }
         }
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Check for Updates (and the header's refresh): downloads Zed's
@@ -846,7 +846,7 @@ impl App {
 
     /// Update and Update All: each update starts on its own worker and the
     /// installer takes them one at a time. Several share one status line.
-    pub(super) fn update_extensions(&mut self, hwnd: HWND, indices: Vec<usize>) {
+    pub(super) fn update_extensions(&mut self, hwnd: Win, indices: Vec<usize>) {
         let indices: Vec<usize> = indices
             .into_iter()
             .filter(|&index| {
@@ -886,7 +886,7 @@ impl App {
     /// languages reload, snippets are read again and checkers restart.
     pub(super) fn extension_updated(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         id: &str,
         result: &Result<ExtensionInstallKind, String>,
     ) -> bool {
@@ -955,7 +955,7 @@ impl App {
         self.status = status;
         self.scan_installed_extensions();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
@@ -999,7 +999,7 @@ impl App {
 
     /// The ··· menu's Show Installed / Show Recommended: clears the search
     /// and filter and opens one section with the other shut.
-    pub(super) fn show_extensions_section(&mut self, hwnd: HWND, section: ExtensionsSection) {
+    pub(super) fn show_extensions_section(&mut self, hwnd: Win, section: ExtensionsSection) {
         self.extensions_query.clear();
         self.extensions_filter = ExtensionsFilter::All;
         self.extensions_first = 0;
@@ -1008,7 +1008,7 @@ impl App {
             _ => [true, false, false, false],
         };
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn open_extensions_folder(&mut self) {
@@ -1040,7 +1040,7 @@ impl App {
 
     /// Takes in a scan: installed extensions get their kind and icon, ones
     /// not listed yet are added, and ones no longer on disk are uninstalled.
-    pub(super) fn apply_extension_scan(&mut self, hwnd: HWND, scanned: Vec<ScannedExtension>) {
+    pub(super) fn apply_extension_scan(&mut self, hwnd: Win, scanned: Vec<ScannedExtension>) {
         let found: Vec<&str> = scanned.iter().map(|ext| ext.id.as_str()).collect();
         for ext in &mut self.extensions {
             // Prettier isn't a folder; it's found on PATH instead.
@@ -1090,7 +1090,7 @@ impl App {
         self.extension_scan_pending = false;
         self.report_extension_updates();
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Reads in the extension list built into LightLine, once, the first
@@ -1133,7 +1133,7 @@ impl App {
     /// built-in one stays, without a word: nothing the user did failed.
     pub(super) fn apply_extension_list(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         result: Result<Vec<lightline::extensions::lightline_list::Entry>, String>,
     ) {
         let Ok(entries) = result else {
@@ -1141,7 +1141,7 @@ impl App {
         };
         merge_extension_list(&mut self.extensions, entries);
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

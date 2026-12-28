@@ -37,19 +37,19 @@ pub(super) struct RenameRequest {
 }
 
 impl App {
-    pub(super) fn start_rename(&mut self, hwnd: HWND) {
+    pub(super) fn start_rename(&mut self, hwnd: Win) {
         if self.welcome || self.tab().read_only() || self.tab().is_placeholder() {
             return;
         }
         if self.tab().lsp_language().is_none() {
             self.status = "Rename needs a language server, and this file type has none".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let cursor = self.doc().clamp(self.view().cursor);
         let Some((from, to)) = name_at(self.doc().line(cursor.line), cursor.byte) else {
             self.status = "Put the caret on a name to rename it".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
         if !self.tab().lsp_opened {
@@ -57,7 +57,7 @@ impl App {
         }
         if !self.tab().lsp_opened {
             self.say(self.no_server_reason());
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         self.dismiss_completion(hwnd);
@@ -77,12 +77,12 @@ impl App {
             selected: true,
         });
         self.status = "Type the new name: Enter renames, Esc cancels".into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The box and its input field, under the name or above it at the
     /// bottom of the editor. None while the name is scrolled out of view.
-    fn rename_layout(&self, hwnd: HWND) -> Option<(RECT, RECT)> {
+    fn rename_layout(&self, hwnd: Win) -> Option<(RECT, RECT)> {
         let rename = self.rename_box.as_ref()?;
         let tab = &self.tabs[self.tab_for_pane(rename.pane)];
         if self.welcome || tab.document.id() != rename.document {
@@ -101,11 +101,11 @@ impl App {
             rename.start.byte,
         );
         let prefix_width = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.font);
             let width = self.text_width(GdiCanvas(hdc), prefix);
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width
         };
         let name_left = self.pane_left(hwnd, rename.pane) + s(GUTTER + PAD) + indent + prefix_width
@@ -141,7 +141,7 @@ impl App {
     }
 
     // What painting the box covers, its shadow included.
-    fn rename_area(&self, hwnd: HWND) -> Option<RECT> {
+    fn rename_area(&self, hwnd: Win) -> Option<RECT> {
         let (card, _) = self.rename_layout(hwnd)?;
         let margin = self.scale(6);
         Some(RECT {
@@ -152,7 +152,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_rename_box(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_rename_box(&self, hdc: Dc, hwnd: Win) {
         let (Some(rename), Some((card, field))) = (&self.rename_box, self.rename_layout(hwnd))
         else {
             return;
@@ -185,33 +185,33 @@ impl App {
     }
 
     /// Closes the box without renaming.
-    pub(super) fn cancel_rename(&mut self, hwnd: HWND) {
+    pub(super) fn cancel_rename(&mut self, hwnd: Win) {
         if self.rename_box.is_none() {
             return;
         }
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
         self.rename_box = None;
         self.status.clear();
         let status = self.status_area(hwnd);
-        unsafe { InvalidateRect(hwnd, &status, 0) };
+        unsafe { InvalidateRect(hwnd.0, &status, 0) };
     }
 
     // Changes the box's text with `edit`, and redraws the box.
-    fn edit_rename(&mut self, hwnd: HWND, edit: impl FnOnce(&mut RenameBox)) {
+    fn edit_rename(&mut self, hwnd: Win, edit: impl FnOnce(&mut RenameBox)) {
         if let Some(rename) = &mut self.rename_box {
             edit(rename);
         }
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
     }
 
     /// Keys for the open box, which takes them all. False when no box is
     /// open, or its name went out of view: then it closes and the key goes
     /// on to the editor.
-    pub(super) fn rename_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn rename_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         if self.rename_box.is_none() {
             return false;
         }
@@ -230,7 +230,7 @@ impl App {
                 }
             }),
             0x41 if ctrl => self.edit_rename(hwnd, |rename| rename.selected = true),
-            0x56 if ctrl => match clipboard::paste(hwnd) {
+            0x56 if ctrl => match clipboard::paste(hwnd.0) {
                 Ok(Some(text)) => {
                     let pasted = text.lines().next().unwrap_or("").trim().to_owned();
                     self.edit_rename(hwnd, |rename| type_into(rename, &pasted));
@@ -252,7 +252,7 @@ impl App {
     }
 
     /// Typed characters for the open box; false when none is open.
-    pub(super) fn rename_char(&mut self, hwnd: HWND, unit: u16) -> bool {
+    pub(super) fn rename_char(&mut self, hwnd: Win, unit: u16) -> bool {
         if self.rename_box.is_none() {
             return false;
         }
@@ -268,7 +268,7 @@ impl App {
 
     /// A click on the box stays in it (true); one elsewhere closes it and
     /// goes on to what was clicked.
-    pub(super) fn rename_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn rename_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         if self.rename_box.is_none() {
             return false;
         }
@@ -285,9 +285,9 @@ impl App {
     }
 
     // Enter: asks the language server for the edits.
-    fn commit_rename(&mut self, hwnd: HWND) {
+    fn commit_rename(&mut self, hwnd: Win) {
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
         let Some(rename) = self.rename_box.take() else {
             return;
@@ -337,7 +337,7 @@ impl App {
             self.no_server_reason()
         };
         let status = self.status_area(hwnd);
-        unsafe { InvalidateRect(hwnd, &status, 0) };
+        unsafe { InvalidateRect(hwnd.0, &status, 0) };
     }
 
     /// The language server's answer to the request `commit_rename` sent.

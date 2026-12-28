@@ -111,7 +111,7 @@ impl App {
 
     /// The clock in the header: opens the list of earlier chats (read on a
     /// thread) or closes it.
-    pub(super) fn ai_toggle_history(&mut self, hwnd: HWND) {
+    pub(super) fn ai_toggle_history(&mut self, hwnd: Win) {
         if self.ai.history_open {
             self.ai.history_open = false;
         } else {
@@ -121,16 +121,16 @@ impl App {
             self.ai.history_selected = 0;
             self.ai_read_history(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    fn ai_read_history(&mut self, hwnd: HWND) {
+    fn ai_read_history(&mut self, hwnd: Win) {
         let Some(dir) = self.ai_chats_dir() else {
             return;
         };
         self.ai.history_loading = true;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
             unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
@@ -160,7 +160,7 @@ impl App {
     /// The panel opened: with Claude Code and nothing asked yet, looks (on
     /// a thread, once per chat folder) for the last Claude Code chat here,
     /// for the "Continue …?" card.
-    pub(super) fn claude_offer_check(&mut self, hwnd: HWND) {
+    pub(super) fn claude_offer_check(&mut self, hwnd: Win) {
         if !self.claude_code_on() || !self.settings.ai_keep_chats || !self.ai.entries.is_empty() {
             return;
         }
@@ -173,7 +173,7 @@ impl App {
         self.ai.claude_offer_for = Some(dir.clone());
         self.ai.claude_offer = None;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let now = now_ms();
             let offer = chat_store::list(&dir)
@@ -189,7 +189,7 @@ impl App {
     }
 
     // Opens row `row` of the filtered list: the chat is read on a thread.
-    fn ai_open_history_row(&mut self, hwnd: HWND, row: usize) {
+    fn ai_open_history_row(&mut self, hwnd: Win, row: usize) {
         let Some(&index) = self.ai_history_matches().get(row) else {
             return;
         };
@@ -201,27 +201,27 @@ impl App {
     }
 
     /// Opens kept chat `id` of this workspace: read on a thread.
-    pub(super) fn ai_open_chat(&mut self, hwnd: HWND, id: String) {
+    pub(super) fn ai_open_chat(&mut self, hwnd: Win, id: String) {
         let Some(dir) = self.ai_chats_dir() else {
             return;
         };
         self.ai.history_open = false;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let _ = tx.send(super::ai_chat::AiEvent::ChatLoaded(chat_store::load(
                 &dir, &id,
             )));
             unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// An earlier chat, read: it replaces the one showing, which stops
     /// first. It goes on from where it ended, asking again before the model
     /// looks through the project; with Claude Code, in the same
     /// conversation (`--resume`).
-    pub(super) fn ai_chat_loaded(&mut self, hwnd: HWND, chat: Option<StoredChat>) {
+    pub(super) fn ai_chat_loaded(&mut self, hwnd: Win, chat: Option<StoredChat>) {
         let Some(chat) = chat else {
             self.status = "That chat couldn't be read".into();
             return;
@@ -243,7 +243,7 @@ impl App {
     }
 
     // Deletes row `row` of the filtered list, then reads the list again.
-    fn ai_delete_history_row(&mut self, hwnd: HWND, row: usize) {
+    fn ai_delete_history_row(&mut self, hwnd: Win, row: usize) {
         let Some(&index) = self.ai_history_matches().get(row) else {
             return;
         };
@@ -257,22 +257,22 @@ impl App {
         }
         self.ai.history.remove(index);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd as isize;
+        let hwnd_value = hwnd.0 as isize;
         std::thread::spawn(move || {
             let _ = chat_store::delete(&dir, &id);
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
             unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// AI: Delete All Chats: every kept chat, of every folder, after asking.
-    pub(super) fn ai_delete_all_chats(&mut self, hwnd: HWND) {
+    pub(super) fn ai_delete_all_chats(&mut self, hwnd: Win) {
         let Some(base) = chat_store::base_dir() else {
             return;
         };
         let answer = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "Delete all AI chats?",
             "Every chat the AI Assistant kept on this PC, for every folder, is deleted. \
              This can't be undone.",
@@ -301,12 +301,12 @@ impl App {
         };
         self.ai.chat_id = None;
         self.ai.history.clear();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Keys while the list is open: Up/Down choose, Enter opens, Delete
     /// deletes, Esc closes, Backspace edits the filter.
-    pub(super) fn ai_history_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn ai_history_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         let count = self.ai_history_matches().len();
         match key {
             k if k == VK_ESCAPE as u32 => self.ai.history_open = false,
@@ -332,24 +332,24 @@ impl App {
             _ if ctrl => return false,
             _ => {}
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
     /// A typed character filters the list.
-    pub(super) fn ai_history_char(&mut self, hwnd: HWND, ch: char) {
+    pub(super) fn ai_history_char(&mut self, hwnd: Win, ch: char) {
         if self.ai.history_query.len() < 128 {
             self.ai.history_query.push(ch);
             self.ai.history_selected = 0;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A click while the list is open: a row opens its chat, its ✕ deletes
     /// it, the clock or anywhere outside closes the list.
     pub(super) fn ai_history_click(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         hits: &super::ai_chat::AiHits,
         x: i32,
         y: i32,
@@ -363,7 +363,7 @@ impl App {
         } else if !hits.history_card.as_ref().is_some_and(inside) {
             self.ai.history_open = false;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 

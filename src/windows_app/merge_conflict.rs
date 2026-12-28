@@ -123,7 +123,7 @@ pub(super) fn resolution(doc: &Document, conflict: Conflict, choice: Choice) -> 
 
 impl App {
     /// Resolves the conflict starting on `line` of the active file.
-    pub(super) fn accept_conflict(&mut self, hwnd: HWND, line: usize, choice: Choice) {
+    pub(super) fn accept_conflict(&mut self, hwnd: Win, line: usize, choice: Choice) {
         let Some(conflict) = conflict_at(self.doc(), line) else {
             return;
         };
@@ -143,7 +143,7 @@ impl App {
     }
 
     /// Resolves every conflict in the active file the same way, as one edit.
-    pub(super) fn accept_all_conflicts(&mut self, hwnd: HWND, choice: Choice) {
+    pub(super) fn accept_all_conflicts(&mut self, hwnd: Win, choice: Choice) {
         let found = conflicts(self.doc());
         if found.is_empty() {
             self.status = "No merge conflicts in this file".into();
@@ -178,7 +178,7 @@ impl App {
 
     /// Moves the caret to the next conflict's `<<<<<<<` line, round to the
     /// first after the last.
-    pub(super) fn next_conflict(&mut self, hwnd: HWND) {
+    pub(super) fn next_conflict(&mut self, hwnd: Win) {
         let found = conflicts(self.doc());
         let caret = self.view().cursor.line;
         let Some(next) = found

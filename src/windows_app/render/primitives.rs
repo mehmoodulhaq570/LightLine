@@ -279,13 +279,13 @@ impl App {
 
     /// Minimize, maximize (restore while maximized) and close, at the title
     /// bar's right end, `height` tall; the one under the mouse lit.
-    pub(in crate::windows_app) fn paint_title_controls(&self, hdc: Dc, hwnd: HWND, height: i32) {
+    pub(in crate::windows_app) fn paint_title_controls(&self, hdc: Dc, hwnd: Win, height: i32) {
         self.paint_hot_title_button(hdc, hwnd);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let button = self.scale(46);
         let left = client.right - button * 3;
-        let maximized = unsafe { IsZoomed(hwnd) } != 0;
+        let maximized = unsafe { IsZoomed(hwnd.0) } != 0;
         let glyphs = [
             DebugGlyph::Minimize,
             if maximized {
@@ -314,7 +314,7 @@ impl App {
     }
 
     /// The search box in the title bar (Quick Open, Ctrl+P).
-    pub(in crate::windows_app) fn paint_command_center(&self, hdc: Dc, hwnd: HWND) {
+    pub(in crate::windows_app) fn paint_command_center(&self, hdc: Dc, hwnd: Win) {
         let s = |value: i32| self.scale(value);
         if self.quick_open {
             self.paint_quick_input(hdc, self.quick_input_rect(hwnd));
@@ -477,7 +477,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn caret_rect(&self, hwnd: HWND) -> RECT {
+    pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> RECT {
         unsafe {
             let cursor = self.doc().clamp(self.view().cursor);
             let located = self.locate(
@@ -490,7 +490,7 @@ impl App {
             let (row, row_start, indent) = located.map_or((-1, 0, 0), |(row, start, indent)| {
                 (row as i32, start, indent)
             });
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = SelectObject(hdc, self.font);
             let line = self.doc().line(cursor.line);
             let prefix = safe_slice_range(line, row_start, cursor.byte);
@@ -501,7 +501,7 @@ impl App {
                 + self.text_width(GdiCanvas(hdc), prefix)
                 + self.hint_shift(GdiCanvas(hdc), &hints, row_start, cursor.byte, false);
             SelectObject(hdc, old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             let y = self.editor_top() + row * self.line_height;
             // Scrolled off the left edge: nothing to redraw there.
             let (left, right) = if x < code_left {
@@ -518,18 +518,18 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn invalidate_caret(&self, hwnd: HWND) {
+    pub(in crate::windows_app) fn invalidate_caret(&self, hwnd: Win) {
         let rect = self.caret_rect(hwnd);
         unsafe {
-            InvalidateRect(hwnd, &rect, 0);
+            InvalidateRect(hwnd.0, &rect, 0);
         }
     }
 
     /// The code panes, and with `with_tabs` the tab strip and breadcrumbs
     /// above them; never a terminal below them.
-    pub(in crate::windows_app) fn editor_area(&self, hwnd: HWND, with_tabs: bool) -> RECT {
+    pub(in crate::windows_app) fn editor_area(&self, hwnd: Win, with_tabs: bool) -> RECT {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let editor_bottom = (client.bottom - self.scale(STATUS)).max(0);
         let terminal = self.terminal_panel();
         RECT {
@@ -544,9 +544,9 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn status_area(&self, hwnd: HWND) -> RECT {
+    pub(in crate::windows_app) fn status_area(&self, hwnd: Win) -> RECT {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         RECT {
             top: client.bottom - self.scale(STATUS),
             ..client
@@ -572,7 +572,7 @@ impl App {
     /// The focused pane's caret, selection and bracket highlight, and what
     /// else it shows, taken before a click, drag or key acts; see
     /// `caret_changes`.
-    pub(in crate::windows_app) fn caret_frame(&self, hwnd: HWND) -> CaretFrame {
+    pub(in crate::windows_app) fn caret_frame(&self, hwnd: Win) -> CaretFrame {
         let pane = self.focused_pane;
         let tab = &self.tabs[self.tab_for_pane(pane)];
         let doc = &tab.document;
@@ -621,7 +621,7 @@ impl App {
     /// the status bar.
     pub(in crate::windows_app) fn caret_changes(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         before: &CaretFrame,
     ) -> Vec<RECT> {
         let after = self.caret_frame(hwnd);
@@ -678,7 +678,7 @@ impl App {
     /// What else shows lines `first..=last` of tab `tab`, just edited in the
     /// focused pane: the other pane, whole, when it shows the same file, and
     /// a sticky-scroll strip pinning one of those lines.
-    fn edit_shown_elsewhere(&self, hwnd: HWND, tab: usize, first: usize, last: usize) -> Vec<RECT> {
+    fn edit_shown_elsewhere(&self, hwnd: Win, tab: usize, first: usize, last: usize) -> Vec<RECT> {
         let mut areas = Vec::new();
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         let bottom = self.editor_area(hwnd, false).bottom - self.chrome_gap();
@@ -750,7 +750,7 @@ impl App {
     /// rectangle per run of adjacent rows, across the gutter and the text.
     pub(in crate::windows_app) fn rows_showing(
         &self,
-        hwnd: HWND,
+        hwnd: Win,
         pane: usize,
         lines: &[(usize, usize)],
     ) -> Vec<RECT> {
@@ -805,7 +805,7 @@ impl App {
     /// already waiting to be redrawn stays waiting.
     pub(in crate::windows_app) fn repaint_only(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         areas: &[RECT],
         update: impl FnOnce(&mut Self),
     ) {
@@ -816,15 +816,15 @@ impl App {
                 update(self);
                 return;
             }
-            let had_pending = GetUpdateRgn(hwnd, pending, 0) > NULLREGION;
+            let had_pending = GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION;
             update(self);
-            ValidateRect(hwnd, null());
+            ValidateRect(hwnd.0, null());
             if had_pending {
-                InvalidateRgn(hwnd, pending, 0);
+                InvalidateRgn(hwnd.0, pending, 0);
             }
             DeleteObject(pending);
             for area in areas {
-                InvalidateRect(hwnd, area, 0);
+                InvalidateRect(hwnd.0, area, 0);
             }
         }
     }
@@ -833,7 +833,7 @@ impl App {
     /// caret; when another text box has the caret (the terminal, the search
     /// in files box or the commit message), the whole window is
     /// redrawn, as each paints its own caret from `caret_on`.
-    pub(in crate::windows_app) fn invalidate_blink(&self, hwnd: HWND) {
+    pub(in crate::windows_app) fn invalidate_blink(&self, hwnd: Win) {
         if self.debug_prompt_has_keyboard(hwnd) {
             self.invalidate_debug_prompt(hwnd);
             return;
@@ -842,12 +842,12 @@ impl App {
         // search has its own field. Only that box is redrawn.
         if self.quick_open {
             let rect = self.quick_input_rect(hwnd);
-            unsafe { InvalidateRect(hwnd, &rect, 0) };
+            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
             return;
         }
         if self.settings_typing() {
             let rect = self.settings_field_in_window();
-            unsafe { InvalidateRect(hwnd, &rect, 0) };
+            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
             return;
         }
         let editor_only = !self.welcome
@@ -860,7 +860,7 @@ impl App {
         if editor_only {
             self.invalidate_caret(hwnd);
         } else {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 

@@ -271,7 +271,7 @@ impl App {
     /// Runs the user's binding for `key` with the modifiers held, if any.
     /// A key turned off does nothing. The first key of a two-step shortcut
     /// waits for the second; the key after it finishes or cancels.
-    pub(super) fn keybinding_key(&mut self, hwnd: HWND, key: u32) -> bool {
+    pub(super) fn keybinding_key(&mut self, hwnd: Win, key: u32) -> bool {
         if self.replayed_modifiers.is_some() || self.keymap.map.is_empty() {
             return false;
         }
@@ -322,7 +322,7 @@ impl App {
     }
 
     /// Drops a two-step shortcut's first key (a click, leaving the window).
-    pub(super) fn cancel_pending_chord(&mut self, hwnd: HWND) {
+    pub(super) fn cancel_pending_chord(&mut self, hwnd: Win) {
         if self.pending_chord.take().is_some() {
             self.status.clear();
             self.invalidate_status_bar(hwnd);
@@ -335,12 +335,12 @@ impl App {
         std::mem::take(&mut self.chord_ate_char)
     }
 
-    fn invalidate_status_bar(&self, hwnd: HWND) {
+    fn invalidate_status_bar(&self, hwnd: Win) {
         let mut rect = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut rect);
+            GetClientRect(hwnd.0, &mut rect);
             rect.top = rect.bottom - self.scale(STATUS);
-            InvalidateRect(hwnd, &rect, 0);
+            InvalidateRect(hwnd.0, &rect, 0);
         }
     }
 
@@ -366,7 +366,7 @@ impl App {
     }
 
     /// Opens keybindings.json, created with examples the first time.
-    pub(super) fn open_keybindings(&mut self, hwnd: HWND) {
+    pub(super) fn open_keybindings(&mut self, hwnd: Win) {
         let Some(path) = lightline::keybindings::path() else {
             return;
         };
@@ -377,7 +377,7 @@ impl App {
                 .and_then(|()| std::fs::write(&path, lightline::keybindings::TEMPLATE));
             if let Err(error) = written {
                 self.status = format!("Could not create keybindings.json: {error}");
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
         }

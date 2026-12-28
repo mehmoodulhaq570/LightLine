@@ -14,7 +14,7 @@ pub(super) const SCROLL_CHECK_MESSAGE: u32 = WM_APP + 97;
 
 /// Handles SCROLL_CHECK_MESSAGE. Not borrowing `cell` while it paints.
 #[cfg(debug_assertions)]
-pub(super) fn check_for_test(hwnd: HWND, cell: &RefCell<App>) -> LRESULT {
+pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
     let pixels = || {
         let app = cell.borrow();
         let buffer = app.backbuffer.as_ref()?;
@@ -23,13 +23,13 @@ pub(super) fn check_for_test(hwnd: HWND, cell: &RefCell<App>) -> LRESULT {
         let read = unsafe { GetBitmapBits(buffer.bitmap, size, bits.as_mut_ptr().cast()) };
         (read == size).then_some(bits)
     };
-    unsafe { UpdateWindow(hwnd) };
+    unsafe { UpdateWindow(hwnd.0) };
     let Some(shown) = pixels() else {
         return -1;
     };
     unsafe {
-        InvalidateRect(hwnd, null(), 0);
-        UpdateWindow(hwnd);
+        InvalidateRect(hwnd.0, null(), 0);
+        UpdateWindow(hwnd.0);
     }
     let Some(redrawn) = pixels() else {
         return -1;
@@ -92,15 +92,15 @@ pub(super) const SHOT_MESSAGE: u32 = WM_APP + 95;
 
 /// Handles SHOT_MESSAGE. Not borrowing `cell` while it paints.
 #[cfg(debug_assertions)]
-pub(super) fn shot_for_test(hwnd: HWND, cell: &RefCell<App>, number: WPARAM) -> LRESULT {
+pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> LRESULT {
     let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
         return -1;
     };
     // The caret steady on, so a blink doesn't show as a change.
     cell.borrow_mut().caret_on = true;
     unsafe {
-        InvalidateRect(hwnd, null(), 0);
-        UpdateWindow(hwnd);
+        InvalidateRect(hwnd.0, null(), 0);
+        UpdateWindow(hwnd.0);
     }
     let app = cell.borrow();
     let Some(buffer) = app.backbuffer.as_ref() else {
@@ -125,7 +125,7 @@ pub(super) fn shot_for_test(hwnd: HWND, cell: &RefCell<App>, number: WPARAM) -> 
 impl App {
     /// Scrolls `pane` by `rows` screen rows and asks for the redraw.
     /// How many it moved: fewer at either end of the file.
-    pub(super) fn wheel_scroll(&mut self, hwnd: HWND, pane: usize, rows: isize) -> isize {
+    pub(super) fn wheel_scroll(&mut self, hwnd: Win, pane: usize, rows: isize) -> isize {
         let sticky_before = self.sticky_shown.borrow()[pane].len();
         let moved = self.scroll_pane_rows(hwnd, pane, rows);
         if moved == 0 || self.blit_scroll(hwnd, pane, moved, sticky_before) {
@@ -134,9 +134,9 @@ impl App {
         // A popup or menu may reach past the panes.
         if self.keystroke_stays_in_editor() {
             let area = self.editor_area(hwnd, false);
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         } else {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         moved
     }
@@ -144,7 +144,7 @@ impl App {
     /// Whether nothing is drawn over the code panes that would move with
     /// their rows: a popup, card, menu or tip, the search preview or a
     /// crossfade.
-    fn nothing_over_panes(&self, hwnd: HWND) -> bool {
+    fn nothing_over_panes(&self, hwnd: Win) -> bool {
         self.keystroke_stays_in_editor()
             && !self.quick_open
             && self.find_layout(hwnd).is_none()
@@ -163,7 +163,7 @@ impl App {
     /// went down, so the rows go up) inside the backbuffer and invalidates
     /// only what has to be drawn. False, having changed nothing, when the
     /// pane must be redrawn whole.
-    fn blit_scroll(&mut self, hwnd: HWND, pane: usize, moved: isize, sticky_before: usize) -> bool {
+    fn blit_scroll(&mut self, hwnd: Win, pane: usize, moved: isize, sticky_before: usize) -> bool {
         if !self.nothing_over_panes(hwnd) {
             return false;
         }
@@ -171,7 +171,7 @@ impl App {
             return false;
         };
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         // Paint replaces a backbuffer of another size, drawing it whole.
         let Some(buffer) = self
             .backbuffer
@@ -236,11 +236,11 @@ impl App {
                 DeleteObject(within);
                 return false;
             }
-            if GetUpdateRgn(hwnd, pending, 0) > NULLREGION {
+            if GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION {
                 CombineRgn(pending, pending, within, RGN_AND);
                 OffsetRgn(pending, 0, shift);
                 CombineRgn(pending, pending, within, RGN_AND);
-                InvalidateRgn(hwnd, pending, 0);
+                InvalidateRgn(hwnd.0, pending, 0);
             }
             DeleteObject(pending);
             DeleteObject(within);
@@ -284,7 +284,7 @@ impl App {
         ];
         redraw.extend(minimap);
         for rect in redraw.iter().filter(|rect| rect.bottom > rect.top) {
-            unsafe { InvalidateRect(hwnd, rect, 0) };
+            unsafe { InvalidateRect(hwnd.0, rect, 0) };
         }
         // The moved rows are in the backbuffer but not yet on screen: paint
         // copies them out with what it draws.

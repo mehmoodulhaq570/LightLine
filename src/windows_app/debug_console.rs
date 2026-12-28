@@ -118,7 +118,7 @@ impl DebugConsole {
 }
 
 impl App {
-    pub(super) fn show_debug_console(&mut self, hwnd: HWND) {
+    pub(super) fn show_debug_console(&mut self, hwnd: Win) {
         self.welcome = false;
         self.terminal_visible = true;
         self.terminal_tab = TerminalTab::DebugConsole;
@@ -128,18 +128,18 @@ impl App {
         self.debug_console.focus = self.debug.is_some();
         unsafe {
             take_keyboard(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
     // The panel below its tab strip, while the Debug Console shows.
-    fn debug_console_body(&self, hwnd: HWND) -> Option<RECT> {
+    fn debug_console_body(&self, hwnd: Win) -> Option<RECT> {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::DebugConsole || self.welcome
         {
             return None;
         }
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         Some(RECT {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
@@ -154,7 +154,7 @@ impl App {
     }
 
     /// Whether typing goes to the prompt.
-    pub(super) fn debug_prompt_has_keyboard(&self, hwnd: HWND) -> bool {
+    pub(super) fn debug_prompt_has_keyboard(&self, hwnd: Win) -> bool {
         self.debug_console.focus
             && self.debug_prompt_shown()
             && !self.terminal_focus
@@ -192,7 +192,7 @@ impl App {
         }
     }
 
-    pub(super) fn paint_debug_console(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_debug_console(&self, hdc: Dc, hwnd: Win) {
         let Some(body) = self.debug_console_body(hwnd) else {
             return;
         };
@@ -287,7 +287,7 @@ impl App {
 
     /// A click in the console's body: the prompt takes the keyboard. True
     /// when the click was there.
-    pub(super) fn debug_console_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn debug_console_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(body) = self.debug_console_body(hwnd) else {
             return false;
         };
@@ -299,7 +299,7 @@ impl App {
         self.panel_focus = false;
         unsafe {
             take_keyboard(hwnd);
-            InvalidateRect(hwnd, &body, 0);
+            InvalidateRect(hwnd.0, &body, 0);
         }
         // The editor's caret hides while the prompt has the keyboard.
         self.invalidate_caret(hwnd);
@@ -307,7 +307,7 @@ impl App {
     }
 
     /// A typed character for the prompt. True when the prompt took it.
-    pub(super) fn debug_console_char(&mut self, hwnd: HWND, unit: u16) -> bool {
+    pub(super) fn debug_console_char(&mut self, hwnd: Win, unit: u16) -> bool {
         if !self.debug_prompt_has_keyboard(hwnd) {
             return false;
         }
@@ -323,7 +323,7 @@ impl App {
 
     /// Enter, Backspace, Escape, Up, Down and Ctrl+V at the prompt. True
     /// when the prompt took the key; F5, F10 and the rest still work.
-    pub(super) fn debug_console_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn debug_console_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         if !self.debug_prompt_has_keyboard(hwnd) {
             return false;
         }
@@ -339,7 +339,7 @@ impl App {
             k if k == VK_UP as u32 => self.debug_console.recall(true),
             k if k == VK_DOWN as u32 => self.debug_console.recall(false),
             0x56 if ctrl => {
-                if let Ok(Some(text)) = clipboard::paste(hwnd) {
+                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
                     let line = text.lines().next().unwrap_or("");
                     self.debug_console.input.push_str(line);
                 }
@@ -357,7 +357,7 @@ impl App {
 
     // Enter at the prompt: shows the expression and asks for its value, in
     // the paused frame.
-    fn evaluate_debug_input(&mut self, hwnd: HWND) {
+    fn evaluate_debug_input(&mut self, hwnd: Win) {
         let expression = self.debug_console.input.trim().to_string();
         if expression.is_empty() {
             return;
@@ -397,15 +397,15 @@ impl App {
         self.debug_console.first = None;
     }
 
-    pub(super) fn invalidate_debug_prompt(&self, hwnd: HWND) {
+    pub(super) fn invalidate_debug_prompt(&self, hwnd: Win) {
         if let Some(body) = self.debug_console_body(hwnd) {
             let prompt = self.debug_prompt_rect(body);
-            unsafe { InvalidateRect(hwnd, &prompt, 0) };
+            unsafe { InvalidateRect(hwnd.0, &prompt, 0) };
         }
     }
 
     /// The mouse wheel over the console: true when it was over it.
-    pub(super) fn scroll_debug_console(&mut self, hwnd: HWND, x: i32, y: i32, rows: isize) -> bool {
+    pub(super) fn scroll_debug_console(&mut self, hwnd: Win, x: i32, y: i32, rows: isize) -> bool {
         let Some(body) = self.debug_console_body(hwnd) else {
             return false;
         };
@@ -420,14 +420,14 @@ impl App {
             (self.debug_console_first(body) as isize + rows).clamp(0, last_first as isize) as usize;
         // Back at the end, it follows new lines again.
         self.debug_console.first = (first < last_first).then_some(first);
-        unsafe { InvalidateRect(hwnd, &body, 0) };
+        unsafe { InvalidateRect(hwnd.0, &body, 0) };
         true
     }
 
     /// New output: redraws the console when it shows.
-    pub(super) fn invalidate_debug_console(&self, hwnd: HWND) {
+    pub(super) fn invalidate_debug_console(&self, hwnd: Win) {
         if let Some(body) = self.debug_console_body(hwnd) {
-            unsafe { InvalidateRect(hwnd, &body, 0) };
+            unsafe { InvalidateRect(hwnd.0, &body, 0) };
         }
     }
 }

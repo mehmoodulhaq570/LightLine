@@ -473,8 +473,8 @@ fn create_font(name: &str, size: i32, weight: i32, dpi: u32) -> HFONT {
     }
 }
 
-fn state_from(hwnd: HWND) -> *mut DialogState {
-    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut DialogState }
+fn state_from(hwnd: Win) -> *mut DialogState {
+    unsafe { GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *mut DialogState }
 }
 
 unsafe extern "system" fn dialog_wnd_proc(
@@ -483,10 +483,12 @@ unsafe extern "system" fn dialog_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // Windows calls this with its own handle; the code below takes a `Win`.
+    let hwnd = Win(hwnd);
     if msg == WM_DESTROY {
         let ptr = state_from(hwnd);
         if !ptr.is_null() {
-            unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
+            unsafe { SetWindowLongPtrW(hwnd.0, GWLP_USERDATA, 0) };
             let state = unsafe { Box::from_raw(ptr) };
             unsafe {
                 DeleteObject(state.font);
@@ -499,7 +501,7 @@ unsafe extern "system" fn dialog_wnd_proc(
     }
     let ptr = state_from(hwnd);
     if ptr.is_null() {
-        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
     }
     let state = unsafe { &mut *ptr };
     match msg {
@@ -513,7 +515,7 @@ unsafe extern "system" fn dialog_wnd_proc(
                 x: (lparam as i32 & 0xffff) as i16 as i32,
                 y: ((lparam as i32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, &mut point) };
             let on_close = in_rect(&state.close_rect, point.x, point.y);
             if point.y < state.header_height && !on_close {
                 HTCAPTION as LRESULT
@@ -529,11 +531,11 @@ unsafe extern "system" fn dialog_wnd_proc(
             if hit != state.hover || hit_close != state.hover_close {
                 state.hover = hit;
                 state.hover_close = hit_close;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 let mut event = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                     dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
+                    hwndTrack: hwnd.0,
                     dwHoverTime: 0,
                 };
                 unsafe { TrackMouseEvent(&mut event) };
@@ -544,14 +546,14 @@ unsafe extern "system" fn dialog_wnd_proc(
             if state.hover.is_some() || state.hover_close {
                 state.hover = None;
                 state.hover_close = false;
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             0
         }
         WM_LBUTTONDOWN => {
             let x = (lparam as i32 & 0xffff) as i16 as i32;
             let y = ((lparam as i32 >> 16) & 0xffff) as i16 as i32;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
             if in_rect(&state.close_rect, x, y) {
                 state.pressed_close = true;
                 state.pressed = None;
@@ -559,7 +561,7 @@ unsafe extern "system" fn dialog_wnd_proc(
                 state.pressed_close = false;
                 state.pressed = hit_button(state, x, y);
             }
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             0
         }
         WM_LBUTTONUP => {
@@ -570,7 +572,7 @@ unsafe extern "system" fn dialog_wnd_proc(
             let pressed = state.pressed;
             state.pressed = None;
             state.pressed_close = false;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             if pressed_close {
                 if in_rect(&state.close_rect, x, y) {
                     activate_cancel(state, hwnd);
@@ -592,15 +594,15 @@ unsafe extern "system" fn dialog_wnd_proc(
                     } else {
                         (state.focus + 1) % count
                     };
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 VK_LEFT | VK_UP if count > 1 => {
                     state.focus = (state.focus + count - 1) % count;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 VK_RIGHT | VK_DOWN if count > 1 => {
                     state.focus = (state.focus + 1) % count;
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 }
                 VK_RETURN => activate(state, hwnd, state.default_index),
                 VK_ESCAPE => activate_cancel(state, hwnd),
@@ -612,7 +614,7 @@ unsafe extern "system" fn dialog_wnd_proc(
             activate_cancel(state, hwnd);
             0
         }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        _ => unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) },
     }
 }
 
@@ -627,26 +629,26 @@ fn hit_button(state: &DialogState, x: i32, y: i32) -> Option<usize> {
         .position(|button| in_rect(&button.rect, x, y))
 }
 
-fn activate(state: &mut DialogState, hwnd: HWND, index: usize) {
+fn activate(state: &mut DialogState, hwnd: Win, index: usize) {
     if let Some(button) = state.buttons.get(index) {
         unsafe {
             *state.result = button.id;
         }
     }
-    unsafe { DestroyWindow(hwnd) };
+    unsafe { DestroyWindow(hwnd.0) };
 }
 
-fn activate_cancel(state: &mut DialogState, hwnd: HWND) {
+fn activate_cancel(state: &mut DialogState, hwnd: Win) {
     let index = state.cancel_index.unwrap_or(state.default_index);
     activate(state, hwnd, index);
 }
 
-fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
+fn paint_dialog(state: &mut DialogState, hwnd: Win) {
     unsafe {
         let mut paint = PAINTSTRUCT::default();
-        let hdc = BeginPaint(hwnd, &mut paint);
+        let hdc = BeginPaint(hwnd.0, &mut paint);
         let mut client = RECT::default();
-        GetClientRect(hwnd, &mut client);
+        GetClientRect(hwnd.0, &mut client);
 
         App::fill(GdiCanvas(hdc), client, themed(DLG_BG));
         let header = RECT {
@@ -766,7 +768,7 @@ fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
                 DeleteObject(pen);
             }
         }
-        EndPaint(hwnd, &paint);
+        EndPaint(hwnd.0, &paint);
     }
 }
 

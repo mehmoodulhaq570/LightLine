@@ -71,7 +71,7 @@ fn block_starts(doc: &Document, probe: usize, tab_size: usize, max: usize) -> Ve
 
 impl App {
     /// The lines pinned at the top of `pane`, outermost first.
-    pub(super) fn sticky_lines(&self, hwnd: HWND, pane: usize) -> Vec<usize> {
+    pub(super) fn sticky_lines(&self, hwnd: Win, pane: usize) -> Vec<usize> {
         let tab = &self.tabs[self.tab_for_pane(pane)];
         if !self.settings.sticky_scroll
             || self.welcome
@@ -210,7 +210,7 @@ impl App {
     /// A click on a pinned line scrolls the view to show it just under the
     /// lines pinned above it, with the caret at its start. True when the
     /// click was on one.
-    pub(super) fn sticky_click(&mut self, hwnd: HWND, pane: usize, y: i32) -> bool {
+    pub(super) fn sticky_click(&mut self, hwnd: Win, pane: usize, y: i32) -> bool {
         let lines = self
             .sticky_shown
             .borrow()
@@ -237,13 +237,13 @@ impl App {
         view.first_line = first;
         view.first_row = 0;
         self.move_cursor(Pos { line, byte }, false);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
     /// After a key or click: redraws the pinned lines of a pane whose lines
     /// changed (an edit can start or end a block above the view).
-    pub(super) fn check_sticky(&self, hwnd: HWND) {
+    pub(super) fn check_sticky(&self, hwnd: Win) {
         if self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -264,7 +264,7 @@ impl App {
                     right: self.pane_right(hwnd, pane),
                     bottom: self.editor_top() + rows * self.line_height + self.scale(1).max(1),
                 };
-                unsafe { InvalidateRect(hwnd, &area, 0) };
+                unsafe { InvalidateRect(hwnd.0, &area, 0) };
             }
         }
     }

@@ -46,7 +46,7 @@ impl App {
         rows
     }
 
-    pub(super) fn show_problems(&mut self, hwnd: HWND) {
+    pub(super) fn show_problems(&mut self, hwnd: Win) {
         self.welcome = false;
         self.terminal_visible = true;
         self.terminal_tab = TerminalTab::Problems;
@@ -57,17 +57,17 @@ impl App {
         self.problem_first = 0;
         unsafe {
             take_keyboard(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
     // The panel below its tab strip, while the Problems tab shows.
-    fn problems_body(&self, hwnd: HWND) -> Option<RECT> {
+    fn problems_body(&self, hwnd: Win) -> Option<RECT> {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::Problems || self.welcome {
             return None;
         }
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         Some(RECT {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
@@ -90,7 +90,7 @@ impl App {
         }
     }
 
-    pub(super) fn paint_problems(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_problems(&self, hdc: Dc, hwnd: Win) {
         let Some(body) = self.problems_body(hwnd) else {
             return;
         };
@@ -211,7 +211,7 @@ impl App {
     /// A click in the Problems list: selects the row and goes there (a
     /// problem to its place, a file heading to its tab). True when the click
     /// was on the list.
-    pub(super) fn problems_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn problems_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(body) = self.problems_body(hwnd) else {
             return false;
         };
@@ -237,7 +237,7 @@ impl App {
     /// Right-click on a problem: go there, then offer what the editor's
     /// menu offers for it (Explain, Fix, Quick fix). True when the click
     /// was the list's.
-    pub(super) fn problems_right_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn problems_right_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(body) = self.problems_body(hwnd) else {
             return false;
         };
@@ -262,12 +262,12 @@ impl App {
                 .with_claude_code(self.claude_code_on())
                 .problems_only(),
         );
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         true
     }
 
     // Goes to row `index`: its tab, and for a problem its place.
-    fn open_problem(&mut self, hwnd: HWND, index: usize) {
+    fn open_problem(&mut self, hwnd: Win, index: usize) {
         let Some(row) = self.problem_rows().get(index).copied() else {
             return;
         };
@@ -290,12 +290,12 @@ impl App {
             self.move_cursor(Pos { line, byte }, false);
             self.keep_cursor_visible(hwnd);
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Up, Down, Enter and Escape while the list has the keyboard. True when
     /// the key was the list's.
-    pub(super) fn problems_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn problems_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         if !self.problem_focus
             || ctrl
             || self.panel_focus
@@ -327,7 +327,7 @@ impl App {
     }
 
     // Selects row `index` (clamped) and scrolls it into view.
-    fn select_problem(&mut self, hwnd: HWND, index: usize) {
+    fn select_problem(&mut self, hwnd: Win, index: usize) {
         let Some(body) = self.problems_body(hwnd) else {
             return;
         };
@@ -342,11 +342,11 @@ impl App {
         } else if self.problem_selected >= self.problem_first + visible {
             self.problem_first = self.problem_selected + 1 - visible;
         }
-        unsafe { InvalidateRect(hwnd, &body, 0) };
+        unsafe { InvalidateRect(hwnd.0, &body, 0) };
     }
 
     /// The mouse wheel over the list: true when it scrolled it.
-    pub(super) fn scroll_problems(&mut self, hwnd: HWND, x: i32, y: i32, rows: isize) -> bool {
+    pub(super) fn scroll_problems(&mut self, hwnd: Win, x: i32, y: i32, rows: isize) -> bool {
         let Some(body) = self.problems_body(hwnd) else {
             return false;
         };
@@ -358,13 +358,13 @@ impl App {
         let first = (self.problem_first as isize + rows).clamp(0, last_first as isize) as usize;
         if first != self.problem_first {
             self.problem_first = first;
-            unsafe { InvalidateRect(hwnd, &body, 0) };
+            unsafe { InvalidateRect(hwnd.0, &body, 0) };
         }
         true
     }
 
     /// The list's scrollbar track and slider, when it doesn't all fit.
-    pub(super) fn problems_scrollbar(&self, hwnd: HWND) -> Option<(RECT, RECT)> {
+    pub(super) fn problems_scrollbar(&self, hwnd: Win) -> Option<(RECT, RECT)> {
         let body = self.problems_body(hwnd)?;
         let total = self.problem_rows().len();
         let visible = self.visible_problem_rows(body);
@@ -393,7 +393,7 @@ impl App {
     }
 
     /// Whether the list's scrollbar is at (`x`, `y`).
-    pub(super) fn problems_scrollbar_at(&self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn problems_scrollbar_at(&self, hwnd: Win, x: i32, y: i32) -> bool {
         // Cheap test first: this runs on every mouse move over the panel.
         let Some(body) = self.problems_body(hwnd) else {
             return false;
@@ -407,7 +407,7 @@ impl App {
 
     /// A press on the scrollbar: on the slider it starts a drag; on the track
     /// it first moves the slider's middle there.
-    pub(super) fn problems_scrollbar_press(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn problems_scrollbar_press(&mut self, hwnd: Win, y: i32) {
         let Some((track, slider)) = self.problems_scrollbar(hwnd) else {
             return;
         };
@@ -421,14 +421,14 @@ impl App {
         }
         self.problem_scrollbar_grab = Some((y, self.problem_first));
         unsafe {
-            SetCapture(hwnd);
-            InvalidateRect(hwnd, &track, 0);
+            SetCapture(hwnd.0);
+            InvalidateRect(hwnd.0, &track, 0);
         }
         self.invalidate_problems(hwnd);
     }
 
     /// While the slider is held: the list follows the mouse.
-    pub(super) fn problems_scrollbar_drag(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn problems_scrollbar_drag(&mut self, hwnd: Win, y: i32) {
         let Some((from_y, from_first)) = self.problem_scrollbar_grab else {
             return;
         };
@@ -445,7 +445,7 @@ impl App {
         }
     }
 
-    fn problems_max_first(&self, hwnd: HWND) -> usize {
+    fn problems_max_first(&self, hwnd: Win) -> usize {
         self.problems_body(hwnd).map_or(0, |body| {
             self.problem_rows()
                 .len()
@@ -462,15 +462,15 @@ impl App {
 
     /// After problems changed: redraws the tab's count and, when it shows,
     /// the list.
-    pub(super) fn invalidate_problems(&self, hwnd: HWND) {
+    pub(super) fn invalidate_problems(&self, hwnd: Win) {
         if !self.terminal_visible || self.welcome {
             return;
         }
         let top = self.terminal_top(hwnd);
         let header = self.terminal_header_layout(self.editor_left(), self.editor_right(hwnd), top);
-        unsafe { InvalidateRect(hwnd, &header.problems, 0) };
+        unsafe { InvalidateRect(hwnd.0, &header.problems, 0) };
         if let Some(body) = self.problems_body(hwnd) {
-            unsafe { InvalidateRect(hwnd, &body, 0) };
+            unsafe { InvalidateRect(hwnd.0, &body, 0) };
         }
     }
 }

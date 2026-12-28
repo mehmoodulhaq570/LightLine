@@ -20,12 +20,12 @@ unsafe extern "system" fn console_control(event: u32) -> i32 {
     0
 }
 
-fn connect_parent_console(hwnd: HWND) {
+fn connect_parent_console(hwnd: Win) {
     unsafe {
         let attached = AttachConsole(ATTACH_PARENT_PROCESS) != 0;
         let console = GetConsoleWindow();
         if attached || !console.is_null() {
-            EDITOR_WINDOW.store(hwnd as isize, Ordering::Relaxed);
+            EDITOR_WINDOW.store(hwnd.0 as isize, Ordering::Relaxed);
             // Launchers can pass down the inheritable "ignore Ctrl+C" setting.
             SetConsoleCtrlHandler(None, 0);
             SetConsoleCtrlHandler(Some(console_control), 1);
@@ -39,6 +39,8 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    // Windows calls this with its own handle; the code below takes a `Win`.
+    let hwnd = Win(hwnd);
     crash::guard(hwnd, msg, wparam, lparam, || {
         handle_message(hwnd, msg, wparam, lparam)
     })
@@ -113,7 +115,7 @@ fn is_typed_text(count: i32, first: u16) -> bool {
     count != 0 && first >= 0x20 && first != 0x7f
 }
 
-fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     #[cfg(debug_assertions)]
     if msg == crash::CRASH_TEST_MESSAGE {
         panic!("crash test requested by a debug build's CRASH_TEST_MESSAGE");
@@ -124,7 +126,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         return 0;
     }
     if msg == WM_GETMINMAXINFO {
-        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let monitor = unsafe { MonitorFromWindow(hwnd.0, MONITOR_DEFAULTTONEAREST) };
         if !monitor.is_null() {
             let mut info = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as u32,
@@ -153,9 +155,9 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
     {
         return result;
     }
-    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut RefCell<App> };
+    let ptr = unsafe { GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *mut RefCell<App> };
     if ptr.is_null() {
-        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
     }
     let cell = unsafe { &*ptr };
     #[cfg(debug_assertions)]
@@ -170,7 +172,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         return if msg == WM_CLOSE {
             0
         } else {
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
         };
     };
     // Input handlers read Ctrl, Shift and Alt from `App::modifiers`, never
@@ -198,7 +200,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_NCHITTEST => {
-            let default_hit = unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+            let default_hit = unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
             if default_hit != HTCLIENT as LRESULT {
                 return default_hit;
             }
@@ -206,9 +208,9 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, &mut point) };
             let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd, &mut rect) };
+            unsafe { GetClientRect(hwnd.0, &mut rect) };
             let controls_left = rect.right - app.scale(46 * 3);
             let command = app.command_center_rect(hwnd);
             let over_command = point.x >= command.left
@@ -234,11 +236,11 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
         WM_DPICHANGED => {
             app.set_dpi((wparam & 0xffff) as u32);
             app.transition = None;
-            unsafe { KillTimer(hwnd, 3) };
+            unsafe { KillTimer(hwnd.0, 3) };
             let suggested = unsafe { &*(lparam as *const RECT) };
             unsafe {
                 SetWindowPos(
-                    hwnd,
+                    hwnd.0,
                     null_mut(),
                     suggested.left,
                     suggested.top,
@@ -264,9 +266,9 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.focused = true;
             app.caret_on = true;
             unsafe {
-                SetTimer(hwnd, 1, 530, None);
+                SetTimer(hwnd.0, 1, 530, None);
                 // Focus shows in more than the caret, so all of it is redrawn.
-                InvalidateRect(hwnd, null(), 0);
+                InvalidateRect(hwnd.0, null(), 0);
             }
             app.poll_watcher(hwnd);
             app.recovery_tick();
@@ -283,8 +285,8 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.dismiss_more_menu(hwnd);
             app.menu_bar_focus_lost(hwnd);
             unsafe {
-                KillTimer(hwnd, 1);
-                InvalidateRect(hwnd, null(), 0);
+                KillTimer(hwnd.0, 1);
+                InvalidateRect(hwnd.0, null(), 0);
             }
             0
         }
@@ -321,7 +323,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_TIMER if wparam == INLAY_TIMER => {
-            unsafe { KillTimer(hwnd, INLAY_TIMER) };
+            unsafe { KillTimer(hwnd.0, INLAY_TIMER) };
             app.request_inlay_hints();
             0
         }
@@ -334,12 +336,12 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_TIMER if wparam == OCCURRENCE_TIMER => {
-            unsafe { KillTimer(hwnd, OCCURRENCE_TIMER) };
+            unsafe { KillTimer(hwnd.0, OCCURRENCE_TIMER) };
             app.request_occurrences();
             0
         }
         WM_TIMER if wparam == 3 => {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             0
         }
         WORKER_EVENT_MESSAGE => {
@@ -409,7 +411,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             0
         }
         WM_TIMER if wparam == RECOVERY_TIMER => {
-            unsafe { KillTimer(hwnd, RECOVERY_TIMER) };
+            unsafe { KillTimer(hwnd.0, RECOVERY_TIMER) };
             app.recovery_armed.set(false);
             app.recovery_tick();
             0
@@ -427,21 +429,21 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.repaint_only(hwnd, &[], |app| app.start_gutter_diff());
             if marks(&app) != before {
                 let panes = app.editor_area(hwnd, false);
-                unsafe { InvalidateRect(hwnd, &panes, 0) };
+                unsafe { InvalidateRect(hwnd.0, &panes, 0) };
             }
             0
         }
         WM_TIMER if wparam == MARKDOWN_TIMER => {
             unsafe {
-                KillTimer(hwnd, MARKDOWN_TIMER);
-                InvalidateRect(hwnd, null(), 0);
+                KillTimer(hwnd.0, MARKDOWN_TIMER);
+                InvalidateRect(hwnd.0, null(), 0);
             }
             0
         }
         WM_TIMER if wparam == STATUS_TIMER => {
             unsafe {
-                KillTimer(hwnd, STATUS_TIMER);
-                InvalidateRect(hwnd, null(), 0);
+                KillTimer(hwnd.0, STATUS_TIMER);
+                InvalidateRect(hwnd.0, null(), 0);
             }
             0
         }
@@ -465,7 +467,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             unsafe {
                 let mut point = POINT::default();
                 GetCursorPos(&mut point);
-                ScreenToClient(hwnd, &mut point);
+                ScreenToClient(hwnd.0, &mut point);
                 if app.run_config_panel.is_some() {
                     app.run_config_hover(hwnd, point.x, point.y);
                     return 1;
@@ -537,7 +539,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                         || point.x < app.editor_left()
                         || {
                             let mut rect = RECT::default();
-                            GetClientRect(hwnd, &mut rect);
+                            GetClientRect(hwnd.0, &mut rect);
                             point.y
                                 >= rect.bottom
                                     - app.scale(
@@ -589,7 +591,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             } else {
                 CONSUMED_CHAR.store(0, Ordering::Relaxed);
                 drop(app);
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
             }
         }
         // Alt chords and F10 arrive as WM_SYSKEYDOWN instead of WM_KEYDOWN,
@@ -643,7 +645,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 0
             } else {
                 drop(app);
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
             }
         }
         // Alt released: tapped alone, it puts the keyboard on the menu bar
@@ -654,7 +656,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 0
             } else {
                 drop(app);
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
             }
         }
         // The WM_SYSCHAR that follows a handled Alt chord would otherwise
@@ -764,7 +766,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
             app.sidebar_dragging = false;
             if std::mem::take(&mut app.ai_dragging) {
                 // The edge's accent line goes.
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             app.ai.selecting = false;
             app.ai.picking = false;
@@ -805,7 +807,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 app.invalidate_scrollbar(hwnd, app.focused_pane);
             }
             if was_dragging {
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
             }
             0
         }
@@ -838,7 +840,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, &mut point) };
             if app.run_config_panel.is_some() {
                 app.run_config_scroll(hwnd, (wparam >> 16) as i16 as i32, point.x);
                 return 0;
@@ -869,7 +871,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 return 0;
             }
             let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd, &mut rect) };
+            unsafe { GetClientRect(hwnd.0, &mut rect) };
             if app.scroll_problems(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
                 || app.scroll_debug_console(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
             {
@@ -911,7 +913,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                         (app.extensions_first + 1).min(max)
                     };
                     app.forget_extensions_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return 0;
                 }
                 if app.side_view == SideView::Debug {
@@ -926,7 +928,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                         (app.debug_first + 3).min(max)
                     };
                     app.forget_debug_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return 0;
                 }
                 if app.side_view != SideView::Files {
@@ -957,7 +959,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                         (app.panel_first + 3).min(max)
                     };
                     app.forget_git_hot_row(hwnd);
-                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
                     return 0;
                 }
                 let visible = ((rect.bottom
@@ -971,7 +973,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                     (app.explorer_first_row + 3).min(max_first)
                 };
                 unsafe {
-                    InvalidateRect(hwnd, null(), 0);
+                    InvalidateRect(hwnd.0, null(), 0);
                 }
                 return 0;
             }
@@ -985,7 +987,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 } else {
                     (app.diff_first + 3).min(max)
                 };
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return 0;
             }
             // The wheel scrolls the pane under the mouse, as in VS Code, and
@@ -1025,7 +1027,7 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, &mut point) };
             app.wheel_sideways(hwnd, point, (wparam >> 16) as i16 as i32);
             0
         }
@@ -1036,14 +1038,14 @@ fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
                 }
                 app.stop_terminal_for_close();
                 unsafe {
-                    DestroyWindow(hwnd);
+                    DestroyWindow(hwnd.0);
                 }
             }
             0
         }
         _ => {
             drop(app);
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) }
         }
     }
 }
@@ -1126,6 +1128,7 @@ pub fn run() -> io::Result<()> {
         if hwnd.is_null() {
             return Err(io::Error::last_os_error());
         }
+        let win = Win(hwnd);
         // Give the window its icons, not just its class. Programs that list
         // windows (taskbars, switchers) poll them with WM_GETICON, often every
         // second; with no answer to ICON_SMALL2 they ask again for ICON_SMALL,
@@ -1149,39 +1152,39 @@ pub fn run() -> io::Result<()> {
             &dark_titlebar as *const i32 as *const std::ffi::c_void,
             size_of::<i32>() as u32,
         );
-        let mut app = Box::new(RefCell::new(App::new(hwnd, app_icons.hero)));
+        let mut app = Box::new(RefCell::new(App::new(win, app_icons.hero)));
         SetWindowLongPtrW(
             hwnd,
             GWLP_USERDATA,
             (&mut *app as *mut RefCell<App>) as isize,
         );
-        connect_parent_console(hwnd);
+        connect_parent_console(win);
         if accessibility::screen_reader_on() {
-            accessibility::start(hwnd, false);
+            accessibility::start(win, false);
         }
-        app.borrow().update_title(hwnd);
+        app.borrow().update_title(win);
         ShowWindow(hwnd, SW_SHOW);
         // SetFocus would activate the window even when the launcher asked
         // for it to open without taking the foreground (SW_SHOWNOACTIVATE).
-        take_keyboard(hwnd);
+        take_keyboard(win);
         if let Some(path) = std::env::args_os().nth(1) {
             if workflow::load_session()
                 .tabs
                 .iter()
                 .any(|tab| tab.recovery.is_some())
             {
-                app.borrow_mut().restore_session(hwnd);
+                app.borrow_mut().restore_session(win);
             }
             // A folder (Explorer's "Open with LightLine", `lightline .`)
             // becomes the workspace; anything else opens as a file.
             let path = PathBuf::from(path);
             if path.is_dir() {
-                app.borrow_mut().set_workspace(hwnd, path);
+                app.borrow_mut().set_workspace(win, path);
             } else {
-                app.borrow_mut().open(hwnd, Some(path));
+                app.borrow_mut().open(win, Some(path));
             }
         } else {
-            app.borrow_mut().restore_session(hwnd);
+            app.borrow_mut().restore_session(win);
         }
         // Until now, gaining focus (SetFocus above) and other early events
         // could not snapshot the still-empty editor over the saved session.
@@ -1211,9 +1214,9 @@ pub fn run() -> io::Result<()> {
                     | WM_RBUTTONDOWN
             ) && let Ok(mut app) = app.try_borrow_mut()
             {
-                app.track_caret(hwnd);
-                app.check_tag_pair(hwnd);
-                app.check_sticky(hwnd);
+                app.track_caret(win);
+                app.check_tag_pair(win);
+                app.check_sticky(win);
             }
             // Whatever changed the text, its colors or the view (keys, a
             // reload, a language server's edit, a timer's syntax pass), the
@@ -1223,10 +1226,10 @@ pub fn run() -> io::Result<()> {
                 WM_PAINT | WM_MOUSEMOVE | WM_NCMOUSEMOVE | WM_SETCURSOR
             ) && let Ok(app) = app.try_borrow()
             {
-                app.check_minimap(hwnd);
-                app.check_brackets(hwnd);
-                app.check_lenses(hwnd);
-                app.check_status(hwnd);
+                app.check_minimap(win);
+                app.check_brackets(win);
+                app.check_lenses(win);
+                app.check_status(win);
             }
         }
         DeleteObject(app.borrow().font);

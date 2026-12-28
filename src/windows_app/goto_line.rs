@@ -22,7 +22,7 @@ pub(super) fn parse_target(query: &str, line_count: usize) -> Option<(usize, Opt
 
 impl App {
     /// Ctrl+G: Quick Open on the line number prompt.
-    pub(super) fn show_goto_line(&mut self, hwnd: HWND) {
+    pub(super) fn show_goto_line(&mut self, hwnd: Win) {
         self.show_quick_open(hwnd);
         self.quick_query = ":".into();
     }
@@ -63,7 +63,7 @@ impl App {
         )
     }
 
-    pub(super) fn goto_line(&mut self, hwnd: HWND) {
+    pub(super) fn goto_line(&mut self, hwnd: Win) {
         let Some((line, column)) = self.goto_target() else {
             return;
         };
@@ -78,7 +78,7 @@ impl App {
             None => text.len() - text.trim_start().len(),
         };
         let pane = self.focused_pane;
-        let shown = unsafe { IsIconic(hwnd) } == 0
+        let shown = unsafe { IsIconic(hwnd.0) } == 0
             && self
                 .locate(
                     hwnd,
@@ -88,7 +88,7 @@ impl App {
                 )
                 .is_some();
         self.move_cursor(Pos { line, byte }, false);
-        if !shown && unsafe { IsIconic(hwnd) } == 0 {
+        if !shown && unsafe { IsIconic(hwnd.0) } == 0 {
             self.doc_mut().unfold_to_reveal(line);
             let visible = self.visible_lines(hwnd) as isize;
             let top = self.step_rows(hwnd, pane, (line, 0), -(visible / 3));

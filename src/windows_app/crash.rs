@@ -101,14 +101,14 @@ fn format_utc(seconds: u64) -> String {
 /// Runs a window message's handler; if it panics, saves unsaved work for
 /// recovery, tells the user, and closes LightLine.
 pub(super) fn guard(
-    hwnd: HWND,
+    hwnd: Win,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
     handle: impl FnOnce() -> LRESULT,
 ) -> LRESULT {
     if CRASHED.load(Ordering::Relaxed) {
-        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
     }
     match catch_unwind(AssertUnwindSafe(handle)) {
         Ok(result) => result,
@@ -119,10 +119,10 @@ pub(super) fn guard(
     }
 }
 
-fn close_after_crash(hwnd: HWND) -> ! {
+fn close_after_crash(hwnd: Win) -> ! {
     // Unwinding dropped the handler's borrow of the app, unless an outer
     // handler (one running a dialog) still holds it.
-    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const RefCell<App> };
+    let ptr = unsafe { GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *const RefCell<App> };
     let saved = !ptr.is_null()
         && catch_unwind(AssertUnwindSafe(|| {
             unsafe { &*ptr }
@@ -143,7 +143,7 @@ fn close_after_crash(hwnd: HWND) -> ! {
     );
     unsafe {
         MessageBoxW(
-            hwnd,
+            hwnd.0,
             wide(&message).as_ptr(),
             wide("LightLine").as_ptr(),
             MB_OK | MB_ICONERROR,

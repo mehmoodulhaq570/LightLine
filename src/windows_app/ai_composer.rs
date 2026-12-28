@@ -167,14 +167,14 @@ impl App {
     /// None for any other key.
     pub(super) fn ai_caret_key(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         key: u32,
         ctrl: bool,
         shift: bool,
     ) -> Option<bool> {
         if ctrl && [0x41, 0x43, 0x58].contains(&key) {
             self.ai_select_copy_cut(hwnd, key);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return Some(true);
         }
         let moves = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END]
@@ -189,7 +189,7 @@ impl App {
         {
             self.ai.caret = if key == VK_LEFT as u32 { start } else { end };
             self.ai.anchor = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return Some(true);
         }
         let text = &self.ai.input;
@@ -262,13 +262,13 @@ impl App {
                 None
             };
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         Some(true)
     }
 
     // Ctrl+A selects all of the message box; Ctrl+C copies the selection,
     // Ctrl+X cuts it. With nothing selected, Ctrl+C and Ctrl+X do nothing.
-    fn ai_select_copy_cut(&mut self, hwnd: HWND, key: u32) {
+    fn ai_select_copy_cut(&mut self, hwnd: Win, key: u32) {
         if key == 0x41 {
             self.ai.anchor = Some(0);
             self.ai.caret = self.ai.input.len();
@@ -277,7 +277,7 @@ impl App {
         let Some((start, end)) = self.ai_selection() else {
             return;
         };
-        match clipboard::copy(hwnd, &self.ai.input[start..end]) {
+        match clipboard::copy(hwnd.0, &self.ai.input[start..end]) {
             Ok(()) if key == 0x58 => {
                 self.ai_delete_selection();
             }
@@ -288,7 +288,7 @@ impl App {
 
     // Up or Down: the same place on the wrapped line above or below; past
     // the first or last line, the start or end of the text.
-    fn ai_caret_vertical(&mut self, hwnd: HWND, up: bool) {
+    fn ai_caret_vertical(&mut self, hwnd: Win, up: bool) {
         let lines = self.ai.composer_lines.borrow().clone();
         let caret = self.ai.caret.min(self.ai.input.len());
         let line = caret_line(&lines, caret);
@@ -308,24 +308,24 @@ impl App {
     }
 
     // The width of `text` in the message box's font.
-    fn ai_measure(&self, hwnd: HWND, text: &str) -> i32 {
+    fn ai_measure(&self, hwnd: Win, text: &str) -> i32 {
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let width = self.text_width(GdiCanvas(hdc), text);
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             width
         }
     }
 
     // The place in the bytes `start..end` of the box's text nearest to `x`
     // pixels from the line's left.
-    fn ai_byte_at(&self, hwnd: HWND, (start, end): (usize, usize), x: i32) -> usize {
+    fn ai_byte_at(&self, hwnd: Win, (start, end): (usize, usize), x: i32) -> usize {
         let line = &self.ai.input[start..end];
         let mut best = (start, x.abs());
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             for (index, ch) in line.char_indices() {
                 let after = index + ch.len_utf8();
@@ -335,14 +335,14 @@ impl App {
                 }
             }
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
         }
         best.0
     }
 
     // The place in the message box's text nearest to the point x, y: on
     // the row it's on, else the nearest row.
-    fn ai_byte_at_point(&self, hwnd: HWND, x: i32, y: i32) -> usize {
+    fn ai_byte_at_point(&self, hwnd: Win, x: i32, y: i32) -> usize {
         let rows = self.ai.composer_rows.borrow().clone();
         let Some(last) = rows.last() else {
             return self.ai.input.len();
@@ -354,7 +354,7 @@ impl App {
     /// A click in the message box puts the caret where it landed and starts
     /// a drag selection; with Shift it selects up to there, and a
     /// double-click selects the word.
-    pub(super) fn ai_click_caret(&mut self, hwnd: HWND, x: i32, y: i32, extend: bool) {
+    pub(super) fn ai_click_caret(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let at = self.ai_byte_at_point(hwnd, x, y);
         let (time, last_x, last_y) = self.ai.last_click;
         let now = unsafe { GetMessageTime() };
@@ -377,38 +377,38 @@ impl App {
             self.ai.anchor = Some(at);
             self.ai.caret = at;
             self.ai.selecting = true;
-            unsafe { SetCapture(hwnd) };
+            unsafe { SetCapture(hwnd.0) };
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The mouse moved while held in the message box: the selection runs
     /// from where it went down to here.
-    pub(super) fn ai_drag_caret(&mut self, hwnd: HWND, x: i32, y: i32) {
+    pub(super) fn ai_drag_caret(&mut self, hwnd: Win, x: i32, y: i32) {
         let at = self.ai_byte_at_point(hwnd, x, y);
         if at != self.ai.caret {
             self.ai.caret = at;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
     /// Copies `text`, and shows a tick on the Copy icon for a moment.
-    pub(super) fn ai_copy(&mut self, hwnd: HWND, text: &str) {
-        match clipboard::copy(hwnd, text) {
+    pub(super) fn ai_copy(&mut self, hwnd: Win, text: &str) {
+        match clipboard::copy(hwnd.0, text) {
             Ok(()) => {
                 self.status = "Copied".into();
                 self.ai.copied = Some(text.to_string());
-                unsafe { SetTimer(hwnd, AI_COPIED_TIMER, COPIED_FOR_MS, None) };
+                unsafe { SetTimer(hwnd.0, AI_COPIED_TIMER, COPIED_FOR_MS, None) };
             }
             Err(error) => self.status = format!("Couldn't copy: {error}"),
         }
     }
 
     /// The tick's time is up.
-    pub(super) fn ai_copied_done(&mut self, hwnd: HWND) {
-        unsafe { KillTimer(hwnd, AI_COPIED_TIMER) };
+    pub(super) fn ai_copied_done(&mut self, hwnd: Win) {
+        unsafe { KillTimer(hwnd.0, AI_COPIED_TIMER) };
         if self.ai.copied.take().is_some() {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 }

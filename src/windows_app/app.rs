@@ -560,10 +560,10 @@ pub(super) fn is_c_family_path(path: &Path) -> bool {
 /// window. SetFocus on an inactive window activates it, so a program starting
 /// in Output or a panel opening would otherwise pull the user away from the
 /// app they're in (and a hidden test window would take their typing).
-pub(super) fn take_keyboard(hwnd: HWND) {
+pub(super) fn take_keyboard(hwnd: Win) {
     unsafe {
-        if GetForegroundWindow() == hwnd {
-            SetFocus(hwnd);
+        if GetForegroundWindow() == hwnd.0 {
+            SetFocus(hwnd.0);
         }
     }
 }
@@ -1419,7 +1419,7 @@ pub(super) struct App {
     pub(super) status_seen: RefCell<(String, Instant)>,
     // The main window, for timers started from code paths without an HWND
     // parameter (edits funnel through replace_range, which has none).
-    pub(super) hwnd: HWND,
+    pub(super) hwnd: Win,
     // Files that are new relative to HEAD, whose every line is marked added.
     pub(super) git_untracked: HashSet<PathBuf>,
     // Git blame per file as of HEAD (blame.rs), the files being blamed, and
@@ -1815,8 +1815,8 @@ impl App {
         }
     }
 
-    pub(super) fn new(hwnd: HWND, hero_icon: HICON) -> Self {
-        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+    pub(super) fn new(hwnd: Win, hero_icon: HICON) -> Self {
+        let dpi = unsafe { GetDpiForWindow(hwnd.0) }.max(96);
         let zoom = 100;
         let settings = lightline::settings::Settings::load();
         lightline::syntax::set_parse_limit_kb(settings.parse_limit_kb);
@@ -1962,7 +1962,7 @@ impl App {
             replace_focus: false,
             replace_request: None,
             terminal: TerminalService::new({
-                let hwnd_value = hwnd as isize;
+                let hwnd_value = hwnd.0 as isize;
                 move || unsafe {
                     PostMessageW(hwnd_value as HWND, TERMINAL_EVENT_MESSAGE, 0, 0);
                 }
@@ -2034,7 +2034,7 @@ impl App {
             recent: workflow::recent_workspaces(),
             worker_tx: WorkerSender {
                 tx: worker_tx,
-                hwnd: hwnd as isize,
+                hwnd: hwnd.0 as isize,
             },
             worker_rx,
             lsp: Vec::new(),
@@ -2097,7 +2097,7 @@ impl App {
             hot_since: Instant::now(),
             restoring: true,
             watcher: Some({
-                let hwnd = hwnd as isize;
+                let hwnd = hwnd.0 as isize;
                 lightline::watcher::FileWatcher::start(move || unsafe {
                     PostMessageW(hwnd as HWND, WATCHER_EVENT_MESSAGE, 0, 0);
                 })
@@ -2170,9 +2170,9 @@ impl App {
     // this is the extension point a future Zed color-theme adapter uses,
     // the same way icon themes already replace `self.icons`' loaded theme.
     #[allow(dead_code)]
-    pub(super) fn set_theme(&mut self, hwnd: HWND, theme: Theme) {
+    pub(super) fn set_theme(&mut self, hwnd: Win, theme: Theme) {
         self.theme = theme;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn has_extension(&self, id: &str) -> bool {
@@ -2217,7 +2217,7 @@ impl App {
         });
     }
 
-    pub(super) fn toggle_extension(&mut self, hwnd: HWND, id: &str) {
+    pub(super) fn toggle_extension(&mut self, hwnd: Win, id: &str) {
         let Some(idx) = self.extensions.iter().position(|e| e.id == id) else {
             return;
         };
@@ -2319,7 +2319,7 @@ impl App {
 
     /// Installs the extension at `idx`, or updates it when it's installed:
     /// the same staged download, checks, backup and swap either way.
-    pub(super) fn start_extension_install(&mut self, hwnd: HWND, idx: usize) {
+    pub(super) fn start_extension_install(&mut self, hwnd: Win, idx: usize) {
         let ext = &mut self.extensions[idx];
         if ext.installing || ext.id == "prettier" {
             return;
@@ -2419,7 +2419,7 @@ impl App {
 
     /// Prettier isn't downloaded: Install looks for it and Turn Off is a
     /// preference.
-    fn toggle_prettier(&mut self, hwnd: HWND, idx: usize) {
+    fn toggle_prettier(&mut self, hwnd: Win, idx: usize) {
         {
             if self.extensions[idx].installed {
                 // Turning this off is just a preference flip: LightLine never
@@ -2499,7 +2499,7 @@ impl App {
         self.active = index;
         self.pane_tabs[self.focused_pane] = index;
     }
-    pub(super) fn focus_pane(&mut self, hwnd: HWND, pane: usize) {
+    pub(super) fn focus_pane(&mut self, hwnd: Win, pane: usize) {
         if !self.split_visible || pane > 1 || pane == self.focused_pane {
             return;
         }
@@ -2508,7 +2508,7 @@ impl App {
         self.active = self.pane_tabs[pane];
         self.show_active_tab(hwnd);
     }
-    pub(super) fn toggle_split(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_split(&mut self, hwnd: Win) {
         if self.split_visible {
             let selected = self.pane_tabs[self.focused_pane];
             if self.focused_pane == 1 {
@@ -2523,7 +2523,7 @@ impl App {
         } else {
             if self.editor_right(hwnd) - self.editor_left() < self.scale(430) {
                 self.status = "Widen the window to split the editor".into();
-                unsafe { InvalidateRect(hwnd, null(), 0) };
+                unsafe { InvalidateRect(hwnd.0, null(), 0) };
                 return;
             }
             self.tabs[self.active].views[1] = self.tabs[self.active].views[0].clone();
@@ -2551,9 +2551,9 @@ impl App {
         preferred.min(spare).max(0)
     }
 
-    pub(super) fn editor_right(&self, hwnd: HWND) -> i32 {
+    pub(super) fn editor_right(&self, hwnd: Win) -> i32 {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let gap = self.chrome_gap();
         let total_right = rect.right - gap;
         if self.ai_assistant_visible {
@@ -2563,16 +2563,16 @@ impl App {
         }
     }
 
-    pub(super) fn pane_divider(&self, hwnd: HWND) -> i32 {
+    pub(super) fn pane_divider(&self, hwnd: Win) -> i32 {
         let right = self.editor_right(hwnd);
         let width = (right - self.editor_left()).max(0);
         let minimum = self.scale(150).min(width / 2);
         self.editor_left()
             + ((width as f64 * self.split_ratio).round() as i32).clamp(minimum, width - minimum)
     }
-    pub(super) fn split_divider_at(&self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn split_divider_at(&self, hwnd: Win, x: i32, y: i32) -> bool {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let bottom = if self.terminal_visible {
             self.terminal_top(hwnd)
         } else {
@@ -2586,37 +2586,37 @@ impl App {
             && y < bottom
             && (x - self.pane_divider(hwnd)).abs() <= self.scale(6)
     }
-    pub(super) fn resize_split(&mut self, hwnd: HWND, x: i32) {
+    pub(super) fn resize_split(&mut self, hwnd: Win, x: i32) {
         let right = self.editor_right(hwnd);
         let width = (right - self.editor_left()).max(1);
         let minimum = self.scale(150).min(width / 2);
         let offset = (x - self.editor_left()).clamp(minimum, width - minimum);
         self.split_ratio = offset as f64 / width as f64;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Dragging the AI Assistant panel's left edge to `x`.
-    pub(super) fn resize_ai_panel(&mut self, hwnd: HWND, x: i32) {
+    pub(super) fn resize_ai_panel(&mut self, hwnd: Win, x: i32) {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let right = rect.right - self.chrome_gap();
         let half = self.unscale((rect.right - self.editor_left()) / 2);
         let width = self
             .unscale((right - x).max(0))
             .clamp(AI_MIN_WIDTH, half.max(AI_MIN_WIDTH));
         self.ai_user_width = Some(width);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Whether `x` is on the AI Assistant panel's left edge, where it's
     /// dragged.
-    pub(super) fn on_ai_edge(&self, hwnd: HWND, x: i32) -> bool {
+    pub(super) fn on_ai_edge(&self, hwnd: Win, x: i32) -> bool {
         self.ai_assistant_visible
             && !self.welcome
             && (x - (self.editor_right(hwnd) + self.chrome_gap() / 2)).abs() <= self.scale(4)
     }
 
-    pub(super) fn resize_sidebar(&mut self, hwnd: HWND, x: i32) {
+    pub(super) fn resize_sidebar(&mut self, hwnd: Win, x: i32) {
         let width = self.unscale((x - self.scale(RAIL)).max(0)).clamp(140, 480);
         self.sidebar_width = width;
         self.sidebar_user_width = width;
@@ -2624,30 +2624,30 @@ impl App {
         self.sidebar_target = width;
         self.sidebar_started = None;
         unsafe {
-            KillTimer(hwnd, 5);
-            InvalidateRect(hwnd, null(), 0);
+            KillTimer(hwnd.0, 5);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    pub(super) fn resize_terminal_panel(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn resize_terminal_panel(&mut self, hwnd: Win, y: i32) {
         let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut rect) };
+        unsafe { GetClientRect(hwnd.0, &mut rect) };
         let max_height = self.unscale((rect.bottom - self.editor_top()).max(0));
         let height = self
             .unscale((rect.bottom - self.scale(STATUS) - y).max(0))
             .clamp(80, max_height.saturating_sub(80).max(80));
         self.terminal_height = height;
         self.resize_terminal_to_fit(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
-    pub(super) fn pane_left(&self, hwnd: HWND, pane: usize) -> i32 {
+    pub(super) fn pane_left(&self, hwnd: Win, pane: usize) -> i32 {
         if self.split_visible && pane == 1 {
             self.pane_divider(hwnd)
         } else {
             self.editor_left()
         }
     }
-    pub(super) fn pane_right(&self, hwnd: HWND, pane: usize) -> i32 {
+    pub(super) fn pane_right(&self, hwnd: Win, pane: usize) -> i32 {
         if self.split_visible && pane == 0 {
             self.pane_divider(hwnd)
         } else {
@@ -2686,9 +2686,9 @@ impl App {
     // narrows (to 260 px) rather than leave the centre when the menu bar is
     // in the way. Only a window too narrow for that centres it between the
     // menu bar and the window buttons.
-    pub(super) fn command_center_rect(&self, hwnd: HWND) -> RECT {
+    pub(super) fn command_center_rect(&self, hwnd: Win) -> RECT {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         // Right of the menu bar (menu_bar.rs).
         let usable_left = self.menu_bar_right(hwnd) + self.scale(menu_bar::SEARCH_GAP);
         let usable_right = client.right - self.scale(46 * 3 + 16);
@@ -2779,7 +2779,7 @@ impl App {
 
     // Where that button sits. Painting, clicks and the hover hint all use
     // this, so what is drawn is exactly what responds.
-    pub(super) fn file_action_rect(&self, hwnd: HWND) -> RECT {
+    pub(super) fn file_action_rect(&self, hwnd: Win) -> RECT {
         let right = self.editor_right(hwnd);
         RECT {
             left: right - self.scale(82),
@@ -2789,26 +2789,26 @@ impl App {
         }
     }
 
-    pub(super) fn set_sidebar_visible(&mut self, hwnd: HWND, visible: bool) {
+    pub(super) fn set_sidebar_visible(&mut self, hwnd: Win, visible: bool) {
         let target = if visible { self.sidebar_user_width } else { 0 };
         self.explorer_visible = visible;
         if self.sidebar_width == target || !self.motion() {
             self.sidebar_width = target;
             self.sidebar_target = target;
             self.sidebar_started = None;
-            unsafe { KillTimer(hwnd, 5) };
+            unsafe { KillTimer(hwnd.0, 5) };
         } else {
             self.sidebar_from = self.sidebar_width;
             self.sidebar_target = target;
             self.sidebar_started = Some(Instant::now());
-            unsafe { SetTimer(hwnd, 5, 16, None) };
+            unsafe { SetTimer(hwnd.0, 5, 16, None) };
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Shows or hides the side panel (Ctrl+B, the rail's ☰), keeping the
     /// view it shows.
-    pub(super) fn toggle_sidebar(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_sidebar(&mut self, hwnd: Win) {
         let visible = !self.explorer_visible;
         if !visible {
             // Typing goes back to the editor.
@@ -2822,7 +2822,7 @@ impl App {
         self.show_active_tab(hwnd);
     }
 
-    pub(super) fn toggle_side_view(&mut self, hwnd: HWND, view: SideView) {
+    pub(super) fn toggle_side_view(&mut self, hwnd: Win, view: SideView) {
         if self.side_view == SideView::Search && view != SideView::Search {
             self.cancel_search();
         }
@@ -2849,7 +2849,7 @@ impl App {
         self.show_active_tab(hwnd);
     }
 
-    pub(super) fn advance_sidebar(&mut self, hwnd: HWND) {
+    pub(super) fn advance_sidebar(&mut self, hwnd: Win) {
         let Some(started) = self.sidebar_started else {
             return;
         };
@@ -2864,12 +2864,12 @@ impl App {
         if elapsed >= 1.0 {
             self.sidebar_width = self.sidebar_target;
             self.sidebar_started = None;
-            unsafe { KillTimer(hwnd, 5) };
+            unsafe { KillTimer(hwnd.0, 5) };
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn toggle_ai_assistant(&mut self, hwnd: HWND) {
+    pub(super) fn toggle_ai_assistant(&mut self, hwnd: Win) {
         // An opened assistant takes the keyboard, as a chat box does.
         let opening = self.welcome || !self.ai_assistant_visible;
         if opening && self.ai_ready() {
@@ -2890,14 +2890,14 @@ impl App {
         // editor's state alone (show_active_tab would close them).
         self.clear_hover(hwnd);
         self.keep_active_tab_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn code_left(&self, hwnd: HWND) -> i32 {
+    pub(super) fn code_left(&self, hwnd: Win) -> i32 {
         self.pane_left(hwnd, self.focused_pane) + self.scale(GUTTER + PAD)
     }
 
-    pub(super) fn show_welcome(&mut self, hwnd: HWND) {
+    pub(super) fn show_welcome(&mut self, hwnd: Win) {
         self.cancel_search();
         self.welcome = true;
         self.quick_open = false;
@@ -2906,10 +2906,10 @@ impl App {
         self.terminal_focus = false;
         self.find_mode = false;
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn new_file(&mut self, hwnd: HWND) {
+    pub(super) fn new_file(&mut self, hwnd: Win) {
         self.cancel_search();
         let from_welcome = self.welcome;
         self.welcome = false;
@@ -2951,7 +2951,7 @@ impl App {
         }
     }
 
-    pub(super) fn advance_syntax(&mut self, hwnd: HWND) {
+    pub(super) fn advance_syntax(&mut self, hwnd: Win) {
         let target = (self.view().first_line + self.visible_lines(hwnd))
             .min(self.doc().line_count().saturating_sub(1));
         let tab = self.tab_mut();
@@ -2967,9 +2967,9 @@ impl App {
             });
         unsafe {
             if pending {
-                SetTimer(hwnd, 2, 16, None);
+                SetTimer(hwnd.0, 2, 16, None);
             } else {
-                KillTimer(hwnd, 2);
+                KillTimer(hwnd.0, 2);
             }
         }
         // Only lines whose colors changed are redrawn: while a parse was
@@ -2990,7 +2990,7 @@ impl App {
             if recolored != lightline::syntax::Recolored::Nothing
                 && let Some(strip) = self.minimap_rect(hwnd, pane)
             {
-                unsafe { InvalidateRect(hwnd, &strip, 0) };
+                unsafe { InvalidateRect(hwnd.0, &strip, 0) };
             }
             let areas = match recolored {
                 lightline::syntax::Recolored::Nothing => Vec::new(),
@@ -3000,7 +3000,7 @@ impl App {
                 lightline::syntax::Recolored::Unknown => vec![self.editor_area(hwnd, false)],
             };
             for area in areas {
-                unsafe { InvalidateRect(hwnd, &area, 0) };
+                unsafe { InvalidateRect(hwnd.0, &area, 0) };
             }
         }
     }
@@ -3021,7 +3021,7 @@ impl App {
         format!("{}{}", name, if doc.is_dirty() { " *" } else { "" })
     }
 
-    pub(super) fn visible_tab_count(&self, hwnd: HWND) -> usize {
+    pub(super) fn visible_tab_count(&self, hwnd: Win) -> usize {
         let right = self.editor_right(hwnd);
         ((right - self.editor_left() - self.scale(120)) / self.scale(TAB_WIDTH).max(1)).max(1)
             as usize
@@ -3031,7 +3031,7 @@ impl App {
     /// tabs. The painter, the click handler and the hover hint all ask this,
     /// so a button that isn't drawn (e.g. while the Assistant narrows the
     /// editor) can't take clicks meant for a tab.
-    pub(super) fn shown_file_action(&self, hwnd: HWND) -> Option<FileAction> {
+    pub(super) fn shown_file_action(&self, hwnd: Win) -> Option<FileAction> {
         let room = self.editor_left()
             + self.scale(TAB_WIDTH) * self.tabs.len().saturating_sub(self.tab_first) as i32
             + self.scale(12)
@@ -3039,7 +3039,7 @@ impl App {
         self.file_action().filter(|_| room)
     }
 
-    pub(super) fn keep_active_tab_visible(&mut self, hwnd: HWND) {
+    pub(super) fn keep_active_tab_visible(&mut self, hwnd: Win) {
         let count = self.visible_tab_count(hwnd);
         if self.active < self.tab_first {
             self.tab_first = self.active;
@@ -3048,7 +3048,7 @@ impl App {
         }
     }
 
-    pub(super) fn show_active_tab(&mut self, hwnd: HWND) {
+    pub(super) fn show_active_tab(&mut self, hwnd: Win) {
         if !self.load_active_tab(hwnd) {
             // Its file is gone; closing it showed another tab.
             return;
@@ -3063,11 +3063,11 @@ impl App {
         self.ensure_lsp(hwnd);
         self.refresh_active_git_diff();
         unsafe {
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    pub(super) fn activate_tab(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn activate_tab(&mut self, hwnd: Win, index: usize) {
         if index < self.tabs.len() {
             self.terminal_focus = false;
             self.problem_focus = false;
@@ -3104,7 +3104,7 @@ impl App {
         absolute(a) == absolute(b)
     }
 
-    pub(super) fn close_tab(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn close_tab(&mut self, hwnd: Win, index: usize) {
         // A Markdown preview beside its file closes like the preview button
         // does: the split goes too, instead of showing the file twice.
         if self.preview_pane_beside_source(index) {
@@ -3158,7 +3158,7 @@ impl App {
         self.save_session();
     }
 
-    pub(super) fn can_close_window(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn can_close_window(&mut self, hwnd: Win) -> bool {
         // A file still being written is finished first: the process must not
         // end halfway through, and the tabs' unsaved state is only known then.
         self.finish_background_save(hwnd);
@@ -3204,21 +3204,21 @@ impl App {
         self.set_metrics(dpi, self.zoom);
     }
 
-    pub(super) fn set_zoom(&mut self, hwnd: HWND, zoom: i32) {
+    pub(super) fn set_zoom(&mut self, hwnd: Win, zoom: i32) {
         let zoom = zoom.clamp(60, 200);
         if zoom == self.zoom {
             return;
         }
         self.set_metrics(self.dpi, zoom);
         self.transition = None;
-        unsafe { KillTimer(hwnd, 3) };
+        unsafe { KillTimer(hwnd.0, 3) };
         let count = self.visible_tab_count(hwnd);
         if self.active >= self.tab_first + count {
             self.tab_first = self.active + 1 - count;
         }
         self.status = format!("Zoom: {}%", self.zoom);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     pub(super) fn set_metrics(&mut self, dpi: u32, zoom: i32) {
@@ -3275,7 +3275,7 @@ impl App {
         self.zoom = zoom;
     }
 
-    pub(super) fn start_transition(&mut self, hwnd: HWND) {
+    pub(super) fn start_transition(&mut self, hwnd: Win) {
         if self.split_visible {
             return;
         }
@@ -3286,9 +3286,9 @@ impl App {
         let top = self.editor_top();
         let width = backbuffer.width - left;
         let height = backbuffer.height - self.scale(STATUS) - top;
-        let dc = unsafe { GetDC(hwnd) };
+        let dc = unsafe { GetDC(hwnd.0) };
         let snapshot = Surface::new(dc, width, height);
-        unsafe { ReleaseDC(hwnd, dc) };
+        unsafe { ReleaseDC(hwnd.0, dc) };
         let Some(snapshot) = snapshot else { return };
         unsafe {
             BitBlt(
@@ -3302,7 +3302,7 @@ impl App {
                 top,
                 SRCCOPY,
             );
-            SetTimer(hwnd, 3, 16, None);
+            SetTimer(hwnd.0, 3, 16, None);
         }
         self.transition = Some(Transition {
             previous_frame: snapshot,
@@ -3312,17 +3312,17 @@ impl App {
         });
     }
 
-    pub(super) fn cancel_transition(&mut self, hwnd: HWND) {
+    pub(super) fn cancel_transition(&mut self, hwnd: Win) {
         if self.transition.take().is_some() {
-            unsafe { KillTimer(hwnd, 3) };
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { KillTimer(hwnd.0, 3) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
     }
 
-    pub(super) fn visible_lines(&self, hwnd: HWND) -> usize {
+    pub(super) fn visible_lines(&self, hwnd: Win) -> usize {
         let mut rect = RECT::default();
         unsafe {
-            GetClientRect(hwnd, &mut rect);
+            GetClientRect(hwnd.0, &mut rect);
         }
         ((rect.bottom - rect.top - self.editor_top() - self.scale(STATUS) - self.terminal_panel())
             .max(1)
@@ -3335,7 +3335,7 @@ impl App {
     /// screen. None for panes that aren't code (images, Markdown previews,
     /// the diff view) and for one-line files. It counts lines as scrolling
     /// does: a folded block is one, and so is a wrapped line.
-    pub(super) fn scrollbar(&self, hwnd: HWND, pane: usize) -> Option<(RECT, RECT)> {
+    pub(super) fn scrollbar(&self, hwnd: Win, pane: usize) -> Option<(RECT, RECT)> {
         let tab = &self.tabs[self.tab_for_pane(pane)];
         if self.welcome
             || tab.image.is_some()
@@ -3377,7 +3377,7 @@ impl App {
         ))
     }
     /// The code pane whose scrollbar is at (`x`, `y`).
-    pub(super) fn scrollbar_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<usize> {
+    pub(super) fn scrollbar_at(&self, hwnd: Win, x: i32, y: i32) -> Option<usize> {
         if self.quick_open {
             return None;
         }
@@ -3388,15 +3388,15 @@ impl App {
         })
     }
 
-    pub(super) fn invalidate_scrollbar(&self, hwnd: HWND, pane: usize) {
+    pub(super) fn invalidate_scrollbar(&self, hwnd: Win, pane: usize) {
         if let Some((track, _)) = self.scrollbar(hwnd, pane) {
-            unsafe { InvalidateRect(hwnd, &track, 0) };
+            unsafe { InvalidateRect(hwnd.0, &track, 0) };
         }
     }
 
     /// Lights up the scrollbar of the pane under the mouse, if any, and asks
     /// to hear when the mouse leaves the window, which would leave it lit.
-    pub(super) fn set_scrollbar_hover(&mut self, hwnd: HWND, pane: Option<usize>) {
+    pub(super) fn set_scrollbar_hover(&mut self, hwnd: Win, pane: Option<usize>) {
         if pane == self.scrollbar_hover {
             return;
         }
@@ -3408,7 +3408,7 @@ impl App {
             let mut leave = TRACKMOUSEEVENT {
                 cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                 dwFlags: TME_LEAVE,
-                hwndTrack: hwnd,
+                hwndTrack: hwnd.0,
                 dwHoverTime: 0,
             };
             unsafe { TrackMouseEvent(&mut leave) };
@@ -3418,7 +3418,7 @@ impl App {
     /// A press at `y` on the focused pane's scrollbar. On the slider it
     /// starts a drag; on the track it first jumps there, the slider centered
     /// under the mouse, as in VS Code, then follows the mouse the same way.
-    pub(super) fn scrollbar_press(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn scrollbar_press(&mut self, hwnd: Win, y: i32) {
         let pane = self.focused_pane;
         let Some((track, slider)) = self.scrollbar(hwnd, pane) else {
             return;
@@ -3433,13 +3433,13 @@ impl App {
             self.scroll_to_index(hwnd, index);
         }
         self.scrollbar_grab = Some((y, index));
-        unsafe { SetCapture(hwnd) };
+        unsafe { SetCapture(hwnd.0) };
         self.invalidate_scrollbar(hwnd, pane);
     }
 
     /// While the slider is held: scrolls by as many lines as the mouse has
     /// moved it since the press, so grabbing it never moves the view.
-    pub(super) fn scrollbar_drag(&mut self, hwnd: HWND, y: i32) {
+    pub(super) fn scrollbar_drag(&mut self, hwnd: Win, y: i32) {
         let Some((from_y, from_index)) = self.scrollbar_grab else {
             return;
         };
@@ -3454,7 +3454,7 @@ impl App {
 
     /// Scrolls the focused pane so the `index`th visible line is at the top,
     /// redrawing only that pane: the caret, and so the status bar, stay put.
-    pub(super) fn scroll_to_index(&mut self, hwnd: HWND, index: usize) {
+    pub(super) fn scroll_to_index(&mut self, hwnd: Win, index: usize) {
         let pane = self.focused_pane;
         let top = (self.doc().line_at_visual_index(index), 0);
         if top == self.view_top(hwnd, pane) {
@@ -3466,13 +3466,13 @@ impl App {
             right: self.pane_right(hwnd, pane),
             ..self.editor_area(hwnd, false)
         };
-        unsafe { InvalidateRect(hwnd, &area, 0) };
+        unsafe { InvalidateRect(hwnd.0, &area, 0) };
     }
 
-    pub(super) fn keep_cursor_visible(&mut self, hwnd: HWND) {
+    pub(super) fn keep_cursor_visible(&mut self, hwnd: Win) {
         // A minimized window has no rows; scrolling the caret into that view
         // would leave the editor scrolled to the caret line after restoring.
-        if unsafe { IsIconic(hwnd) } != 0 {
+        if unsafe { IsIconic(hwnd.0) } != 0 {
             return;
         }
         let visible = self.visible_lines(hwnd);
@@ -3504,11 +3504,11 @@ impl App {
         self.reveal_caret_x(hwnd, pane);
         self.caret_on = true;
         unsafe {
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd.0, null(), 0);
         }
     }
 
-    pub(super) fn update_title(&self, hwnd: HWND) {
+    pub(super) fn update_title(&self, hwnd: Win) {
         let title = if self.welcome || self.tab().is_placeholder() {
             "LightLine".to_string()
         } else {
@@ -3516,12 +3516,12 @@ impl App {
         };
         let mut shown = self.title_shown.borrow_mut();
         if *shown != title {
-            unsafe { SetWindowTextW(hwnd, wide(&title).as_ptr()) };
+            unsafe { SetWindowTextW(hwnd.0, wide(&title).as_ptr()) };
             *shown = title;
         }
     }
 
-    pub(super) fn refresh(&mut self, hwnd: HWND) {
+    pub(super) fn refresh(&mut self, hwnd: Win) {
         self.update_title(hwnd);
         self.keep_cursor_visible(hwnd);
         self.advance_syntax(hwnd);
@@ -3683,12 +3683,12 @@ impl App {
             .min(tab.document.line_count().saturating_sub(1));
     }
 
-    pub(super) fn copy_selection(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn copy_selection(&mut self, hwnd: Win) -> bool {
         let Some((start, end)) = self.selection_range() else {
             return false;
         };
         let text = self.doc().text_range(start, end);
-        match clipboard::copy(hwnd, &text) {
+        match clipboard::copy(hwnd.0, &text) {
             Ok(()) => {
                 self.status = "Copied selection".into();
                 true
@@ -3706,7 +3706,7 @@ impl App {
         Matcher::new(&self.find_query, self.find_options)
     }
 
-    pub(super) fn find(&mut self, hwnd: HWND, forward: bool) {
+    pub(super) fn find(&mut self, hwnd: Win, forward: bool) {
         if self.find_query.is_empty() {
             if !self.find_mode {
                 self.status = "Find: enter a query with Ctrl+F".into();
@@ -3745,10 +3745,10 @@ impl App {
         }
         self.update_find_position();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn replace_next(&mut self, hwnd: HWND) {
+    pub(super) fn replace_next(&mut self, hwnd: Win) {
         if self.find_query.is_empty() {
             self.status = "Find & Replace: enter search term".into();
             self.refresh(hwnd);
@@ -3769,7 +3769,7 @@ impl App {
         self.find(hwnd, true);
     }
 
-    pub(super) fn replace_all(&mut self, hwnd: HWND) {
+    pub(super) fn replace_all(&mut self, hwnd: Win) {
         if self.find_query.is_empty() {
             self.status = "Find & Replace: enter search term".into();
             self.refresh(hwnd);
@@ -3795,12 +3795,12 @@ impl App {
         self.status = format!("Replaced {} occurrence(s) of '{}'", count, self.find_query);
         self.update_find_count();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     // Replaces tab `index`'s text with its file's, dropping unsaved edits
     // and undo history. False if the file can't be read.
-    pub(super) fn reload_tab_from_disk(&mut self, hwnd: HWND, index: usize) -> bool {
+    pub(super) fn reload_tab_from_disk(&mut self, hwnd: Win, index: usize) -> bool {
         let Some(path) = self.tabs[index].document.path.clone() else {
             return false;
         };
@@ -3842,7 +3842,7 @@ impl App {
         true
     }
 
-    pub(super) fn poll_watcher(&mut self, hwnd: HWND) {
+    pub(super) fn poll_watcher(&mut self, hwnd: Win) {
         let Some(watcher) = &self.watcher else {
             return;
         };
@@ -3929,7 +3929,7 @@ impl App {
         }
         if needs_refresh {
             self.backbuffer = None;
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
         }
         // Something outside LightLine's own Git actions (which refresh when
         // they finish) staged, committed or checked out -- e.g. in the
@@ -4019,7 +4019,7 @@ impl App {
                 // Repaint once it expires so the message goes away on time.
                 unsafe {
                     SetTimer(
-                        self.hwnd,
+                        self.hwnd.0,
                         STATUS_TIMER,
                         VISIBLE.as_millis() as u32 + 50,
                         None,
@@ -4031,7 +4031,7 @@ impl App {
     }
 
     pub(super) fn schedule_gutter_diff(&mut self) {
-        unsafe { SetTimer(self.hwnd, GUTTER_DIFF_TIMER, 120, None) };
+        unsafe { SetTimer(self.hwnd.0, GUTTER_DIFF_TIMER, 120, None) };
     }
 
     /// Moves the active buffer's gutter marks with an edit that replaced
@@ -4061,7 +4061,7 @@ impl App {
         const LIVE_GUTTER_LINE_LIMIT: usize = 50_000;
         // Differing lines compared on the UI thread; a few microseconds.
         const INLINE_GUTTER_LINES: usize = 64;
-        unsafe { KillTimer(self.hwnd, GUTTER_DIFF_TIMER) };
+        unsafe { KillTimer(self.hwnd.0, GUTTER_DIFF_TIMER) };
         let Some(path) = self.doc().path.clone() else {
             return;
         };
@@ -4098,7 +4098,7 @@ impl App {
         } else {
             self.git_diff_cache.remove(&path);
         }
-        unsafe { InvalidateRect(self.hwnd, null(), 0) };
+        unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
     }
 
     pub(super) fn gutter_diff_computed(
@@ -4127,7 +4127,7 @@ impl App {
             .cloned()
     }
 
-    pub(super) fn stage_cursor_hunk(&mut self, hwnd: HWND) {
+    pub(super) fn stage_cursor_hunk(&mut self, hwnd: Win) {
         let Some(hunk) = self.active_hunk_at_cursor() else {
             return;
         };
@@ -4153,7 +4153,7 @@ impl App {
         }
     }
 
-    pub(super) fn discard_cursor_hunk(&mut self, hwnd: HWND) {
+    pub(super) fn discard_cursor_hunk(&mut self, hwnd: Win) {
         let Some(hunk) = self.active_hunk_at_cursor() else {
             return;
         };
@@ -4217,17 +4217,17 @@ impl App {
         self.view_mut().selection_anchor = None;
         self.start_gutter_diff();
         self.status = format!("Discarded hunk at line {}", hunk.buffer_start + 1);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
-    pub(super) fn review_cursor_file_diff(&mut self, hwnd: HWND) {
+    pub(super) fn review_cursor_file_diff(&mut self, hwnd: Win) {
         let Some(path) = self.doc().path.clone() else {
             return;
         };
         self.show_diff(hwnd, path, false);
     }
 
-    pub(super) fn trigger_inline_ai(&mut self, hwnd: HWND) {
+    pub(super) fn trigger_inline_ai(&mut self, hwnd: Win) {
         if self.tabs.is_empty() {
             return;
         }
@@ -4235,7 +4235,7 @@ impl App {
             self.status = "Inline completion needs a model server; Claude Code works in the \
                            AI Assistant panel"
                 .into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let tab = self.active;
@@ -4249,7 +4249,7 @@ impl App {
         let server = lightline::ai::server(&self.settings.ai_endpoint);
         let Some(model) = self.settings.ai_model.clone() else {
             self.status = "No AI model selected in AI Assistant".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         };
 
@@ -4282,7 +4282,7 @@ impl App {
 
         let tx = self.worker_tx.clone();
         self.status = "AI completing inline...".into();
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
 
         std::thread::spawn(move || {
             let res = lightline::ai::complete_inline(
@@ -4297,7 +4297,7 @@ impl App {
         });
     }
 
-    pub(super) fn accept_ghost_text(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn accept_ghost_text(&mut self, hwnd: Win) -> bool {
         if let Some(ghost) = self.ghost_text.take()
             && self.active == ghost.tab
             && self.view().cursor == ghost.pos
@@ -4307,26 +4307,26 @@ impl App {
             self.view_mut().selection_anchor = None;
             self.start_gutter_diff();
             self.status = "Accepted inline completion".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         false
     }
 
-    pub(super) fn clear_ghost_text(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn clear_ghost_text(&mut self, hwnd: Win) -> bool {
         if self.ghost_text.is_some() {
             self.ghost_text = None;
             self.ghost_cancel.store(true, Ordering::Relaxed);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return true;
         }
         false
     }
 
-    pub(super) fn error(&mut self, hwnd: HWND, error: &impl std::fmt::Display) {
+    pub(super) fn error(&mut self, hwnd: Win, error: &impl std::fmt::Display) {
         self.status = error.to_string();
         dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "LightLine",
             &self.status,
             dialog::DialogIcon::Error,
@@ -4335,17 +4335,17 @@ impl App {
         self.refresh(hwnd);
     }
 
-    pub(super) fn dialog(&self, hwnd: HWND, save: bool) -> Option<PathBuf> {
+    pub(super) fn dialog(&self, hwnd: Win, save: bool) -> Option<PathBuf> {
         self.file_dialog(hwnd, save, false)
     }
 
     /// The Open dialog with "All files" selected, for picking a file of any
     /// kind rather than one to edit (Explorer: Add File...).
-    pub(super) fn pick_any_file(&self, hwnd: HWND) -> Option<PathBuf> {
+    pub(super) fn pick_any_file(&self, hwnd: Win) -> Option<PathBuf> {
         self.file_dialog(hwnd, false, true)
     }
 
-    fn file_dialog(&self, hwnd: HWND, save: bool, all_files: bool) -> Option<PathBuf> {
+    fn file_dialog(&self, hwnd: Win, save: bool, all_files: bool) -> Option<PathBuf> {
         let mut buffer = [0u16; 32768];
         if save && let Some(path) = &self.doc().path {
             let name: Vec<u16> = path.file_name()?.to_string_lossy().encode_utf16().collect();
@@ -4354,7 +4354,7 @@ impl App {
         let filter = wide("Text files\0*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md\0All files\0*.*\0");
         let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
         dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd;
+        dialog.hwndOwner = hwnd.0;
         dialog.lpstrFilter = filter.as_ptr();
         // 1-based index into `filter`: text files, or all files.
         dialog.nFilterIndex = if all_files { 2 } else { 1 };
@@ -4383,32 +4383,32 @@ impl App {
     }
 
     /// Saves the active file; true once it's written.
-    pub(super) fn save(&mut self, hwnd: HWND, save_as: bool) -> bool {
+    pub(super) fn save(&mut self, hwnd: Win, save_as: bool) -> bool {
         self.save_with(hwnd, save_as, true)
     }
 
     /// Ctrl+S: like `save`, but a large file is written on a worker
     /// (background_save.rs), so the answer can come before it's on disk.
-    pub(super) fn save_command(&mut self, hwnd: HWND, save_as: bool) {
+    pub(super) fn save_command(&mut self, hwnd: Win, save_as: bool) {
         self.save_in(hwnd, save_as, true, true);
     }
 
     /// Saves the active file if it has unsaved changes, after any background
     /// save has finished; true once the file on disk has the text. For
     /// commands that read the file from disk, such as Run.
-    pub(super) fn save_if_dirty(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn save_if_dirty(&mut self, hwnd: Win) -> bool {
         self.finish_background_save(hwnd);
         !self.doc().is_dirty() || self.save(hwnd, false)
     }
 
     // `format` is false for the save that follows format-on-save.
-    pub(super) fn save_with(&mut self, hwnd: HWND, save_as: bool, format: bool) -> bool {
+    pub(super) fn save_with(&mut self, hwnd: Win, save_as: bool, format: bool) -> bool {
         self.save_in(hwnd, save_as, format, false)
     }
 
     // `background` lets a large file save on a worker; true then means the
     // save has started.
-    fn save_in(&mut self, hwnd: HWND, save_as: bool, format: bool, background: bool) -> bool {
+    fn save_in(&mut self, hwnd: Win, save_as: bool, format: bool, background: bool) -> bool {
         // One save at a time: a background one finishes first. If that was
         // this file and nothing was typed since, it's saved already.
         // Ctrl+S again while this file's text is still being copied.
@@ -4515,7 +4515,7 @@ impl App {
     // which was at `old_path` before and is now written to `path`.
     pub(super) fn after_save(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         index: usize,
         old_path: Option<&Path>,
         path: &Path,
@@ -4571,7 +4571,7 @@ impl App {
     // The active file changed or was deleted on disk since it was read, and
     // it's being saved: asks whether to write this version over that change.
     // Reload takes the disk version instead. True means go ahead and write.
-    fn keep_own_version(&mut self, hwnd: HWND, path: &Path) -> bool {
+    fn keep_own_version(&mut self, hwnd: Win, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         const OVERWRITE: isize = dialog::DLG_YES;
         const RELOAD: isize = dialog::DLG_NO;
@@ -4583,7 +4583,7 @@ impl App {
         };
         let answer = if path.exists() {
             dialog::show_dialog(
-                hwnd,
+                hwnd.0,
                 "File changed on disk",
                 &format!(
                     "{name} was changed by another program since you opened it.\n\n\
@@ -4609,7 +4609,7 @@ impl App {
             )
         } else {
             dialog::show_dialog(
-                hwnd,
+                hwnd.0,
                 "File deleted on disk",
                 &format!("{name} was deleted by another program. Save it again?"),
                 dialog::DialogIcon::Question,
@@ -4635,7 +4635,7 @@ impl App {
         answer == OVERWRITE
     }
 
-    pub(super) fn can_discard(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn can_discard(&mut self, hwnd: Win) -> bool {
         // Whether it's unsaved is known once its background save is done.
         if self.saving_in_background(self.doc().id()) {
             self.finish_background_save(hwnd);
@@ -4645,7 +4645,7 @@ impl App {
         }
         let message = format!("Save changes to {}?", self.tab_label(self.active));
         let answer = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "LightLine",
             &message,
             dialog::DialogIcon::Question,
@@ -4684,7 +4684,7 @@ impl App {
     // Reads the file of a tab restored from the last session the first time
     // it's shown, keeping its saved cursor and scroll positions. False when
     // the file couldn't be read: the tab is then closed and another shown.
-    fn load_active_tab(&mut self, hwnd: HWND) -> bool {
+    fn load_active_tab(&mut self, hwnd: Win) -> bool {
         let index = self.active;
         let Some(tab) = self.tabs.get(index).filter(|tab| tab.unloaded) else {
             return true;
@@ -4723,7 +4723,7 @@ impl App {
         }
     }
 
-    pub(super) fn open(&mut self, hwnd: HWND, path: Option<PathBuf>) {
+    pub(super) fn open(&mut self, hwnd: Win, path: Option<PathBuf>) {
         let Some(path) = path.or_else(|| self.dialog(hwnd, false)) else {
             return;
         };

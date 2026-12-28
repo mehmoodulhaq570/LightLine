@@ -62,7 +62,7 @@ impl App {
     }
 
     /// Replace All: finds every workspace file with the query.
-    pub(super) fn start_replace_all(&mut self, hwnd: HWND) {
+    pub(super) fn start_replace_all(&mut self, hwnd: Win) {
         let Some(root) = self.workspace_root.clone() else {
             return;
         };
@@ -101,13 +101,13 @@ impl App {
                 tx.send(WorkerMessage::ReplaceTargets(cancel, targets));
             });
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// The worker's files for the current Replace All: asks, then replaces.
     pub(super) fn finish_replace_all(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         cancel: Arc<AtomicBool>,
         targets: Vec<(PathBuf, usize)>,
     ) {
@@ -143,7 +143,7 @@ impl App {
         }
         if files.is_empty() {
             self.status = format!("No \u{201c}{}\u{201d} in the workspace", request.query);
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let message = format!(
@@ -155,7 +155,7 @@ impl App {
             count(files.len(), "file"),
         );
         let answer = dialog::show_dialog(
-            hwnd,
+            hwnd.0,
             "Replace All",
             &message,
             DialogIcon::Question,
@@ -163,7 +163,7 @@ impl App {
         );
         if answer != DLG_OK {
             self.status = "Replace All cancelled".into();
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            unsafe { InvalidateRect(hwnd.0, null(), 0) };
             return;
         }
         let edits = files
@@ -198,6 +198,6 @@ impl App {
         self.search_results.clear();
         self.panel_selected = 0;
         self.panel_first = 0;
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }

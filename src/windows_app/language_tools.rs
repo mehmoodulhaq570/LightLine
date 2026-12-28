@@ -91,7 +91,7 @@ pub(super) fn stopped_note(server: &str, message: &str) -> String {
 }
 
 // Asks before downloading a checker's program, as for Pyright.
-fn ask_to_download(hwnd: HWND, release: &tool_download::Release) -> bool {
+fn ask_to_download(hwnd: Win, release: &tool_download::Release) -> bool {
     let intro = format!(
         "{} checks your files with {}, which isn't installed.",
         release.server, release.command
@@ -153,14 +153,14 @@ impl App {
     }
 
     /// The installed tools have been listed: the file shown gets its own.
-    pub(super) fn tools_listed(&mut self, hwnd: HWND) {
+    pub(super) fn tools_listed(&mut self, hwnd: Win) {
         self.tools_listing = false;
         self.ensure_tools(hwnd);
     }
 
     /// Opens the active file in each installed tool that checks its
     /// language, starting the tool's server for its project if needed.
-    pub(super) fn ensure_tools(&mut self, hwnd: HWND) {
+    pub(super) fn ensure_tools(&mut self, hwnd: Win) {
         let Some(path) = self.doc().path.clone() else {
             return;
         };
@@ -208,7 +208,7 @@ impl App {
                 continue;
             }
             if self.client_for(language, &root).is_none() {
-                let hwnd_value = hwnd as isize;
+                let hwnd_value = hwnd.0 as isize;
                 let wake = Arc::new(move || unsafe {
                     PostMessageW(hwnd_value as HWND, super::language::LSP_EVENT_MESSAGE, 0, 0);
                 });
@@ -341,7 +341,7 @@ impl App {
     /// the status bar says why.
     pub(super) fn tool_stopped(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         language: LspLanguage,
         root: PathBuf,
         message: String,
@@ -379,14 +379,14 @@ impl App {
     }
 
     // Downloads `release` on a worker; `tool_downloaded` follows.
-    pub(super) fn download_tool(&mut self, hwnd: HWND, release: tool_download::Release) {
+    pub(super) fn download_tool(&mut self, hwnd: Win, release: tool_download::Release) {
         self.tools_downloading.insert(release.server.to_string());
         self.set_server_failure(&release.server, None);
         self.status = format!(
             "Downloading {} {} (about {} MB) from {}…",
             release.command, release.version, release.megabytes, release.site
         );
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
             let result = tool_download::download(&release);
@@ -401,7 +401,7 @@ impl App {
     /// now, or the status bar says why not.
     pub(super) fn tool_downloaded(
         &mut self,
-        hwnd: HWND,
+        hwnd: Win,
         server: String,
         result: Result<PathBuf, String>,
     ) {

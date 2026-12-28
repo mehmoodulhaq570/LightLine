@@ -661,7 +661,7 @@ impl App {
     }
 
     // The width of each title's text, measured once per font and DPI.
-    fn title_widths(&self, hwnd: HWND) -> Vec<i32> {
+    fn title_widths(&self, hwnd: Win) -> Vec<i32> {
         let key = (self.ui_font as usize, self.scale(1000));
         if let Some((known, widths)) = &*self.menu_title_widths.borrow()
             && *known == key
@@ -669,14 +669,14 @@ impl App {
             return widths.clone();
         }
         let widths: Vec<i32> = unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let widths = MENUS
                 .iter()
                 .map(|(title, _, _)| self.text_width(GdiCanvas(hdc), title))
                 .collect();
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             widths
         };
         *self.menu_title_widths.borrow_mut() = Some((key, widths.clone()));
@@ -684,10 +684,10 @@ impl App {
     }
 
     /// Where the menu titles are in the title bar.
-    pub(super) fn menu_titles(&self, hwnd: HWND) -> Titles {
+    pub(super) fn menu_titles(&self, hwnd: Win) -> Titles {
         let s = |value: i32| self.scale(value);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
         let mut left = s(BAR_LEFT);
         let rects: Vec<RECT> = self
@@ -721,7 +721,7 @@ impl App {
 
     /// The right edge of the menu bar: the search box starts past it, and
     /// the title bar drags the window only right of it.
-    pub(super) fn menu_bar_right(&self, hwnd: HWND) -> i32 {
+    pub(super) fn menu_bar_right(&self, hwnd: Win) -> i32 {
         match self.menu_titles(hwnd) {
             Titles::Full(rects) => rects.last().map_or(self.scale(BAR_LEFT), |rect| rect.right),
             Titles::Compact(button) => button.right,
@@ -729,7 +729,7 @@ impl App {
     }
 
     /// The menu title (or, folded, the menu button) at (x, y), for hover.
-    pub(super) fn menu_title_at(&self, hwnd: HWND, x: i32, y: i32) -> Option<Hot> {
+    pub(super) fn menu_title_at(&self, hwnd: Win, x: i32, y: i32) -> Option<Hot> {
         match self.menu_titles(hwnd) {
             Titles::Full(rects) => rects
                 .iter()
@@ -740,7 +740,7 @@ impl App {
     }
 
     /// Where hover target `hot` (a menu title or the menu button) is.
-    pub(super) fn menu_title_rect(&self, hwnd: HWND, hot: Hot) -> Option<RECT> {
+    pub(super) fn menu_title_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
         match (self.menu_titles(hwnd), hot) {
             (Titles::Full(rects), Hot::MenuTitle(index)) => rects.get(index).copied(),
             (Titles::Compact(button), Hot::MenuButton) => Some(button),
@@ -836,14 +836,14 @@ impl App {
 
     // Where the open menu, its submenu and (narrow window) the list of
     // menus are.
-    fn menu_drop(&self, hwnd: HWND) -> Option<Drop> {
+    fn menu_drop(&self, hwnd: Win) -> Option<Drop> {
         let state = self.menu_bar.as_ref()?;
         let s = |value: i32| self.scale(value);
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let top = self.chrome_top() - s(2);
         unsafe {
-            let hdc = GetDC(hwnd);
+            let hdc = GetDC(hwnd.0);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             let (list, menu_left, menu_top) = match self.menu_titles(hwnd) {
                 Titles::Full(rects) => {
@@ -906,16 +906,16 @@ impl App {
                 Some(panel)
             });
             GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd, hdc);
+            ReleaseDC(hwnd.0, hdc);
             Some(Drop { list, menu, sub })
         }
     }
 
     // What changes on screen when the menu bar does: the title bar and the
     // open panels with their shadows.
-    fn menu_damage(&self, hwnd: HWND) -> Vec<RECT> {
+    fn menu_damage(&self, hwnd: Win) -> Vec<RECT> {
         let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &mut client) };
+        unsafe { GetClientRect(hwnd.0, &mut client) };
         let mut areas = vec![RECT {
             left: 0,
             top: 0,
@@ -938,17 +938,17 @@ impl App {
 
     // Changes the menu bar's state with `change`, and redraws what that
     // moved: before and after.
-    fn change_menu_bar(&mut self, hwnd: HWND, change: impl FnOnce(&mut Self)) {
+    fn change_menu_bar(&mut self, hwnd: Win, change: impl FnOnce(&mut Self)) {
         let before = self.menu_damage(hwnd);
         change(self);
         for area in before.into_iter().chain(self.menu_damage(hwnd)) {
-            unsafe { InvalidateRect(hwnd, &area, 0) };
+            unsafe { InvalidateRect(hwnd.0, &area, 0) };
         }
     }
 
     /// Opens menu `menu`; from the keyboard, with its first item
     /// highlighted.
-    fn open_menu(&mut self, hwnd: HWND, menu: usize, keyboard: bool) {
+    fn open_menu(&mut self, hwnd: Win, menu: usize, keyboard: bool) {
         self.dismiss_more_menu(hwnd);
         self.dismiss_editor_context(hwnd);
         self.change_menu_bar(hwnd, |app| {
@@ -966,7 +966,7 @@ impl App {
     }
 
     /// Closes any open menu and takes the keyboard off the titles.
-    pub(super) fn close_menu_bar(&mut self, hwnd: HWND) {
+    pub(super) fn close_menu_bar(&mut self, hwnd: Win) {
         if self.menu_bar.is_some() || self.menu_bar_focus.is_some() {
             self.change_menu_bar(hwnd, |app| {
                 app.menu_bar = None;
@@ -1048,7 +1048,7 @@ impl App {
     }
 
     // Runs row `index` of the active list (or opens its submenu).
-    fn activate_menu_line(&mut self, hwnd: HWND, index: usize, in_sub: bool) {
+    fn activate_menu_line(&mut self, hwnd: Win, index: usize, in_sub: bool) {
         let lines = if in_sub {
             match self.menu_bar.as_ref().and_then(|state| state.sub.as_ref()) {
                 Some(sub) => self.submenu_lines(sub.which),
@@ -1087,7 +1087,7 @@ impl App {
         }
     }
 
-    pub(super) fn run_menu_action(&mut self, hwnd: HWND, action: Action, for_editor: bool) {
+    pub(super) fn run_menu_action(&mut self, hwnd: Win, action: Action, for_editor: bool) {
         // Edit and Selection act on the file being edited, as their
         // shortcuts do there, even when the terminal or a side panel has the
         // keyboard: Copy must not send Ctrl+C to a shell.
@@ -1120,7 +1120,7 @@ impl App {
                 }
             }
             Action::Exit => unsafe {
-                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                PostMessageW(hwnd.0, WM_CLOSE, 0, 0);
             },
             Action::Link(address, what) => {
                 super::ai_provider::open_in_browser(hwnd, address);
@@ -1128,7 +1128,7 @@ impl App {
             }
             Action::About => {
                 dialog::show_dialog(
-                    hwnd,
+                    hwnd.0,
                     "About LightLine",
                     &format!(
                         "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
@@ -1140,13 +1140,13 @@ impl App {
             }
             Action::Open(_) => {}
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// A click: on a title it opens (or closes) that menu; in an open menu
     /// it runs the row under it. True when the menu bar took the click; a
     /// click elsewhere closes the menu and goes on to what was clicked.
-    pub(super) fn menu_bar_click(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn menu_bar_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         self.menu_alt_tap = false;
         if let Some(drop) = self.menu_drop(hwnd) {
             if let Some(sub) = &drop.sub
@@ -1206,7 +1206,7 @@ impl App {
     /// narrow window, another menu in the list) switches menus; over a row
     /// highlights it, and one with a submenu opens it. True while a menu is
     /// open: nothing under the menus lights up.
-    pub(super) fn menu_bar_hover(&mut self, hwnd: HWND, x: i32, y: i32) -> bool {
+    pub(super) fn menu_bar_hover(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let Some(drop) = self.menu_drop(hwnd) else {
             return false;
         };
@@ -1295,7 +1295,7 @@ impl App {
     /// the menu bar took the key. Letters and digits are taken here and
     /// acted on as characters (`menu_bar_char`); Ctrl chords and F-keys
     /// close the menu and do what they always do.
-    pub(super) fn menu_bar_key(&mut self, hwnd: HWND, key: u32, ctrl: bool) -> bool {
+    pub(super) fn menu_bar_key(&mut self, hwnd: Win, key: u32, ctrl: bool) -> bool {
         let is = |vk: u16| key == vk as u32;
         if self.menu_bar.is_none() {
             let Some(focus) = self.menu_bar_focus else {
@@ -1401,7 +1401,7 @@ impl App {
 
     /// Characters while a menu is open or the titles have the keyboard: an
     /// access letter runs its item or opens its menu. True when taken.
-    pub(super) fn menu_bar_char(&mut self, hwnd: HWND, unit: u16) -> bool {
+    pub(super) fn menu_bar_char(&mut self, hwnd: Win, unit: u16) -> bool {
         if self.menu_bar.is_none() && self.menu_bar_focus.is_none() {
             return false;
         }
@@ -1441,7 +1441,7 @@ impl App {
     /// Alt with a letter: opens that menu (Alt+F, Alt+E...). Not from the
     /// terminal, which gets its Alt keys, nor Alt+R while the find box or
     /// the Search panel has the keyboard (Regular Expression there).
-    pub(super) fn menu_bar_alt_key(&mut self, hwnd: HWND, key: u32, shift: bool) -> bool {
+    pub(super) fn menu_bar_alt_key(&mut self, hwnd: Win, key: u32, shift: bool) -> bool {
         self.menu_alt_tap = false;
         if shift || self.terminal_focus || self.menu_blocked() {
             return false;
@@ -1460,7 +1460,7 @@ impl App {
     }
 
     /// Alt went down: the access letters are underlined while it's held.
-    pub(super) fn menu_alt_down(&mut self, hwnd: HWND) {
+    pub(super) fn menu_alt_down(&mut self, hwnd: Win) {
         if !self.menu_alt_held {
             self.menu_alt_tap = true;
             self.change_menu_bar(hwnd, |app| app.menu_alt_held = true);
@@ -1475,7 +1475,7 @@ impl App {
     /// Alt came up. Pressed and released alone, it puts the keyboard on the
     /// titles (or takes it off them, or closes an open menu); true then, and
     /// Windows' own handling (its invisible system-menu mode) is skipped.
-    pub(super) fn menu_alt_up(&mut self, hwnd: HWND) -> bool {
+    pub(super) fn menu_alt_up(&mut self, hwnd: Win) -> bool {
         let tap = std::mem::take(&mut self.menu_alt_tap);
         if self.menu_alt_held {
             self.change_menu_bar(hwnd, |app| app.menu_alt_held = false);
@@ -1492,7 +1492,7 @@ impl App {
     }
 
     /// The window lost the keyboard: menus close, Alt is up.
-    pub(super) fn menu_bar_focus_lost(&mut self, hwnd: HWND) {
+    pub(super) fn menu_bar_focus_lost(&mut self, hwnd: Win) {
         self.menu_alt_tap = false;
         if self.menu_alt_held {
             self.change_menu_bar(hwnd, |app| app.menu_alt_held = false);
@@ -1543,7 +1543,7 @@ impl App {
     }
 
     /// The titles (or the folded menu button), in the title bar.
-    pub(super) fn paint_menu_titles(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_menu_titles(&self, hdc: Dc, hwnd: Win) {
         let s = |value: i32| self.scale(value);
         let open = self.menu_bar.as_ref().map(|state| state.open);
         let label = mix(self.theme.muted, self.theme.text, 0.35);
@@ -1705,7 +1705,7 @@ impl App {
 
     /// The open menu, its submenu and (narrow window) the list of menus,
     /// over everything else.
-    pub(super) fn paint_menu_bar(&self, hdc: Dc, hwnd: HWND) {
+    pub(super) fn paint_menu_bar(&self, hdc: Dc, hwnd: Win) {
         let Some(state) = self.menu_bar.as_ref() else {
             return;
         };

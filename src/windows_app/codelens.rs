@@ -247,12 +247,12 @@ impl App {
     }
 
     /// The code pane at `x`.
-    pub(super) fn pane_at_x(&self, hwnd: HWND, x: i32) -> usize {
+    pub(super) fn pane_at_x(&self, hwnd: Win, x: i32) -> usize {
         usize::from(self.split_visible && x >= self.pane_divider(hwnd))
     }
 
     /// The link at (`x`, `y`) in `pane`, if one was drawn there.
-    pub(super) fn lens_at(&self, hwnd: HWND, pane: usize, x: i32, y: i32) -> Option<LensAction> {
+    pub(super) fn lens_at(&self, hwnd: Win, pane: usize, x: i32, y: i32) -> Option<LensAction> {
         if y < self.editor_top() {
             return None;
         }
@@ -273,7 +273,7 @@ impl App {
     }
 
     /// A click on a link: does what it says. True if there was one.
-    pub(super) fn lens_click(&mut self, hwnd: HWND, pane: usize, x: i32, y: i32) -> bool {
+    pub(super) fn lens_click(&mut self, hwnd: Win, pane: usize, x: i32, y: i32) -> bool {
         let Some(action) = self.lens_at(hwnd, pane, x, y) else {
             return false;
         };
@@ -292,7 +292,7 @@ impl App {
     }
 
     // Runs one test of the active file in the Output panel.
-    fn run_test(&mut self, hwnd: HWND, name: &str, class: Option<&str>) {
+    fn run_test(&mut self, hwnd: Win, name: &str, class: Option<&str>) {
         if !self.save_if_dirty(hwnd) {
             self.status = "Save the file before running its tests".into();
             self.refresh(hwnd);
@@ -373,7 +373,7 @@ impl App {
 
     /// Message-loop hook: a line whose lens came or went because a line
     /// above it changed (an attribute typed) is redrawn.
-    pub(super) fn check_lenses(&self, hwnd: HWND) {
+    pub(super) fn check_lenses(&self, hwnd: Win) {
         if !self.settings.code_lens || self.welcome || self.tabs.is_empty() {
             return;
         }
@@ -411,7 +411,7 @@ impl App {
                 .collect();
             if !changed.is_empty() {
                 for area in self.rows_showing(hwnd, pane, &changed) {
-                    unsafe { InvalidateRect(hwnd, &area, 0) };
+                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
                 }
             }
         }

@@ -353,7 +353,7 @@ impl App {
     }
 
     /// A button on the permission card.
-    pub(super) fn ai_answer_permission(&mut self, hwnd: HWND, answer: Permission) {
+    pub(super) fn ai_answer_permission(&mut self, hwnd: Win, answer: Permission) {
         if let Some((_, reply)) = self.ai.permission.take() {
             let _ = reply.send(answer);
         }
@@ -363,11 +363,11 @@ impl App {
         for entry in &mut self.ai.entries {
             entry.asking = false;
         }
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 
     /// Clicking a "Read" line: the file, at the line it was read from.
-    pub(super) fn ai_open_step(&mut self, hwnd: HWND, path: PathBuf, line: usize) {
+    pub(super) fn ai_open_step(&mut self, hwnd: Win, path: PathBuf, line: usize) {
         self.open(hwnd, Some(path));
         let doc = self.doc();
         let line = line
@@ -376,7 +376,7 @@ impl App {
         self.doc_mut().unfold_to_reveal(line);
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+        unsafe { InvalidateRect(hwnd.0, null(), 0) };
     }
 }
 
