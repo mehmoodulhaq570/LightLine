@@ -1466,7 +1466,7 @@ impl App {
         } else if remote {
             let key = match key {
                 Some(ai::KeySource::Saved) => {
-                    "Its API key is saved in Windows Credential Manager.".to_string()
+                    format!("Its API key is saved in {}.", lightline::credentials::STORE)
                 }
                 Some(ai::KeySource::Environment) => {
                     format!(

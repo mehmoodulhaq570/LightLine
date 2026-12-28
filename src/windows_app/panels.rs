@@ -19,7 +19,14 @@ pub(super) fn c_compiler_missing(cpp: bool) -> String {
         ("C", "gcc or clang")
     };
     format!(
-        "No {kind} compiler was found ({names}). Install MinGW-w64 or LLVM/Clang, add its bin folder to PATH, then restart LightLine."
+        "No {kind} compiler was found ({names}). {}, then restart LightLine.",
+        if cfg!(windows) {
+            "Install MinGW-w64 or LLVM/Clang, add its bin folder to PATH"
+        } else if cfg!(target_os = "macos") {
+            "Install Apple's command line tools (`xcode-select --install`)"
+        } else {
+            "Install one with your package manager (`sudo apt install g++`)"
+        }
     )
 }
 
@@ -669,11 +676,39 @@ impl App {
         }
     }
 
+    /// Whether the PATH that programs are looked up in is known. On Linux
+    /// and macOS the user's shell may have to be asked first (`user_path`);
+    /// `again` then runs once it has answered.
+    pub(super) fn path_known(&mut self, hwnd: Win, again: super::ask::AfterSave) -> bool {
+        if lightline::user_path::is_complete() {
+            return true;
+        }
+        self.ask_for_path().push(again);
+        self.status = "Looking for your programs...".into();
+        hwnd.invalidate();
+        false
+    }
+
+    /// Has a worker ask for the PATH, unless one does already.
+    pub(super) fn ask_for_path(&mut self) -> &mut Vec<super::ask::AfterSave> {
+        self.after_path.get_or_insert_with(|| {
+            let tx = self.worker_tx.clone();
+            std::thread::spawn(move || {
+                lightline::user_path::complete();
+                tx.send(WorkerMessage::PathKnown);
+            });
+            Vec::new()
+        })
+    }
+
     // Single entry point for the Run button/shortcut: dispatches on the
     // active file's language instead of always assuming a Cargo workspace,
     // which previously made Run silently no-op (or run the wrong thing) for
     // Python and C/C++ files.
     pub(super) fn run_active_file(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.run_active_file(hwnd))) {
+            return;
+        }
         if self.run_selected_configuration(hwnd) {
             return;
         }
@@ -704,6 +739,9 @@ impl App {
     }
 
     pub(super) fn run_project(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.run_project(hwnd))) {
+            return;
+        }
         // Cargo reads the files from disk.
         self.finish_background_save(hwnd);
         let root = self
@@ -747,6 +785,9 @@ impl App {
     }
 
     pub(super) fn run_c_file(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.run_c_file(hwnd))) {
+            return;
+        }
         let language = self.run_language();
         if !matches!(language, Some(RunLanguage::C | RunLanguage::Cpp)) {
             self.status = "Open a C/C++ file to run it".into();
@@ -769,10 +810,24 @@ impl App {
             return;
         };
         self.check_c_syntax(file.clone(), compiler, is_cpp);
-        let mut output = file.clone();
-        output.set_extension("exe");
-        let output = PathBuf::from(display_path(&output));
         let source = PathBuf::from(display_path(&file));
+        let output = match lightline::runner::c_program(&source) {
+            Ok(output) => output,
+            Err(error) => {
+                self.show_run_error(hwnd, error.to_string());
+                return;
+            }
+        };
+        let mut arguments: Vec<std::ffi::OsString> = vec![
+            // The language is said, not left to the extension: the file may
+            // have been picked as C or C++.
+            "-x".into(),
+            if is_cpp { "c++" } else { "c" }.into(),
+            source.clone().into(),
+            "-o".into(),
+            output.clone().into(),
+        ];
+        arguments.extend(lightline::runner::c_link_options());
         self.run_language_plan(
             hwnd,
             lightline::runner::RunPlan {
@@ -781,15 +836,7 @@ impl App {
                     lightline::runner::RunCommand {
                         program: workflow::resolve_command(compiler)
                             .unwrap_or_else(|| compiler.into()),
-                        // The language is said, not left to the extension:
-                        // the file may have been picked as C or C++.
-                        arguments: vec![
-                            "-x".into(),
-                            if is_cpp { "c++" } else { "c" }.into(),
-                            source.into(),
-                            "-o".into(),
-                            output.clone().into(),
-                        ],
+                        arguments,
                     },
                     lightline::runner::RunCommand {
                         program: output,
@@ -801,6 +848,9 @@ impl App {
     }
 
     pub(super) fn run_python_file(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.run_python_file(hwnd))) {
+            return;
+        }
         if self.run_language() != Some(RunLanguage::Python) {
             self.status = "Open a Python file to run it".into();
             hwnd.invalidate();
@@ -849,6 +899,9 @@ impl App {
     // Installs debugpy into the interpreter Python debugging uses, in the
     // Output tab so pip's progress and any error stay visible.
     pub(super) fn install_debugpy(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.install_debugpy(hwnd))) {
+            return;
+        }
         let root = match self.doc().path.clone() {
             Some(file) => workflow::python_project_root(&file, self.workspace_root.as_deref()),
             None => self
@@ -1093,6 +1146,14 @@ impl App {
                             )
                         };
                     }
+                }
+                WorkerMessage::PathKnown => {
+                    self.status.clear();
+                    for again in self.after_path.take().unwrap_or_default() {
+                        again(self, hwnd);
+                    }
+                    self.ensure_lsp(hwnd);
+                    hwnd.invalidate();
                 }
                 WorkerMessage::PrettierFound(found) => {
                     let enabled = self.settings.prettier_enabled;

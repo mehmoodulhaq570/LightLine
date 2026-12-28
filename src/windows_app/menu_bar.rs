@@ -639,7 +639,10 @@ impl App {
                 for (index, path) in self.recent.iter().enumerate() {
                     let name = path.display().to_string();
                     let name = name.trim_start_matches(r"\\?\").to_owned();
-                    if shown.iter().any(|seen| seen.eq_ignore_ascii_case(&name)) {
+                    if shown
+                        .iter()
+                        .any(|seen| lightline::paths::same_name(seen, &name))
+                    {
                         continue;
                     }
                     // 1 to 9, then 0, as access keys.
@@ -1132,8 +1135,15 @@ impl App {
                     Ask {
                         title: "About LightLine".into(),
                         message: format!(
-                            "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
-                             written in Rust.\n\n{PROJECT}"
+                            "LightLine {VERSION}\n\nA fast, light code editor for {}, \
+                             written in Rust.\n\n{PROJECT}",
+                            if cfg!(windows) {
+                                "Windows"
+                            } else if cfg!(target_os = "macos") {
+                                "macOS"
+                            } else {
+                                "Linux"
+                            }
                         ),
                         icon: dialog::DialogIcon::Info,
                         buttons: &[dialog::BTN_OK],

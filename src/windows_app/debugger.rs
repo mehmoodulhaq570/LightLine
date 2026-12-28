@@ -174,6 +174,9 @@ impl App {
     // Launches the active Python file under debugpy with the interpreter
     // Run Python File would use. There is no build step.
     fn start_python_debug(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.start_python_debug(hwnd))) {
+            return;
+        }
         if !Tab::is_python(self.doc()) {
             self.debug_not_started(hwnd, "Open a Python file to debug it");
             return;
@@ -230,6 +233,9 @@ impl App {
     // Builds the workspace, then launches it under lldb-dap (see
     // debug_build_finished) with the breakpoints set across all open tabs.
     fn start_rust_debug(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.start_rust_debug(hwnd))) {
+            return;
+        }
         // The build reads the files from disk.
         self.finish_background_save(hwnd);
         // The workspace when it's a Cargo project, else the active file's.

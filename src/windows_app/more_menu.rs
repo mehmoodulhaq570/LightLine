@@ -475,7 +475,7 @@ impl App {
                 let updates = self.extension_updates(false);
                 self.update_extensions(hwnd, updates);
             }
-            MoreAction::ExtensionsOpenFolder => self.open_extensions_folder(),
+            MoreAction::ExtensionsOpenFolder => self.open_extensions_folder(hwnd),
             MoreAction::DebugStart => self.start_debug_session(hwnd),
             MoreAction::DebugSelect => self.show_debug_config_menu(hwnd),
             MoreAction::DebugConsole => self.show_debug_console(hwnd),

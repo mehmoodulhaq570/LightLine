@@ -1109,7 +1109,10 @@ impl App {
             self.provider_field(hdc, key, &dots, &placeholder, card.focus == Focus::Key);
         }
         if let Some(note) = layout.key_note {
-            let text = format!("Kept in Windows Credential Manager and sent only to {host}.");
+            let text = format!(
+                "Kept in {} and sent only to {host}.",
+                lightline::credentials::STORE
+            );
             let right = layout.remove_key.map_or(note.right, |r| r.left - s(8));
             self.label_ellipsis(
                 hdc,

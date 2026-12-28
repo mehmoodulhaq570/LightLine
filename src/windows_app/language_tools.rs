@@ -493,9 +493,10 @@ mod tests {
                    Install it, or set its command under \"languageServers\" in settings.json.";
         assert_eq!(
             stopped_note("typos", lsp),
-            "typos needs `typos-lsp` to check files: get typos-lsp.exe from \
-             github.com/tekumara/typos-lsp/releases and put it on PATH, or run cargo install \
-             typos-lsp"
+            format!(
+                "typos needs `typos-lsp` to check files: {}",
+                tools::install_hint("typos").unwrap()
+            )
         );
         // Anything else is said as the server said it.
         assert_eq!(stopped_note("typos", "it crashed"), "it crashed");
