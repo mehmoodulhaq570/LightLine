@@ -542,11 +542,7 @@ fn build_debug_binary(cargo: &Path, root: &Path) -> Result<PathBuf, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    lightline::jobs::background(&mut command);
     let output = lightline::jobs::output(&mut command)
         .map_err(|error| format!("Could not run cargo build: {error}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);

@@ -315,11 +315,7 @@ fn install_npm(
             ])
             .arg(&cache)
             .current_dir(&staging);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        }
+        crate::jobs::background(&mut command);
         let output = crate::jobs::output(&mut command)
             .map_err(|error| format!("could not run npm: {error}"))?;
         let _ = std::fs::remove_dir_all(&cache);
@@ -345,11 +341,7 @@ fn install_npm(
 fn unzip(archive: &Path, into: &Path) -> Result<(), String> {
     let mut command = std::process::Command::new("tar");
     command.arg("-xf").arg(archive).arg("-C").arg(into);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let output = crate::jobs::output(&mut command)
         .map_err(|error| format!("could not unpack it: {error}"))?;
     if output.status.success() {
