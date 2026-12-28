@@ -2629,7 +2629,7 @@ impl App {
         let minimum = self.scale(150).min(width / 2);
         let offset = (x - self.editor_left()).clamp(minimum, width - minimum);
         self.split_ratio = offset as f64 / width as f64;
-        hwnd.invalidate();
+        let _ = hwnd;
     }
 
     /// Dragging the AI Assistant panel's left edge to `x`.
