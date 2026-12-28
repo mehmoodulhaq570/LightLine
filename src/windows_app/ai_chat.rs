@@ -985,11 +985,11 @@ impl App {
         self.ai.problem = None;
         let server = ai::server(&self.settings.ai_endpoint);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Models(models));
-            unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(AI_EVENT_MESSAGE);
         });
         hwnd.invalidate();
     }
@@ -998,11 +998,11 @@ impl App {
     /// thread; the answer comes back as AiEvent::Provider.
     pub(super) fn ai_check_provider(&mut self, hwnd: Win, server: ai::Server, generation: u64) {
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Provider(generation, models));
-            unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(AI_EVENT_MESSAGE);
         });
     }
 
@@ -1658,12 +1658,10 @@ impl App {
         self.ai.request = Some((id, Arc::clone(&cancel)));
         let server = ai::server(&self.settings.ai_endpoint);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             use super::ai_project::{AiStep, Permission};
-            let wake = move || unsafe {
-                PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0);
-            };
+            let wake = move || waker.wake(AI_EVENT_MESSAGE);
             // A model that can't read pictures says so before anything is sent.
             if has_images && ai::model_reads_images(&server, &model) == Some(false) {
                 let _ = tx.send(AiEvent::Done(

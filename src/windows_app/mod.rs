@@ -51,7 +51,7 @@ mod wrap;
 use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 use keys::*;
-use window_handle::Win;
+use window_handle::{Waker, Win};
 mod debug_console;
 mod editor_config;
 mod hot;

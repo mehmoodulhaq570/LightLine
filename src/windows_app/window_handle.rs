@@ -43,3 +43,36 @@ impl Win {
         unsafe { KillTimer(self.0, id) };
     }
 }
+
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_TIMER};
+
+/// Wakes the window from any thread: what background work (workers, LSP and
+/// debugger readers, terminals, the file watcher, AI replies) uses to say a
+/// result is waiting. It holds only the window's id, never `App`, and can be
+/// sent anywhere. On Linux and macOS it becomes the event loop's proxy.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Waker(isize);
+
+impl Waker {
+    /// Delivers `message` (one of the `WM_APP+n` event messages) to the
+    /// window's thread, which then drains its queue. Does nothing once the
+    /// window is gone.
+    #[inline]
+    pub(super) fn wake(self, message: u32) {
+        unsafe { PostMessageW(self.0 as HWND, message, 0, 0) };
+    }
+
+    /// Runs timer `id`'s work now, on the window's thread.
+    #[inline]
+    pub(super) fn wake_timer(self, id: usize) {
+        unsafe { PostMessageW(self.0 as HWND, WM_TIMER, id, 0) };
+    }
+}
+
+impl Win {
+    /// A `Waker` for this window, to hand to another thread.
+    #[inline]
+    pub(super) fn waker(self) -> Waker {
+        Waker(self.0 as isize)
+    }
+}

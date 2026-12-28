@@ -208,10 +208,8 @@ impl App {
                 continue;
             }
             if self.client_for(language, &root).is_none() {
-                let hwnd_value = hwnd.0 as isize;
-                let wake = Arc::new(move || unsafe {
-                    PostMessageW(hwnd_value as HWND, super::language::LSP_EVENT_MESSAGE, 0, 0);
-                });
+                let waker = hwnd.waker();
+                let wake = Arc::new(move || waker.wake(super::language::LSP_EVENT_MESSAGE));
                 self.lsp.push(LspClient::start(
                     language,
                     root.clone(),

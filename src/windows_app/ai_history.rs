@@ -130,10 +130,10 @@ impl App {
         };
         self.ai.history_loading = true;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
-            unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
         });
     }
 
@@ -173,7 +173,7 @@ impl App {
         self.ai.claude_offer_for = Some(dir.clone());
         self.ai.claude_offer = None;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let now = now_ms();
             let offer = chat_store::list(&dir)
@@ -184,7 +184,7 @@ impl App {
                 return;
             }
             let _ = tx.send(super::ai_chat::AiEvent::ClaudeOffer(dir, offer));
-            unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
         });
     }
 
@@ -207,12 +207,12 @@ impl App {
         };
         self.ai.history_open = false;
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let _ = tx.send(super::ai_chat::AiEvent::ChatLoaded(chat_store::load(
                 &dir, &id,
             )));
-            unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
         });
         hwnd.invalidate();
     }
@@ -257,11 +257,11 @@ impl App {
         }
         self.ai.history.remove(index);
         let tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         std::thread::spawn(move || {
             let _ = chat_store::delete(&dir, &id);
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
-            unsafe { PostMessageW(hwnd_value as HWND, super::ai_chat::AI_EVENT_MESSAGE, 0, 0) };
+            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
         });
         hwnd.invalidate();
     }

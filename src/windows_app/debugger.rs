@@ -190,10 +190,8 @@ impl App {
     }
 
     fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {
-        let hwnd_value = hwnd.0 as isize;
-        let wake = Arc::new(move || unsafe {
-            PostMessageW(hwnd_value as HWND, DEBUG_EVENT_MESSAGE, 0, 0);
-        });
+        let waker = hwnd.waker();
+        let wake = Arc::new(move || waker.wake(DEBUG_EVENT_MESSAGE));
         let events = self.debug_event_tx.clone();
         self.debug_console.clear();
         self.debug = Some(DebugClient::start(request, events, wake));

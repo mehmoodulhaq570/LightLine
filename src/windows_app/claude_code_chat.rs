@@ -391,7 +391,7 @@ struct Reader {
     folder: PathBuf,
     turns: Arc<Mutex<VecDeque<u64>>>,
     tx: Sender<AiEvent>,
-    hwnd: isize,
+    waker: Waker,
     pending: String,
     flushed: Instant,
     /// Words went out since the last block ended: the next words start a
@@ -409,7 +409,7 @@ struct Reader {
 
 impl Reader {
     fn wake(&self) {
-        unsafe { PostMessageW(self.hwnd as HWND, AI_EVENT_MESSAGE, 0, 0) };
+        self.waker.wake(AI_EVENT_MESSAGE);
     }
 
     fn send(&self, event: AiEvent) {
@@ -683,7 +683,7 @@ impl App {
             folder: folder.to_path_buf(),
             turns: Arc::clone(&turns),
             tx: self.ai.tx.clone(),
-            hwnd: hwnd.0 as isize,
+            waker: hwnd.waker(),
             pending: String::new(),
             flushed: Instant::now(),
             wrote: false,
@@ -694,7 +694,7 @@ impl App {
             total_cost: 0.0,
         };
         let exit_tx = self.ai.tx.clone();
-        let hwnd_value = hwnd.0 as isize;
+        let waker = hwnd.waker();
         let effort = self.settings.claude_code_effort.clone();
         let options = Options {
             model: model.to_string(),
@@ -709,7 +709,7 @@ impl App {
             move |event| reader.event(event),
             move |errors| {
                 let _ = exit_tx.send(AiEvent::Claude(generation, ClaudeNews::Exited(errors)));
-                unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
+                waker.wake(AI_EVENT_MESSAGE);
             },
         )
         .map_err(|error| {
@@ -775,7 +775,7 @@ impl App {
                     "Couldn't send the question to Claude Code: {error}"
                 )),
             ));
-            unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
+            hwnd.waker().wake(AI_EVENT_MESSAGE);
         }
         hwnd.invalidate();
     }
@@ -878,7 +878,7 @@ impl App {
             Err(error) => {
                 self.ai.claude = None;
                 let _ = self.ai.tx.send(AiEvent::Done(id, Err(error)));
-                unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
+                hwnd.waker().wake(AI_EVENT_MESSAGE);
             }
         }
     }
@@ -957,7 +957,7 @@ impl App {
                         }
                     }
                     let _ = self.ai.tx.send(AiEvent::Done(*id, Err(message)));
-                    unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
+                    hwnd.waker().wake(AI_EVENT_MESSAGE);
                 }
             }
         }

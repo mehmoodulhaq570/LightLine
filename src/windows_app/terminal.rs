@@ -303,10 +303,8 @@ impl App {
     ) -> Option<usize> {
         let request = self.terminal_launch_request(shell_kind, no_profile);
         let size = self.terminal_size_with(hwnd, self.terminals.len() + 1 >= 2);
-        let hwnd_value = hwnd.0 as isize;
-        let mut service = TerminalService::new(move || unsafe {
-            PostMessageW(hwnd_value as HWND, TERMINAL_EVENT_MESSAGE, 0, 0);
-        });
+        let waker = hwnd.waker();
+        let mut service = TerminalService::new(move || waker.wake(TERMINAL_EVENT_MESSAGE));
         match service.start(SessionKind::Shell, request, size) {
             Ok(id) => {
                 self.terminal_counter += 1;
