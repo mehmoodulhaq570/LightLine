@@ -15,6 +15,15 @@ mod platform;
 
 use std::io;
 
+/// What the store is called, for the user.
+pub const STORE: &str = if cfg!(windows) {
+    "Windows Credential Manager"
+} else if cfg!(target_os = "macos") {
+    "the Keychain"
+} else {
+    "your desktop's keyring"
+};
+
 /// The user name each secret is stored with.
 const USER: &str = "LightLine";
 

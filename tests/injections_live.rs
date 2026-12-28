@@ -40,7 +40,11 @@ fn the_html_extension_colors_its_script_as_javascript() {
     };
     // SAFETY: this test binary runs this one test, before any other thread
     // reads the environment.
-    unsafe { std::env::set_var("APPDATA", &appdata) };
+    unsafe {
+        std::env::set_var("APPDATA", &appdata);
+        // Where LightLine keeps its files on Linux.
+        std::env::set_var("XDG_CONFIG_HOME", &appdata);
+    }
     let resolved = zed_registry::resolve("html").expect("html is in the registry");
     installer::install(
         "html",

@@ -221,7 +221,9 @@ impl App {
             detail: detail.to_owned(),
             link,
         };
-        let adapter = state.config.map_or("LLDB", DebugConfig::adapter_name);
+        let adapter = state
+            .config
+            .map_or(lightline::debug::NATIVE_NAME, DebugConfig::adapter_name);
         if self.debug.is_some() && state.running {
             return status(DebugTone::Running, "Running", adapter, None);
         }
@@ -269,6 +271,14 @@ impl App {
                 lightline::debug::DEBUGPY_MISSING,
                 "",
                 Some("Install"),
+            );
+        }
+        if lightline::debug::asks_for_codelldb(&state.status) {
+            return status(
+                DebugTone::Failed,
+                "No debugger for Rust",
+                "",
+                Some("Download"),
             );
         }
         let idle = matches!(
@@ -692,6 +702,9 @@ impl App {
             }
             DebugButton::Link => match self.debug_status().link {
                 Some("Install") => self.install_debugpy(hwnd),
+                Some("Download") => {
+                    self.download_debugger(hwnd, "CodeLLDB", lightline::debug::download_codelldb)
+                }
                 Some(_) => self.show_debug_console(hwnd),
                 None => {}
             },

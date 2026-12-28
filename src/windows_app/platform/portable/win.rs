@@ -324,6 +324,11 @@ impl Win {
         }
     }
 
+    /// Shows a folder in the system's file manager.
+    pub(in crate::windows_app) fn open_folder(self, folder: &Path) {
+        open_with_system(&[folder.as_os_str()]);
+    }
+
     pub(in crate::windows_app) fn copy_text(self, text: &str) -> io::Result<()> {
         with_clipboard(|clipboard| clipboard.set_text(text))
     }

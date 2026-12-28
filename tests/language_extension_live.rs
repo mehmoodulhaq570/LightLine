@@ -21,7 +21,11 @@ fn the_lua_extension_brings_its_comments_brackets_indentation_and_server() {
     };
     // SAFETY: this test binary runs this one test, before any other thread
     // reads the environment.
-    unsafe { std::env::set_var("APPDATA", &appdata) };
+    unsafe {
+        std::env::set_var("APPDATA", &appdata);
+        // Where LightLine keeps its files on Linux.
+        std::env::set_var("XDG_CONFIG_HOME", &appdata);
+    }
 
     // `LIGHTLINE_LIVE_LUA=<git url>@<commit>` skips the registry lookup on a
     // slow connection (the registry file is 115 KB).

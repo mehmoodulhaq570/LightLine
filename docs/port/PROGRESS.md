@@ -83,7 +83,8 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.3 | The app under Xvfb and in sway | **merged** | #271 | `tools/linux_check.py`, X11 at 1, 1.25 and 2, Wayland at 1 and 1.5: typing, saving, scrolling, menus, dialogs, idle, `kill -TERM` |
 | 3.4 | The speed check on Linux | **merged** | #271 | `tools/linux_perf.py` |
 | 4.1 | The terminal | **merged** | #272 | `src/terminal/unix.rs`: a pseudoterminal through `libc`; `portable-pty` gave no way to end a whole session. Asleep while nothing is written. The user's own shell comes first |
-| 4.2, 4.3 | Processes, paths, tools | todo | | |
+| 4.2 | Processes and paths | **merged** | #273 | What LightLine starts ends with it, also after a crash (`src/jobs/watch.sh`). The user's PATH is asked from their login shell once, when it's first needed (`src/user_path.rs`); empty and relative entries never count. Known gap: on macOS a program that ignores SIGHUP in a group of its own survives |
+| 4.3 | Run, Debug and tool downloads | **merged** | #273 | Rust with lldb-dap, gdb 14 or CodeLLDB, Python with debugpy. Downloads for Linux and macOS are pinned, and `tools/check_pins.py` compares the pins with GitHub's digests: 43 match, 6 files have none there. Pyright still installs through npm without a lockfile, as on Windows |
 | 5.1–5.3 | Linux | todo | | |
 | 6.1–6.4 | macOS | todo | | |
 | 7 | Docs and handover | todo | | |

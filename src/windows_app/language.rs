@@ -47,6 +47,11 @@ impl App {
                 return;
             }
             if language == LspLanguage::Python && self.python_interpreter.is_none() {
+                // Asked again from here once the PATH is known.
+                if !lightline::user_path::is_complete() {
+                    self.ask_for_path();
+                    return;
+                }
                 self.python_interpreter = workflow::detect_python_interpreter(Some(&root));
             }
             let waker = hwnd.waker();
@@ -913,6 +918,7 @@ impl App {
                 root.join("Scripts").join("python.exe"),
                 root.join("Scripts").join("pythonw.exe"),
                 root.join("bin").join("python"),
+                root.join("bin").join("python3"),
             ];
             if let Some(interpreter) = candidates.into_iter().find(|path| path.is_file()) {
                 app.set_python_interpreter(hwnd, interpreter);
@@ -1291,6 +1297,7 @@ impl App {
         };
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
+            lightline::user_path::complete();
             let result = formatter.format(&code, &path).map_err(|error| match error {
                 lightline::formatter::FormatError::NotAvailable => format!(
                     "{} was not found. {}",

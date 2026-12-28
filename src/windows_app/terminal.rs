@@ -31,8 +31,12 @@ const SHELL_COMMANDS: [(ShellKind, u8, u8); 9] = [
 ];
 
 /// Whether the palette, the menus and keybindings.json know the command
-/// `id` here: not one for a shell that this system doesn't offer.
+/// `id` here: not one for a shell that this system doesn't offer, or for a
+/// download it doesn't need.
 pub(super) fn command_offered(id: u8) -> bool {
+    if id == super::debugger::DOWNLOAD_CODELLDB {
+        return lightline::debug::codelldb_offered();
+    }
     SHELL_COMMANDS
         .iter()
         .find(|(_, new, default)| [*new, *default].contains(&id))

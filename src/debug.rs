@@ -1,5 +1,5 @@
-//! A small Debug Adapter Protocol (DAP) client for lldb-dap (native programs)
-//! and debugpy (Python), following the same background-thread/channel/wake
+//! A small Debug Adapter Protocol (DAP) client for lldb-dap (native programs;
+//! on Linux and macOS also gdb and CodeLLDB) and debugpy (Python), following the same background-thread/channel/wake
 //! shape as [`crate::lsp`]: one worker thread owns the adapter process and the
 //! request/response bookkeeping, and only ever hands the UI thread flattened
 //! [`Event`]s.
@@ -17,7 +17,8 @@ use std::time::Duration;
 /// Which debug adapter runs a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Adapter {
-    /// `lldb-dap` from PATH, launching a native executable.
+    /// `lldb-dap` from PATH, launching a native executable. On Linux and
+    /// macOS, whichever of `Native` the PC has.
     Lldb,
     /// `<interpreter> -m debugpy.adapter`, launching a Python script with the
     /// same interpreter.
@@ -171,16 +172,154 @@ impl Drop for DebugClient {
     }
 }
 
+/// A debugger for native programs, and what it needs to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Native {
+    LldbDap,
+    #[cfg(not(windows))]
+    Gdb,
+    #[cfg(not(windows))]
+    CodeLldb,
+}
+
+/// What they are called in the panel.
+pub const NATIVE_NAME: &str = if cfg!(windows) { "LLDB" } else { "LLDB or GDB" };
+
 /// Finds `lldb-dap` (or `lldb-dap.exe`) on PATH.
+#[cfg(windows)]
+fn find_native() -> Option<(Native, ProcessCommand)> {
+    std::env::split_paths(&crate::user_path::path()?)
+        .flat_map(|dir| ["lldb-dap.exe", "lldb-dap"].map(|name| dir.join(name)))
+        .find(|candidate| crate::workflow::is_program(candidate))
+        .map(|adapter| (Native::LldbDap, ProcessCommand::new(adapter)))
+}
+
+/// The debugger this PC has: lldb-dap, gdb, or the CodeLLDB that LightLine
+/// downloaded.
+#[cfg(not(windows))]
+fn find_native() -> Option<(Native, ProcessCommand)> {
+    if let Some(adapter) = find_lldb_dap() {
+        return Some((Native::LldbDap, ProcessCommand::new(adapter)));
+    }
+    if let Some(command) = find_gdb() {
+        return Some((Native::Gdb, command));
+    }
+    let adapter = crate::debug_tools::codelldb()?.installed()?;
+    Some((Native::CodeLldb, ProcessCommand::new(adapter)))
+}
+
+#[cfg(not(windows))]
 fn find_lldb_dap() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["lldb-dap.exe", "lldb-dap"]
-    } else {
-        &["lldb-dap"]
-    };
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| candidate.is_file())
+    // Debian and Ubuntu put LLVM's version in the name.
+    let named = ["lldb-dap".to_string()]
+        .into_iter()
+        .chain((18..=30).rev().map(|version| format!("lldb-dap-{version}")))
+        .find_map(|name| crate::workflow::resolve_command(&name));
+    // Apple's tools and Homebrew's LLVM aren't on PATH.
+    let elsewhere = [
+        "/Library/Developer/CommandLineTools/usr/bin/lldb-dap",
+        "/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap",
+        "/opt/homebrew/opt/llvm/bin/lldb-dap",
+        "/usr/local/opt/llvm/bin/lldb-dap",
+    ];
+    named.or_else(|| {
+        elsewhere
+            .map(PathBuf::from)
+            .into_iter()
+            .find(|path| crate::workflow::is_program(path))
+    })
+}
+
+/// gdb, if it is one that speaks DAP: 14 and later.
+#[cfg(not(windows))]
+fn find_gdb() -> Option<ProcessCommand> {
+    let gdb = crate::workflow::resolve_command("gdb")?;
+    let mut version = ProcessCommand::new(&gdb);
+    version.arg("--version").stdin(Stdio::null());
+    crate::jobs::background(&mut version);
+    let said = crate::jobs::output(&mut version).ok()?.stdout;
+    if gdb_version(&String::from_utf8_lossy(&said))? < 14 {
+        return None;
+    }
+    // Rust's own way to start it shows Rust's types as Rust does.
+    let mut command =
+        ProcessCommand::new(crate::workflow::resolve_command("rust-gdb").unwrap_or(gdb));
+    command.args(["-q", "--interpreter=dap"]);
+    Some(command)
+}
+
+/// The 15 of "GNU gdb (Ubuntu 15.1-1ubuntu1) 15.1".
+#[cfg(not(windows))]
+fn gdb_version(said: &str) -> Option<u32> {
+    let version = said.lines().next()?.split_whitespace().last()?;
+    version.split('.').next()?.parse().ok()
+}
+
+#[cfg(windows)]
+const NO_NATIVE: &str = "lldb-dap was not found on PATH. Install LLVM from https://github.com/llvm/llvm-project/releases (it includes lldb-dap), add its bin folder to PATH, then restart LightLine.";
+#[cfg(not(windows))]
+const NO_NATIVE: &str = "This PC has no debugger LightLine can use for Rust: lldb-dap, or gdb 14 or later. Run Debug: Download CodeLLDB from the Command Palette, then press F5 again.";
+
+/// Whether `message` says that a download would help (`download_codelldb`).
+pub fn asks_for_codelldb(message: &str) -> bool {
+    message.contains("Download CodeLLDB")
+}
+
+/// Whether LightLine can get CodeLLDB for this PC.
+pub fn codelldb_offered() -> bool {
+    #[cfg(windows)]
+    {
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        crate::debug_tools::codelldb().is_some()
+    }
+}
+
+/// Downloads CodeLLDB (about 55 MB). Runs on a worker.
+pub fn download_codelldb() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Err("LightLine doesn't download it on Windows".into())
+    }
+    #[cfg(not(windows))]
+    {
+        let codelldb = crate::debug_tools::codelldb().ok_or("there is none for this PC")?;
+        codelldb.download().map(|_| ())
+    }
+}
+
+/// Whether LightLine downloads debugpy itself rather than have pip install it.
+pub const DOWNLOADS_DEBUGPY: bool = cfg!(not(windows));
+
+/// Downloads debugpy (5 MB), for every Python on this PC. Runs on a worker.
+pub fn download_debugpy() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Err("pip installs it on Windows".into())
+    }
+    #[cfg(not(windows))]
+    {
+        crate::debug_tools::debugpy().download().map(|_| ())
+    }
+}
+
+/// What starts debugpy's adapter with `interpreter`: its own debugpy, or on
+/// Linux and macOS the downloaded one.
+fn debugpy_adapter(interpreter: &std::path::Path) -> Option<ProcessCommand> {
+    let mut command = ProcessCommand::new(interpreter);
+    if debugpy_available(interpreter) {
+        command.args(["-m", "debugpy.adapter"]);
+        return Some(command);
+    }
+    #[cfg(not(windows))]
+    if let Some(main) = crate::debug_tools::debugpy().installed() {
+        // Its folder: debugpy finds the rest of itself from there.
+        command.arg(main.parent()?);
+        return Some(command);
+    }
+    None
 }
 
 /// How the message starts when the interpreter has no debugpy; the Debug panel
@@ -342,23 +481,26 @@ fn run_adapter(
     events: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
+    crate::user_path::complete();
     let adapter_name = request.adapter.id();
+    let mut native = Native::LldbDap;
     let mut process = match &request.adapter {
         Adapter::Lldb => {
-            let Some(adapter) = find_lldb_dap() else {
+            let Some((found, command)) = find_native() else {
                 emit(
                     Event::Failed {
-                        message: "lldb-dap was not found on PATH. Install LLVM from https://github.com/llvm/llvm-project/releases (it includes lldb-dap), add its bin folder to PATH, then restart LightLine.".into(),
+                        message: NO_NATIVE.into(),
                     },
                     &events,
                     &wake,
                 );
                 return;
             };
-            ProcessCommand::new(adapter)
+            native = found;
+            command
         }
         Adapter::Debugpy { interpreter } => {
-            if !debugpy_available(interpreter) {
+            let Some(command) = debugpy_adapter(interpreter) else {
                 emit(
                     Event::Failed {
                         message: format!(
@@ -370,9 +512,7 @@ fn run_adapter(
                     &wake,
                 );
                 return;
-            }
-            let mut command = ProcessCommand::new(interpreter);
-            command.args(["-m", "debugpy.adapter"]);
+            };
             command
         }
     };
@@ -381,12 +521,12 @@ fn run_adapter(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::jobs::background(&mut process);
-    let mut child = match process.spawn() {
+    let (mut child, _adopted) = match process.spawn() {
         Ok(child) => {
             // The program being debugged is started by the adapter later on,
             // so it ends with LightLine too.
-            crate::jobs::adopt(&child);
-            child
+            let adopted = crate::jobs::adopt(&child);
+            (child, adopted)
         }
         Err(error) => {
             emit(
@@ -526,7 +666,7 @@ fn run_adapter(
                                 &mut seq,
                                 &mut pending,
                                 "launch",
-                                launch_arguments(&request),
+                                launch_arguments(&request, native),
                                 PendingKind::Launch,
                             )
                             .is_err()
@@ -847,7 +987,8 @@ fn run_adapter(
                 PendingKind::VariablesOnDemand { reference },
             ),
             Input::Command(Command::Evaluate { expression, frame }) => {
-                let mut arguments = json!({"expression": expression, "context": "repl"});
+                let mut arguments =
+                    json!({"expression": expression, "context": evaluate_context(native)});
                 if let Some(frame) = frame {
                     arguments["frameId"] = json!(frame);
                 }
@@ -910,14 +1051,37 @@ fn failure_reason(response: &Value) -> &str {
         .unwrap_or("request failed")
 }
 
-fn launch_arguments(request: &LaunchRequest) -> Value {
+/// lldb-dap tells an expression from a command by itself. For the others
+/// "repl" means a command of the debugger.
+fn evaluate_context(native: Native) -> &'static str {
+    match native {
+        Native::LldbDap => "repl",
+        #[cfg(not(windows))]
+        Native::Gdb | Native::CodeLldb => "watch",
+    }
+}
+
+fn launch_arguments(request: &LaunchRequest, native: Native) -> Value {
     match &request.adapter {
-        Adapter::Lldb => json!({
-            "program": request.program.to_string_lossy(),
-            "args": request.args,
-            "cwd": request.cwd.to_string_lossy(),
-            "stopOnEntry": false,
-        }),
+        Adapter::Lldb => {
+            #[cfg_attr(windows, allow(unused_mut))]
+            let mut arguments = json!({
+                "program": request.program.to_string_lossy(),
+                "args": request.args,
+                "cwd": request.cwd.to_string_lossy(),
+                "stopOnEntry": false,
+            });
+            #[cfg(not(windows))]
+            if native == Native::CodeLldb {
+                // The program's output comes as events, as from the others,
+                // and Rust's types are shown as Rust does.
+                arguments["terminal"] = json!("console");
+                arguments["sourceLanguages"] = json!(["rust"]);
+            }
+            #[cfg(windows)]
+            let _ = native;
+            arguments
+        }
         Adapter::Debugpy { interpreter } => json!({
             "program": request.program.to_string_lossy(),
             "args": request.args,
@@ -1053,14 +1217,8 @@ mod tests {
     fn python_with_debugpy() -> Option<PathBuf> {
         let python = std::env::var_os("LIGHTLINE_TEST_PYTHON")
             .map(PathBuf::from)
-            .or_else(|| {
-                let output = ProcessCommand::new("where").arg("python").output().ok()?;
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .map(|line| PathBuf::from(line.trim()))
-                    .find(|path| path.is_file())
-            })?;
-        debugpy_available(&python).then_some(python)
+            .or_else(|| crate::workflow::detect_python_interpreter(None))?;
+        debugpy_adapter(&python).map(|_| python)
     }
 
     fn next_event(events: &Receiver<Event>) -> Event {
@@ -1096,6 +1254,81 @@ mod tests {
             .iter()
             .find(|variable| variable.name == name)
             .map(|variable| variable.value.clone())
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn gdb_says_its_version() {
+        let version = |said| gdb_version(said);
+        assert_eq!(
+            version("GNU gdb (Ubuntu 15.1-1ubuntu1) 15.1\nmore"),
+            Some(15)
+        );
+        assert_eq!(version("GNU gdb (Fedora Linux) 14.2-1.fc40"), Some(14));
+        assert_eq!(version("GNU gdb (GDB) 13.2"), Some(13));
+        assert_eq!(version(""), None);
+        assert!(asks_for_codelldb(NO_NATIVE));
+    }
+
+    // Every debugger this PC has, one after the other.
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "needs a C compiler and a debugger; run with --ignored"]
+    fn native_session_stops_at_a_breakpoint_steps_and_runs_to_the_end() {
+        let dir = std::env::temp_dir().join(format!("lightline-native-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, program) = (dir.join("target.c"), dir.join("target"));
+        std::fs::write(
+            &source,
+            "#include <stdio.h>\nint add(int a, int b) {\n    int total = a + b;\n    return total;\n}\nint main(void) {\n    printf(\"%d\\n\", add(2, 3));\n    return 0;\n}\n",
+        )
+        .unwrap();
+        let compiler = crate::workflow::resolve_command("cc").expect("a C compiler");
+        let built = ProcessCommand::new(compiler)
+            .args(["-g", "-O0"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&program)
+            .status()
+            .unwrap();
+        assert!(built.success());
+        let (native, _) = find_native().expect("a debugger");
+        eprintln!("with {native:?}");
+        let (tx, rx) = mpsc::channel();
+        let client = DebugClient::start(
+            LaunchRequest {
+                adapter: Adapter::Lldb,
+                program,
+                args: Vec::new(),
+                cwd: dir.clone(),
+                breakpoints: vec![(source, vec![2])],
+            },
+            tx,
+            Arc::new(|| {}),
+        );
+        let (reason, frames, _) = stopped(next_event(&rx));
+        assert_eq!(reason, "breakpoint");
+        assert_eq!((frames[0].name.as_str(), frames[0].line), ("add", 3));
+        client.send(Command::Next);
+        let (_, frames, scopes) = stopped(next_event(&rx));
+        assert_eq!(frames[0].line, 4);
+        let total = scopes
+            .iter()
+            .flat_map(|scope| &scope.variables)
+            .find(|variable| variable.name == "total");
+        assert_eq!(total.map(|total| total.value.as_str()), Some("5"));
+        client.send(Command::Evaluate {
+            expression: "a + b".into(),
+            frame: Some(frames[0].id),
+        });
+        let Event::Evaluated { result } = next_event(&rx) else {
+            panic!("no answer to an expression");
+        };
+        assert!(result.unwrap().contains('5'));
+        client.send(Command::Continue);
+        assert!(matches!(next_event(&rx), Event::Terminated));
+        drop(client);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

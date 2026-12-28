@@ -174,6 +174,7 @@ struct Shell {
     keep: Sender<()>,
     /// Ends with the shell's wait status.
     waiter: JoinHandle<libc::c_int>,
+    _adopted: crate::jobs::Adopted,
 }
 
 impl Shell {
@@ -212,6 +213,7 @@ impl Shell {
         let child = command
             .spawn()
             .map_err(|error| format!("Could not start {}: {error}", spec.executable.display()))?;
+        let adopted = crate::jobs::adopt(&child);
         let process = child.id() as libc::pid_t;
         let exited = Arc::new(AtomicBool::new(false));
         let told = exited.clone();
@@ -239,6 +241,7 @@ impl Shell {
             exited,
             keep,
             waiter,
+            _adopted: adopted,
         })
     }
 

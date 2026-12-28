@@ -17,6 +17,8 @@ pub use launch::{
     resolve_powershell, resolve_wsl, sh_literal, sh_quoted,
 };
 pub use model::{Cell, Color, Cursor, Row, SCROLLBACK_LINES, Snapshot, TerminalModel};
+#[cfg(not(windows))]
+pub(crate) use shells::user_shell;
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};

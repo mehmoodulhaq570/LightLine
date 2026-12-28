@@ -707,11 +707,11 @@ pub fn resolve_link(url: &str, document_dir: &Path, root: &Path) -> LinkTarget {
     LinkTarget::File(path)
 }
 
-// Windows compares path names without regard to case.
 fn same_component(a: Component, b: Component) -> bool {
-    a.as_os_str()
-        .to_string_lossy()
-        .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+    crate::paths::same_name(
+        &a.as_os_str().to_string_lossy(),
+        &b.as_os_str().to_string_lossy(),
+    )
 }
 
 fn percent_decode(text: &str) -> String {

@@ -1206,6 +1206,7 @@ dependencies = [
  "arboard",
  "cosmic-text",
  "find-msvc-tools",
+ "flate2",
  "image",
  "libc",
  "libloading 0.9.1",

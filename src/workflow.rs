@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 fn background_command(program: &str) -> Command {
-    let mut command = Command::new(program);
+    let mut command = Command::new(program_named(program));
     crate::jobs::background(&mut command);
     command
 }
@@ -679,15 +679,8 @@ pub fn replace_targets(
 ) -> Vec<(PathBuf, usize)> {
     let files = workspace_files_inner(root, Some(cancel));
     // Open tabs' paths can be in another form (`\\?\`, `/`, case).
-    let plain = |path: &Path| {
-        let text = path.to_string_lossy();
-        text.strip_prefix(r"\\?\")
-            .unwrap_or(&text)
-            .replace('/', "\\")
-            .to_lowercase()
-    };
-    let open: Vec<String> = open.iter().map(|path| plain(path)).collect();
-    let is_open = |path: &Path| open.contains(&plain(path));
+    let open: Vec<String> = open.iter().map(|path| crate::paths::key(path)).collect();
+    let is_open = |path: &Path| open.contains(&crate::paths::key(path));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(4, |count| count.get().min(8));
     let mut found: Vec<(usize, usize)> = std::thread::scope(|scope| {
@@ -954,12 +947,23 @@ pub fn detect_python_interpreter(root: Option<&Path>) -> Option<PathBuf> {
                 folder.join(".venv").join("Scripts").join("python.exe"),
                 folder.join(".venv").join("bin").join("python"),
             ] {
-                if candidate.is_file() {
+                if candidate.is_file() && crate::paths::may_run_from(folder, ".venv") {
                     return Some(candidate);
                 }
             }
         }
     }
+    python_on_path()
+}
+
+/// `python` can still be Python 2, so it is the second choice.
+#[cfg(not(windows))]
+fn python_on_path() -> Option<PathBuf> {
+    resolve_command("python3").or_else(|| resolve_command("python"))
+}
+
+#[cfg(windows)]
+fn python_on_path() -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     for directory in std::env::split_paths(&paths) {
         let display = directory.to_string_lossy();
@@ -986,9 +990,94 @@ pub fn command_available(name: &str) -> bool {
 /// The full path `name` runs from, searched on PATH the way a Windows shell
 /// does: `.exe`, then the `.cmd`/`.bat` launchers npm installs for tools such
 /// as `prettier` and `npx`. `Command::new("prettier")` alone never finds
-/// those, because it only tries `.exe`.
+/// those, because it only tries `.exe`. On Linux and macOS, a file that may
+/// be run. Looked up in the PATH known so far (`user_path`), so a worker that
+/// can wait calls `user_path::complete` first.
 pub fn resolve_command(name: &str) -> Option<PathBuf> {
-    resolve_command_in(&std::env::var_os("PATH")?, name)
+    resolve_command_in(&crate::user_path::path()?, name)
+}
+
+/// What to start for the program `name`, by its full path where it is found:
+/// npm's `.cmd` launchers aren't by name. A missing one fails to start, as
+/// "not found".
+pub fn tool(name: &str) -> PathBuf {
+    resolve_command(name).unwrap_or_else(|| {
+        if cfg!(target_os = "macos") {
+            // By its bare name, macOS would start its stand-in for a program
+            // that isn't installed (`is_stand_in`). Nothing is ever here.
+            Path::new("/var/empty").join(name)
+        } else {
+            name.into()
+        }
+    })
+}
+
+/// The same, but left to the system to find where it does that well.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn program_named(name: &str) -> PathBuf {
+    name.into()
+}
+
+/// The same, but left to the system to find where it does that well.
+#[cfg(target_os = "macos")]
+pub(crate) fn program_named(name: &str) -> PathBuf {
+    if name.contains('/') {
+        name.into()
+    } else {
+        tool(name)
+    }
+}
+
+/// Whether `path` is one of the programs macOS has in /usr/bin that only
+/// pass a call on to Apple's developer tools. Without those, each opens a
+/// window that offers to install them, at every start.
+#[cfg(target_os = "macos")]
+fn is_stand_in(path: &Path) -> bool {
+    const PASSED_ON: [&str; 15] = [
+        "c++",
+        "cc",
+        "clang",
+        "clang++",
+        "clangd",
+        "g++",
+        "gcc",
+        "git",
+        "lldb",
+        "lldb-dap",
+        "make",
+        "pip3",
+        "python3",
+        "sourcekit-lsp",
+        "swift",
+    ];
+    // Where `xcode-select` keeps its choice, and the two it makes itself.
+    const TOOLS: [&str; 3] = [
+        "/var/db/xcode_select_link",
+        "/Library/Developer/CommandLineTools",
+        "/Applications/Xcode.app",
+    ];
+    path.parent() == Some(Path::new("/usr/bin"))
+        && path
+            .file_name()
+            .is_some_and(|name| PASSED_ON.iter().any(|passed| name == *passed))
+        && !TOOLS.iter().any(|tools| Path::new(tools).exists())
+}
+
+/// Whether `path` is a program that can be started.
+#[cfg(windows)]
+pub fn is_program(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Whether `path` is a program that can be started.
+#[cfg(not(windows))]
+pub fn is_program(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(target_os = "macos")]
+    if is_stand_in(path) {
+        return false;
+    }
+    fs::metadata(path).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
 }
 
 fn resolve_command_in(path_var: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
@@ -1006,7 +1095,7 @@ fn resolve_command_in(path_var: &std::ffi::OsStr, name: &str) -> Option<PathBuf>
         candidates
             .iter()
             .map(|candidate| directory.join(candidate))
-            .find(|candidate| candidate.is_file())
+            .find(|candidate| is_program(candidate))
     })
 }
 
@@ -1164,7 +1253,7 @@ pub fn git_apply_patch(root: &Path, patch: &str, cached: bool) -> Result<(), Str
 
 /// Synthesize a unidiff-zero patch representation for a single hunk.
 pub fn hunk_unified_diff(path: &Path, hunk: &DiffHunk) -> String {
-    let path_str = path.to_string_lossy().replace('\\', "/");
+    let path_str = crate::paths::with_slashes(path);
     let mut patch = format!("--- a/{path_str}\n+++ b/{path_str}\n");
     let (head_start, head_len) = (hunk.head_start, hunk.head_len);
     let (buf_start, buf_len) = (hunk.buffer_start, hunk.buffer_len);
@@ -2169,7 +2258,7 @@ pub fn text_diff_rows(before: &str, after: &str) -> Vec<DiffRow> {
 
 /// Reads the HEAD content of `path` from git in `root`.
 pub fn git_head_text(root: &Path, path: &Path) -> Result<String, String> {
-    let spec = format!("HEAD:{}", path.to_string_lossy().replace('\\', "/"));
+    let spec = format!("HEAD:{}", crate::paths::with_slashes(path));
     let output = git_command(root, &["show", &spec])
         .output()
         .map_err(|error| format!("Could not start Git: {error}"))?;
@@ -2213,7 +2302,7 @@ impl Blame {
 
 /// `git blame` of `path` (relative to `root`) as of HEAD.
 pub fn git_blame(root: &Path, path: &Path) -> Result<Blame, String> {
-    let relative = path.to_string_lossy().replace('\\', "/");
+    let relative = crate::paths::with_slashes(path);
     let text = git_output(root, &["blame", "--incremental", "HEAD", "--", &relative])?;
     Ok(parse_blame_incremental(&text))
 }
@@ -2649,6 +2738,12 @@ mod tests {
         root
     }
 
+    #[cfg(not(windows))]
+    fn find_python() -> Option<PathBuf> {
+        python_on_path()
+    }
+
+    #[cfg(windows)]
     fn find_python() -> Option<PathBuf> {
         for name in ["python", "python3"] {
             let output = Command::new("where").arg(name).output().ok()?;
@@ -2669,6 +2764,25 @@ mod tests {
 
     fn drain(rx: Receiver<String>) -> String {
         rx.into_iter().collect()
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn resolve_command_finds_only_what_may_be_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_dir("resolve-program");
+        let (notes, tools) = (root.join("notes"), root.join("tools"));
+        for folder in [&notes, &tools] {
+            fs::create_dir_all(folder.join("folder")).unwrap();
+            fs::write(folder.join("prettier"), "").unwrap();
+        }
+        let program = tools.join("prettier");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let path_var = std::env::join_paths([&notes, &tools]).unwrap();
+        assert_eq!(resolve_command_in(&path_var, "prettier"), Some(program));
+        assert_eq!(resolve_command_in(&path_var, "folder"), None);
+        assert_eq!(resolve_command_in(&path_var, "missing"), None);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(windows)]
@@ -3034,7 +3148,11 @@ mod tests {
         fs::write(root.join("src/c.rs"), "x old y\n").unwrap();
         fs::write(root.join("target/gen.rs"), "old\n").unwrap();
         // An open tab's path as canonicalize() gives it.
-        let verbatim = PathBuf::from(format!(r"\\?\{}", root.join(r"src\b.rs").display()));
+        let verbatim = if cfg!(windows) {
+            PathBuf::from(format!(r"\\?\{}", root.join(r"src\b.rs").display()))
+        } else {
+            root.join("src/b.rs")
+        };
         let open = [verbatim, root.join("target/gen.rs")];
         let old = Matcher::new("old", SearchOptions::default()).unwrap();
         let targets = replace_targets(&root, &old, &open, &AtomicBool::new(false));

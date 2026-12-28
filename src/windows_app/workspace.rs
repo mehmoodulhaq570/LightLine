@@ -76,6 +76,7 @@ impl App {
             return;
         }
         self.workspace_root = Some(root.clone());
+        lightline::paths::set_workspace(Some(&root));
         self.workspace_generation += 1;
         // The previous workspace's folders stop being watched; load_directory
         // below starts watching the new root and each folder as it is shown.
@@ -167,6 +168,7 @@ impl App {
     /// Closes the workspace, once its unsaved tabs are answered.
     pub(super) fn clear_workspace(&mut self, hwnd: Win) {
         self.workspace_root = None;
+        lightline::paths::set_workspace(None);
         self.workspace_generation += 1;
         self.workspace_branch = None;
         if let Some(watcher) = &self.watcher {

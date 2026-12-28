@@ -78,6 +78,8 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
+# Unpacking downloaded tools; the network client and the pictures use it too.
+flate2 = "1.1.10"
 libc = "0.2.189"
 notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
 # The window, the frames shown in it, the clipboard and the file dialogs
