@@ -1535,7 +1535,7 @@ impl App {
             WelcomeAction::ColorTheme => self.run_command(hwnd, 39),
             WelcomeAction::Link(index) => {
                 let (_, _, address, what) = super::render::WELCOME_LINKS[index];
-                super::ai_provider::open_in_browser(hwnd, address);
+                hwnd.open_externally(address);
                 self.status = format!("Opened {what} in your browser");
                 self.refresh(hwnd);
             }
@@ -2438,148 +2438,99 @@ impl App {
 
         let clicked_path = target_path.unwrap();
 
-        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, MF_SEPARATOR, MF_STRING, TPM_LEFTALIGN,
-            TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+        const CMD_NEW_FILE: usize = 1;
+        const CMD_NEW_FOLDER: usize = 2;
+        const CMD_ADD_FILE: usize = 9;
+        const CMD_REVEAL: usize = 3;
+        const CMD_COPY_PATH: usize = 4;
+        const CMD_COPY_REL_PATH: usize = 5;
+        const CMD_RENAME: usize = 6;
+        const CMD_DELETE: usize = 7;
+        const CMD_CLOSE_WORKSPACE: usize = 8;
+        const CMD_ADD_TO_AI: usize = 10;
+
+        let mut items = Vec::new();
+        if !is_dir {
+            items.push(MenuItem::command(CMD_ADD_TO_AI, "Add to AI Chat"));
+            items.push(MenuItem::Separator);
+        }
+        items.extend([
+            MenuItem::command(CMD_NEW_FILE, "New File..."),
+            MenuItem::command(CMD_NEW_FOLDER, "New Folder..."),
+            MenuItem::command(CMD_ADD_FILE, "Add File..."),
+            MenuItem::Separator,
+            MenuItem::command(CMD_REVEAL, "Reveal in File Explorer"),
+            MenuItem::command(CMD_COPY_PATH, "Copy Path"),
+            MenuItem::command(CMD_COPY_REL_PATH, "Copy Relative Path"),
+            MenuItem::Separator,
+        ]);
+        if clicked_path != root {
+            items.push(MenuItem::command(CMD_RENAME, "Rename..."));
+            items.push(MenuItem::command(CMD_DELETE, "Delete"));
+        } else {
+            items.push(MenuItem::command(CMD_CLOSE_WORKSPACE, "Close Folder"));
+        }
+        let Some(cmd) = hwnd.popup_menu(&items, x, y, MenuPlace::Context) else {
+            return;
         };
 
-        unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
+        let parent_dir = if is_dir {
+            clicked_path.clone()
+        } else {
+            clicked_path.parent().unwrap_or(&root).to_path_buf()
+        };
+
+        match cmd {
+            CMD_ADD_TO_AI => {
+                self.ai_attach_from_menu(hwnd, clicked_path.clone());
             }
-
-            const CMD_NEW_FILE: usize = 1;
-            const CMD_NEW_FOLDER: usize = 2;
-            const CMD_ADD_FILE: usize = 9;
-            const CMD_REVEAL: usize = 3;
-            const CMD_COPY_PATH: usize = 4;
-            const CMD_COPY_REL_PATH: usize = 5;
-            const CMD_RENAME: usize = 6;
-            const CMD_DELETE: usize = 7;
-            const CMD_CLOSE_WORKSPACE: usize = 8;
-            const CMD_ADD_TO_AI: usize = 10;
-
-            if !is_dir {
-                AppendMenuW(
-                    menu,
-                    MF_STRING,
-                    CMD_ADD_TO_AI,
-                    wide("Add to AI Chat").as_ptr(),
-                );
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            CMD_NEW_FILE => {
+                self.start_explorer_input(parent_dir, false, false, None, hwnd);
             }
-            AppendMenuW(menu, MF_STRING, CMD_NEW_FILE, wide("New File...").as_ptr());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_NEW_FOLDER,
-                wide("New Folder...").as_ptr(),
-            );
-            AppendMenuW(menu, MF_STRING, CMD_ADD_FILE, wide("Add File...").as_ptr());
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_REVEAL,
-                wide("Reveal in File Explorer").as_ptr(),
-            );
-            AppendMenuW(menu, MF_STRING, CMD_COPY_PATH, wide("Copy Path").as_ptr());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_COPY_REL_PATH,
-                wide("Copy Relative Path").as_ptr(),
-            );
-
-            if clicked_path != root {
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                AppendMenuW(menu, MF_STRING, CMD_RENAME, wide("Rename...").as_ptr());
-                AppendMenuW(menu, MF_STRING, CMD_DELETE, wide("Delete").as_ptr());
-            } else {
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                AppendMenuW(
-                    menu,
-                    MF_STRING,
-                    CMD_CLOSE_WORKSPACE,
-                    wide("Close Folder").as_ptr(),
-                );
+            CMD_NEW_FOLDER => {
+                self.start_explorer_input(parent_dir, true, false, None, hwnd);
             }
-
-            let mut pt = POINT { x, y };
-            ClientToScreen(hwnd.0, &mut pt);
-
-            let cmd = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_LEFTALIGN | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                hwnd.0,
-                null(),
-            ) as usize;
-
-            DestroyMenu(menu);
-
-            let parent_dir = if is_dir {
-                clicked_path.clone()
-            } else {
-                clicked_path.parent().unwrap_or(&root).to_path_buf()
-            };
-
-            match cmd {
-                CMD_ADD_TO_AI => {
-                    self.ai_attach_from_menu(hwnd, clicked_path.clone());
-                }
-                CMD_NEW_FILE => {
-                    self.start_explorer_input(parent_dir, false, false, None, hwnd);
-                }
-                CMD_NEW_FOLDER => {
-                    self.start_explorer_input(parent_dir, true, false, None, hwnd);
-                }
-                CMD_ADD_FILE => {
-                    self.add_file_to_project(hwnd, &parent_dir);
-                }
-                CMD_REVEAL => {
-                    let path_str = clicked_path.to_string_lossy().to_string();
-                    std::thread::spawn(move || {
-                        let _ = std::process::Command::new("explorer")
-                            .args(["/select,", &path_str])
-                            .spawn();
-                    });
-                }
-                CMD_COPY_PATH => {
-                    let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
-                    self.status = "Path copied to clipboard".into();
-                    hwnd.invalidate();
-                }
-                CMD_COPY_REL_PATH => {
-                    let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
-                    let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
-                    self.status = "Relative path copied to clipboard".into();
-                    hwnd.invalidate();
-                }
-                CMD_RENAME => {
-                    let old_name = clicked_path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
-                    self.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
-                    if let Some(input) = &mut self.explorer_input {
-                        input.buffer = old_name;
-                    }
-                    self.refresh(hwnd);
-                }
-                CMD_DELETE => {
-                    self.delete_entry(hwnd, &clicked_path);
-                }
-                CMD_CLOSE_WORKSPACE => {
-                    self.close_workspace(hwnd);
-                }
-                _ => {}
+            CMD_ADD_FILE => {
+                self.add_file_to_project(hwnd, &parent_dir);
             }
+            CMD_REVEAL => {
+                let path_str = clicked_path.to_string_lossy().to_string();
+                std::thread::spawn(move || {
+                    let _ = std::process::Command::new("explorer")
+                        .args(["/select,", &path_str])
+                        .spawn();
+                });
+            }
+            CMD_COPY_PATH => {
+                let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
+                self.status = "Path copied to clipboard".into();
+                hwnd.invalidate();
+            }
+            CMD_COPY_REL_PATH => {
+                let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
+                let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
+                self.status = "Relative path copied to clipboard".into();
+                hwnd.invalidate();
+            }
+            CMD_RENAME => {
+                let old_name = clicked_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                self.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
+                if let Some(input) = &mut self.explorer_input {
+                    input.buffer = old_name;
+                }
+                self.refresh(hwnd);
+            }
+            CMD_DELETE => {
+                self.delete_entry(hwnd, &clicked_path);
+            }
+            CMD_CLOSE_WORKSPACE => {
+                self.close_workspace(hwnd);
+            }
+            _ => {}
         }
     }
 }

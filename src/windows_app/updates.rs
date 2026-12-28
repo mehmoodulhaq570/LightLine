@@ -112,7 +112,7 @@ impl App {
                 self.status = format!("Opened the LightLine {version} setup");
                 self.refresh(hwnd);
                 // The setup's own wizard asks before it changes anything.
-                super::ai_provider::open_in_browser(hwnd, &path.to_string_lossy());
+                hwnd.open_externally(&path.to_string_lossy());
             }
             Err(reason) => {
                 self.status = "Couldn't download the update".into();
@@ -215,7 +215,7 @@ impl App {
         if choice == dialog::DLG_YES {
             self.download_update(hwnd, release);
         } else if choice == DLG_OK {
-            super::ai_provider::open_in_browser(hwnd, &release.page);
+            hwnd.open_externally(&release.page);
             self.status = format!("Opened LightLine {}'s release page", release.version);
             self.refresh(hwnd);
         }

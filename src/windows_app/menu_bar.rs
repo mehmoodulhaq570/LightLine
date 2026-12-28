@@ -1120,7 +1120,7 @@ impl App {
                 PostMessageW(hwnd.0, WM_CLOSE, 0, 0);
             },
             Action::Link(address, what) => {
-                super::ai_provider::open_in_browser(hwnd, address);
+                hwnd.open_externally(address);
                 self.status = format!("Opened {what} in your browser");
             }
             Action::About => {
