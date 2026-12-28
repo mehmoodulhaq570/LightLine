@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Runs LightLine on a virtual X screen and checks that it works
+"""Runs LightLine on virtual X11 and Wayland screens and checks that it works
 (docs/port/STEP3.md, 3.3): it opens a folder, types, scrolls, opens its menus
 and dialogs, saves, sleeps when idle, and keeps unsaved work when it's ended.
 
     python3 -I tools/linux_check.py <lightline> <output folder>
 
-Needs Xvfb, xdotool and ImageMagick, and no window manager. Every step leaves
-a picture in the output folder, to be looked at. With LIGHTLINE_PRINT_SHOTS
-set they are printed too (base64, for a log)."""
+Needs Xvfb and xdotool, sway, grim and wtype, and ImageMagick. Every step
+leaves a picture in the output folder, to be looked at. With
+LIGHTLINE_PRINT_SHOTS set they are printed too (base64, for a log)."""
 
 import base64
+import glob
 import json
 import os
 import shutil
@@ -46,8 +47,12 @@ class Failed(Exception):
 
 
 class Run:
-    def __init__(self, exe, out, display, scale):
+    """LightLine on a virtual X11 screen."""
+    SYSTEM = "x11"
+
+    def __init__(self, exe, out, scale):
         self.exe, self.out, self.scale = exe, out, scale
+        self.name = "%s-%s" % (self.SYSTEM, scale)
         self.root = tempfile.mkdtemp(prefix="lightline-check-")
         self.folder = os.path.join(self.root, "project")
         self.file = os.path.join(self.folder, "main.rs")
@@ -60,28 +65,39 @@ class Run:
         os.makedirs(config)
         with open(os.path.join(config, "session.json"), "w") as f:
             json.dump({"root": self.folder, "active": 0, "tabs": [{"path": self.file}]}, f)
-        self.env = dict(os.environ, DISPLAY=display, HOME=self.root,
-                        XDG_CONFIG_HOME=os.path.join(self.root, "config"),
-                        XDG_RUNTIME_DIR=self.root, WINIT_X11_SCALE_FACTOR=str(scale),
-                        RUST_BACKTRACE="1")
+        os.chmod(self.root, 0o700)
+        self.env = dict(os.environ, HOME=self.root, XDG_CONFIG_HOME=os.path.join(self.root, "config"),
+                        XDG_RUNTIME_DIR=self.root, RUST_BACKTRACE="1")
         self.env.pop("WAYLAND_DISPLAY", None)
-        self.program = self.window = None
+        self.env.pop("DISPLAY", None)
+        self.program = self.window = self.server = None
+        self.log = open(os.path.join(self.out, "log-%s.txt" % self.name), "a")
+
+    def start_screen(self):
+        display = ":%d" % (90 + round(self.scale * 4))
+        self.env.update(DISPLAY=display, WINIT_X11_SCALE_FACTOR=str(self.scale))
+        screen = "%dx%dx24" % (1400 * self.scale, 1000 * self.scale)
+        self.server = subprocess.Popen(["Xvfb", display, "-screen", "0", screen, "-nolisten", "tcp"],
+                                       stdout=self.log, stderr=self.log)
+        time.sleep(1)
+
+    def find_window(self):
+        found = self.x("xdotool", "search", "--onlyvisible", "--name", "LightLine", check=False)
+        if not found.strip():
+            return False
+        self.window = found.split()[-1]
+        self.x("xdotool", "windowfocus", "--sync", self.window)
+        return True
 
     def start(self):
-        self.log = open(os.path.join(self.out, "log-%s.txt" % self.scale), "a")
         started = time.monotonic()
         self.program = subprocess.Popen([self.exe], env=self.env, stdout=self.log, stderr=self.log)
-        while True:
+        while not self.find_window():
             self.alive()
-            found = self.x("xdotool", "search", "--onlyvisible", "--name", "LightLine", check=False)
-            if found.strip():
-                self.window = found.split()[-1]
-                break
             if time.monotonic() - started > 30:
                 raise Failed("no window after 30 s")
             time.sleep(0.02)
-        print("scale %s: a window after %.0f ms" % (self.scale, (time.monotonic() - started) * 1000))
-        self.x("xdotool", "windowfocus", "--sync", self.window)
+        print("%s: a window after %.0f ms" % (self.name, (time.monotonic() - started) * 1000))
         time.sleep(1.5)
 
     def alive(self):
@@ -112,17 +128,26 @@ class Run:
             self.x("xdotool", "click", "--repeat", str(times), "--delay", "60", str(button))
         time.sleep(0.4)
 
+    def hide(self):
+        self.x("xdotool", "windowunmap", self.window)
+
+    def show_again(self):
+        pass
+
+    def picture(self, path):
+        self.x("import", "-window", self.window, path)
+
     def shot(self, name):
         self.alive()
-        path = os.path.join(self.out, "%s-%s.png" % (name, self.scale))
-        self.x("import", "-window", self.window, path)
+        path = os.path.join(self.out, "%s-%s.png" % (name, self.name))
+        self.picture(path)
         colors = int(self.x("identify", "-format", "%k", path))
-        print("shot %s-%s: %d colors" % (name, self.scale, colors), flush=True)
+        print("shot %s-%s: %d colors" % (name, self.name, colors), flush=True)
         if os.environ.get("LIGHTLINE_PRINT_SHOTS"):
             small = path + ".small.png"
             self.x("convert", path, "-colors", "64", "-define", "png:compression-level=9", small)
             with open(small, "rb") as f:
-                print("PNG %s-%s %s" % (name, self.scale, base64.b64encode(f.read()).decode()), flush=True)
+                print("PNG %s-%s %s" % (name, self.name, base64.b64encode(f.read()).decode()), flush=True)
             os.remove(small)
         if colors < 8:
             raise Failed("%s: the picture is empty (%d colors)" % (name, colors))
@@ -144,7 +169,66 @@ class Run:
         if self.program and self.program.poll() is None:
             self.program.kill()
             self.program.wait()
+        if self.server:
+            self.server.kill()
+            self.server.wait()
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+class WaylandRun(Run):
+    """LightLine in sway, a Wayland desktop, without a monitor."""
+    SYSTEM = "wayland"
+
+    def start_screen(self):
+        config = os.path.join(self.root, "sway")
+        with open(config, "w") as f:
+            f.write("output HEADLESS-1 resolution %dx%d scale %s\n"
+                    "default_border none\ndefault_floating_border none\n"
+                    "focus_follows_mouse no\n" % (1400 * self.scale, 1000 * self.scale, self.scale))
+        self.env.update(WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman",
+                        XDG_SESSION_TYPE="wayland")
+        self.server = subprocess.Popen(["sway", "-c", config], env=self.env, stdout=self.log, stderr=self.log)
+        for _ in range(100):
+            sockets = glob.glob(os.path.join(self.root, "sway-ipc.*.sock"))
+            displays = [name for name in glob.glob(os.path.join(self.root, "wayland-*")) if not name.endswith(".lock")]
+            if sockets and displays:
+                self.env.update(SWAYSOCK=sockets[0], WAYLAND_DISPLAY=os.path.basename(displays[0]))
+                time.sleep(0.5)
+                return
+            time.sleep(0.1)
+        raise Failed("sway doesn't start")
+
+    def find_window(self):
+        return '"app_id": "lightline"' in self.x("swaymsg", "-t", "get_tree", "-r")
+
+    def keys(self, *names):
+        for name in names:
+            *held, key = name.split("+")
+            press = [part for one in held for part in ("-M", one)]
+            release = [part for one in reversed(held) for part in ("-m", one)]
+            self.x("wtype", *press, "-k", key, *release)
+            time.sleep(0.05)
+        time.sleep(0.4)
+
+    def type(self, text):
+        self.x("wtype", "-d", "25", "--", text)
+        time.sleep(0.4)
+
+    def mouse(self, x, y, button=None, times=1):
+        self.x("swaymsg", "seat", "-", "cursor", "set", str(x), str(y))
+        for _ in range(times if button else 0):
+            for what in ("press", "release"):
+                self.x("swaymsg", "seat", "-", "cursor", what, "button%d" % button)
+        time.sleep(0.4)
+
+    def hide(self):
+        self.x("swaymsg", "workspace", "2")
+
+    def show_again(self):
+        self.x("swaymsg", "workspace", "1")
+
+    def picture(self, path):
+        self.x("grim", path)
 
 
 def expect(what, wanted, got):
@@ -187,6 +271,20 @@ def check(run):
     run.shot("explorer-menu")
     run.keys("Escape")
 
+    # The other panels.
+    run.keys("ctrl+comma")
+    run.shot("settings")
+    run.keys("ctrl+shift+f")
+    run.type("HashMap")
+    run.keys("Return")
+    time.sleep(1)
+    run.shot("search")
+    run.keys("ctrl+shift+x")
+    run.shot("extensions")
+    run.keys("ctrl+shift+e", "ctrl+backslash")
+    run.shot("split")
+    run.keys("ctrl+backslash")
+
     # A dialog, and no lost work.
     run.mouse(600, 200, 1)
     run.keys("ctrl+Home")
@@ -197,7 +295,7 @@ def check(run):
     run.shot("dialog-cancelled")
 
     # Asleep when idle and not focused.
-    run.x("xdotool", "windowunmap", run.window)
+    run.hide()
     time.sleep(3)
     ticks, switches = run.cpu_ticks(), run.switches()
     time.sleep(5)
@@ -213,6 +311,7 @@ def check(run):
     except subprocess.TimeoutExpired:
         raise Failed("LightLine didn't end within 10 s of SIGTERM")
     expect("SIGTERM ends it in order", 0, code)
+    run.show_again()
     run.start()
     run.shot("offered-back")
 
@@ -221,17 +320,14 @@ def main():
     exe, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     failed = False
-    for number, scale in enumerate((1.0, 1.25, 2.0)):
-        display = ":%d" % (90 + number)
-        screen = "%dx%dx24" % (1400 * scale, 1000 * scale)
-        server = subprocess.Popen(["Xvfb", display, "-screen", "0", screen, "-nolisten", "tcp"],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        run = Run(exe, out, display, scale)
+    runs = [(Run, 1.0), (Run, 1.25), (Run, 2.0), (WaylandRun, 1.0), (WaylandRun, 1.5)]
+    for kind, scale in runs:
+        run = kind(exe, out, scale)
         try:
-            time.sleep(1)
+            run.start_screen()
             check(run)
         except (Failed, OSError, subprocess.SubprocessError) as error:
-            print("FAILED at scale %s: %s" % (scale, error), flush=True)
+            print("FAILED: %s: %s" % (run.name, error), flush=True)
             failed = True
             try:
                 run.shot("failed")
@@ -239,8 +335,6 @@ def main():
                 pass
         finally:
             run.end()
-            server.kill()
-            server.wait()
     sys.exit(failed)
 
 

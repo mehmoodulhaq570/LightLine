@@ -2987,6 +2987,7 @@ impl App {
     }
 
     pub(super) fn same_path(a: &Path, b: &Path) -> bool {
+        // Windows and macOS don't tell capitals from small letters in names.
         let absolute = |path: &Path| {
             std::fs::canonicalize(path)
                 .or_else(|_| {
@@ -2995,10 +2996,11 @@ impl App {
                         .map(|p| p.join(path.file_name().unwrap_or_default()))
                 })
                 .unwrap_or_else(|_| path.to_path_buf())
-                .to_string_lossy()
-                .to_lowercase()
         };
-        absolute(a) == absolute(b)
+        let (a, b) = (absolute(a), absolute(b));
+        a == b
+            || (!cfg!(target_os = "linux")
+                && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
     }
 
     pub(super) fn close_tab(&mut self, hwnd: Win, index: usize) {
@@ -5045,6 +5047,20 @@ mod split_tests {
         );
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn repo_relative_is_what_follows_the_root() {
+        let relative = |path: &str| repo_relative(Path::new(path), Path::new("/work/repo"));
+        assert_eq!(
+            relative("/work/repo/src/main.rs"),
+            Some("src/main.rs".into())
+        );
+        assert_eq!(relative("/work/repo/a\\b.rs"), Some("a\\b.rs".into()));
+        assert_eq!(relative("/work/repository/a.rs"), None);
+        assert_eq!(relative("/work/Repo/a.rs"), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn repo_relative_matches_canonical_paths_against_git_roots() {
         // An opened file (canonicalize() form) against Git's own root form.

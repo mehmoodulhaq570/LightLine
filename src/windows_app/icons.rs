@@ -432,15 +432,19 @@ impl IconSet {
         }
     }
 
-    /// Draws the LightLine mark with its left edge at `x`, centred on
-    /// `middle`, at the size the icon file holds nearest to `wanted`.
-    /// Returns the size drawn.
-    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
-        let size = BRAND_SIZES
-            .iter()
-            .copied()
+    /// The size of the LightLine mark that `draw_brand` draws for `wanted`:
+    /// the one the icon file holds nearest to it.
+    pub(super) fn brand_size(wanted: i32) -> i32 {
+        BRAND_SIZES
+            .into_iter()
             .min_by_key(|size| (size - wanted).abs())
-            .unwrap_or(32);
+            .unwrap_or(32)
+    }
+
+    /// Draws the LightLine mark with its left edge at `x`, centred on
+    /// `middle`. Returns the size drawn.
+    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
+        let size = Self::brand_size(wanted);
         let mut brand = self.brand.borrow_mut();
         if brand.as_ref().is_none_or(|(known, _)| *known != size) {
             *brand = app_icon(size).map(|icon| (size, icon));

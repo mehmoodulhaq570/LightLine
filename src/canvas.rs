@@ -59,6 +59,23 @@ pub trait Canvas: Copy {
     /// `width` pixels.
     fn wrapped_height(self, font: Option<Self::Font>, text: &str, width: i32) -> i32;
 
+    /// Draws one line of `text` halfway down `rect`: from its left edge, cut
+    /// with "..." where it doesn't fit, or `centered` across it and not cut.
+    fn label(self, rect: Rect, font: Option<Self::Font>, color: u32, text: &str, centered: bool) {
+        let room = rect.right - rect.left;
+        let (mut width, height) = self.measure(font, text);
+        let mut text = std::borrow::Cow::Borrowed(text);
+        if width > room && !centered {
+            let dots = self.measure(font, "...").0;
+            let end = self.fitting_prefix(font, &text, room - dots);
+            text = format!("{}...", &text[..end]).into();
+            width = room;
+        }
+        let x = if centered { (room - width) / 2 } else { 0 };
+        let y = (rect.bottom - rect.top - height) / 2;
+        self.text(rect.left + x, rect.top + y, font, color, &text, rect);
+    }
+
     /// Draws `text` in `color`, wrapped at word breaks to fit `rect`'s width,
     /// from its top left.
     fn wrapped_text(self, rect: Rect, font: Option<Self::Font>, color: u32, text: &str);

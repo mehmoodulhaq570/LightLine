@@ -162,11 +162,14 @@ impl App {
         );
     }
 
-    /// The "IDE" badge after the product name, sized from its text in
-    /// `font` so the text stays inside on any font or scale (it ran past a
-    /// fixed-width box, #3). Centered on `middle`, `pad` either side of the
-    /// text; returns its right edge.
-    #[allow(clippy::too_many_arguments)]
+    /// Where `paint_brand` ends.
+    pub(in crate::windows_app) fn brand_right(&self, hdc: Dc) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let name = hdc.measure(Some(self.brand_font), "LightLine").0;
+        let badge = hdc.measure(Some(self.ui_font), "IDE").0;
+        s(12) + IconSet::brand_size(s(22)) + s(8) + name + s(6) + badge + s(5) * 2
+    }
+
     /// The title bar's brand: the LightLine mark (drawn 1:1, never
     /// stretched), the name and the IDE badge, centred in the `height`-tall
     /// bar. Leaves the UI font selected.
@@ -1025,14 +1028,12 @@ impl App {
         let dark = ui(16, 24, 38);
         hdc.rounded_fill(pill, s(3), dark);
         hdc.stroke_round_rect(pill, s(3), dark, 1);
-        let (width, height) = hdc.measure(Some(self.ui_font), style.badge);
-        hdc.text(
-            pill.left + (pill.right - pill.left - width) / 2,
-            pill.top + (pill.bottom - pill.top - height) / 2,
+        hdc.label(
+            pill,
             Some(self.ui_font),
             style.accent_color,
             style.badge,
-            pill,
+            true,
         );
     }
 }

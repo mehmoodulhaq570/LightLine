@@ -33,6 +33,11 @@ pub(super) struct Ask {
     pub(super) then: Then,
 }
 
+/// What a file dialog's answer does.
+type AfterPick = Box<dyn FnOnce(&mut App, Win, Vec<PathBuf>)>;
+/// What a popup menu's does.
+type AfterChoice = Box<dyn FnOnce(&mut App, Win, usize)>;
+
 /// What waits its turn to be shown.
 pub(super) enum Question {
     /// One of LightLine's own dialogs.
@@ -56,9 +61,9 @@ pub(super) enum Then {
     /// A notice: nothing more.
     Nothing,
     /// A file dialog: runs with the files or folder picked, never none.
-    Picked(Box<dyn FnOnce(&mut App, Win, Vec<PathBuf>)>),
+    Picked(AfterPick),
     /// A popup menu: runs with the id chosen, if one was.
-    Chosen(Box<dyn FnOnce(&mut App, Win, usize)>),
+    Chosen(AfterChoice),
     /// A notice after which the window is refreshed (`App::error`).
     Refresh,
     /// Delete File or Folder: deletes it on Delete.

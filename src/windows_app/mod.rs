@@ -55,10 +55,10 @@ use frame::Frame;
 use keys::*;
 use platform::{
     ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, MenuItem,
-    MenuPlace, Paint, Pick, Picture, Popup, SentPicture, Show, Shown, Surface, Waker, Win,
-    accessibility, default_code_family, drag_distance, family_installed, font_metrics, free_font,
-    installed_families, local_minutes, make_font, measuring, process_age_ms, smooth_pill,
-    smooth_radio, start_voice_typing, svg_fonts, system_animations, usable,
+    MenuPlace, Paint, Pick, Picture, Popup, REVEAL_LABEL, SentPicture, Show, Shown, Surface, Waker,
+    Win, accessibility, default_code_family, drag_distance, family_installed, font_metrics,
+    free_font, installed_families, local_minutes, make_font, measuring, process_age_ms,
+    smooth_pill, smooth_radio, start_voice_typing, svg_fonts, system_animations, usable,
 };
 mod debug_console;
 mod editor_config;
@@ -236,6 +236,7 @@ fn display_path(path: &Path) -> String {
 // canonicalize()'s `\\?\` form while Git reports its root as `C:/...`, so
 // both are reduced to the plain form first; names compare case-insensitively
 // as a fallback, the way Windows itself resolves them.
+#[cfg(windows)]
 fn repo_relative(path: &Path, root: &Path) -> Option<PathBuf> {
     let plain = |p: &Path| PathBuf::from(display_path(p).replace('/', "\\"));
     let (path, root) = (plain(path), plain(root));
@@ -250,6 +251,10 @@ fn repo_relative(path: &Path, root: &Path) -> Option<PathBuf> {
         .count();
     let components: Vec<_> = path.components().collect();
     Some(components[components.len() - depth..].iter().collect())
+}
+#[cfg(not(windows))]
+fn repo_relative(path: &Path, root: &Path) -> Option<PathBuf> {
+    path.strip_prefix(root).ok().map(Path::to_path_buf)
 }
 const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | ((g as u32) << 8) | ((b as u32) << 16)
