@@ -11,6 +11,9 @@ const QUICK_FOOTER: i32 = 30;
 /// Why Run, Run test, Debug or Install debugpy can't start a Python file.
 pub(super) const PYTHON_NOT_FOUND: &str = "Python was not found. Install it from https://www.python.org/downloads/, then restart LightLine. If it's installed somewhere else, pick it with Select Python interpreter in the Command Palette.";
 
+/// Said while the user's shell is asked for its PATH.
+const ASKING_FOR_PATH: &str = "Looking for your programs...";
+
 /// Why Run can't build a C or C++ file.
 pub(super) fn c_compiler_missing(cpp: bool) -> String {
     let (kind, names) = if cpp {
@@ -124,6 +127,10 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("Debug: Start Debugging", 33),
     ("Debug: Select Configuration", 34),
     ("Python: Install debugpy (for debugging)", 35),
+    (
+        "Debug: Download CodeLLDB (for Rust)",
+        super::debugger::DOWNLOAD_CODELLDB,
+    ),
     ("Markdown: Open Preview", 36),
     ("Markdown: Open Preview to the Side", 37),
     ("View: Toggle Word Wrap (Alt+Z)", 38),
@@ -454,6 +461,9 @@ impl App {
             // Opens the panel and drops the picker from its launch bar.
             34 => self.show_debug_config_menu(hwnd),
             35 => self.install_debugpy(hwnd),
+            super::debugger::DOWNLOAD_CODELLDB => {
+                self.download_debugger(hwnd, "CodeLLDB", lightline::debug::download_codelldb)
+            }
             36 => self.open_markdown_preview(hwnd, false),
             37 => self.open_markdown_preview(hwnd, true),
             38 => self.toggle_word_wrap(hwnd),
@@ -684,7 +694,7 @@ impl App {
             return true;
         }
         self.ask_for_path().push(again);
-        self.status = "Looking for your programs...".into();
+        self.status = ASKING_FOR_PATH.into();
         hwnd.invalidate();
         false
     }
@@ -899,6 +909,10 @@ impl App {
     // Installs debugpy into the interpreter Python debugging uses, in the
     // Output tab so pip's progress and any error stay visible.
     pub(super) fn install_debugpy(&mut self, hwnd: Win) {
+        if lightline::debug::DOWNLOADS_DEBUGPY {
+            self.download_debugger(hwnd, "debugpy", lightline::debug::download_debugpy);
+            return;
+        }
         if !self.path_known(hwnd, Box::new(|app, hwnd| app.install_debugpy(hwnd))) {
             return;
         }
@@ -1147,8 +1161,13 @@ impl App {
                         };
                     }
                 }
+                WorkerMessage::DebuggerDownloaded(name, result) => {
+                    self.debugger_downloaded(hwnd, name, result);
+                }
                 WorkerMessage::PathKnown => {
-                    self.status.clear();
+                    if self.status == ASKING_FOR_PATH {
+                        self.status.clear();
+                    }
                     for again in self.after_path.take().unwrap_or_default() {
                         again(self, hwnd);
                     }

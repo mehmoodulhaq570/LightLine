@@ -4,6 +4,9 @@ use lightline::debug::{Adapter as DebugAdapter, LaunchRequest as DebugLaunchRequ
 use serde_json::Value;
 use std::process::{Command as ProcessCommand, Stdio};
 
+/// The command's id in `QUICK_COMMANDS`; not offered on Windows.
+pub(super) const DOWNLOAD_CODELLDB: u8 = 94;
+
 // What the Run & Debug panel launches. Chosen from the active file unless the
 // user picks one from the configuration dropdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +25,7 @@ impl DebugConfig {
 
     pub(super) fn adapter_name(self) -> &'static str {
         match self {
-            DebugConfig::RustWorkspace => "LLDB",
+            DebugConfig::RustWorkspace => lightline::debug::NATIVE_NAME,
             DebugConfig::PythonFile => "debugpy",
         }
     }
@@ -220,6 +223,48 @@ impl App {
             },
         );
         hwnd.invalidate();
+    }
+
+    /// Gets a debugger LightLine downloads itself, on a worker.
+    pub(super) fn download_debugger(
+        &mut self,
+        hwnd: Win,
+        name: &'static str,
+        download: fn() -> Result<(), String>,
+    ) {
+        if self.debugger_downloading {
+            return;
+        }
+        self.debugger_downloading = true;
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            tx.send(WorkerMessage::DebuggerDownloaded(name, download()));
+        });
+        self.debugger_note(hwnd, format!("Downloading {name}..."));
+    }
+
+    // In the panel too, unless it shows a session.
+    fn debugger_note(&mut self, hwnd: Win, message: String) {
+        if self.debug.is_none() {
+            self.debug_not_started(hwnd, &message);
+        } else {
+            self.status = message;
+            hwnd.invalidate();
+        }
+    }
+
+    pub(super) fn debugger_downloaded(
+        &mut self,
+        hwnd: Win,
+        name: &str,
+        result: Result<(), String>,
+    ) {
+        self.debugger_downloading = false;
+        let message = match result {
+            Ok(()) => format!("{name} is ready: press F5 to debug"),
+            Err(error) => format!("Couldn't get {name}: {error}"),
+        };
+        self.debugger_note(hwnd, message);
     }
 
     fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {

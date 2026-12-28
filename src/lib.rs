@@ -8,6 +8,8 @@ pub mod clipboard;
 pub mod color_theme;
 pub mod credentials;
 pub mod debug;
+#[cfg(not(windows))]
+mod debug_tools;
 pub mod document;
 pub mod editorconfig;
 pub mod extensions;

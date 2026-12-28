@@ -116,6 +116,8 @@ pub(super) enum WorkerMessage {
     // instead of a silent partial success.
     ZedExtensionInstalled(String, Result<ExtensionInstallKind, String>),
     DebugBuild(Result<PathBuf, String>),
+    // A debugger LightLine downloads (debugger.rs), by its name.
+    DebuggerDownloaded(&'static str, Result<(), String>),
     CDiagnostics(PathBuf, Vec<LspDiagnostic>),
     // `serial` is the document's change_serial() at request time, so a stale
     // result from a buffer the user kept editing is discarded instead of
@@ -1236,6 +1238,7 @@ pub(super) struct App {
     pub(super) run_session: Option<SessionId>,
     // The run that is a Push, Pull or Fetch: Source Control refreshes when it ends.
     pub(super) git_run: Option<SessionId>,
+    pub(super) debugger_downloading: bool,
     /// What waits for the user's PATH; None while nobody asked for it.
     pub(super) after_path: Option<Vec<super::ask::AfterSave>>,
     // What Output says is running ("main.rs", "git push"), while it runs.
@@ -1876,6 +1879,7 @@ impl App {
             terminal_counter: 0,
             run_session: None,
             git_run: None,
+            debugger_downloading: false,
             after_path: None,
             run_label: None,
             terminal_restore_height: None,
