@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=LightLine
+GenericName=Code Editor
+Comment=A fast, light code editor
+Exec=lightline %f
+Icon=lightline
+Terminal=false
+Categories=Development;IDE;TextEditor;
+MimeType=text/plain;text/markdown;application/json;application/x-shellscript;inode/directory;
+Keywords=code;editor;programming;
+StartupNotify=true
+StartupWMClass=lightline
