@@ -82,11 +82,7 @@ fn run_formatter(mut command: Command, source: &str) -> Result<String, FormatErr
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let mut child = command.spawn().map_err(|_| FormatError::NotAvailable)?;
     // npm's prettier.cmd is cmd.exe running node: killing the tree, not just
     // the child, is what stops node on a timeout.

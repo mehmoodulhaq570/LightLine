@@ -378,11 +378,7 @@ fn compile(compiler: &Compiler, name: &str, src: &Path, out: &Path) -> Result<()
         }
     };
     command.current_dir(&work);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let result = crate::jobs::output(&mut command)
         .map_err(|error| format!("could not run the C compiler: {error}"))
         .and_then(|output| {

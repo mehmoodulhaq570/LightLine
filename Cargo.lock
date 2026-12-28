@@ -418,6 +418,7 @@ dependencies = [
  "accesskit",
  "accesskit_windows",
  "find-msvc-tools",
+ "libc",
  "libloading",
  "pulldown-cmark",
  "regex",
