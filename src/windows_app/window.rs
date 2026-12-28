@@ -179,6 +179,19 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     // rest as while a blocking dialog held App above. Paints too were left
     // undone then, so the window behind a dialog showed the frame from before.
     if app.awaiting_answer() && msg != dialog::DIALOG_ANSWER_MESSAGE && msg != WM_PAINT {
+        // A background wake isn't lost: it's sent again after the answer.
+        if matches!(
+            msg,
+            WORKER_EVENT_MESSAGE
+                | WATCHER_EVENT_MESSAGE
+                | LSP_EVENT_MESSAGE
+                | TERMINAL_EVENT_MESSAGE
+                | DEBUG_EVENT_MESSAGE
+                | AI_EVENT_MESSAGE
+        ) {
+            app.missed_wake(msg);
+            return 0;
+        }
         return if msg == WM_CLOSE {
             0
         } else {

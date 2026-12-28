@@ -1066,6 +1066,9 @@ pub(super) struct App {
     /// does with its answer.
     pub(super) asks: std::collections::VecDeque<Ask>,
     pub(super) asking: Option<Then>,
+    // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
+    // again once it's answered so their queued results aren't left waiting.
+    pub(super) missed_wakes: Vec<u32>,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1881,6 +1884,7 @@ impl App {
             modifiers: super::events::Modifiers::default(),
             asks: std::collections::VecDeque::new(),
             asking: None,
+            missed_wakes: Vec::new(),
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,
