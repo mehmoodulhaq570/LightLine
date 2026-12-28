@@ -35,7 +35,7 @@ end
 
 subgraph group_runtime["Run and debug"]
   node_terminal["Terminal service<br/>[mod.rs]"]
-  node_terminal_platform["Windows ConPTY<br/>[windows.rs]"]
+  node_terminal_platform["ConPTY or pseudoterminal<br/>[windows.rs, unix.rs]"]
   node_debug["DAP debugger<br/>[debug.rs]"]
   node_debug_ui["Debugger UI<br/>[debugger.rs]"]
 end
@@ -109,7 +109,7 @@ class node_extensions,node_registry,node_installer,node_theme,node_os,node_forma
 
 * **`src/windows_app/`**: Contains the native Windows GUI rendering engine, raw mouse/keyboard input handling, window event loops, and UI view layouts.
 
-* **`src/terminal/`**: Houses the backend logic for Windows ConPTY integration, managing shell sessions and standard I/O passing.
+* **`src/terminal/`**: Shell sessions and the terminal emulator (`mod.rs`, `model.rs`), with a backend per system: ConPTY (`windows.rs`), and pseudoterminals on Linux and macOS (`unix.rs`, whose shells are in `shells.rs`).
 
 * **`src/extensions/`**: Looks up and installs extensions from the Zed registry: color and icon themes, and language extensions whose grammars are compiled at install.
 

@@ -4,12 +4,17 @@ mod model;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod platform;
+#[cfg(not(windows))]
+#[path = "unix.rs"]
+mod platform;
+#[cfg(not(windows))]
+mod shells;
 
 pub use input::{InputModes, Key, Modifiers, encode_key, encode_paste};
 pub use launch::{
     LaunchRequest, LaunchSpec, ShellKind, encode_powershell_command, powershell_path_expression,
     prepare_launch, python_command, quote_windows_argument, resolve_cmd, resolve_git_bash,
-    resolve_powershell, resolve_wsl,
+    resolve_powershell, resolve_wsl, sh_literal, sh_quoted,
 };
 pub use model::{Cell, Color, Cursor, Row, SCROLLBACK_LINES, Snapshot, TerminalModel};
 
@@ -20,6 +25,15 @@ use std::time::{Duration, Instant};
 
 pub const MAX_INPUT_BYTES: usize = 64 * 1024;
 pub const MAX_DRAIN_EVENTS: usize = 2;
+/// The shells there can be, for the Welcome screen.
+pub const SHELLS_SUMMARY: &str = if cfg!(windows) {
+    "PowerShell, Command Prompt, Git Bash or WSL"
+} else {
+    "Your own shell, or another: bash, zsh, fish..."
+};
+/// Enter, for a program run in Output. In a pseudoterminal the return alone
+/// ends the line; the line feed after it would end another.
+pub const RUN_ENTER: &[u8] = if cfg!(windows) { b"\r\n" } else { b"\r" };
 const INPUT_QUEUE: usize = 32;
 const OUTPUT_QUEUE: usize = 64;
 const REPLY_QUEUE: usize = 64;
@@ -118,7 +132,6 @@ pub enum ControlError {
     Closed,
     InvalidSize,
     InputTooLarge,
-    UnsupportedPlatform,
     Spawn(String),
 }
 
@@ -189,7 +202,9 @@ impl Doorbell {
 struct Shared {
     stop: AtomicBool,
     io_stop: AtomicBool,
+    #[cfg(windows)]
     reader_abort: AtomicBool,
+    #[cfg(windows)]
     output_eof: AtomicBool,
     owner_done: AtomicBool,
     finished: AtomicBool,
@@ -205,8 +220,8 @@ struct Shared {
     wake: Arc<Wake>,
     bell: Doorbell,
     // Wakes the lifecycle thread for a stop, a resize or the end of output;
-    // it otherwise waits on the shell process itself.
-    #[cfg(windows)]
+    // it otherwise waits on the shell process itself (and, on Linux and
+    // macOS, on its output).
     control: Option<platform::Signal>,
 }
 
@@ -215,7 +230,9 @@ impl Shared {
         Self {
             stop: AtomicBool::new(false),
             io_stop: AtomicBool::new(false),
+            #[cfg(windows)]
             reader_abort: AtomicBool::new(false),
+            #[cfg(windows)]
             output_eof: AtomicBool::new(false),
             owner_done: AtomicBool::new(false),
             finished: AtomicBool::new(false),
@@ -230,7 +247,6 @@ impl Shared {
             latest: Mutex::new(None),
             wake,
             bell: Doorbell::default(),
-            #[cfg(windows)]
             control: platform::Signal::new(),
         }
     }
@@ -238,7 +254,6 @@ impl Shared {
     // Wakes the session's waiting threads to look at what changed.
     fn ring(&self) {
         self.bell.ring();
-        #[cfg(windows)]
         if let Some(control) = &self.control {
             control.set();
         }
@@ -257,6 +272,16 @@ impl Shared {
         }
         self.stop.store(true, Ordering::Release);
         self.ring();
+    }
+
+    // The answer to a program's question didn't fit in the queue. ConPTY
+    // answers most questions itself, so on Windows something is broken.
+    // Elsewhere it takes no more than showing a file full of them, which
+    // must not end the shell.
+    fn reply_lost(&self, message: &str) {
+        if cfg!(windows) {
+            self.fail(message.into());
+        }
     }
 
     fn publish(&self, snapshot: Snapshot) {
@@ -303,36 +328,28 @@ impl TerminalService {
         if let Some(session) = slot {
             return Err(ControlError::Occupied(session.id));
         }
-        #[cfg(not(windows))]
-        {
-            let _ = request;
-            Err(ControlError::UnsupportedPlatform)
-        }
-        #[cfg(windows)]
-        {
-            #[allow(deprecated)]
-            let number = NEXT_SESSION
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-                .map_err(|_| ControlError::Spawn("Session ID space exhausted".into()))?;
-            let id = SessionId(number);
-            let shared = Arc::new(Shared::new(size, self.wake.clone()));
-            let worker_shared = shared.clone();
-            let (input, input_rx) = mpsc::sync_channel(INPUT_QUEUE);
-            let nudge = input.clone();
-            std::thread::Builder::new()
-                .name(format!("terminal-owner-{number}"))
-                .spawn(move || {
-                    run_session(id, kind, request, size, worker_shared, input_rx, nudge);
-                })
-                .map_err(|error| ControlError::Spawn(error.to_string()))?;
-            *slot = Some(Session {
-                id,
-                input,
-                shared,
-                seen_generation: 0,
-            });
-            Ok(id)
-        }
+        #[allow(deprecated)]
+        let number = NEXT_SESSION
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| ControlError::Spawn("Session ID space exhausted".into()))?;
+        let id = SessionId(number);
+        let shared = Arc::new(Shared::new(size, self.wake.clone()));
+        let worker_shared = shared.clone();
+        let (input, input_rx) = mpsc::sync_channel(INPUT_QUEUE);
+        let nudge = input.clone();
+        std::thread::Builder::new()
+            .name(format!("terminal-owner-{number}"))
+            .spawn(move || {
+                run_session(id, kind, request, size, worker_shared, input_rx, nudge);
+            })
+            .map_err(|error| ControlError::Spawn(error.to_string()))?;
+        *slot = Some(Session {
+            id,
+            input,
+            shared,
+            seen_generation: 0,
+        });
+        Ok(id)
     }
 
     pub fn session_id(&self, kind: SessionKind) -> Option<SessionId> {
@@ -510,7 +527,6 @@ impl Drop for TerminalService {
     }
 }
 
-#[cfg(windows)]
 fn run_session(
     id: SessionId,
     kind: SessionKind,
@@ -612,7 +628,8 @@ fn model_worker(
                     shared.modes.store(model.modes().bits(), Ordering::Release);
                     match model.take_replies() {
                         Ok(pending) if !shared.io_stop.load(Ordering::Acquire) => {
-                            if !pending.is_empty() {
+                            let asked = !pending.is_empty();
+                            if asked && cfg!(windows) {
                                 // The writer waits for input; this wakes it to send
                                 // the replies. A full queue means it's awake anyway.
                                 let _ = nudge.try_send(Vec::new());
@@ -620,17 +637,22 @@ fn model_worker(
                             for reply in pending {
                                 if replies.try_send(reply).is_err() {
                                     if !shared.io_stop.load(Ordering::Acquire) {
-                                        shared.fail(
-                                            "Terminal reply writer is unavailable or saturated"
-                                                .into(),
+                                        shared.reply_lost(
+                                            "Terminal reply writer is unavailable or saturated",
                                         );
                                     }
                                     break;
                                 }
                             }
+                            // After them, or the writer may look too early and
+                            // leave a program without its answer until a key
+                            // is pressed. (ConPTY answers for Windows.)
+                            if asked && !cfg!(windows) {
+                                let _ = nudge.try_send(Vec::new());
+                            }
                         }
                         Err(error) if !shared.io_stop.load(Ordering::Acquire) => {
-                            shared.fail(error.into())
+                            shared.reply_lost(error)
                         }
                         _ => {}
                     }
