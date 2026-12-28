@@ -3243,19 +3243,25 @@ impl App {
         hwnd: Win,
         closing: Closing,
         from: usize,
-        discarded: Vec<usize>,
+        mut discarded: Vec<usize>,
     ) -> bool {
         for index in from..self.tabs.len() {
-            if self.tabs[index].document.is_dirty() {
-                self.activate_tab(hwnd, index);
-                let then = Then::Closing {
-                    closing,
-                    index,
-                    discarded,
-                };
-                // Unsaved, so it asks (its background save finished above).
-                return !self.ask_to_save(hwnd, then);
+            if !self.tabs[index].document.is_dirty() {
+                continue;
             }
+            self.activate_tab(hwnd, index);
+            // Showing it can save it (auto-save on focus change saves every
+            // unsaved tab), and then there's nothing to ask: on to the next.
+            if !self.needs_save_prompt(hwnd) {
+                continue;
+            }
+            let then = Then::Closing {
+                closing,
+                index,
+                discarded: std::mem::take(&mut discarded),
+            };
+            self.ask_save_changes(hwnd, then);
+            return false;
         }
         for index in discarded {
             let path = self.tabs[index].document.path.clone();
@@ -3296,7 +3302,9 @@ impl App {
             return;
         }
         match closing {
-            // Closed by its own handler, which saves the session first.
+            // Closed by its own handler, which saves the session first. If
+            // a dialog opens before that WM_CLOSE arrives, it's dropped and
+            // the flag cleared (ask.rs), so a later close asks again.
             Closing::Window => {
                 self.close_confirmed = true;
                 unsafe { PostMessageW(hwnd.0, WM_CLOSE, 0, 0) };
@@ -4753,13 +4761,23 @@ impl App {
     /// Asks Save changes? when the active tab is unsaved, and answers whether
     /// it asked; `then` runs with the answer.
     pub(super) fn ask_to_save(&mut self, hwnd: Win, then: Then) -> bool {
-        // Whether it's unsaved is known once its background save is done.
+        if !self.needs_save_prompt(hwnd) {
+            return false;
+        }
+        self.ask_save_changes(hwnd, then);
+        true
+    }
+
+    /// Whether the active tab is unsaved, once its background save is done.
+    fn needs_save_prompt(&mut self, hwnd: Win) -> bool {
         if self.saving_in_background(self.doc().id()) {
             self.finish_background_save(hwnd);
         }
-        if !self.doc().is_dirty() {
-            return false;
-        }
+        self.doc().is_dirty()
+    }
+
+    /// Asks Save changes? for the active tab; `then` runs with the answer.
+    fn ask_save_changes(&mut self, hwnd: Win, then: Then) {
         let message = format!("Save changes to {}?", self.tab_label(self.active));
         self.ask(
             hwnd,
@@ -4771,7 +4789,6 @@ impl App {
                 then,
             },
         );
-        true
     }
 
     // Reads `path` into a new tab: an image preview, the text, or a hex dump

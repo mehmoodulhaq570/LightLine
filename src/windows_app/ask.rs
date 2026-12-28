@@ -101,6 +101,9 @@ impl App {
     fn ask_next(&mut self, hwnd: Win) {
         while let Some(ask) = self.asks.pop_front() {
             if dialog::open_dialog(hwnd, &ask.title, &ask.message, ask.icon, ask.buttons) {
+                // A confirmed close that hasn't happened yet waits for no
+                // dialog: closing again asks again.
+                self.close_confirmed = false;
                 self.asking = Some(ask.then);
                 return;
             }
