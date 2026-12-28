@@ -30,7 +30,9 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     #[cfg(target_os = "linux")]
     super::system::leave_appimage();
     crash::install_hook();
+    super::system::mark("main");
     open_fonts();
+    super::system::mark("fonts");
     let mut builder = EventLoop::<Message>::with_user_event();
     #[cfg(target_os = "macos")]
     {
@@ -39,6 +41,7 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
         builder.with_default_menu(false);
     }
     let events = builder.build().map_err(io::Error::other)?;
+    super::system::mark("event loop");
     // LightLine has no use for the mouse moving over other windows.
     events.listen_device_events(DeviceEvents::Never);
     set_loop(events.create_proxy());
@@ -48,6 +51,7 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     super::check::listen();
     signals::listen();
     let mut running = Running::default();
+    super::system::mark("run");
     let ended = events.run_app(&mut running);
     // App's fonts and pictures go before the window they were for.
     running.app = None;
@@ -99,6 +103,7 @@ impl Running {
             // LightLine has one window and tabs of its own.
             events.set_allows_automatic_window_tabbing(false);
         }
+        super::system::mark("resumed");
         let attributes = Window::default_attributes()
             .with_title("LightLine")
             .with_inner_size(LogicalSize::new(1000.0, 700.0))
@@ -122,11 +127,13 @@ impl Running {
                 .with_name("lightline", "lightline")
         };
         let window = events.create_window(attributes).map_err(io::Error::other)?;
+        super::system::mark("window");
         window.set_ime_allowed(true);
         #[cfg(target_os = "macos")]
         super::mac::take_title_clicks(&window);
         let window = std::rc::Rc::new(window);
         let win = Win::open(window.clone());
+        super::system::mark("screen");
         let icons = AppIcons::new().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -137,10 +144,14 @@ impl Running {
         // macOS from the bundle.
         let (side, rgba) = icons.large.rgba();
         window.set_window_icon(Icon::from_rgba(rgba, side, side).ok());
+        super::system::mark("icons");
         let app = RefCell::new(App::new(win, icons.hero));
+        super::system::mark("app");
         app.borrow().update_title(win);
         window.set_visible(true);
+        super::system::mark("visible");
         app.borrow_mut().start(win);
+        super::system::mark("started");
         win.invalidate();
         self.app = Some((app, win));
         Ok(())
@@ -715,6 +726,7 @@ impl ApplicationHandler<Message> for Running {
                 self.handle(|app, win| {
                     app.advance_syntax(win);
                     app.paint(win);
+                    super::system::mark("painted");
                     After::Nothing
                 });
                 if !std::mem::replace(&mut self.fonts_asked, true) {

@@ -23,4 +23,6 @@ jobs:
       - name: Build as released
         run: cargo build --locked --release
       - name: Measure
-        run: python3 -I tools/mac_perf.py target/release/lightline
+        run: |
+          clang -O2 -framework Cocoa tools/baseline.m -o baseline
+          python3 -I tools/start_marks.py bare=baseline lightline=target/release/lightline

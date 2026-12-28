@@ -154,3 +154,17 @@ mod tests {
         assert_eq!(local_minutes((minutes + 1) * 60_000), local + 1);
     }
 }
+
+/// Throwaway: when a stage of the start is reached.
+pub(super) fn mark(what: &str) {
+    if std::env::var_os("LIGHTLINE_MARKS").is_some() {
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        unsafe {
+            libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size);
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0;
+        let age = now - info.pbi_start_tvsec as f64 * 1000.0 - info.pbi_start_tvusec as f64 / 1000.0;
+        eprintln!("MARK {what} {age:.1}");
+    }
+}
