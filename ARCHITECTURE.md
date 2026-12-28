@@ -35,7 +35,7 @@ end
 
 subgraph group_runtime["Run and debug"]
   node_terminal["Terminal service<br/>[mod.rs]"]
-  node_terminal_platform["Windows ConPTY<br/>[platform.rs]"]
+  node_terminal_platform["Windows ConPTY<br/>[windows.rs]"]
   node_debug["DAP debugger<br/>[debug.rs]"]
   node_debug_ui["Debugger UI<br/>[debugger.rs]"]
 end

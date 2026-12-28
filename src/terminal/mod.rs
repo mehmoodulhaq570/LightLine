@@ -2,6 +2,7 @@ mod input;
 mod launch;
 mod model;
 #[cfg(windows)]
+#[path = "windows.rs"]
 mod platform;
 
 pub use input::{InputModes, Key, Modifiers, encode_key, encode_paste};

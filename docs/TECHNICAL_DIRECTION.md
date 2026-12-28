@@ -42,7 +42,7 @@ Ownership and state changes need explicit rules. UI commands change core state; 
 
 ### Current code organization
 
-The code is two crates in one package. The library crate (`src/lib.rs`, crate `lightline`) holds everything that doesn't touch a window: the text model (`document.rs`), syntax (`syntax.rs`), the LSP and DAP clients (`lsp.rs`, `debug.rs`), terminals (`terminal/`), runners, formatters, settings, search, Local History, extensions, AI and workspace services (`workflow.rs`). It is meant to stay portable, so Win32 calls there are limited to `terminal/platform.rs`, `clipboard.rs`, `credentials.rs` and `jobs.rs`.
+The code is two crates in one package. The library crate (`src/lib.rs`, crate `lightline`) holds everything that doesn't touch a window: the text model (`document.rs`), syntax (`syntax.rs`), the LSP and DAP clients (`lsp.rs`, `debug.rs`), terminals (`terminal/`), runners, formatters, settings, search, Local History, extensions, AI and workspace services (`workflow.rs`). It is meant to stay portable, so Win32 calls there are limited to `terminal/windows.rs`, `clipboard.rs`, `credentials.rs` and `jobs.rs`.
 
 The binary crate (`src/main.rs` and `src/windows_app/`) is the whole Windows UI. `src/main.rs` is only the entry point; `window.rs` owns window creation and Win32 message routing, `app.rs` owns all editor state in one `App` struct, and `input.rs` handles keyboard and mouse actions. Each feature (find, merge conflicts, debugger, minimap, AI chat and so on) lives in its own file that adds an `impl App` block. Rendering lives under `render/`, with editor painting, panel painting, and shared GDI primitives in separate files. This is a responsibility split rather than a line-count rule; the UI still shares one `App` state and can be refined as new features make ownership boundaries clearer. `ARCHITECTURE.md` has the subsystem diagram.
 
@@ -109,7 +109,7 @@ Workspace and project loading should be lazy. Opening a project should not trigg
 
 Project search runs in-process on a background thread: a bounded walk of the workspace (it stops a runaway walk, not ordinary projects) that applies `.gitignore` rules itself, because starting `git` for them costs about 50 ms, and matches with the `regex` crate. ripgrep was the original plan; it would only come back if measurements on large workspaces call for it. A persistent index is a later, measured choice. Git is a service around the Git CLI; there is no reason to reimplement Git. Build, run, and debug came after the editor and project features: each language runs with the toolchain already installed on the user's PC, and debugging uses lldb-dap and debugpy through DAP.
 
-The terminal uses ConPTY with a `vt100` model, with PowerShell, Command Prompt, Git Bash and WSL profiles. bash and zsh matter when other platforms are supported. PTY behavior is platform-specific and stays behind a service boundary (`terminal/platform.rs`).
+The terminal uses ConPTY with a `vt100` model, with PowerShell, Command Prompt, Git Bash and WSL profiles. bash and zsh matter when other platforms are supported. PTY behavior is platform-specific and stays behind a service boundary (`terminal/windows.rs`, `terminal/unix.rs`).
 
 Every child process (language servers, debug adapters, formatters, runs, git clones) goes into a kill-on-close job object, so none outlive LightLine.
 

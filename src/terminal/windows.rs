@@ -1,3 +1,5 @@
+//! Windows: pseudoconsoles (ConPTY), with a job that ends a session's programs.
+
 use super::launch::{os_wide, reject_nul};
 use super::{LaunchSpec, SessionStatus, Shared, TerminalSize, quote_windows_argument};
 use std::ffi::{OsStr, c_void};
