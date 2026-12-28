@@ -37,6 +37,8 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Edits from a language server in the right order.** When a server sends several edits starting at the same place, they're now applied in the order it sent them, as the protocol requires. Before, two imports added at the top of a file could land swapped, and an insertion just before a replaced piece of text could be deleted with it. This affected Format Document, Rename and quick fixes.
 - **Undo after Format Document.** One Ctrl+Z now undoes the whole format. Before, it undid the server's edits one at a time.
 - **Matching bracket from a closing bracket.** With the caret on `)`, `]` or `}`, the highlight now marks the bracket it closes. Before, it marked the character just before the closing bracket, or nothing for an empty pair like `()`.
+- **Quiet while a question is open.** A timer that came due while one of LightLine's questions was open kept firing until you answered. It now waits for your answer. Images in a Markdown preview that finish loading meanwhile now appear once you answer; before, they could stay blank until the preview was drawn again.
+- **The caret after a question asked while you were in another program.** When LightLine asked something while another program was in front, the caret could stay hidden after you answered, until you switched away and back. It now shows right away.
 
 ## [v0.22.0] - 2026-12-27
 

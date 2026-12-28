@@ -191,6 +191,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.missed_wake(msg);
             return 0;
         }
+        // Nor does a timer keep firing meanwhile: it goes on after it.
+        if msg == WM_TIMER {
+            hwnd.pause_timer(wparam);
+            return 0;
+        }
         return if msg == WM_CLOSE {
             0
         } else {
@@ -283,30 +288,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_SETFOCUS => {
-            accessibility::focus_changed(true);
-            app.focused = true;
-            app.caret_on = true;
-            hwnd.set_timer(1, 530);
-            // Focus shows in more than the caret, so all of it is redrawn.
-            hwnd.invalidate();
-
-            app.poll_watcher(hwnd);
-            app.recovery_tick();
-            // Coming back to the window is when an outside commit, pull or
-            // branch switch is most likely to have happened.
-            app.refresh_git();
+            app.focus_gained(hwnd);
             0
         }
         WM_KILLFOCUS => {
-            accessibility::focus_changed(false);
-            app.focused = false;
-            app.cancel_pending_chord(hwnd);
-            app.dismiss_editor_context(hwnd);
-            app.dismiss_more_menu(hwnd);
-            app.menu_bar_focus_lost(hwnd);
-            hwnd.kill_timer(1);
-            hwnd.invalidate();
-
+            app.focus_lost(hwnd);
             0
         }
         WM_TIMER if wparam == 1 => {

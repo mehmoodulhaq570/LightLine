@@ -48,6 +48,7 @@ mod motion;
 mod popup_menu;
 mod rename;
 mod replace_in_files;
+mod timers;
 mod window_handle;
 mod workspace_edit;
 mod wrap;

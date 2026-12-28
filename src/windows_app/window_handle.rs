@@ -30,16 +30,15 @@ impl Win {
         unsafe { InvalidateRect(self.0, rect, 0) };
     }
 
-    /// Starts (or restarts) timer `id`, due every `ms` milliseconds until
-    /// `kill_timer`. Only for something that is moving or waiting: LightLine
-    /// never keeps a timer running while idle.
+    /// The system's part of `set_timer` (timers.rs), which code calls.
     #[inline]
-    pub(super) fn set_timer(self, id: usize, ms: u32) {
+    pub(super) fn start_timer(self, id: usize, ms: u32) {
         unsafe { SetTimer(self.0, id, ms, None) };
     }
 
+    /// The system's part of `kill_timer` (timers.rs), which code calls.
     #[inline]
-    pub(super) fn kill_timer(self, id: usize) {
+    pub(super) fn stop_timer(self, id: usize) {
         unsafe { KillTimer(self.0, id) };
     }
 }
@@ -98,7 +97,9 @@ pub(super) enum Cursor {
     ResizeRow,
 }
 
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetFocus, ReleaseCapture, SetCapture, SetFocus,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetForegroundWindow, IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZENS, IDC_SIZEWE,
     IsZoomed, LoadCursorW, SetCursor, SetWindowTextW,
@@ -155,6 +156,11 @@ impl Win {
                 SetFocus(self.0);
             }
         }
+    }
+
+    /// Whether the keyboard types into this window now.
+    pub(super) fn has_keyboard(self) -> bool {
+        unsafe { GetFocus() == self.0 }
     }
 
     #[inline]
