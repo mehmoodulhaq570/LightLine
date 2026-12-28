@@ -1,13 +1,23 @@
+#[cfg(not(windows))]
+use super::shells;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShellKind {
-    #[default]
+    #[cfg_attr(windows, default)]
     PowerShell,
     CommandPrompt,
     GitBash,
     Wsl,
+    /// The rest are for Linux and macOS. This is whatever `$SHELL` names
+    /// when a terminal opens, so another PC, or `chsh`, changes it.
+    #[cfg_attr(not(windows), default)]
+    UserShell,
+    Bash,
+    Zsh,
+    Fish,
+    Sh,
 }
 
 impl ShellKind {
@@ -17,6 +27,7 @@ impl ShellKind {
             Self::CommandPrompt => "Command Prompt",
             Self::GitBash => "Git Bash",
             Self::Wsl => "WSL",
+            _ => self.tag(),
         }
     }
 
@@ -24,18 +35,78 @@ impl ShellKind {
         match self {
             Self::PowerShell => "pwsh",
             Self::CommandPrompt => "cmd",
-            Self::GitBash => "bash",
+            Self::GitBash | Self::Bash => "bash",
             Self::Wsl => "wsl",
+            #[cfg(windows)]
+            Self::UserShell => "shell",
+            #[cfg(not(windows))]
+            Self::UserShell => shells::user_shell_name(),
+            Self::Zsh => "zsh",
+            Self::Fish => "fish",
+            Self::Sh => "sh",
         }
     }
 
+    /// What `terminalDefaultProfile` in settings.json says for it.
+    pub fn setting(&self) -> &'static str {
+        match self {
+            Self::UserShell => "default",
+            _ => self.name(),
+        }
+    }
+
+    /// The kind `setting` means. One of another system is kept, so saving
+    /// settings that several PCs share doesn't change it; `new_terminal`
+    /// starts the default for it.
+    pub fn from_setting(setting: &str) -> Self {
+        let setting = setting.trim().to_ascii_lowercase();
+        match setting.as_str() {
+            "cmd" | "command prompt" | "commandprompt" => return Self::CommandPrompt,
+            "gitbash" | "git bash" => return Self::GitBash,
+            "wsl" => return Self::Wsl,
+            _ => {}
+        }
+        #[cfg(windows)]
+        match setting.as_str() {
+            "bash" => Self::GitBash,
+            _ => Self::PowerShell,
+        }
+        #[cfg(not(windows))]
+        match setting.as_str() {
+            "powershell" | "pwsh" => Self::PowerShell,
+            "bash" => Self::Bash,
+            "zsh" => Self::Zsh,
+            "fish" => Self::Fish,
+            "sh" => Self::Sh,
+            _ => Self::UserShell,
+        }
+    }
+
+    /// The shell that commands LightLine types itself are written for.
+    pub fn for_commands() -> Self {
+        if cfg!(windows) {
+            Self::PowerShell
+        } else {
+            Self::Sh
+        }
+    }
+
+    /// The shells to choose from. On Windows those that aren't installed
+    /// are listed too, greyed out.
     pub fn all() -> &'static [ShellKind] {
-        &[
-            ShellKind::PowerShell,
-            ShellKind::CommandPrompt,
-            ShellKind::GitBash,
-            ShellKind::Wsl,
-        ]
+        #[cfg(windows)]
+        {
+            &[
+                ShellKind::PowerShell,
+                ShellKind::CommandPrompt,
+                ShellKind::GitBash,
+                ShellKind::Wsl,
+            ]
+        }
+        #[cfg(not(windows))]
+        {
+            shells::offered()
+        }
     }
 
     pub fn is_available(&self) -> bool {
@@ -43,11 +114,17 @@ impl ShellKind {
     }
 
     pub fn resolve(&self) -> Result<PathBuf, String> {
+        #[cfg(not(windows))]
+        {
+            shells::resolve(*self)
+        }
+        #[cfg(windows)]
         match self {
             Self::PowerShell => resolve_powershell(),
             Self::CommandPrompt => resolve_cmd(),
             Self::GitBash => resolve_git_bash(),
             Self::Wsl => resolve_wsl(),
+            _ => Err("it is not a Windows shell".into()),
         }
     }
 }
@@ -59,6 +136,8 @@ pub enum LaunchRequest {
         shell_kind: ShellKind,
         no_profile: bool,
     },
+    /// Only for a live test, so far: Run uses `Run`.
+    #[cfg(windows)]
     Python {
         interpreter: PathBuf,
         script: PathBuf,
@@ -67,6 +146,8 @@ pub enum LaunchRequest {
     },
     Run {
         cwd: PathBuf,
+        /// In PowerShell's language on Windows, in sh's elsewhere (see
+        /// `RunPlan::shell_command`).
         command: String,
     },
 }
@@ -75,7 +156,7 @@ impl LaunchRequest {
     pub fn shell(cwd: PathBuf) -> Self {
         Self::Shell {
             cwd,
-            shell_kind: ShellKind::PowerShell,
+            shell_kind: ShellKind::default(),
             no_profile: false,
         }
     }
@@ -88,6 +169,7 @@ impl LaunchRequest {
         }
     }
 
+    #[cfg(windows)]
     pub fn python(interpreter: PathBuf, script: PathBuf, cwd: PathBuf) -> Self {
         Self::Python {
             interpreter,
@@ -99,7 +181,9 @@ impl LaunchRequest {
 
     pub fn without_profile(mut self) -> Self {
         match &mut self {
-            Self::Shell { no_profile, .. } | Self::Python { no_profile, .. } => *no_profile = true,
+            Self::Shell { no_profile, .. } => *no_profile = true,
+            #[cfg(windows)]
+            Self::Python { no_profile, .. } => *no_profile = true,
             Self::Run { .. } => {}
         }
         self
@@ -113,6 +197,9 @@ pub struct LaunchSpec {
     pub cwd: PathBuf,
     // Child-only overrides. None removes an inherited value (case-insensitively on Windows).
     pub environment: Vec<(OsString, Option<OsString>)>,
+    /// Started as a login shell, which reads the files of one.
+    #[cfg(not(windows))]
+    pub login: bool,
 }
 
 // This helper does filesystem discovery. TerminalService calls it on its owner thread.
@@ -353,6 +440,12 @@ fn wsl_distribution_names() -> Vec<String> {
     Vec::new()
 }
 
+#[cfg(not(windows))]
+pub fn prepare_launch(request: &LaunchRequest) -> Result<LaunchSpec, String> {
+    shells::prepare(request)
+}
+
+#[cfg(windows)]
 pub fn prepare_launch(request: &LaunchRequest) -> Result<LaunchSpec, String> {
     let shell_kind = match request {
         LaunchRequest::Shell { shell_kind, .. } => *shell_kind,
@@ -362,6 +455,7 @@ pub fn prepare_launch(request: &LaunchRequest) -> Result<LaunchSpec, String> {
     prepare_with_shell(request, executable, shell_kind)
 }
 
+#[cfg(windows)]
 fn prepare_with_shell(
     request: &LaunchRequest,
     executable: PathBuf,
@@ -383,7 +477,7 @@ fn prepare_with_shell(
             ShellKind::PowerShell => vec![OsString::from("-NoLogo")],
             ShellKind::CommandPrompt => Vec::new(),
             ShellKind::GitBash => vec![OsString::from("--login"), OsString::from("-i")],
-            ShellKind::Wsl => Vec::new(),
+            _ => Vec::new(),
         },
         cwd,
         environment: Vec::new(),
@@ -418,7 +512,7 @@ fn prepare_with_shell(
     Ok(spec)
 }
 
-fn absolute_existing(path: &Path, directory: bool) -> Result<PathBuf, String> {
+pub(super) fn absolute_existing(path: &Path, directory: bool) -> Result<PathBuf, String> {
     if (directory && !path.is_dir()) || (!directory && !path.is_file()) {
         return Err(format!(
             "{} does not exist or has the wrong type",
@@ -461,6 +555,21 @@ pub(super) fn reject_nul(value: &OsStr) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+/// `value` as sh reads it back: in single quotes, where nothing but the
+/// quote itself means anything.
+pub fn sh_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r"'\''"))
+}
+
+/// The same for a path or argument, which a command can only hold as UTF-8.
+pub fn sh_quoted(value: &OsStr) -> Result<String, String> {
+    reject_nul(value)?;
+    value
+        .to_str()
+        .map(sh_literal)
+        .ok_or_else(|| format!("{} is not UTF-8", value.to_string_lossy()))
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -521,6 +630,11 @@ pub fn python_command(interpreter: &Path, script: &Path, cwd: &Path) -> Result<S
     ))
 }
 
+/// The folder of a virtual environment that holds its programs.
+#[cfg(any(windows, test))]
+const VENV_PROGRAMS: &str = if cfg!(windows) { "Scripts" } else { "bin" };
+
+#[cfg(any(windows, test))]
 fn python_environment(
     interpreter: &Path,
     inherited_path: Option<&OsStr>,
@@ -530,11 +644,11 @@ fn python_environment(
         .ok_or("Python interpreter needs a parent directory")?;
     let is_scripts = directory
         .file_name()
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Scripts"));
+        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(VENV_PROGRAMS));
     let scripts = if is_scripts {
         directory.to_path_buf()
     } else {
-        directory.join("Scripts")
+        directory.join(VENV_PROGRAMS)
     };
     let mut paths = vec![directory.to_path_buf()];
     if scripts != directory {
@@ -667,6 +781,31 @@ mod tests {
     }
 
     #[test]
+    fn terminal_sh_quoting() {
+        assert_eq!(sh_literal(""), "''");
+        assert_eq!(sh_literal("a b$(x)`\\\"\n"), "'a b$(x)`\\\"\n'");
+        assert_eq!(sh_literal("it's"), r"'it'\''s'");
+        assert_eq!(sh_quoted(OsStr::new("a b")).unwrap(), "'a b'");
+        assert!(sh_quoted(OsStr::new("a\0b")).is_err());
+    }
+
+    #[test]
+    fn shell_settings_round_trip_and_keep_other_systems() {
+        for kind in ShellKind::all().iter().copied().chain([
+            ShellKind::default(),
+            ShellKind::PowerShell,
+            ShellKind::CommandPrompt,
+            ShellKind::GitBash,
+            ShellKind::Wsl,
+        ]) {
+            assert_eq!(ShellKind::from_setting(kind.setting()), kind);
+        }
+        assert_eq!(ShellKind::from_setting(" CMD "), ShellKind::CommandPrompt);
+        assert_eq!(ShellKind::from_setting("pwsh"), ShellKind::PowerShell);
+        assert_eq!(ShellKind::from_setting("nushell"), ShellKind::default());
+    }
+
+    #[test]
     fn terminal_no_profile_is_explicit_recovery() {
         let request = LaunchRequest::shell(PathBuf::from("."));
         assert!(matches!(
@@ -693,7 +832,7 @@ mod tests {
             .as_nanos();
         let root =
             std::env::temp_dir().join(format!("lightline-venv-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(root.join("Scripts")).unwrap();
+        std::fs::create_dir_all(root.join(VENV_PROGRAMS)).unwrap();
         struct Cleanup(PathBuf);
         impl Drop for Cleanup {
             fn drop(&mut self) {
@@ -701,14 +840,14 @@ mod tests {
             }
         }
         let _cleanup = Cleanup(root.clone());
-        let interpreter = root.join("Scripts").join("python.exe");
+        let interpreter = root.join(VENV_PROGRAMS).join("python.exe");
         assert_eq!(python_environment(&interpreter, None).unwrap()[1].1, None);
         std::fs::write(root.join("pyvenv.cfg"), "home = C:\\Python\n").unwrap();
         let environment = python_environment(&interpreter, None).unwrap();
         assert_eq!(environment[1].1, Some(root.clone().into_os_string()));
         assert_eq!(
             std::env::split_paths(environment[0].1.as_ref().unwrap()).collect::<Vec<_>>(),
-            [root.join("Scripts")]
+            [root.join(VENV_PROGRAMS)]
         );
     }
 
@@ -721,7 +860,7 @@ mod tests {
         let path = environment[0].1.as_ref().unwrap();
         assert_eq!(
             std::env::split_paths(path).collect::<Vec<_>>(),
-            [root.clone(), root.join("Scripts")]
+            [root.clone(), root.join(VENV_PROGRAMS)]
         );
     }
 }

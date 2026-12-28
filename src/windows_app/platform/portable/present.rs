@@ -2,6 +2,7 @@
 //! window's own buffer, with a dialog or menu over it, and handed to the
 //! system.
 
+use super::composing::Composing;
 use super::damage::Damage;
 use super::overlay::Overlay;
 use super::win::{Win, host};
@@ -25,6 +26,9 @@ pub(super) struct Screen {
 /// Buffers older than this are filled whole.
 const FRAMES_KEPT: usize = 4;
 
+/// How often a frame that can't be shown is tried again at once.
+const TRIES: u32 = 5;
+
 impl Screen {
     pub(super) fn new(window: &Rc<Window>) -> Option<Self> {
         let context = softbuffer::Context::new(window.clone()).ok()?;
@@ -42,6 +46,7 @@ impl Screen {
         frame: Dc,
         (width, height): (i32, i32),
         changed: Damage,
+        composing: Option<&Composing>,
         overlay: Option<&Overlay>,
     ) -> Result<(), softbuffer::SoftBufferError> {
         let (Some(w), Some(h)) = (
@@ -77,6 +82,9 @@ impl Screen {
         }
         for rect in missing.rects() {
             frame.copy_to(*rect, &mut buffer, width as usize);
+            if let Some(composing) = composing {
+                composing.copy_to(*rect, &mut buffer, whole);
+            }
             if let Some(overlay) = overlay {
                 overlay.copy_to(*rect, &mut buffer, whole);
             }
@@ -155,15 +163,29 @@ impl Paint {
             }
             host.window.pre_present_notify();
             let size = (host.width, host.height);
-            if let Some(screen) = &mut host.screen
-                && screen
-                    .show(canvas, size, changed, host.overlay.as_ref())
-                    .is_err()
-            {
-                // The buffers are gone (the display server's doing): new
-                // ones, and all of it again.
-                host.screen = Screen::new(&host.window);
-                host.damage.add(whole, whole);
+            let shown = host.screen.as_mut().is_some_and(|screen| {
+                screen
+                    .show(
+                        canvas,
+                        size,
+                        changed,
+                        host.composing.as_ref(),
+                        host.overlay.as_ref(),
+                    )
+                    .is_ok()
+            });
+            if shown {
+                host.not_shown = 0;
+                return;
+            }
+            // The buffers are gone (the display server's doing): new ones,
+            // and all of it again. Not for ever, should that never work.
+            host.not_shown += 1;
+            host.screen = Screen::new(&host.window);
+            if host.not_shown < TRIES {
+                host.redraw(whole);
+            } else if host.not_shown == TRIES {
+                eprintln!("LightLine: the display server doesn't show the window's contents");
             }
         });
     }

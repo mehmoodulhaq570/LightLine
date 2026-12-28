@@ -40,8 +40,8 @@ impl Overlay {
     /// `dialog` in the middle of `window`. None without pixels for it.
     pub(super) fn dialog(dialog: Dialog, window: Rect) -> Option<Self> {
         let (width, height) = dialog.size();
-        let left = ((window.right - width) / 2).max(0);
-        let top = ((window.bottom - height) / 2).max(0);
+        let left = middle(window.right, width);
+        let top = middle(window.bottom, height);
         Self::new(Kind::Dialog(dialog), (left, top), (width, height))
     }
 
@@ -82,6 +82,16 @@ impl Overlay {
         matches!(self.kind, Kind::Menu(_))
     }
 
+    /// After the window's size or scale changed, or the fonts: a dialog laid
+    /// out anew in the middle. None for a menu, whose place meant something
+    /// in the window as it was.
+    pub(super) fn laid_out_again(&self, window: Rect, dpi: u32) -> Option<Self> {
+        match &self.kind {
+            Kind::Dialog(dialog) => Self::dialog(dialog.laid_out_again(dpi), window),
+            Kind::Menu(_) => None,
+        }
+    }
+
     fn draw(&self) {
         match &self.kind {
             Kind::Dialog(dialog) => dialog.paint(self.pixels.canvas()),
@@ -92,22 +102,7 @@ impl Overlay {
     /// Copies what of it lies in `area` of the window into `target`, the
     /// pixels of all of `window`.
     pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], window: Rect) {
-        let left = area.left.max(self.rect.left).max(0);
-        let right = area.right.min(self.rect.right).min(window.right);
-        let top = area.top.max(self.rect.top).max(0);
-        let bottom = area.bottom.min(self.rect.bottom).min(window.bottom);
-        if left >= right || top >= bottom {
-            return;
-        }
-        let part = Rect {
-            left: left - self.rect.left,
-            top: top - self.rect.top,
-            right: right - self.rect.left,
-            bottom: bottom - self.rect.top,
-        };
-        self.pixels
-            .canvas()
-            .copy_part_to(part, target, window.right as usize, (left, top));
+        copy_over(&self.pixels, self.rect, area, target, window);
     }
 
     fn redrawn(&self) -> Did {
@@ -134,8 +129,8 @@ impl Overlay {
         if let Some(held) = self.held {
             let was = self.rect;
             let (width, height) = (was.right - was.left, was.bottom - was.top);
-            let left = (point.x - held.x).min(window.right - width).max(0);
-            let top = (point.y - held.y).min(window.bottom - height).max(0);
+            let left = kept_inside(point.x - held.x, window.right, width);
+            let top = kept_inside(point.y - held.y, window.bottom, height);
             self.rect = Rect {
                 left,
                 top,
@@ -219,6 +214,47 @@ impl Overlay {
             Kind::Menu(_) => 0,
         }
     }
+}
+
+/// Copies what of `pixels`, shown at `rect`, lies in `area` of the window
+/// into `target`, the pixels of all of `window`.
+pub(super) fn copy_over(
+    pixels: &Surface,
+    rect: Rect,
+    area: Rect,
+    target: &mut [u32],
+    window: Rect,
+) {
+    let left = area.left.max(rect.left).max(0);
+    let right = area.right.min(rect.right).min(window.right);
+    let top = area.top.max(rect.top).max(0);
+    let bottom = area.bottom.min(rect.bottom).min(window.bottom);
+    if left >= right || top >= bottom {
+        return;
+    }
+    let part = Rect {
+        left: left - rect.left,
+        top: top - rect.top,
+        right: right - rect.left,
+        bottom: bottom - rect.top,
+    };
+    pixels
+        .canvas()
+        .copy_part_to(part, target, window.right as usize, (left, top));
+}
+
+/// Where something `size` long begins in the middle of `room`. What doesn't
+/// fit ends where the room does: a dialog's buttons are at its end.
+fn middle(room: i32, size: i32) -> i32 {
+    let free = room - size;
+    if free < 0 { free } else { free / 2 }
+}
+
+/// `at`, so that something `size` long stays in `room`, or fills it when it
+/// is longer.
+fn kept_inside(at: i32, room: i32, size: i32) -> i32 {
+    let free = room - size;
+    at.clamp(free.min(0), free.max(0))
 }
 
 /// A popup menu, laid out from (0, 0).
@@ -434,5 +470,21 @@ impl Menu {
 impl Drop for Menu {
     fn drop(&mut self) {
         free_font(self.font);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{kept_inside, middle};
+
+    #[test]
+    fn a_dialog_wider_than_the_window_shows_its_buttons() {
+        assert_eq!(middle(1000, 440), 280);
+        assert_eq!(middle(400, 440), -40);
+        assert_eq!(kept_inside(700, 1000, 440), 560);
+        assert_eq!(kept_inside(-5, 1000, 440), 0);
+        // Dragged, all of it can be seen.
+        assert_eq!(kept_inside(20, 400, 440), 0);
+        assert_eq!(kept_inside(-100, 400, 440), -40);
     }
 }

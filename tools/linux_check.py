@@ -135,7 +135,32 @@ class Run:
         self.x("xdotool", "windowunmap", self.window)
 
     def show_again(self):
-        pass
+        self.x("xdotool", "windowmap", self.window)
+        time.sleep(1)
+
+    def number_pad_4(self):
+        """The key as it is, with NumLock on: asked for the character,
+        xdotool would press another."""
+        self.x("xdotool", "key", "Num_Lock")
+        self.x("xdotool", "key", "83")
+        self.x("xdotool", "key", "Num_Lock")
+        time.sleep(0.4)
+
+    def session(self):
+        """What is kept for the next start."""
+        found = glob.glob(os.path.join(self.root, "**", "session.json"), recursive=True)
+        if len(found) != 1:
+            raise Failed("no session is kept: %s" % found)
+        with open(found[0], encoding="utf-8") as f:
+            return f.read()
+
+    def stop(self, sent=signal.SIGTERM):
+        """Ends LightLine as the system does."""
+        self.program.send_signal(sent)
+        try:
+            return self.program.wait(10)
+        except subprocess.TimeoutExpired:
+            raise Failed("LightLine didn't end within 10 s of the signal")
 
     def picture(self, path):
         self.x("import", "-window", self.window, path)
@@ -191,39 +216,89 @@ class Run:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-class WaylandMouse:
-    """A mouse plugged into sway, as a Wayland client of its own: no tool
-    offers one that stays (wlr-virtual-pointer-unstable-v1)."""
+class WaylandClient:
+    """A program of its own on the Wayland desktop, for what no tool offers.
+    Binds the interfaces in `wanted` as objects 4, 5 and so on."""
 
-    def __init__(self, path, width, height):
-        self.size = width, height
+    def __init__(self, path, *wanted):
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.connect(path)
         self.socket.settimeout(5)
+        self.data = b""
         self.send(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
         self.send(1, 0, struct.pack("=I", 3))  # wl_display.sync
-        found, data = {}, b""
+        found = {}
+        for target, event, body in self.events():
+            if (target, event) == (2, 0):  # wl_registry.global
+                name, length = struct.unpack_from("=II", body)
+                found[body[8:8 + length - 1].decode()] = name
+            elif target == 3:  # that was all of them
+                break
+        for number, interface in enumerate(wanted, 4):
+            if interface not in found:
+                raise Failed("this desktop has no %s" % interface)
+            self.send(2, 0, struct.pack("=I", found[interface]) + self.string(interface)
+                      + struct.pack("=II", 1, number))
+
+    def events(self):
         while True:
-            data += self.socket.recv(65536)
-            while len(data) >= 8 and len(data) >= struct.unpack_from("=IHH", data)[2]:
-                target, event, size = struct.unpack_from("=IHH", data)
-                body, data = data[8:size], data[size:]
-                if (target, event) == (2, 0):  # wl_registry.global
-                    name, length = struct.unpack_from("=II", body)
-                    found[body[8:8 + length - 1].decode()] = name
-                elif target == 3:  # that was all of them
-                    manager = found.get("zwlr_virtual_pointer_manager_v1")
-                    if manager is None:
-                        raise Failed("this desktop takes no virtual mouse")
-                    interface = b"zwlr_virtual_pointer_manager_v1\0"
-                    interface += b"\0" * (-len(interface) % 4)
-                    self.send(2, 0, struct.pack("=II", manager, len("zwlr_virtual_pointer_manager_v1") + 1)
-                              + interface + struct.pack("=II", 1, 4))
-                    self.send(4, 0, struct.pack("=II", 0, 5))  # create_virtual_pointer
-                    return
+            while len(self.data) >= 8 and len(self.data) >= struct.unpack_from("=IHH", self.data)[2]:
+                target, event, size = struct.unpack_from("=IHH", self.data)
+                body, self.data = self.data[8:size], self.data[size:]
+                yield target, event, body
+            self.data += self.socket.recv(65536)
+
+    @staticmethod
+    def string(text):
+        text = text.encode() + b"\0"
+        return struct.pack("=I", len(text)) + text + b"\0" * (-len(text) % 4)
 
     def send(self, target, request, body=b""):
         self.socket.sendall(struct.pack("=IHH", target, request, 8 + len(body)) + body)
+
+
+class WaylandInput(WaylandClient):
+    """An input method, as for Japanese (input-method-unstable-v2)."""
+
+    def __init__(self, path):
+        super().__init__(path, "wl_seat", "zwp_input_method_manager_v2")
+        self.send(5, 0, struct.pack("=II", 4, 6))  # get_input_method
+        self.done = 0
+
+    def state(self, *requests):
+        """Sends `requests` as one change, once the desktop is waited for."""
+        self.socket.settimeout(0.5)
+        try:
+            for target, event, _ in self.events():
+                if (target, event) == (6, 5):  # done
+                    self.done += 1
+                elif (target, event) == (6, 6):  # unavailable
+                    raise Failed("this desktop has another input method")
+        except socket.timeout:
+            pass
+        if not self.done:
+            raise Failed("LightLine takes no input method")
+        for request, body in requests:
+            self.send(6, request, body)
+        self.send(6, 3, struct.pack("=I", self.done))  # commit
+        time.sleep(0.4)
+
+    def compose(self, text):
+        end = len(text.encode())
+        self.state((1, self.string(text) + struct.pack("=ii", end, end)))
+
+    def type(self, text):
+        self.state((0, self.string(text)))
+
+
+class WaylandMouse(WaylandClient):
+    """A mouse plugged into sway: no tool offers one that stays
+    (wlr-virtual-pointer-unstable-v1)."""
+
+    def __init__(self, path, width, height):
+        super().__init__(path, "zwlr_virtual_pointer_manager_v1")
+        self.size = width, height
+        self.send(4, 0, struct.pack("=II", 0, 5))  # create_virtual_pointer
 
     def now(self):
         return int(time.monotonic() * 1000) & 0xFFFFFFFF
@@ -269,6 +344,7 @@ class WaylandRun(Run):
                 # and a pause before each, are more like a real one.
                 self.keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=self.env)
                 self.pointer = WaylandMouse(displays[0], 1400, 1000)
+                self.input = WaylandInput(displays[0])
                 return
             time.sleep(0.1)
         raise Failed("sway doesn't start")
@@ -310,6 +386,9 @@ class WaylandRun(Run):
 
     def show_again(self):
         self.x("swaymsg", "workspace", "1")
+        time.sleep(1)
+
+    number_pad_4 = None
 
     def picture(self, path):
         self.x("grim", path)
@@ -373,6 +452,22 @@ def check(run):
     run.shot("split")
     run.keys("ctrl+backslash")
 
+    # The terminal: a shell that answers, and ends when it is told to.
+    run.keys("ctrl+grave")
+    time.sleep(2)
+    proof = os.path.join(run.root, "proof")
+    run.type("echo $((6*7)) $TERM > '%s'; ls -la" % proof)
+    run.keys("Return")
+    time.sleep(1)
+    run.shot("terminal")
+    try:
+        with open(proof) as f:
+            answer = f.read().strip()
+    except OSError:
+        answer = None
+    expect("the terminal runs what is typed", "42 xterm-256color", answer)
+    run.keys("ctrl+grave")
+
     # A dialog, and no lost work.
     run.mouse(600, 200, 1)
     run.keys("ctrl+Home")
@@ -385,24 +480,66 @@ def check(run):
 
     # Asleep when idle and not focused.
     run.hide()
-    time.sleep(3)
+    # Past the one save that comes five seconds after the last change.
+    time.sleep(7)
     ticks, switches = run.cpu_ticks(), run.switches()
     time.sleep(5)
     used, woken = run.cpu_ticks() - ticks, run.switches() - switches
     print("idle for 5 s: %d ticks of CPU, woken %d times" % (used, woken), flush=True)
-    if used > 2 or woken > 15:
+    if used > 1 or woken > 1:
         raise Failed("LightLine doesn't sleep when idle")
 
-    # Ended by the system: the work is offered back.
-    run.program.send_signal(signal.SIGTERM)
-    try:
-        code = run.program.wait(10)
-    except subprocess.TimeoutExpired:
-        raise Failed("LightLine didn't end within 10 s of SIGTERM")
-    expect("SIGTERM ends it in order", 0, code)
+    # Whatever was over the window is gone again: X11 keeps nothing of it.
     run.show_again()
+    run.shot("shown-again")
+
+    # Ended by the system: the work is offered back. Also when it ends once
+    # more while the question is up.
+    expect("SIGTERM ends it in order", 0, run.stop())
     run.start()
     run.shot("offered-back")
+    expect("SIGTERM ends it at the question", 0, run.stop())
+    run.start()
+    run.keys("Return")
+    run.shot("recovered")
+    run.changed("offered-back", "recovered")
+    run.mouse(600, 200, 1)
+    run.keys("ctrl+Home")
+    wanted = "x// typed, with Shift: (A-Z)"
+    if run.number_pad_4:
+        run.type("n")
+        run.number_pad_4()
+        run.type("m")
+        wanted = "n4m" + wanted
+    run.keys("ctrl+s")
+    time.sleep(0.5)
+    with open(run.file, encoding="utf-8") as f:
+        expect("unsaved work comes back", wanted, f.readline().rstrip("\n"))
+
+    if run.SYSTEM == "wayland":
+        # Japanese, as an input method types it: shown while it's composed.
+        run.keys("ctrl+Home")
+        run.shot("before-composing")
+        run.input.compose("\u306b\u307b\u3093\u3054\u306e\u3076\u3093\u3057\u3087\u3046")
+        run.shot("composing")
+        run.changed("before-composing", "composing")
+        typed = "\u65e5\u672c\u8a9e"
+        run.input.type(typed)
+        wanted = typed + wanted
+        run.keys("ctrl+s")
+        time.sleep(0.5)
+        with open(run.file, encoding="utf-8") as f:
+            expect("an input method types", wanted, f.readline().rstrip("\n"))
+
+        # The desktop goes away. On X11 that ends a program at once.
+        run.keys("ctrl+Home")
+        run.type("kept")
+        run.server.terminate()
+        try:
+            run.program.wait(10)
+        except subprocess.TimeoutExpired:
+            raise Failed("LightLine doesn't end with the desktop")
+        expect("work is kept when the desktop goes", True, "kept" + wanted in run.session())
 
 
 def main():

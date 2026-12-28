@@ -16,6 +16,33 @@ pub(super) const SHELL_ROW: i32 = 22;
 /// The toolbar's square buttons.
 const TOOL_BUTTON: i32 = 24;
 
+/// The Command Palette's ids for one shell: a new terminal with it, and
+/// making it the default.
+const SHELL_COMMANDS: [(ShellKind, u8, u8); 9] = [
+    (ShellKind::PowerShell, 25, 29),
+    (ShellKind::CommandPrompt, 26, 30),
+    (ShellKind::GitBash, 27, 31),
+    (ShellKind::Wsl, 28, 32),
+    (ShellKind::UserShell, 84, 89),
+    (ShellKind::Bash, 85, 90),
+    (ShellKind::Zsh, 86, 91),
+    (ShellKind::Fish, 87, 92),
+    (ShellKind::Sh, 88, 93),
+];
+
+/// Whether the palette, the menus and keybindings.json know the command
+/// `id` here: not one for a shell that this system doesn't offer, or for a
+/// download it doesn't need.
+pub(super) fn command_offered(id: u8) -> bool {
+    if id == super::debugger::DOWNLOAD_CODELLDB {
+        return lightline::debug::codelldb_offered();
+    }
+    SHELL_COMMANDS
+        .iter()
+        .find(|(_, new, default)| [*new, *default].contains(&id))
+        .is_none_or(|(shell, ..)| ShellKind::all().contains(shell))
+}
+
 fn brighten(color: u32) -> u32 {
     let lift = |channel: u32| (channel + (255 - channel) / 2).min(255) as u8;
     rgb(
@@ -90,10 +117,13 @@ fn dim_color(color: u32) -> u32 {
     )
 }
 
-// Quote a path as a PowerShell literal string (single quotes, doubled to escape)
-// so it can be typed safely into the interactive shell.
-pub(super) fn powershell_quoted(path: &Path) -> String {
-    powershell_literal(&path.to_string_lossy())
+// How `ShellKind::for_commands` is told to run the program at `path`, typed
+// into the Output session.
+pub(super) fn program_command(path: &str) -> String {
+    match ShellKind::for_commands() {
+        ShellKind::PowerShell => format!("& {}", powershell_literal(path)),
+        _ => lightline::terminal::sh_literal(path),
+    }
 }
 
 // Quote text as a PowerShell single-quoted literal. PowerShell also ends such
@@ -156,7 +186,7 @@ fn vk_to_terminal_key(vk: u32, control: bool) -> Option<TermKey> {
 
 fn output_control_bytes(key: TermKey, modifiers: TermModifiers) -> Option<Vec<u8>> {
     match key {
-        TermKey::Enter => Some(b"\r\n".to_vec()),
+        TermKey::Enter => Some(lightline::terminal::RUN_ENTER.to_vec()),
         TermKey::Backspace => Some(lightline::terminal::encode_key(
             key,
             modifiers,
@@ -350,12 +380,24 @@ impl App {
     pub(super) fn new_terminal(&mut self, hwnd: Win, no_profile: bool) {
         let mut shell_kind = self.settings.default_terminal_profile;
         // A default profile that has since become unavailable (WSL
-        // uninstalled, Git Bash removed) falls back to PowerShell rather
-        // than leaving the panel without a working shell.
-        if shell_kind != ShellKind::PowerShell && !shell_kind.is_available() {
-            shell_kind = ShellKind::PowerShell;
+        // uninstalled, Git Bash removed) falls back to PowerShell, or the
+        // user's own shell, rather than leaving the panel without a working
+        // one.
+        if shell_kind != ShellKind::default() && !shell_kind.is_available() {
+            shell_kind = ShellKind::default();
         }
         self.new_terminal_with_shell(hwnd, shell_kind, no_profile);
+    }
+
+    /// Runs a command of `SHELL_COMMANDS`.
+    pub(super) fn run_shell_command(&mut self, hwnd: Win, id: u8) {
+        for (shell, new, default) in SHELL_COMMANDS {
+            if id == new {
+                self.new_terminal_with_shell(hwnd, shell, false);
+            } else if id == default {
+                self.set_default_terminal_profile(hwnd, shell);
+            }
+        }
     }
 
     pub(super) fn new_terminal_with_shell(
@@ -583,7 +625,7 @@ impl App {
             self.focus_run_session(hwnd);
             return Some(id);
         }
-        let request = self.terminal_launch_request(ShellKind::PowerShell, true);
+        let request = self.terminal_launch_request(ShellKind::for_commands(), true);
         let size = self.run_size_for(hwnd);
         let started = self
             .terminal
@@ -1033,7 +1075,8 @@ impl App {
         let title_height = s(22);
         let row_height = s(25);
         let action_height = s(27);
-        let menu_height = title_height + row_height * 4 + s(5) + action_height + s(4);
+        let shells_height = row_height * ShellKind::all().len() as i32;
+        let menu_height = title_height + shells_height + s(5) + action_height + s(4);
         let desired_top = header.header_bottom + s(3);
         let menu_top = desired_top.min(bottom - menu_height - s(3)).max(s(4));
         let shell_top = menu_top + title_height;
@@ -1052,7 +1095,7 @@ impl App {
                 )
             })
             .collect::<Vec<_>>();
-        let after_shells = shell_top + row_height * 4;
+        let after_shells = shell_top + shells_height;
         let action = Rect {
             left: menu_left + s(4),
             top: after_shells + s(4),
@@ -1462,7 +1505,7 @@ impl App {
     }
 
     pub(super) fn run_language_plan(&mut self, hwnd: Win, plan: lightline::runner::RunPlan) {
-        match plan.powershell_command() {
+        match plan.shell_command() {
             Ok(command) => self.start_language_run(hwnd, plan.cwd, command),
             Err(error) => {
                 self.status = error;
@@ -1637,7 +1680,7 @@ mod input_tests {
 
         assert_eq!(
             output_control_bytes(TermKey::Enter, plain),
-            Some(b"\r\n".to_vec())
+            Some(lightline::terminal::RUN_ENTER.to_vec())
         );
         assert_eq!(
             output_control_bytes(TermKey::Backspace, plain),

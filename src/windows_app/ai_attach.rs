@@ -398,11 +398,10 @@ impl App {
             self.status = "The picture on the clipboard is over 5 MB, too big to send".into();
             return;
         }
-        let dir = std::env::temp_dir().join("lightline-ai");
-        if std::fs::create_dir_all(&dir).is_err() {
+        let Ok(dir) = lightline::paths::temp_folder("lightline-ai") else {
             self.status = "Couldn't save the picture from the clipboard".into();
             return;
-        }
+        };
         // Pictures from earlier days aren't needed any more.
         let day = Duration::from_secs(24 * 60 * 60);
         if let Ok(files) = std::fs::read_dir(&dir) {

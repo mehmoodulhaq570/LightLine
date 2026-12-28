@@ -131,13 +131,6 @@ const ROWS: &[Row] = &[
     Row::OpenJson,
 ];
 
-const SHELLS: [ShellKind; 4] = [
-    ShellKind::PowerShell,
-    ShellKind::CommandPrompt,
-    ShellKind::GitBash,
-    ShellKind::Wsl,
-];
-
 fn label(setting: Setting) -> &'static str {
     match setting {
         Setting::FontSize => "Font size",
@@ -762,12 +755,13 @@ impl App {
                 self.show_color_theme_menu(hwnd, left, top);
             }
             Row::Choice(Setting::TerminalProfile) => {
-                let current = SHELLS
+                let shells = ShellKind::all();
+                let current = shells
                     .iter()
                     .position(|shell| *shell == self.settings.default_terminal_profile)
                     .unwrap_or(0);
                 // Saves it too.
-                self.set_default_terminal_profile(hwnd, SHELLS[(current + 1) % SHELLS.len()]);
+                self.set_default_terminal_profile(hwnd, shells[(current + 1) % shells.len()]);
             }
             Row::Choice(Setting::ParseLimit) => {
                 const LIMITS: [usize; 6] = [512, 1024, 2048, 4096, 8192, 16384];
@@ -1119,7 +1113,7 @@ impl App {
         }
         if active && self.focused && self.caret_on {
             let x = text_left + self.text_width(hdc, &self.settings_query);
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: x.min(text_right),

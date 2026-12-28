@@ -7,8 +7,10 @@
 //! cargo test --test outline_indents_live -- --ignored
 //! ```
 
+mod common;
+
 use lightline::document::{Document, Pos};
-use lightline::extensions::{installer, language, zed_registry};
+use lightline::extensions::{installer, language};
 use lightline::syntax::Syntax;
 use lightline::tree_queries::TreeIndent;
 use std::path::Path;
@@ -59,8 +61,12 @@ fn the_elixir_extension_lists_symbols_and_indents_from_its_tree() {
     };
     // SAFETY: this test binary runs this one test, before any other thread
     // reads the environment.
-    unsafe { std::env::set_var("APPDATA", &appdata) };
-    let resolved = zed_registry::resolve("elixir").expect("elixir is in the registry");
+    unsafe {
+        std::env::set_var("APPDATA", &appdata);
+        // Where LightLine keeps its files on Linux.
+        std::env::set_var("XDG_CONFIG_HOME", &appdata);
+    }
+    let resolved = common::resolve("elixir");
     installer::install("elixir", &resolved.git_url, &resolved.commit, None).expect("installs");
     language::reload();
     let elixir = language::for_path(Path::new("lib/orders.ex")).expect("Elixir is installed");

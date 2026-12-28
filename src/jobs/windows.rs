@@ -59,6 +59,9 @@ pub(super) fn background(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
+/// Nothing to hold: a job keeps its programs until LightLine ends.
+pub(super) type Adopted = ();
+
 pub(super) fn adopt(child: &Child) {
     if let Some(job) = lifetime_job() {
         job.assign(child);

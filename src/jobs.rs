@@ -2,8 +2,8 @@
 //! the debug adapter, formatters, builds and runs are put in a Windows job
 //! that ends them when LightLine exits, however it exits: the job's handle
 //! closes with the process, even on a crash or a forced kill. Linux and
-//! macOS use process groups (`unix.rs`), which don't cover LightLine's own end
-//! yet.
+//! macOS use process groups, and a script that notices LightLine's end
+//! (`unix.rs`).
 //!
 //! Only what LightLine runs for its own work belongs here: a window it opens
 //! for the user (Explorer, a browser) must survive it, so nothing is adopted
@@ -30,27 +30,43 @@ pub fn background(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Ends `child`, and whatever it starts from now on, when LightLine ends
-/// (on Windows so far).
-pub fn adopt(child: &Child) {
-    platform::adopt(child);
+/// Ends `child`, and whatever it starts from now on, when LightLine ends.
+/// Keep the answer until `child` has been waited for: on Linux and macOS its
+/// number can mean another program afterwards.
+#[must_use]
+pub fn adopt(child: &Child) -> Adopted {
+    Adopted {
+        _until_dropped: platform::adopt(child),
+    }
+}
+
+/// See `adopt`.
+pub struct Adopted {
+    _until_dropped: platform::Adopted,
 }
 
 /// A started program and everything it starts, ended together by `kill` or
 /// when this is dropped. `child.kill()` alone ends only the program itself:
 /// for an npm `.cmd` launcher that is `cmd.exe`, and the `node` under it
 /// keeps running.
-pub struct ProcessTree(platform::Tree);
+pub struct ProcessTree {
+    // Dropped in this order: what is left of the tree is ended first.
+    tree: platform::Tree,
+    _adopted: Adopted,
+}
 
 impl ProcessTree {
     /// Adopts `child` (see `adopt`) and gathers it in a tree of its own.
     pub fn new(child: &Child) -> Self {
-        adopt(child);
-        Self(platform::Tree::new(child))
+        let adopted = adopt(child);
+        Self {
+            tree: platform::Tree::new(child),
+            _adopted: adopted,
+        }
     }
 
     pub fn kill(&self) {
-        self.0.kill();
+        self.tree.kill();
     }
 }
 
@@ -61,14 +77,14 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    adopt(&child);
+    let _adopted = adopt(&child);
     child.wait_with_output()
 }
 
 /// `command.status()`, with the program adopted while it runs.
 pub fn status(command: &mut Command) -> io::Result<ExitStatus> {
     let mut child = command.spawn()?;
-    adopt(&child);
+    let _adopted = adopt(&child);
     child.wait()
 }
 

@@ -272,16 +272,20 @@ fn key(root: &Path, path: &Path) -> Option<String> {
     )
 }
 
-// What the model wrote for a path, as a key: `/` between folders, no
-// leading `./` or `/`, lowercase.
+// What the model wrote for a path, as a key: `asked_name`, lowercase.
 fn asked_key(asked: &str) -> String {
+    asked_name(asked).to_ascii_lowercase()
+}
+
+// The same as a name: `/` between folders, no leading `./` or `/`.
+fn asked_name(asked: &str) -> String {
     let mut text = asked.trim().replace('\\', "/");
     while let Some(rest) = text.strip_prefix("./") {
         text = rest.to_string();
     }
     text.trim_start_matches('/')
         .trim_end_matches('/')
-        .to_ascii_lowercase()
+        .to_string()
 }
 
 // Whether `name` matches `pattern`, with `*` for any run and `?` for one
@@ -755,7 +759,7 @@ impl Project {
                 "New file without path or content",
             );
         };
-        let key = asked_key(asked);
+        let (name, key) = (asked_name(asked), asked_key(asked));
         let bad = key.is_empty()
             || key.contains(':')
             || asked.trim().starts_with(['/', '\\'])
@@ -773,25 +777,25 @@ impl Project {
         }
         let path = self
             .root
-            .join(key.replace('/', std::path::MAIN_SEPARATOR_STR));
+            .join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
         if path.exists() || self.proposal_for(&key).is_some() {
             return Outcome::error(
-                format!("{key} already exists; use propose_edit to change it."),
-                format!("Already exists: {key}"),
+                format!("{name} already exists; use propose_edit to change it."),
+                format!("Already exists: {name}"),
             );
         }
         if content.len() > MAX_NEW_FILE_BYTES {
             return Outcome::error(
-                format!("{key} is too big to propose (256 KB at most)."),
-                format!("Too big: {key}"),
+                format!("{name} is too big to propose (256 KB at most)."),
+                format!("Too big: {name}"),
             );
         }
         let (added, _) = line_counts("", content);
-        let summary = format!("Proposed a new file {key} \u{00b7} +{added}");
+        let summary = format!("Proposed a new file {name} \u{00b7} +{added}");
         self.proposed(
             FileProposal {
                 path,
-                name: key,
+                name,
                 new_file: true,
                 original: String::new(),
                 proposed: content.to_string(),
@@ -1133,6 +1137,17 @@ mod tests {
         let proposal = made.proposal.unwrap();
         assert!(proposal.new_file);
         assert_eq!(proposal.path, folder.0.join("tests").join("sum_test.rs"));
+        // Capitals stay, and it's found however it's asked for.
+        let made = run(
+            &project,
+            "propose_new_file",
+            json!({"path": "Docs/README.md", "content": "# Hello\n"}),
+        );
+        let proposal = made.proposal.unwrap();
+        assert_eq!(proposal.name, "Docs/README.md");
+        assert_eq!(proposal.path, folder.0.join("Docs").join("README.md"));
+        let read = run(&project, "read_file", json!({"path": "docs/readme.md"}));
+        assert!(read.content.contains("# Hello"), "{}", read.content);
         // It reads back as proposed.
         let read = run(&project, "read_file", json!({"path": "tests/sum_test.rs"}));
         assert!(read.content.contains("2| fn t() {}"), "{}", read.content);

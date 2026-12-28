@@ -12,6 +12,8 @@ pub mod server_recipes;
 pub mod snippets;
 pub mod tool_download;
 pub mod tools;
+#[cfg(not(windows))]
+mod unzip;
 pub mod zed_manifest;
 pub mod zed_registry;
 

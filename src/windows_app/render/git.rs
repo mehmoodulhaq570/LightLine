@@ -372,7 +372,7 @@ impl App {
                 (text_left + self.text_width(hdc, &self.commit_message)).min(inside.right)
             };
             let half = self.scale(8);
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: caret_x,

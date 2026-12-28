@@ -293,8 +293,14 @@ impl App {
 
     // Runs one test of the active file in the Output panel.
     fn run_test(&mut self, hwnd: Win, name: &str, class: Option<&str>) {
-        let (test, of) = (name.to_string(), class.map(str::to_string));
-        let again: AfterSave = Box::new(move |app, hwnd| app.run_test(hwnd, &test, of.as_deref()));
+        let again = || -> AfterSave {
+            let (test, of) = (name.to_string(), class.map(str::to_string));
+            Box::new(move |app, hwnd| app.run_test(hwnd, &test, of.as_deref()))
+        };
+        if !self.path_known(hwnd, again()) {
+            return;
+        }
+        let again = again();
         if !self.save_if_dirty(hwnd, again) {
             self.status = "Save the file before running its tests".into();
             self.refresh(hwnd);

@@ -2,6 +2,7 @@
 //! winit's events and says what happened to `App`, as window.rs does with
 //! Windows' messages.
 
+use super::composing::{Composing, Look};
 use super::fonts::{load_other_fonts, open_fonts, take_other_fonts};
 use super::keys::code_of;
 use super::overlay::{Did, Overlay};
@@ -12,9 +13,9 @@ use crate::windows_app::platform::{Show, Shown};
 use crate::windows_app::*;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
 use winit::keyboard::ModifiersState;
 use winit::window::{Icon, ResizeDirection, Window, WindowId};
 
@@ -36,6 +37,8 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
         builder.with_default_menu(false);
     }
     let events = builder.build().map_err(io::Error::other)?;
+    // LightLine has no use for the mouse moving over other windows.
+    events.listen_device_events(DeviceEvents::Never);
     set_loop(events.create_proxy());
     signals::listen();
     let mut running = Running::default();
@@ -58,6 +61,10 @@ struct Running {
     title_press: Option<Instant>,
     /// Less than a notch of the wheel, kept for the next turn.
     wheel: (f64, f64),
+    /// The other fonts are being loaded.
+    fonts_asked: bool,
+    /// Everything is saved, and LightLine ends.
+    saved: bool,
     failed: Option<io::Error>,
 }
 
@@ -112,19 +119,27 @@ impl Running {
         window.set_visible(true);
         app.borrow_mut().start(win);
         win.invalidate();
-        load_other_fonts(|| send(Message::Fonts));
         self.app = Some((app, win));
         Ok(())
     }
 
-    /// Runs a handler with `App`, then what follows every event. A panic in
-    /// it saves unsaved work and ends LightLine.
+    /// Runs `work`. A panic in it saves unsaved work and ends LightLine.
+    fn guarded<T>(&self, work: impl FnOnce() -> T) -> T {
+        if let Some(done) = crash::guard(work) {
+            return done;
+        }
+        let app = self.app.as_ref().map(|(app, _)| app);
+        eprintln!("{}", crash::last_words(app));
+        std::process::exit(1);
+    }
+
+    /// Runs a handler with `App`, then what follows every event.
     fn handle(&mut self, work: impl FnOnce(&mut App, Win) -> After) {
         let Some((app, win)) = &self.app else {
             return;
         };
         let win = *win;
-        let done = crash::guard(|| {
+        self.guarded(|| {
             let mut app = app.borrow_mut();
             app.modifiers = modifiers(self.keys);
             let after = work(&mut app, win);
@@ -132,10 +147,6 @@ impl Running {
                 app.after_event(win, after == After::Caret);
             }
         });
-        if done.is_none() {
-            eprintln!("{}", crash::last_words(Some(app)));
-            std::process::exit(1);
-        }
     }
 
     /// Whether a dialog, a menu or a file dialog waits for its answer: then
@@ -148,20 +159,93 @@ impl Running {
 
     /// Has the dialog or menu that is up take an event.
     fn overlay(&mut self, work: impl FnOnce(&mut Overlay, Rect) -> Did) {
-        host(|host| {
-            let window = host.whole();
-            let Some(overlay) = &mut host.overlay else {
-                return;
-            };
-            match work(overlay, window) {
-                Did::Nothing => {}
-                Did::Changed(was) => {
-                    let now = overlay.rect;
-                    host.redraw(was);
-                    host.redraw(now);
+        self.guarded(|| {
+            host(|host| {
+                let window = host.whole();
+                let Some(overlay) = &mut host.overlay else {
+                    return;
+                };
+                match work(overlay, window) {
+                    Did::Nothing => {}
+                    Did::Changed(was) => {
+                        let now = overlay.rect;
+                        host.redraw(was);
+                        host.redraw(now);
+                    }
+                    Did::Answered(answer) => host.answer = Some(answer),
                 }
-                Did::Answered(answer) => host.answer = Some(answer),
-            }
+            })
+        });
+    }
+
+    /// Whether `button` is for the dialog or menu that is up: the right one
+    /// also chooses in a menu, and closes it beside it.
+    fn overlay_takes(&self, button: MouseButton) -> bool {
+        button == MouseButton::Left
+            || button == MouseButton::Right
+                && host(|host| host.overlay.as_ref().is_some_and(Overlay::is_menu)) == Some(true)
+    }
+
+    /// The window's size or scale changed, or the fonts: a dialog that is up
+    /// is laid out again, a menu closes.
+    fn fit_overlay(&mut self) {
+        self.guarded(|| {
+            host(|host| {
+                let (window, dpi) = (host.whole(), host.dpi);
+                let Some(overlay) = &mut host.overlay else {
+                    return;
+                };
+                if overlay.is_menu() {
+                    host.answer = Some(0);
+                } else if let Some(again) = overlay.laid_out_again(window, dpi) {
+                    *overlay = again;
+                    host.redraw(window);
+                }
+            })
+        });
+    }
+
+    /// An input method has `text` so far, and its caret is before byte
+    /// `cursor`: shown at the caret, where its own list opens as well.
+    fn compose(&mut self, text: &str, cursor: Option<usize>) {
+        let text = if self.waiting() { "" } else { text };
+        let mut place = None;
+        self.handle(|app, _| {
+            let at = app.typing_at.get();
+            // As high as a line of code: it's typed there, or in a terminal.
+            let code = at.bottom - at.top >= app.line_height;
+            let look = Look {
+                font: if code { app.font } else { app.ui_font },
+                text: app.theme.text,
+                background: app.theme.active_bg,
+                line: app.scale(1).max(1),
+            };
+            place = Some((at, look));
+            After::Nothing
+        });
+        let Some((at, look)) = place else { return };
+        self.guarded(|| {
+            host(|host| {
+                let window = host.whole();
+                if let Some(before) = host.composing.take() {
+                    host.redraw(before.rect);
+                }
+                if text.is_empty() {
+                    return;
+                }
+                host.composing = Composing::new(text, cursor, at, window, look);
+                if let Some(composing) = &host.composing {
+                    let rect = composing.rect;
+                    host.redraw(rect);
+                    host.window.set_ime_cursor_area(
+                        PhysicalPosition::new(rect.left, rect.top),
+                        PhysicalSize::new(
+                            (rect.right - rect.left) as u32,
+                            (rect.bottom - rect.top) as u32,
+                        ),
+                    );
+                }
+            })
         });
     }
 
@@ -193,16 +277,18 @@ impl Running {
     fn edge_at(&self, point: Point) -> Option<ResizeDirection> {
         let (_, win) = self.app.as_ref()?;
         // macOS has its own frame around the window.
-        if cfg!(target_os = "macos") || win.is_maximized() {
+        if cfg!(target_os = "macos") {
             return None;
         }
+        // Last, since X11's server is asked: not for every move.
         edge_of(point, win.client_rect(), scaled(EDGE, win.dpi(), 100))
+            .filter(|_| !win.is_maximized())
     }
 
     fn pressed(&mut self, button: MouseButton) {
         let point = self.mouse;
         if self.waiting() {
-            if button == MouseButton::Left {
+            if self.overlay_takes(button) {
                 self.overlay(|overlay, _| overlay.press(point));
             }
             return;
@@ -264,7 +350,7 @@ impl Running {
     fn released(&mut self, button: MouseButton) {
         let point = self.mouse;
         if self.waiting() {
-            if button == MouseButton::Left {
+            if self.overlay_takes(button) {
                 self.overlay(|overlay, _| overlay.release(point));
             }
             return;
@@ -415,9 +501,10 @@ impl Running {
         let (Some(show), Some((_, win))) = (show, &self.app) else {
             return;
         };
+        let win = *win;
         // A menu that can't be shown was closed without a choice.
         let menu = matches!(show, Show::Popup(_));
-        win.show(show);
+        self.guarded(|| win.show(show));
         if menu && host(|host| host.overlay.is_none()).unwrap_or(false) {
             host(|host| host.answer = None);
             self.handle(|app, win| {
@@ -437,6 +524,7 @@ impl Running {
             After::Event
         });
         if close {
+            self.saved = true;
             events.exit();
         }
     }
@@ -475,31 +563,50 @@ impl ApplicationHandler<Message> for Running {
                         app.fonts_changed(win);
                         After::Event
                     });
+                    self.fit_overlay();
                 }
             }
-            Message::Quit => {
-                self.handle(|app, _| {
-                    app.end_now();
-                    After::Nothing
-                });
-                events.exit();
-            }
+            // `exiting` saves.
+            Message::Quit => events.exit(),
         }
     }
 
     fn window_event(&mut self, _events: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::RedrawRequested => self.handle(|app, win| {
-                app.advance_syntax(win);
-                app.paint(win);
-                After::Nothing
-            }),
-            WindowEvent::Resized(size) => {
+            WindowEvent::RedrawRequested => {
+                // Not asked for: another window lay over this one, and
+                // nothing kept what was under it (X11 without a compositor).
                 host(|host| {
-                    (host.width, host.height) = (size.width as i32, size.height as i32);
+                    if !std::mem::take(&mut host.redraw_asked) {
+                        let whole = host.whole();
+                        host.damage.add(whole, whole);
+                    }
+                });
+                self.handle(|app, win| {
+                    app.advance_syntax(win);
+                    app.paint(win);
+                    After::Nothing
+                });
+                if !std::mem::replace(&mut self.fonts_asked, true) {
+                    load_other_fonts(|| send(Message::Fonts));
+                }
+            }
+            // The same, when that came together with a redraw of our own.
+            WindowEvent::Occluded(false) => {
+                host(|host| host.redraw(host.whole()));
+            }
+            WindowEvent::Resized(size) => {
+                let size = (size.width as i32, size.height as i32);
+                let changed = host(|host| {
+                    let changed = (host.width, host.height) != size;
+                    (host.width, host.height) = size;
                     host.damage = Damage::default();
                     host.redraw(host.whole());
+                    changed
                 });
+                if changed == Some(true) {
+                    self.fit_overlay();
+                }
                 self.handle(|app, win| {
                     app.resized(win);
                     After::Event
@@ -516,12 +623,14 @@ impl ApplicationHandler<Message> for Running {
                     app.keep_cursor_visible(win);
                     After::Event
                 });
+                self.fit_overlay();
             }
             // While a dialog is up App isn't told: it looks when that is
             // answered.
             WindowEvent::Focused(focused) => {
                 if !focused {
                     (self.left, self.middle) = (false, false);
+                    self.compose("", None);
                 }
                 if !self.waiting() {
                     self.handle(|app, win| {
@@ -549,6 +658,10 @@ impl ApplicationHandler<Message> for Running {
                 is_synthetic: false,
                 ..
             } => self.key(event),
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.compose(&text, cursor.map(|(start, _)| start));
+            }
+            WindowEvent::Ime(Ime::Disabled) => self.compose("", None),
             WindowEvent::Ime(Ime::Commit(text)) if !self.waiting() => self.handle(|app, win| {
                 for unit in text.encode_utf16() {
                     app.typed(win, unit);
@@ -589,6 +702,17 @@ impl ApplicationHandler<Message> for Running {
             }
             WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
             _ => {}
+        }
+    }
+
+    /// LightLine ends: also when the display server is gone, or macOS' Dock
+    /// or a logout quits it. Those don't ask, so unsaved work is kept.
+    fn exiting(&mut self, _events: &ActiveEventLoop) {
+        if !std::mem::replace(&mut self.saved, true) {
+            self.handle(|app, _| {
+                app.end_now();
+                After::Nothing
+            });
         }
     }
 

@@ -1318,12 +1318,13 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
     if diff.trim().is_empty() {
         return Err("There are no uncommitted changes".into());
     }
-    let folder = std::env::temp_dir().join("lightline-ai");
-    let path = folder.join(CHANGES_FILE);
-    std::fs::create_dir_all(&folder)
-        .and_then(|()| std::fs::write(&path, diff))
-        .map_err(|error| format!("Could not keep the changes for the question: {error}"))?;
-    Ok(path)
+    lightline::paths::temp_folder("lightline-ai")
+        .and_then(|folder| {
+            let path = folder.join(CHANGES_FILE);
+            std::fs::write(&path, diff)?;
+            Ok(path)
+        })
+        .map_err(|error| format!("Could not keep the changes for the question: {error}"))
 }
 
 #[cfg(test)]

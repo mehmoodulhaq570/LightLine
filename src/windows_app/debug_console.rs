@@ -268,7 +268,7 @@ impl App {
             }
             if self.debug_prompt_has_keyboard(hwnd) && self.caret_on {
                 let caret_x = input_x + self.text_width(hdc, &self.debug_console.input);
-                Self::fill(
+                self.fill_caret(
                     hdc,
                     Rect {
                         left: caret_x,

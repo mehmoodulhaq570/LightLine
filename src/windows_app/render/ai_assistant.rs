@@ -420,7 +420,7 @@ impl App {
     /// bottom. It stays lit: the popup is open only while it takes typing.
     fn paint_ai_search_caret(&self, hdc: Dc, field: Rect, x: i32, inset: i32) {
         let x = x.min(field.right - self.scale(10));
-        Self::fill(
+        self.fill_caret(
             hdc,
             Rect {
                 left: x,
@@ -1466,7 +1466,7 @@ impl App {
         } else if remote {
             let key = match key {
                 Some(ai::KeySource::Saved) => {
-                    "Its API key is saved in Windows Credential Manager.".to_string()
+                    format!("Its API key is saved in {}.", lightline::credentials::STORE)
                 }
                 Some(ai::KeySource::Environment) => {
                     format!(
@@ -3502,7 +3502,7 @@ impl App {
                 ),
                 _ => (text.left, text.top),
             };
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: x.min(text.right),

@@ -1003,16 +1003,13 @@ impl App {
         hwnd.invalidate();
     }
 
-    pub(super) fn open_extensions_folder(&mut self) {
+    pub(super) fn open_extensions_folder(&mut self, hwnd: Win) {
         let Some(dir) = workflow::extensions_dir() else {
             return;
         };
         // An empty folder is still somewhere to look.
         let _ = std::fs::create_dir_all(&dir);
-        let path = display_path(&dir);
-        std::thread::spawn(move || {
-            let _ = std::process::Command::new("explorer").arg(path).spawn();
-        });
+        hwnd.open_folder(Path::new(&display_path(&dir)));
     }
 
     /// Lists the installed extensions from disk, with their icons, on a
@@ -1113,6 +1110,7 @@ impl App {
             .or_else(|| self.workspace_root.as_ref().map(|root| root.join("_")));
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
+            lightline::user_path::complete();
             let found = match near.as_deref() {
                 Some(near) => lightline::formatter::prettier_for(near).is_some(),
                 None => workflow::resolve_command("prettier").is_some(),

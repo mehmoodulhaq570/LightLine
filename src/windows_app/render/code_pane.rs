@@ -1027,15 +1027,18 @@ impl App {
                 None => (right, bottom),
             };
             if y < bottom && x < right && x >= code_left {
-                c.fill(
-                    Rect {
-                        left: x,
-                        top: y,
-                        right: x + self.scale(2).max(2),
-                        bottom: (y + self.line_height).min(bottom),
-                    },
-                    self.theme.cursor,
-                );
+                let caret = Rect {
+                    left: x,
+                    top: y,
+                    right: x + self.scale(2).max(2),
+                    bottom: (y + self.line_height).min(bottom),
+                };
+                // A box that is open has the keyboard, and a caret too.
+                if self.editor_takes_text() {
+                    self.fill_caret(hdc, caret, self.theme.cursor);
+                } else {
+                    c.fill(caret, self.theme.cursor);
+                }
                 if let Some(ghost) = &self.ghost_text {
                     let active_tab = self.tab_for_pane(pane);
                     if ghost.tab == active_tab && ghost.pos == cursor {

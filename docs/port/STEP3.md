@@ -106,3 +106,12 @@ A single instance, dropping files from outside, printing, and remembering the wi
 - **Corrected:** text widths are rounded per glyph, not per string. Dialogs are inside the window. `Waker` can't be the proxy itself. `SkiaCanvas` had nowhere to compile, so `Canvas` moves to the library first.
 - **Split:** events into three PRs and dialogs into three; one of them holds the save path, where a mistake loses work.
 - **Kept:** the platform chosen when compiling, `Win` as an id, colors, whole-pixel layout, one timer deadline, the folder's name.
+
+## Known gaps after the review of 3.1 to 3.4
+
+An independent review of the window code found fourteen things. Eleven are fixed, and `tools/linux_check.py` now checks the ones that lost work. Open:
+
+- When an X11 server itself goes away, Xlib ends the program at once: up to five seconds of typing are lost, as in a power cut.
+- After a crash the message goes to the terminal only. Started from the desktop, the window just closes; the work is offered back at the next start.
+- `Win::is_maximized` asks X11's server once per full redraw, which `ssh -X` makes slow.
+- Not there yet: AccessKit, pictures from the clipboard, IME text drawn while it's composed and its window at the caret, touch screens, copying on Wayland desktops without data-control where XWayland is off.

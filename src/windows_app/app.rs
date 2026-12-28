@@ -116,6 +116,8 @@ pub(super) enum WorkerMessage {
     // instead of a silent partial success.
     ZedExtensionInstalled(String, Result<ExtensionInstallKind, String>),
     DebugBuild(Result<PathBuf, String>),
+    // A debugger LightLine downloads (debugger.rs), by its name.
+    DebuggerDownloaded(&'static str, Result<(), String>),
     CDiagnostics(PathBuf, Vec<LspDiagnostic>),
     // `serial` is the document's change_serial() at request time, so a stale
     // result from a buffer the user kept editing is discarded instead of
@@ -146,6 +148,8 @@ pub(super) enum WorkerMessage {
     UpdateChecked(Result<lightline::updates::Release, String>),
     /// The new setup, downloaded and checked: its path, and the version.
     UpdateDownloaded(Result<(std::path::PathBuf, String), String>),
+    // The user's shell has said its PATH, or won't (App::path_known).
+    PathKnown,
     // A language's server was downloaded (server_setup.rs).
     ServerDownloaded {
         server: String,
@@ -1050,6 +1054,8 @@ pub(super) struct App {
     pub(super) status: String,
     pub(super) focused: bool,
     pub(super) caret_on: bool,
+    /// Where the caret was last drawn, in whichever box (`fill_caret`).
+    pub(super) typing_at: std::cell::Cell<Rect>,
     // The editor's themed right-click menu. This is painted in the same
     // backbuffer as the workbench so installed color themes reach it too.
     pub(super) editor_context: Option<EditorContextMenu>,
@@ -1234,6 +1240,11 @@ pub(super) struct App {
     pub(super) run_session: Option<SessionId>,
     // The run that is a Push, Pull or Fetch: Source Control refreshes when it ends.
     pub(super) git_run: Option<SessionId>,
+    pub(super) debugger_downloading: bool,
+    /// The PATH is being asked for (App::path_known).
+    pub(super) asking_for_path: bool,
+    /// The latest Run or Debug that waits for it, with the document it is for.
+    pub(super) after_path: Option<(u64, super::ask::AfterSave)>,
     // What Output says is running ("main.rs", "git push"), while it runs.
     pub(super) run_label: Option<String>,
     // The bottom panel's height before Maximize, to go back to.
@@ -1758,6 +1769,7 @@ impl App {
             title_shown: RefCell::new(String::new()),
             focused: false,
             caret_on: true,
+            typing_at: std::cell::Cell::default(),
             editor_context: None,
             more_menu: None,
             menu_bar: None,
@@ -1872,6 +1884,9 @@ impl App {
             terminal_counter: 0,
             run_session: None,
             git_run: None,
+            debugger_downloading: false,
+            asking_for_path: false,
+            after_path: None,
             run_label: None,
             terminal_restore_height: None,
             terminal_symbol_font: None,
@@ -2355,6 +2370,7 @@ impl App {
                 .clone()
                 .or_else(|| self.workspace_root.as_ref().map(|root| root.join("_")));
             std::thread::spawn(move || {
+                lightline::user_path::complete();
                 let prettier = near
                     .as_deref()
                     .and_then(lightline::formatter::prettier_for)

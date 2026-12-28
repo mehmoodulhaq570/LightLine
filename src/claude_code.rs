@@ -79,10 +79,10 @@ pub fn find_program() -> Option<PathBuf> {
     } else {
         &["claude"]
     };
-    if let Some(path) = std::env::var_os("PATH") {
+    if let Some(path) = crate::user_path::path() {
         let found = std::env::split_paths(&path)
             .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-            .find(|candidate| candidate.is_file());
+            .find(|candidate| crate::workflow::is_program(candidate));
         if found.is_some() {
             return found;
         }
@@ -120,6 +120,7 @@ pub struct Status {
 /// Finds the program and asks it for its version and whether it's signed
 /// in. Runs two short processes: call it on a worker thread.
 pub fn check() -> Result<Status, String> {
+    crate::user_path::complete();
     let program = find_program().ok_or_else(|| {
         "Claude Code isn't installed: no claude program was found on PATH.".to_string()
     })?;

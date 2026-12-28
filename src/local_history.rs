@@ -8,6 +8,7 @@
 //! only the first save of a file with no history yet copies what's on disk
 //! first (the version from before any of LightLine's saves), on the spot.
 
+use crate::paths::key;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -99,12 +100,6 @@ fn fnv1a(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
-}
-
-// Windows paths ignore case, and `\\?\C:\a` is the same file as `C:\a`.
-fn key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_lowercase()
 }
 
 fn folder(root: &Path, path: &Path) -> PathBuf {
@@ -324,6 +319,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn files_that_differ_in_case_have_their_own_histories() {
+        let folder = |path: &str| folder(Path::new("/h"), Path::new(path));
+        assert_eq!(folder("/code/main.rs"), folder("/code/main.rs"));
+        assert_ne!(folder("/code/main.rs"), folder("/code/Main.rs"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn paths_differing_only_in_case_or_prefix_share_a_history() {
         let root = Path::new(r"C:\h");

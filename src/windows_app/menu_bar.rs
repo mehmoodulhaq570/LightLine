@@ -439,6 +439,11 @@ const TERMINAL_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(26), N),
     Item("Git Bash", 'G', "", Action::Command(27), N),
     Item("WSL", 'W', "", Action::Command(28), N),
+    Item("Your Shell", 'Y', "", Action::Command(84), N),
+    Item("bash", 'B', "", Action::Command(85), N),
+    Item("zsh", 'Z', "", Action::Command(86), N),
+    Item("fish", 'F', "", Action::Command(87), N),
+    Item("sh", 'S', "", Action::Command(88), N),
 ];
 
 const DEFAULT_PROFILE: &[Entry] = &[
@@ -446,6 +451,11 @@ const DEFAULT_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(30), N),
     Item("Git Bash", 'G', "", Action::Command(31), N),
     Item("WSL", 'W', "", Action::Command(32), N),
+    Item("Your Shell", 'Y', "", Action::Command(89), N),
+    Item("bash", 'B', "", Action::Command(90), N),
+    Item("zsh", 'Z', "", Action::Command(91), N),
+    Item("fish", 'F', "", Action::Command(92), N),
+    Item("sh", 'S', "", Action::Command(93), N),
 ];
 
 /// The menus: title, access letter, items.
@@ -595,6 +605,10 @@ impl App {
     fn lines_of(&self, entries: &[Entry]) -> Vec<Option<Line>> {
         entries
             .iter()
+            .filter(|entry| match entry {
+                Item(_, _, _, Action::Command(id), _) => super::terminal::command_offered(*id),
+                _ => true,
+            })
             .map(|entry| match *entry {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
@@ -625,7 +639,10 @@ impl App {
                 for (index, path) in self.recent.iter().enumerate() {
                     let name = path.display().to_string();
                     let name = name.trim_start_matches(r"\\?\").to_owned();
-                    if shown.iter().any(|seen| seen.eq_ignore_ascii_case(&name)) {
+                    if shown
+                        .iter()
+                        .any(|seen| lightline::paths::same_name(seen, &name))
+                    {
                         continue;
                     }
                     // 1 to 9, then 0, as access keys.
@@ -678,8 +695,14 @@ impl App {
                 .iter()
                 .map(|(title, _, _)| self.text_width(hdc, title))
                 .collect();
-            let left = self.brand_right(hdc) + self.scale(BRAND_GAP);
-            (widths, left.max(self.scale(BAR_LEFT)))
+            let usual = self.scale(BAR_LEFT);
+            // On Windows the brand's font is known, and fits.
+            let left = if cfg!(windows) {
+                usual
+            } else {
+                usual.max(self.brand_right(hdc) + self.scale(BRAND_GAP))
+            };
+            (widths, left)
         });
         *self.menu_title_widths.borrow_mut() = Some((key, measured.clone()));
         measured
@@ -1118,8 +1141,15 @@ impl App {
                     Ask {
                         title: "About LightLine".into(),
                         message: format!(
-                            "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
-                             written in Rust.\n\n{PROJECT}"
+                            "LightLine {VERSION}\n\nA fast, light code editor for {}, \
+                             written in Rust.\n\n{PROJECT}",
+                            if cfg!(windows) {
+                                "Windows"
+                            } else if cfg!(target_os = "macos") {
+                                "macOS"
+                            } else {
+                                "Linux"
+                            }
                         ),
                         icon: dialog::DialogIcon::Info,
                         buttons: &[dialog::BTN_OK],

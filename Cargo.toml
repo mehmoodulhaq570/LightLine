@@ -78,13 +78,15 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
+# Unpacking downloaded tools; the network client and the pictures use it too.
+flate2 = "1.1.10"
 libc = "0.2.189"
 notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
 # The window, the frames shown in it, the clipboard and the file dialogs
 # (src/windows_app/platform/portable).
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
-arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3.7.0", default-features = false, features = ["image-data", "wayland-data-control"] }
 rfd = "0.18.0"
 pollster = "0.4.0"
 

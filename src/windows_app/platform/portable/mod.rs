@@ -4,6 +4,7 @@
 
 pub(in crate::windows_app) mod accessibility;
 mod canvas;
+mod composing;
 mod damage;
 mod files;
 mod fonts;

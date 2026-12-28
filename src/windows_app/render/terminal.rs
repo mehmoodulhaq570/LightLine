@@ -281,7 +281,7 @@ impl App {
             let x = content_left + i32::from(snapshot.cursor.column) * cell_width;
             let y = text_top + i32::from(snapshot.cursor.row) * cell_height;
             if y + cell_height <= bottom && x + cell_width <= content_right {
-                Self::fill(
+                self.fill_caret(
                     hdc,
                     Rect {
                         left: x,
@@ -840,11 +840,20 @@ impl App {
                 ui(27, 103, 175),
                 label_on(ui(27, 103, 175), 247, 251, 255),
             ),
-            ShellKind::CommandPrompt if available => (
-                ui(116, 137, 168),
-                ui(15, 23, 36),
-                label_on(ui(15, 23, 36), 230, 237, 247),
-            ),
+            ShellKind::CommandPrompt
+            | ShellKind::UserShell
+            | ShellKind::Bash
+            | ShellKind::Zsh
+            | ShellKind::Fish
+            | ShellKind::Sh
+                if available =>
+            {
+                (
+                    ui(116, 137, 168),
+                    ui(15, 23, 36),
+                    label_on(ui(15, 23, 36), 230, 237, 247),
+                )
+            }
             ShellKind::Wsl if available => (ui(77, 184, 137), ui(15, 52, 44), ui(193, 242, 216)),
             _ => (ui(65, 79, 101), ui(18, 27, 41), muted),
         };
@@ -858,7 +867,12 @@ impl App {
                 stroke(&[at(5, 5), at(9, 9), at(5, 13)]);
                 stroke(&[at(10, 13), at(15, 13)]);
             }
-            ShellKind::CommandPrompt => {
+            ShellKind::CommandPrompt
+            | ShellKind::UserShell
+            | ShellKind::Bash
+            | ShellKind::Zsh
+            | ShellKind::Fish
+            | ShellKind::Sh => {
                 stroke(&[at(4, 6), at(8, 9), at(4, 12)]);
                 stroke(&[at(10, 12), at(15, 12)]);
             }

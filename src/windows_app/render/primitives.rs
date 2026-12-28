@@ -364,7 +364,7 @@ impl App {
 
     fn paint_quick_caret(&self, hdc: Dc, x: i32, middle: i32) {
         let s = |value: i32| self.scale(value);
-        Self::fill(
+        self.fill_caret(
             hdc,
             Rect {
                 left: x,
@@ -772,6 +772,13 @@ impl App {
         } else {
             hwnd.invalidate();
         }
+    }
+
+    /// Draws a caret, and keeps where: text that is being composed shows
+    /// there (Chinese, Japanese, Korean; the portable window's composing.rs).
+    pub(in crate::windows_app) fn fill_caret(&self, hdc: Dc, rect: Rect, color: u32) {
+        self.typing_at.set(rect);
+        Self::fill(hdc, rect, color);
     }
 
     pub(in crate::windows_app) fn fill(hdc: Dc, rect: Rect, color: u32) {

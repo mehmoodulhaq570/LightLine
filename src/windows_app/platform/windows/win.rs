@@ -195,6 +195,14 @@ impl Win {
         });
     }
 
+    /// Shows a folder in Explorer.
+    pub(in crate::windows_app) fn open_folder(self, folder: &std::path::Path) {
+        let folder = folder.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("explorer").arg(folder).spawn();
+        });
+    }
+
     /// Puts `text` on the clipboard.
     pub(in crate::windows_app) fn copy_text(self, text: &str) -> std::io::Result<()> {
         clipboard::copy(self.0, text)
