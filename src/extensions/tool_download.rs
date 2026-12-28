@@ -1,7 +1,7 @@
 //! Downloads a language server's program when the user agrees to it, as
 //! Pyright is. What to get comes from its recipe (`server_recipes.rs`):
 //!
-//! - a zip from a GitHub release (taplo, lua-language-server, the checkers
+//! - a file of a GitHub release (taplo, lua-language-server, the checkers
 //!   typos-lsp, codebook-lsp and harper-ls...), checked against its pinned
 //!   SHA-256 before anything is unpacked;
 //! - an npm package (the HTML, PHP and Svelte servers...), installed with
@@ -61,10 +61,7 @@ impl Release {
                 source: Source::GitHub {
                     url: asset.url.clone(),
                     sha256: asset.sha256.clone(),
-                    program: github
-                        .program
-                        .clone()
-                        .unwrap_or_else(|| format!("{}.exe", recipe.command)),
+                    program: github.program(&recipe.command),
                     whole: github.whole,
                 },
             });
@@ -177,15 +174,8 @@ pub fn download(release: &Release) -> Result<PathBuf, String> {
             program,
             whole,
         } => {
-            let bytes = fetch(url)?;
-            let actual = crate::sha256::hex(&bytes);
-            if actual != *sha256 {
-                return Err(format!(
-                    "the download didn't match the file LightLine expects (SHA-256 {actual}), \
-                     so it wasn't used"
-                ));
-            }
-            install_zip(&bytes, &folder, program, *whole)
+            let bytes = fetch_checked(url, sha256)?;
+            install_archive(url, &bytes, &folder, program, *whole)
         }
         Source::Npm { package, .. } => {
             let recipe = server_recipes::recipe(&release.server).ok_or("no recipe")?;
@@ -200,6 +190,49 @@ pub fn download(release: &Release) -> Result<PathBuf, String> {
                 Err(format!("{} wasn't in the package", npm.bin))
             }
         }
+    }
+}
+
+fn fetch_checked(url: &str, sha256: &str) -> Result<Vec<u8>, String> {
+    let bytes = fetch(url)?;
+    let actual = crate::sha256::hex(&bytes);
+    if actual != sha256 {
+        return Err(format!(
+            "the download didn't match the file LightLine expects (SHA-256 {actual}), \
+             so it wasn't used"
+        ));
+    }
+    Ok(bytes)
+}
+
+/// A download that isn't a language server's (`debug_tools`), kept whole.
+#[cfg(not(windows))]
+pub(crate) struct Pinned {
+    pub url: &'static str,
+    pub sha256: &'static str,
+    /// Its folder under `tools`: name and version.
+    pub folder: &'static str,
+    /// The file in it that shows it is there.
+    pub program: &'static str,
+}
+
+#[cfg(not(windows))]
+impl Pinned {
+    fn folder(&self) -> Option<PathBuf> {
+        let settings = crate::settings::Settings::settings_dir()?;
+        Some(settings.join("tools").join(self.folder))
+    }
+
+    pub fn installed(&self) -> Option<PathBuf> {
+        let program = self.folder()?.join(self.program);
+        program.is_file().then_some(program)
+    }
+
+    /// Downloads and unpacks it, returning `program`. Runs on a worker.
+    pub fn download(&self) -> Result<PathBuf, String> {
+        let folder = self.folder().ok_or("could not find LightLine's folder")?;
+        let bytes = fetch_checked(self.url, self.sha256)?;
+        install_archive(self.url, &bytes, &folder, self.program, true)
     }
 }
 
@@ -240,29 +273,35 @@ fn promote(staging: &Path, folder: &Path) -> Result<(), String> {
     std::fs::rename(staging, folder).map_err(|error| error.to_string())
 }
 
-// Unpacks `zip` (already checked) into a staging folder beside `folder`.
-// Usually only `program` is kept (found by its file name); `whole` keeps the
-// zip's files as they are, for a program that needs those beside it.
-fn install_zip(zip: &[u8], folder: &Path, program: &str, whole: bool) -> Result<PathBuf, String> {
+// Unpacks `bytes` (already checked), the file at `url`, into a staging folder
+// beside `folder`. Usually only `program` is kept (found by its file name);
+// `whole` keeps the files as they are, for a program that needs those beside
+// it.
+fn install_archive(
+    url: &str,
+    bytes: &[u8],
+    folder: &Path,
+    program: &str,
+    whole: bool,
+) -> Result<PathBuf, String> {
     let staging = staging_for(folder)?;
     let unpacked = staging.join("unpacked");
     let result = (|| {
         std::fs::create_dir_all(&unpacked).map_err(|error| error.to_string())?;
-        let archive = staging.join("download.zip");
-        std::fs::write(&archive, zip).map_err(|error| error.to_string())?;
-        unzip(&archive, &unpacked)?;
-        let _ = std::fs::remove_file(&archive);
+        unpack(url, bytes, &staging, &unpacked, program)?;
         if whole {
             let target = unpacked.join(program);
             if !target.is_file() {
                 return Err(format!("{program} wasn't in the download"));
             }
+            make_runnable(&target, &unpacked)?;
             promote(&unpacked, folder)?;
             return Ok(folder.join(program));
         }
         let name = file_name(program);
         let exe = find_file(&unpacked, name, 4)
             .ok_or_else(|| format!("{name} wasn't in the download"))?;
+        make_runnable(&exe, &unpacked)?;
         let keep = staging.join("keep");
         std::fs::create_dir_all(&keep).map_err(|error| error.to_string())?;
         std::fs::rename(&exe, keep.join(name)).map_err(|error| error.to_string())?;
@@ -336,11 +375,77 @@ fn install_npm(
     result
 }
 
-// Windows' own tar (bsdtar, in Windows 10 1803 and later) unpacks zips;
-// it refuses entries that would land outside `into`.
-fn unzip(archive: &Path, into: &Path) -> Result<(), String> {
+#[cfg(windows)]
+fn unpack(
+    _url: &str,
+    bytes: &[u8],
+    staging: &Path,
+    into: &Path,
+    _program: &str,
+) -> Result<(), String> {
+    let archive = staging.join("download.zip");
+    std::fs::write(&archive, bytes).map_err(|error| error.to_string())?;
+    untar(&archive, into)?;
+    let _ = std::fs::remove_file(&archive);
+    Ok(())
+}
+
+#[cfg(windows)]
+fn make_runnable(_program: &Path, _folder: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn unpack(
+    url: &str,
+    bytes: &[u8],
+    staging: &Path,
+    into: &Path,
+    program: &str,
+) -> Result<(), String> {
+    if url.contains(".tar.") {
+        let archive = staging.join("download.tar");
+        std::fs::write(&archive, bytes).map_err(|error| error.to_string())?;
+        untar(&archive, into)
+    } else if url.ends_with(".gz") {
+        // The program itself.
+        let mut file = std::fs::File::create(into.join(file_name(program)))
+            .map_err(|error| error.to_string())?;
+        std::io::copy(&mut flate2::read::GzDecoder::new(bytes), &mut file)
+            .map_err(|error| format!("could not unpack it: {error}"))?;
+        Ok(())
+    } else {
+        super::unzip::unzip(bytes, into).map_err(|error| format!("could not unpack it: {error}"))
+    }
+}
+
+// Lets `program` be run. It must be a file of `folder`, not a link out of it.
+//
+// macOS asks about a program from the internet only if whoever wrote the file
+// marked it so (quarantine), as browsers do. LightLine doesn't: the pinned
+// hash has said what it is. Nor is a signature needed that isn't in the file:
+// Apple's processors want one, and the builds for them have it.
+#[cfg(not(windows))]
+fn make_runnable(program: &Path, folder: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
+    if !real(program)?.starts_with(real(folder)?) {
+        return Err("the download has a link out of its folder".into());
+    }
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
+        .map_err(|error| error.to_string())
+}
+
+// Windows' own tar (bsdtar, in Windows 10 1803 and later) unpacks zips too.
+// Every tar refuses entries that would land outside `into`.
+fn untar(archive: &Path, into: &Path) -> Result<(), String> {
     let mut command = std::process::Command::new("tar");
     command.arg("-xf").arg(archive).arg("-C").arg(into);
+    if cfg!(not(windows)) {
+        // Run as root, it would give the files to users of the PC that made
+        // them.
+        command.arg("--no-same-owner");
+    }
     crate::jobs::background(&mut command);
     let output = crate::jobs::output(&mut command)
         .map_err(|error| format!("could not unpack it: {error}"))?;
@@ -467,24 +572,39 @@ mod tests {
         assert!(release_for("cspell").is_none(), "cspell needs Node.js");
         if cfg!(target_arch = "x86_64") {
             let lua = release_for("lua-language-server").unwrap();
+            let suffix = std::env::consts::EXE_SUFFIX;
             assert_eq!(
                 lua.program_in(&folder),
-                folder.join("bin/lua-language-server.exe")
+                folder.join(format!("bin/lua-language-server{suffix}"))
             );
             let xml = release_for("lemminx").unwrap();
-            assert_eq!(xml.program_in(&folder), folder.join("lemminx-win32.exe"));
+            let name = if cfg!(windows) {
+                "lemminx-win32.exe"
+            } else if cfg!(target_os = "macos") {
+                "lemminx-osx-x86_64"
+            } else {
+                "lemminx-linux-x86_64"
+            };
+            assert_eq!(xml.program_in(&folder), folder.join(name));
         }
     }
 
-    // A zip made with Windows' tar: a nested program, a readme and a
-    // support file.
+    // What a demo is downloaded as: Windows' tar makes a zip, any other a
+    // .tar.gz.
+    const DEMO_URL: &str = if cfg!(windows) {
+        "https://example.com/demo.zip"
+    } else {
+        "https://example.com/demo.tar.gz"
+    };
+
+    // An archive with a nested program, a readme and a support file.
     fn demo_zip(dir: &Path) -> Vec<u8> {
         let source = dir.join("source");
         std::fs::create_dir_all(source.join("target/release")).unwrap();
         std::fs::write(source.join("target/release/demo-lsp.exe"), b"MZ demo").unwrap();
         std::fs::write(source.join("target/release/support.dat"), b"data").unwrap();
         std::fs::write(source.join("README.md"), b"readme").unwrap();
-        let zip = dir.join("demo.zip");
+        let zip = dir.join(file_name(DEMO_URL));
         let made = crate::jobs::output(
             std::process::Command::new("tar")
                 .arg("-a")
@@ -507,13 +627,22 @@ mod tests {
         let dir = temp_dir("tool-download");
         let zip = demo_zip(&dir);
         let folder = dir.join("tools").join("demo-lsp-1.0");
-        let exe = install_zip(&zip, &folder, "demo-lsp.exe", false).unwrap();
+        let exe = install_archive(DEMO_URL, &zip, &folder, "demo-lsp.exe", false).unwrap();
         assert_eq!(exe, folder.join("demo-lsp.exe"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"MZ demo");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
         // The staging folder is gone.
         assert_eq!(std::fs::read_dir(dir.join("tools")).unwrap().count(), 1);
-        assert!(install_zip(b"not a zip", &dir.join("tools/x-1"), "x.exe", false).is_err());
+        assert!(
+            install_archive(
+                DEMO_URL,
+                b"not a zip",
+                &dir.join("tools/x-1"),
+                "x.exe",
+                false
+            )
+            .is_err()
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -525,16 +654,52 @@ mod tests {
         let dir = temp_dir("tool-download-whole");
         let zip = demo_zip(&dir);
         let folder = dir.join("tools").join("demo-lsp-2.0");
-        let exe = install_zip(&zip, &folder, "target/release/demo-lsp.exe", true).unwrap();
+        let exe =
+            install_archive(DEMO_URL, &zip, &folder, "target/release/demo-lsp.exe", true).unwrap();
         assert_eq!(exe, folder.join("target/release/demo-lsp.exe"));
         assert!(folder.join("target/release/support.dat").is_file());
         assert!(folder.join("README.md").is_file());
         assert!(!folder.join("download.zip").exists());
         // A program missing from the zip leaves nothing behind.
         let missing = dir.join("tools").join("demo-lsp-3.0");
-        assert!(install_zip(&zip, &missing, "bin/nope.exe", true).is_err());
+        assert!(install_archive(DEMO_URL, &zip, &missing, "bin/nope.exe", true).is_err());
         assert!(!missing.exists());
         assert_eq!(std::fs::read_dir(dir.join("tools")).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_program_can_be_run_whatever_it_came_in() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("tool-download-kinds");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(b"program").unwrap();
+        let gz = gz.finish().unwrap();
+        // From a PC that doesn't say what may be run.
+        let zip = super::super::unzip::tests::zip_of(&[("a/demo-lsp", 0, b"program")]);
+        for (index, (url, bytes)) in [("https://example.com/demo.gz", gz), ("x/demo.zip", zip)]
+            .iter()
+            .enumerate()
+        {
+            let folder = dir.join(format!("tools/demo-{index}"));
+            let program = install_archive(url, bytes, &folder, "demo-lsp", false).unwrap();
+            assert_eq!(program, folder.join("demo-lsp"));
+            assert_eq!(std::fs::read(&program).unwrap(), b"program");
+            let mode = std::fs::metadata(&program).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111, "{url}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_program_must_not_be_a_link_out_of_the_download() {
+        let dir = temp_dir("tool-download-link");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", dir.join("tool")).unwrap();
+        assert!(make_runnable(&dir.join("tool"), &dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -559,16 +724,26 @@ mod tests {
     #[test]
     #[ignore = "hits the real network; run explicitly with --ignored"]
     fn the_pinned_downloads_match_their_hashes() {
+        let dir = temp_dir("pinned");
         for recipe in server_recipes::all().iter() {
             let Some(release) = Release::from_recipe(recipe) else {
                 continue;
             };
-            let Source::GitHub { url, sha256, .. } = &release.source else {
+            let Source::GitHub {
+                url,
+                sha256,
+                program,
+                whole,
+            } = &release.source
+            else {
                 continue;
             };
-            let bytes = fetch(url).unwrap_or_else(|error| panic!("{url}: {error}"));
-            assert_eq!(&crate::sha256::hex(&bytes), sha256, "{url}");
+            let bytes = fetch_checked(url, sha256).unwrap_or_else(|error| panic!("{url}: {error}"));
+            let folder = dir.join(&release.command);
+            install_archive(url, &bytes, &folder, program, *whole)
+                .unwrap_or_else(|error| panic!("{url}: {error}"));
         }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

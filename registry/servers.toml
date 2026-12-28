@@ -8,9 +8,13 @@
 # `command` on PATH first. When it isn't there, a [server.github] or
 # [server.npm] section says what LightLine may download, after asking:
 #
-# - github: one zip from a release, checked against its SHA-256 before it's
-#   unpacked. `program` is the file to run inside it (default
-#   `<command>.exe`); `whole = true` keeps the whole zip, not just the program.
+# - github: one file of a release, checked against its SHA-256 before it's
+#   unpacked: x64 and arm64 are Windows', linux_x64, linux_arm64, macos_x64
+#   and macos_arm64 the others'. A .zip, .tar.gz or .tar.xz, or on Linux and
+#   macOS a .gz of the program itself. `program` is the file to run inside it
+#   (default `<command>.exe`; without `.exe` elsewhere than on Windows), and a
+#   file's own `program` comes first. `whole = true` keeps everything in it,
+#   not just the program. For Linux, musl builds: they run on any of them.
 # - npm: a package run with Node.js, installed with `npm ci --ignore-scripts`
 #   from registry/npm/<name>.json, which pins every package and its hash.
 #   `lockfile_sha256` is that file's SHA-256 with LF line endings.
@@ -46,6 +50,10 @@ version = "0.4.0"
 megabytes = 9
 x64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-x86_64-pc-windows-msvc.zip", sha256 = "51f2c55bb266b502e57eccbb5f016989c7687f3b2d947b85ac5f9cd98fb0866c" }
 arm64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-aarch64-pc-windows-msvc.zip", sha256 = "4461ec81dd18a9785fada9573b58f6d4220874cf65e49e6a85dac8f0b92bc667" }
+linux_x64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-x86_64-unknown-linux-musl.tar.gz", sha256 = "2c79e0bf317410550bd7f7e69d4a625d1f2f781f835f8d29de3dd75636ca0612" }
+linux_arm64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-aarch64-unknown-linux-musl.tar.gz", sha256 = "f8310cbdc9a85663af0626cf4d36754f444c00f34c14720ddeed8edca64d0936" }
+macos_x64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-x86_64-apple-darwin.tar.gz", sha256 = "e20194467d7c5d4994b113a60457d8af2865882a827997ca9800112e369d439d" }
+macos_arm64 = { url = "https://github.com/blopker/codebook/releases/download/v0.4.0/codebook-lsp-aarch64-apple-darwin.tar.gz", sha256 = "e9fa1da4bf854fae3f32de6179fe069674661a1078d70ba1c78aa72ad066d2ba" }
 
 [[server]]
 name = "csharp-ls"
@@ -120,6 +128,10 @@ site = "github.com/Automattic/harper"
 version = "3.2.0"
 megabytes = 14
 x64 = { url = "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-x86_64-pc-windows-msvc.zip", sha256 = "a9e370166ace4e92a592f954baa2fedf4528e6daf59e64a9973fc9f3d7d30d5e" }
+linux_x64 = { url = "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-x86_64-unknown-linux-musl.tar.gz", sha256 = "4b44c54ff6a0831901805584bb9d70a004b768b713af9725b65d13e1b369c138" }
+linux_arm64 = { url = "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-aarch64-unknown-linux-musl.tar.gz", sha256 = "61bac6b6992797531b0ef7addbd51eb455a033681f7189d8dc22a1024de6b632" }
+macos_x64 = { url = "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-x86_64-apple-darwin.tar.gz", sha256 = "3ca19166a4ffef14c24b0396af920bbb11abd071e6724bfedbe1f2eccad3b76d" }
+macos_arm64 = { url = "https://github.com/Automattic/harper/releases/download/v3.2.0/harper-ls-aarch64-apple-darwin.tar.gz", sha256 = "9dd31b0cabfb040f658a8d595cc36520eb306a5a69ac37c7b828c36574b47ce9" }
 
 [[server]]
 name = "hls"
@@ -154,6 +166,10 @@ version = "0.29.3"
 megabytes = 17
 program = "lemminx-win32.exe"
 x64 = { url = "https://github.com/redhat-developer/vscode-xml/releases/download/0.29.3/lemminx-win32.zip", sha256 = "7eaefaac68253b0ec8e0ad1f1c0f2d0755423d4e99e52497428b52f80df28eb7" }
+linux_x64 = { url = "https://github.com/redhat-developer/vscode-xml/releases/download/0.29.3/lemminx-linux-x86_64.zip", sha256 = "1acc44e24201c1d2f5ccb4e43e7426ed0df6909207a81ff199810e2808104d89", program = "lemminx-linux-x86_64" }
+linux_arm64 = { url = "https://github.com/redhat-developer/vscode-xml/releases/download/0.29.3/lemminx-linux-aarch_64.zip", sha256 = "0b88a49e83c2611282672f5123ce33abf1371c8e3c55cad6ee45ea00626ffa1b", program = "lemminx-linux-aarch_64" }
+macos_x64 = { url = "https://github.com/redhat-developer/vscode-xml/releases/download/0.29.3/lemminx-osx-x86_64.zip", sha256 = "9e56123194b5c1fdc7d87f1bd21c83cc996ba7be913def3a2836a13305bcd273", program = "lemminx-osx-x86_64" }
+macos_arm64 = { url = "https://github.com/redhat-developer/vscode-xml/releases/download/0.29.3/lemminx-osx-aarch_64.zip", sha256 = "185db5630ce85be43ea0fab034e7841b1327c2793db05ab481e029cf493d86ce", program = "lemminx-osx-aarch_64" }
 
 [[server]]
 name = "lua-language-server"
@@ -165,6 +181,10 @@ megabytes = 5
 program = "bin/lua-language-server.exe"
 whole = true
 x64 = { url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-win32-x64.zip", sha256 = "4a3dc851b3b31e7b75a23f645d1ba4a2137579a55f5fa4edbb17a3e2a6254044" }
+linux_x64 = { url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-linux-x64.tar.gz", sha256 = "93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947" }
+linux_arm64 = { url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-linux-arm64.tar.gz", sha256 = "17b8e401a874440adeb649e5024c364f2bb9d15156c74a40e56d1ae9a1b2e4f2" }
+macos_x64 = { url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-darwin-x64.tar.gz", sha256 = "6f2174ece5ec63bcd9d5b22b2c902445c1cd9045fafe48c62602448ebf4c09cc" }
+macos_arm64 = { url = "https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/lua-language-server-3.19.2-darwin-arm64.tar.gz", sha256 = "79149584320a23bd5fcd5bc31f47a1975acd8a4560a0e89036bb1016fa61687f" }
 
 [[server]]
 name = "marksman"
@@ -283,6 +303,10 @@ version = "0.10.0"
 megabytes = 5
 x64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-windows-x86_64.zip", sha256 = "1615eed140039bd58e7089109883b1c434de5d6de8f64a993e6e8c80ca57bdf9" }
 arm64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-windows-aarch64.zip", sha256 = "65a50c5d3b78f6014e6bc6d64eb6dc1d4992bc236589c9bb29e5609fc3454674" }
+linux_x64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-linux-x86_64.gz", sha256 = "8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156" }
+linux_arm64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-linux-aarch64.gz", sha256 = "033681d01eec8376c3fd38fa3703c79316f5e14bb013d859943b60a07bccdcc3" }
+macos_x64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-darwin-x86_64.gz", sha256 = "898122cde3a0b1cd1cbc2d52d3624f23338218c91b5ddb71518236a4c2c10ef2" }
+macos_arm64 = { url = "https://github.com/tamasfe/taplo/releases/download/0.10.0/taplo-darwin-aarch64.gz", sha256 = "713734314c3e71894b9e77513c5349835eefbd52908445a0d73b0c7dc469347d" }
 
 [[server]]
 name = "terraform-ls"
@@ -298,6 +322,10 @@ version = "5.26.0"
 megabytes = 10
 x64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-windows.zip", sha256 = "cb028d44c3d2b85d36a2ed52d41a0ff43a341b1f04c500c56c4524c4eb72b316" }
 arm64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-aarch64-windows.zip", sha256 = "99b215e9a44169eb8d786c33484b963055e1c3dd40f68e14fcc47ae1c84e92c1" }
+linux_x64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-linux.tar.gz", sha256 = "8697bd5e479d4584b14b7eed5c320c80ec4e1d91ebefbb6801e6bf38e9971300" }
+linux_arm64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-aarch64-linux.tar.gz", sha256 = "a85cdfcd22454b8d8550f4b0f0620c45ab51760f302fac7a12bc18a890f70f8c" }
+macos_x64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-x86_64-macos.tar.gz", sha256 = "6091611f756b28e1a57612b130c196df4b0bb6e22dde5cf5d890578513397daf" }
+macos_arm64 = { url = "https://github.com/latex-lsp/texlab/releases/download/v5.26.0/texlab-aarch64-macos.tar.gz", sha256 = "af7972ffd230711ba04ada9b69cc32ce9111d9196ba69538062872faefdbee56" }
 
 [[server]]
 name = "tinymist"
@@ -313,6 +341,10 @@ version = "0.1.58"
 megabytes = 4
 x64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-x86_64-pc-windows-msvc.zip", sha256 = "626fc52b7f056c9b84714fecb8cc6af926a11cca5b7e17126d809d8615ccab95" }
 arm64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-aarch64-pc-windows-msvc.zip", sha256 = "b9b58f2ba525afcb46520f815a806435d96d16b231ede568b95bbbd68ae95e46" }
+linux_x64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-x86_64-unknown-linux-musl.tar.gz", sha256 = "c25cfe09258dfa9c759727f75269eaee940741fffb18826f66b5787b93f19550" }
+linux_arm64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-aarch64-unknown-linux-musl.tar.gz", sha256 = "effdb52a670f3591b360d0d1ba66bcdbcd851338192e665dd7298f9c05e3c7c4" }
+macos_x64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-x86_64-apple-darwin.tar.gz", sha256 = "53da2d2f688eb1e8b79c9e67fe21711fce651fcba9d797d444ff7444e440ae05" }
+macos_arm64 = { url = "https://github.com/tekumara/typos-lsp/releases/download/v0.1.58/typos-lsp-v0.1.58-aarch64-apple-darwin.tar.gz", sha256 = "ef2bd582fc4a180bb5ac139fd9eb231d63dc7f11707651066bd62620f5ee57ce" }
 
 [[server]]
 name = "vscode-html-language-server"
@@ -345,3 +377,7 @@ version = "0.17.0"
 megabytes = 5
 x64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-x86_64-windows.zip", sha256 = "b0e557b13032322f530a818ea4eb899a51a2e738808397a8cf3868fd56b73972" }
 arm64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-aarch64-windows.zip", sha256 = "98869d1d2e9532044a3bbb25be16a932041bdc2f422fe074cc499fd20d1b6f53" }
+linux_x64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-x86_64-linux.tar.xz", sha256 = "dfa4514e1868803fdf2ae56832c88b9d400094d70ea6bb136b57bcc91af10258" }
+linux_arm64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-aarch64-linux.tar.xz", sha256 = "0d314f3cab30da770328e1b8c84ab89bb308e56dbc26a85ac82429ff02b44873" }
+macos_x64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-x86_64-macos.tar.xz", sha256 = "0801481ebf0027620db6729968c069401c7b80f376d35f9f91f480d72c393523" }
+macos_arm64 = { url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-aarch64-macos.tar.xz", sha256 = "2e451358b4f7e2d4b1fccb65db177dbb321c5a98e95f67e09aa72d6ecfb39d20" }

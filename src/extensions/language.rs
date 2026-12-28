@@ -313,6 +313,13 @@ enum Compiler {
 }
 
 fn find_compiler() -> Option<Compiler> {
+    // `gcc` there is clang under another name.
+    if cfg!(target_os = "macos") {
+        return crate::workflow::command_available("clang").then_some(Compiler::Gnu {
+            c: "clang",
+            cpp: "clang++",
+        });
+    }
     if let Some(tool) = find_msvc_tools::find_tool(std::env::consts::ARCH, "cl.exe") {
         return Some(Compiler::Msvc(tool));
     }
@@ -367,11 +374,14 @@ fn compile(compiler: &Compiler, name: &str, src: &Path, out: &Path) -> Result<()
             if cpp_scanner {
                 command.args(["-x", "c"]).arg(&parser);
                 command.args(["-x", "c++"]).args(scanner.iter());
-                command.arg("-static-libstdc++");
+                if cfg!(windows) {
+                    // MinGW's libraries aren't where Windows looks for them.
+                    command.arg("-static-libstdc++");
+                }
             } else {
                 command.arg(&parser).args(scanner.iter());
             }
-            if *c == "gcc" {
+            if cfg!(windows) && *c == "gcc" {
                 command.arg("-static-libgcc");
             }
             command.arg("-o").arg(&library);

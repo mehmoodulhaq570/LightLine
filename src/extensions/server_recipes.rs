@@ -91,41 +91,89 @@ pub struct Recipe {
     pub npm: Option<Npm>,
 }
 
-/// One zip from a GitHub release.
+/// One file of a GitHub release.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GitHub {
     /// Where it comes from, for the question asked first.
     pub site: String,
     pub version: String,
     pub megabytes: u32,
-    /// The file to run inside the zip; `<command>.exe` when not given.
+    /// The file to run inside it; `<command>.exe` when not given. Elsewhere
+    /// than on Windows it has no `.exe`.
     #[serde(default)]
     pub program: Option<String>,
-    /// Keep the whole zip (the program needs the files beside it).
+    /// Keep all of it (the program needs the files beside it).
     #[serde(default)]
     pub whole: bool,
     #[serde(default)]
     pub x64: Option<Asset>,
     #[serde(default)]
     pub arm64: Option<Asset>,
+    #[serde(default)]
+    pub linux_x64: Option<Asset>,
+    #[serde(default)]
+    pub linux_arm64: Option<Asset>,
+    #[serde(default)]
+    pub macos_x64: Option<Asset>,
+    #[serde(default)]
+    pub macos_arm64: Option<Asset>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Asset {
     pub url: String,
     pub sha256: String,
+    /// The file to run, when it has another name in this one.
+    #[serde(default)]
+    pub program: Option<String>,
 }
 
 impl GitHub {
-    /// The zip for this PC's processor.
+    /// The file for this system and processor.
     pub fn asset(&self) -> Option<&Asset> {
+        let (x64, arm64) = if cfg!(target_os = "linux") {
+            (&self.linux_x64, &self.linux_arm64)
+        } else if cfg!(target_os = "macos") {
+            (&self.macos_x64, &self.macos_arm64)
+        } else {
+            (&self.x64, &self.arm64)
+        };
         if cfg!(target_arch = "aarch64") {
-            self.arm64.as_ref()
+            arm64.as_ref()
         } else if cfg!(target_arch = "x86_64") {
-            self.x64.as_ref()
+            x64.as_ref()
         } else {
             None
         }
+    }
+
+    /// The file to run, in the one for this system.
+    pub fn program(&self, command: &str) -> String {
+        if let Some(program) = self.asset().and_then(|asset| asset.program.clone()) {
+            return program;
+        }
+        let program = self.program.clone();
+        let program = program.unwrap_or_else(|| format!("{command}.exe"));
+        if cfg!(windows) {
+            return program;
+        }
+        program
+            .strip_suffix(".exe")
+            .map(str::to_string)
+            .unwrap_or(program)
+    }
+
+    fn assets(&self) -> impl Iterator<Item = &Asset> {
+        [
+            &self.x64,
+            &self.arm64,
+            &self.linux_x64,
+            &self.linux_arm64,
+            &self.macos_x64,
+            &self.macos_arm64,
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -182,7 +230,10 @@ pub fn problems(text: &str) -> Vec<String> {
             if !safe_path(github.program.as_deref().unwrap_or("x.exe")) {
                 problems.push(format!("{name}: bad program path"));
             }
-            for asset in github.x64.iter().chain(github.arm64.iter()) {
+            for asset in github.assets() {
+                if !safe_path(asset.program.as_deref().unwrap_or("x")) {
+                    problems.push(format!("{name}: bad program path for {}", asset.url));
+                }
                 if !asset.url.starts_with("https://github.com/") {
                     problems.push(format!("{name}: {} isn't a GitHub address", asset.url));
                 }
