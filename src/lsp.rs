@@ -3651,7 +3651,7 @@ mod tests {
             (Language::TypeScript, "main.tsx", "typescriptreact"),
         ] {
             assert_eq!(
-                language.document_language_id(&file_uri(Path::new(file))),
+                language.document_language_id(&file_uri(&std::env::temp_dir().join(file))),
                 expected
             );
         }

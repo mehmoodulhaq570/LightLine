@@ -319,6 +319,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn files_that_differ_in_case_have_their_own_histories() {
+        let folder = |path: &str| folder(Path::new("/h"), Path::new(path));
+        assert_eq!(folder("/code/main.rs"), folder("/code/main.rs"));
+        assert_ne!(folder("/code/main.rs"), folder("/code/Main.rs"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn paths_differing_only_in_case_or_prefix_share_a_history() {
         let root = Path::new(r"C:\h");

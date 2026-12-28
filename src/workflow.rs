@@ -3148,7 +3148,11 @@ mod tests {
         fs::write(root.join("src/c.rs"), "x old y\n").unwrap();
         fs::write(root.join("target/gen.rs"), "old\n").unwrap();
         // An open tab's path as canonicalize() gives it.
-        let verbatim = PathBuf::from(format!(r"\\?\{}", root.join(r"src\b.rs").display()));
+        let verbatim = if cfg!(windows) {
+            PathBuf::from(format!(r"\\?\{}", root.join(r"src\b.rs").display()))
+        } else {
+            root.join("src/b.rs")
+        };
         let open = [verbatim, root.join("target/gen.rs")];
         let old = Matcher::new("old", SearchOptions::default()).unwrap();
         let targets = replace_targets(&root, &old, &open, &AtomicBool::new(false));

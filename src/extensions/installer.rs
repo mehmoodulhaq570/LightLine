@@ -141,6 +141,27 @@ pub fn install(
     install_in(&dir, id, git_url, commit, folder)
 }
 
+/// The lock file of one extension's update, unlocked when dropped. Closing it
+/// isn't enough: a program that another thread is starting just then has it
+/// open too for a moment, and an update that follows would be refused.
+#[cfg(not(windows))]
+struct UpdateLock(std::fs::File);
+
+#[cfg(not(windows))]
+impl UpdateLock {
+    fn take(file: std::fs::File) -> Result<Self, std::fs::TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub(crate) fn install_in(
     dir: &Path,
     id: &str,
@@ -175,9 +196,8 @@ pub(crate) fn install_in(
         .open(dir.join(format!(".update-{id}.lock")))
         .map_err(|e| format!("Another update may be running: {e}"))?;
     #[cfg(not(windows))]
-    _lock
-        .try_lock()
-        .map_err(|e| format!("Another update may be running: {e}"))?;
+    let _lock =
+        UpdateLock::take(_lock).map_err(|e| format!("Another update may be running: {e}"))?;
     let staging = dir.join(format!(".staging-{id}"));
     let backup = dir.join(format!(".backup-{id}"));
     // The whole sparse checkout, when only a folder of it is the extension.
@@ -769,6 +789,22 @@ mod tests {
     // the new version replaces it, a theme keeps its variant's name (which
     // is how the theme in use is applied again), and a failed update leaves
     // the version that was there.
+    #[cfg(not(windows))]
+    #[test]
+    fn an_update_that_ended_locks_out_no_other() {
+        let path = std::env::temp_dir().join(format!("lightline-lock-{}", std::process::id()));
+        let open = || std::fs::File::create(&path).unwrap();
+        let first = open();
+        // What a program that is being started has for a moment.
+        let copy = first.try_clone().unwrap();
+        let first = UpdateLock::take(first).unwrap();
+        assert!(UpdateLock::take(open()).is_err());
+        drop(first);
+        assert!(UpdateLock::take(open()).is_ok());
+        drop(copy);
+        std::fs::remove_file(&path).unwrap();
+    }
+
     #[test]
     fn an_update_replaces_the_installed_copy_or_leaves_it_alone() {
         if !crate::workflow::command_available("git") {
