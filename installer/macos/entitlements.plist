@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For a build signed with a certificate, whose hardened runtime forbids
+     these otherwise. An ad-hoc signed one doesn't have it. -->
+<plist version="1.0">
+<dict>
+	<!-- Language extensions: grammars built with the Mac's own compiler are
+	     loaded, and nobody signed them. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<!-- Programs in the terminal may ask to control others. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

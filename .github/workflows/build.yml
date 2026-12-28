@@ -53,10 +53,57 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
 
+      # Off until the repository variable MACOS_SIGNING_ENABLED is 'true'. It
+      # needs an Apple Developer account, and these secrets from it:
+      #   MACOS_CERTIFICATE           a "Developer ID Application" .p12, base64
+      #   MACOS_CERTIFICATE_PASSWORD  its password
+      #   MACOS_SIGN_IDENTITY         "Developer ID Application: Name (TEAMID)"
+      #   MACOS_NOTARY_KEY            an App Store Connect API key (.p8), base64
+      #   MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER  its ids
+      - name: Unlock the signing certificate
+        if: vars.MACOS_SIGNING_ENABLED == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
       - name: Pack
+        env:
+          # Empty while signing is off: package.py signs ad hoc then.
+          MACOS_SIGN_IDENTITY: ${{ vars.MACOS_SIGNING_ENABLED == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
         run: |
           python3 -I installer/macos/package.py target/aarch64-apple-darwin/release/lightline arm64 packages
           python3 -I installer/macos/package.py target/x86_64-apple-darwin/release/lightline x64 packages
+
+      - name: Have Apple check them
+        if: vars.MACOS_SIGNING_ENABLED == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: |
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          for image in packages/*.dmg; do
+            xcrun notarytool submit "$image" --wait --timeout 30m \
+              --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+            xcrun stapler staple "$image"
+          done
+
+      - name: Forget the certificate
+        if: always() && vars.MACOS_SIGNING_ENABLED == 'true'
+        run: |
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - name: Start them
         run: |
