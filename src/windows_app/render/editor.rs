@@ -628,7 +628,7 @@ impl App {
         if fresh {
             self.backbuffer = Surface::new(paint.canvas(), window.right, window.bottom);
             self.transition = None;
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
         }
         // Rows a wheel scroll moved in the backbuffer since the last paint
         // (scroll_blit.rs), which go to the screen with this frame.
@@ -1551,7 +1551,7 @@ impl App {
                 );
             } else {
                 self.transition = None;
-                hwnd.kill_timer(3);
+                hwnd.kill_timer(Timer::Crossfade);
             }
         }
         c.use_font(self.ui_font);

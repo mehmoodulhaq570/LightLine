@@ -159,9 +159,7 @@ pub(super) enum WorkerMessage {
 pub(super) type RecoveryCache = ((u64, u64), workflow::RecoveryText);
 
 // Posted when a background job has sent its result (see `WorkerSender`).
-pub(super) const WORKER_EVENT_MESSAGE: u32 = WM_APP + 11;
 // Posted when the file watcher has events waiting (see poll_watcher).
-pub(super) const WATCHER_EVENT_MESSAGE: u32 = WM_APP + 12;
 
 // The background jobs' side of the worker channel: sending a result also
 // wakes the window to apply it, so nothing has to check on a timer.
@@ -175,7 +173,7 @@ impl WorkerSender {
     // Fails only once the window is gone, when the result has nowhere to go.
     pub(super) fn send(&self, message: WorkerMessage) {
         if self.tx.send(message).is_ok() {
-            self.waker.wake(WORKER_EVENT_MESSAGE);
+            self.waker.wake(Wake::Worker);
         }
     }
 }
@@ -1078,7 +1076,7 @@ pub(super) struct App {
     pub(super) asking: Option<Then>,
     // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
     // again once it's answered so their queued results aren't left waiting.
-    pub(super) missed_wakes: Vec<u32>,
+    pub(super) missed_wakes: Vec<Wake>,
     // Every unsaved tab was answered: the next WM_CLOSE closes the window
     // without asking again.
     pub(super) close_confirmed: bool,
@@ -1122,7 +1120,7 @@ pub(super) struct App {
     // shown in the find box.
     pub(super) find_origin: Pos,
     pub(super) find_count: (usize, usize),
-    // A big file's count still going, a slice per FIND_COUNT_TIMER.
+    // A big file's count still going, a slice per Timer::FindCount.
     pub(super) find_counting: Option<find_widget::FindCounting>,
     // The last finished count, while it still applies (find_widget.rs).
     pub(super) find_index: Option<find_widget::FindIndex>,
@@ -1173,10 +1171,10 @@ pub(super) struct App {
     pub(super) directory_cache: HashMap<PathBuf, Vec<ExplorerEntry>>,
     pub(super) directory_requests: HashMap<PathBuf, u64>,
     pub(super) directory_request_serial: u64,
-    // A RECOVERY_TIMER is pending (see arm_recovery).
+    // A Timer::Recovery is pending (see arm_recovery).
     pub(super) recovery_armed: std::cell::Cell<bool>,
     pub(super) recovery_key: RefCell<Option<session::RecoveryKey>>,
-    // Documents (ids) whose text RECOVERY_COPY_TIMER is copying, in slices,
+    // Documents (ids) whose text Timer::RecoveryCopy is copying, in slices,
     // before the next snapshot (session.rs).
     pub(super) recovery_copies: Vec<u64>,
     pub(super) welcome: bool,
@@ -1395,7 +1393,7 @@ pub(super) struct App {
     pub(super) minimap_shown: RefCell<[Option<super::minimap::MinimapShown>; 2]>,
     pub(super) minimap_pixels: RefCell<[Option<super::minimap::MinimapPixels>; 2]>,
     pub(super) minimap_grab: Option<(usize, i32)>,
-    // The edit whose minimap redraw MINIMAP_TIMER is waiting for.
+    // The edit whose minimap redraw Timer::Minimap is waiting for.
     pub(super) minimap_waiting: std::cell::Cell<Option<u64>>,
     pub(super) syntax_epoch: u64,
     // What check_brackets last saw in each pane.
@@ -1844,7 +1842,7 @@ impl App {
             replace_request: None,
             terminal: TerminalService::new({
                 let waker = hwnd.waker();
-                move || waker.wake(TERMINAL_EVENT_MESSAGE)
+                move || waker.wake(Wake::Terminal)
             }),
             terminal_tab: TerminalTab::Terminal,
             terminals: Vec::new(),
@@ -1977,7 +1975,7 @@ impl App {
             restoring: true,
             watcher: Some({
                 let waker = hwnd.waker();
-                lightline::watcher::FileWatcher::start(move || waker.wake(WATCHER_EVENT_MESSAGE))
+                lightline::watcher::FileWatcher::start(move || waker.wake(Wake::Watcher))
             }),
             settings,
             git_diff_cache: HashMap::new(),
@@ -2512,7 +2510,7 @@ impl App {
         self.sidebar_from = width;
         self.sidebar_target = width;
         self.sidebar_started = None;
-        hwnd.kill_timer(5);
+        hwnd.kill_timer(Timer::Sidebar);
         hwnd.invalidate();
     }
 
@@ -2681,12 +2679,12 @@ impl App {
             self.sidebar_width = target;
             self.sidebar_target = target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         } else {
             self.sidebar_from = self.sidebar_width;
             self.sidebar_target = target;
             self.sidebar_started = Some(Instant::now());
-            hwnd.set_timer(5, 16);
+            hwnd.set_timer(Timer::Sidebar, 16);
         }
         hwnd.invalidate();
     }
@@ -2749,7 +2747,7 @@ impl App {
         if elapsed >= 1.0 {
             self.sidebar_width = self.sidebar_target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         }
         hwnd.invalidate();
     }
@@ -2851,9 +2849,9 @@ impl App {
                 syntax.take_recolored()
             });
         if pending {
-            hwnd.set_timer(2, 16);
+            hwnd.set_timer(Timer::Syntax, 16);
         } else {
-            hwnd.kill_timer(2);
+            hwnd.kill_timer(Timer::Syntax);
         }
 
         // Only lines whose colors changed are redrawn: while a parse was
@@ -3194,7 +3192,7 @@ impl App {
         }
         self.set_metrics(self.dpi, zoom);
         self.transition = None;
-        hwnd.kill_timer(3);
+        hwnd.kill_timer(Timer::Crossfade);
         let count = self.visible_tab_count(hwnd);
         if self.active >= self.tab_first + count {
             self.tab_first = self.active + 1 - count;
@@ -3275,7 +3273,7 @@ impl App {
             bottom: top + height,
         };
         snapshot.copy_from(backbuffer.canvas(), shown, (0, 0));
-        hwnd.set_timer(3, 16);
+        hwnd.set_timer(Timer::Crossfade, 16);
         self.transition = Some(Transition {
             previous_frame: snapshot,
             started: Instant::now(),
@@ -3286,7 +3284,7 @@ impl App {
 
     pub(super) fn cancel_transition(&mut self, hwnd: Win) {
         if self.transition.take().is_some() {
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
             hwnd.invalidate();
         }
     }
@@ -3979,14 +3977,14 @@ impl App {
             if !self.status.is_empty() {
                 // Repaint once it expires so the message goes away on time.
                 self.hwnd
-                    .set_timer(STATUS_TIMER, VISIBLE.as_millis() as u32 + 50);
+                    .set_timer(Timer::Status, VISIBLE.as_millis() as u32 + 50);
             }
         }
         (!self.status.is_empty() && seen.1.elapsed() < VISIBLE).then_some(self.status.as_str())
     }
 
     pub(super) fn schedule_gutter_diff(&mut self) {
-        self.hwnd.set_timer(GUTTER_DIFF_TIMER, 120);
+        self.hwnd.set_timer(Timer::GutterDiff, 120);
     }
 
     /// Moves the active buffer's gutter marks with an edit that replaced
@@ -4016,7 +4014,7 @@ impl App {
         const LIVE_GUTTER_LINE_LIMIT: usize = 50_000;
         // Differing lines compared on the UI thread; a few microseconds.
         const INLINE_GUTTER_LINES: usize = 64;
-        self.hwnd.kill_timer(GUTTER_DIFF_TIMER);
+        self.hwnd.kill_timer(Timer::GutterDiff);
         let Some(path) = self.doc().path.clone() else {
             return;
         };

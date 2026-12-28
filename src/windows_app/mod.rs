@@ -80,8 +80,8 @@ mod todo_highlight;
 mod updates;
 use debug_console::DebugConsole;
 use hot::{Hot, hover_fill};
-use inlay::{INLAY_TIMER, InlayHintAt, InlayRequest};
-use occurrences::{OCCURRENCE_TIMER, Occurrences};
+use inlay::{InlayHintAt, InlayRequest};
+use occurrences::Occurrences;
 use snippet::SnippetSession;
 mod minimap;
 mod multi_cursor;
@@ -89,7 +89,7 @@ mod problems;
 mod signature;
 use signature::{SignatureCard, SignatureRequest};
 mod symbols;
-use markdown_view::{MARKDOWN_TIMER, MarkdownPreview};
+use markdown_view::MarkdownPreview;
 use rename::{RenameBox, RenameRequest};
 use symbols::{FileSymbols, OutlineSymbols, SymbolsRequest, WorkspaceSearch};
 mod panels;
@@ -107,8 +107,7 @@ mod workspace;
 use app::{
     App, Closing, EditorView, ExplorerEntry, ExplorerInputState, ExplorerRow, Extension,
     ExtensionInstallKind, ExtensionsFilter, FileAction, GhostText, GitAction, SideView, Tab,
-    TerminalPane, TerminalTab, WATCHER_EVENT_MESSAGE, WORKER_EVENT_MESSAGE, WorkerMessage,
-    is_c_family_path, is_cpp_path,
+    TerminalPane, TerminalTab, WorkerMessage, is_c_family_path, is_cpp_path,
 };
 use auto_save::AutoSaveReason;
 use debug_panel::{DebugButton, DebugHot};
@@ -120,12 +119,11 @@ use more_menu::{DebugMenu, GitMenu, MoreMenu};
 use settings_panel::SettingsHot;
 use terminal::TerminalHot;
 mod debugger;
-use debugger::{DEBUG_EVENT_MESSAGE, DebugConfig};
+use debugger::DebugConfig;
 mod input;
 mod language;
-use ai_chat::{AI_EVENT_MESSAGE, AiChat, AiTask};
-use language::LSP_EVENT_MESSAGE;
-use terminal::TERMINAL_EVENT_MESSAGE;
+use ai_chat::{AiChat, AiTask};
+use events::{Timer, Wake};
 mod render;
 use render::{CaretFrame, WelcomeAction};
 mod window;
@@ -241,12 +239,6 @@ const ROW_ROUND: i32 = 8;
 const POPUP_ROUND: i32 = 16;
 const CARD_RADIUS: i32 = 0;
 const TRANSITION_MS: u128 = 150;
-// WM_TIMER id for the next session snapshot (see arm_recovery).
-const RECOVERY_TIMER: usize = 7;
-// WM_TIMER id for the debounced gutter diff (see schedule_gutter_diff).
-const GUTTER_DIFF_TIMER: usize = 8;
-// WM_TIMER id that repaints once a status message expires (see fresh_status).
-const STATUS_TIMER: usize = 9;
 // Rows the Quick Open list shows at once; longer lists scroll.
 const QUICK_ROWS: usize = 7;
 fn scaled(pixels: i32, dpi: u32, zoom: i32) -> i32 {

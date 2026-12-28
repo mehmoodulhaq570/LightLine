@@ -121,7 +121,7 @@ impl App {
         self.sidebar_from = SIDEBAR;
         self.sidebar_target = SIDEBAR;
         self.sidebar_started = None;
-        hwnd.kill_timer(5);
+        hwnd.kill_timer(Timer::Sidebar);
         self.side_view = SideView::Files;
         self.panel_focus = false;
         self.lsp.clear();

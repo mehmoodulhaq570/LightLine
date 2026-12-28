@@ -139,8 +139,8 @@ impl App {
         }
         if self.asking.is_none() {
             let waker = hwnd.waker();
-            for message in std::mem::take(&mut self.missed_wakes) {
-                waker.wake(message);
+            for wake in std::mem::take(&mut self.missed_wakes) {
+                waker.wake(wake);
             }
             // The window's focus messages went unhandled meanwhile too, so
             // `focused` can be out of date either way.
@@ -158,7 +158,7 @@ impl App {
         accessibility::focus_changed(true);
         self.focused = true;
         self.caret_on = true;
-        hwnd.set_timer(1, 530);
+        hwnd.set_timer(Timer::Caret, 530);
         // Focus shows in more than the caret, so all of it is redrawn.
         hwnd.invalidate();
 
@@ -177,14 +177,14 @@ impl App {
         self.dismiss_editor_context(hwnd);
         self.dismiss_more_menu(hwnd);
         self.menu_bar_focus_lost(hwnd);
-        hwnd.kill_timer(1);
+        hwnd.kill_timer(Timer::Caret);
         hwnd.invalidate();
     }
 
-    /// Background wake `message` arrived while a dialog was up.
-    pub(super) fn missed_wake(&mut self, message: u32) {
-        if !self.missed_wakes.contains(&message) {
-            self.missed_wakes.push(message);
+    /// `wake` arrived while a dialog was up.
+    pub(super) fn missed_wake(&mut self, wake: Wake) {
+        if !self.missed_wakes.contains(&wake) {
+            self.missed_wakes.push(wake);
         }
     }
 

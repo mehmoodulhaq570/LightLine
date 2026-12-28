@@ -4,8 +4,6 @@ use lightline::debug::{Adapter as DebugAdapter, LaunchRequest as DebugLaunchRequ
 use serde_json::Value;
 use std::process::{Command as ProcessCommand, Stdio};
 
-pub(super) const DEBUG_EVENT_MESSAGE: u32 = WM_APP + 9;
-
 // What the Run & Debug panel launches. Chosen from the active file unless the
 // user picks one from the configuration dropdown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +189,7 @@ impl App {
 
     fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {
         let waker = hwnd.waker();
-        let wake = Arc::new(move || waker.wake(DEBUG_EVENT_MESSAGE));
+        let wake = Arc::new(move || waker.wake(Wake::Debugger));
         let events = self.debug_event_tx.clone();
         self.debug_console.clear();
         self.debug = Some(DebugClient::start(request, events, wake));

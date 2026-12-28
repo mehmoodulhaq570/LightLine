@@ -19,7 +19,6 @@ const SIDE_WIDTH: i32 = 96;
 /// The timer that counts a big file's matches a slice at a time. Timer
 /// messages come after keyboard input, so the find box keeps up with typing
 /// while the count catches up.
-pub(super) const FIND_COUNT_TIMER: usize = 24;
 /// Files up to this many lines are counted at once: about 3 ms for 50,000
 /// lines of code. Counting a 1M-line file took 59 ms per typed character.
 const COUNT_AT_ONCE_LINES: usize = 50_000;
@@ -290,7 +289,7 @@ impl App {
 
     /// Counts the find box's matches: at once in a file of up to
     /// COUNT_AT_ONCE_LINES lines, else the first slice now and the rest on
-    /// FIND_COUNT_TIMER. With `seek`, the first match from there (wrapping
+    /// Timer::FindCount. With `seek`, the first match from there (wrapping
     /// round) is selected when the count reaches it.
     fn start_find_count(&mut self, seek: Option<Pos>) {
         let matcher = match self.find_matcher() {
@@ -329,17 +328,17 @@ impl App {
             self.find_counting = Some(counting);
         }
         if done {
-            self.hwnd.kill_timer(FIND_COUNT_TIMER);
+            self.hwnd.kill_timer(Timer::FindCount);
         } else {
-            self.hwnd.set_timer(FIND_COUNT_TIMER, 1);
+            self.hwnd.set_timer(Timer::FindCount, 1);
         }
     }
 
-    /// FIND_COUNT_TIMER: counts the next slice of a big file. An edit, a
+    /// Timer::FindCount: counts the next slice of a big file. An edit, a
     /// switch to another file or a closed box starts it over or ends it.
     pub(super) fn find_count_timer(&mut self, hwnd: Win) {
         let Some(mut counting) = self.find_counting.take() else {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             return;
         };
         let doc = &self.tabs[self.active].document;
@@ -347,7 +346,7 @@ impl App {
             || doc.id() != counting.document
             || doc.change_serial() != counting.serial
         {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             if self.find_mode {
                 self.update_find_count();
                 self.invalidate_find_count(hwnd);
@@ -362,7 +361,7 @@ impl App {
         }
         self.find_count = counting.counted;
         if done {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             self.find_index = Some(counting.into_index());
         } else {
             self.find_counting = Some(counting);

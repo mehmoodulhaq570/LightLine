@@ -179,21 +179,15 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     // rest goes to Windows, as while the old blocking dialog held App.
     if app.awaiting_answer() && msg != dialog::DIALOG_ANSWER_MESSAGE && msg != WM_PAINT {
         // A background wake isn't lost: it's sent again after the answer.
-        if matches!(
-            msg,
-            WORKER_EVENT_MESSAGE
-                | WATCHER_EVENT_MESSAGE
-                | LSP_EVENT_MESSAGE
-                | TERMINAL_EVENT_MESSAGE
-                | DEBUG_EVENT_MESSAGE
-                | AI_EVENT_MESSAGE
-        ) {
-            app.missed_wake(msg);
+        if let Some(wake) = Wake::from_message(msg) {
+            app.missed_wake(wake);
             return 0;
         }
         // Nor does a timer keep firing meanwhile: it goes on after it.
-        if msg == WM_TIMER {
-            hwnd.pause_timer(wparam);
+        if msg == WM_TIMER
+            && let Some(timer) = Timer::from_id(wparam)
+        {
+            hwnd.pause_timer(timer);
             return 0;
         }
         return if msg == WM_CLOSE {
@@ -264,7 +258,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         WM_DPICHANGED => {
             app.set_dpi((wparam & 0xffff) as u32);
             app.transition = None;
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
             let suggested = unsafe { &*(lparam as *const Rect) };
             unsafe {
                 SetWindowPos(
@@ -297,82 +291,12 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.focus_lost(hwnd);
             0
         }
-        WM_TIMER if wparam == 1 => {
-            if app.focused {
-                app.caret_on = !app.caret_on;
-                app.invalidate_blink(hwnd);
-            }
+        WM_TIMER if let Some(timer) = Timer::from_id(wparam) => {
+            app.timer_due(hwnd, timer);
             0
         }
-        WM_TIMER if wparam == 2 => {
-            // Redraws whatever new colors arrived.
-            app.advance_syntax(hwnd);
-            0
-        }
-        WM_TIMER if wparam == git_history::GIT_CARD_TIMER => {
-            app.git_card_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == minimap::MINIMAP_TIMER => {
-            app.minimap_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == ai_chat::AI_REPAINT_TIMER => {
-            app.ai_repaint_done(hwnd);
-            0
-        }
-        WM_TIMER if wparam == claude_code_chat::CLAUDE_IDLE_TIMER => {
-            app.claude_idle_done(hwnd);
-            0
-        }
-        WM_TIMER if wparam == ai_composer::AI_COPIED_TIMER => {
-            app.ai_copied_done(hwnd);
-            0
-        }
-        WM_TIMER if wparam == INLAY_TIMER => {
-            hwnd.kill_timer(INLAY_TIMER);
-            app.request_inlay_hints();
-            0
-        }
-        WM_TIMER if wparam == find_widget::FIND_COUNT_TIMER => {
-            app.find_count_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == todo_highlight::TODO_TIMER => {
-            app.todo_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == OCCURRENCE_TIMER => {
-            hwnd.kill_timer(OCCURRENCE_TIMER);
-            app.request_occurrences();
-            0
-        }
-        WM_TIMER if wparam == 3 => {
-            hwnd.invalidate();
-            0
-        }
-        WORKER_EVENT_MESSAGE => {
-            app.poll_workers(hwnd);
-            0
-        }
-        WM_TIMER if wparam == 5 => {
-            app.advance_sidebar(hwnd);
-            0
-        }
-        WM_TIMER if wparam == motion::TERMINAL_TIMER => {
-            app.advance_terminal(hwnd);
-            0
-        }
-        WM_TIMER if wparam == motion::SCROLL_TIMER => {
-            app.advance_glide(hwnd);
-            0
-        }
-        WM_TIMER if wparam == motion::POPUP_TIMER => {
-            app.advance_popup_fade(hwnd);
-            0
-        }
-        WM_TIMER if wparam == motion::HOVER_TIMER => {
-            app.advance_hot_fade(hwnd);
+        WM_APP.. if let Some(wake) = Wake::from_message(msg) => {
+            app.woken(hwnd, wake);
             0
         }
         WM_SETTINGCHANGE
@@ -389,14 +313,6 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.system_animations = motion::system_animations();
             0
         }
-        WM_TIMER if wparam == 6 => {
-            app.begin_mouse_hover(hwnd);
-            0
-        }
-        WATCHER_EVENT_MESSAGE => {
-            app.poll_watcher(hwnd);
-            0
-        }
         dialog::DIALOG_ANSWER_MESSAGE => {
             app.answered(hwnd, wparam as isize);
             0
@@ -407,69 +323,6 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             if wparam == 0 {
                 app.auto_save_on_focus_change(hwnd, AutoSaveReason::WindowSwitch);
             }
-            0
-        }
-        WM_TIMER if wparam == background_save::SAVE_COPY_TIMER => {
-            app.save_copy_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == auto_save::AUTO_SAVE_TIMER => {
-            app.auto_save_timer(hwnd);
-            0
-        }
-        WM_TIMER if wparam == session::RECOVERY_COPY_TIMER => {
-            app.recovery_copy_timer();
-            0
-        }
-        WM_TIMER if wparam == RECOVERY_TIMER => {
-            hwnd.kill_timer(RECOVERY_TIMER);
-            app.recovery_armed.set(false);
-            app.recovery_tick();
-            0
-        }
-        WM_TIMER if wparam == GUTTER_DIFF_TIMER => {
-            // Changed-line marks only show in the code panes' gutters, and
-            // outside git (or in an untracked file) they rarely change.
-            let marks = |app: &App| {
-                app.doc()
-                    .path
-                    .as_ref()
-                    .and_then(|path| app.git_diff_cache.get(path).cloned())
-            };
-            let before = marks(&app);
-            app.repaint_only(hwnd, &[], |app| app.start_gutter_diff());
-            if marks(&app) != before {
-                let panes = app.editor_area(hwnd, false);
-                hwnd.invalidate_rect(&panes);
-            }
-            0
-        }
-        WM_TIMER if wparam == MARKDOWN_TIMER => {
-            hwnd.kill_timer(MARKDOWN_TIMER);
-            hwnd.invalidate();
-
-            0
-        }
-        WM_TIMER if wparam == STATUS_TIMER => {
-            hwnd.kill_timer(STATUS_TIMER);
-            hwnd.invalidate();
-
-            0
-        }
-        LSP_EVENT_MESSAGE => {
-            app.poll_lsp(hwnd);
-            0
-        }
-        TERMINAL_EVENT_MESSAGE => {
-            app.poll_terminal(hwnd);
-            0
-        }
-        DEBUG_EVENT_MESSAGE => {
-            app.poll_debug(hwnd);
-            0
-        }
-        AI_EVENT_MESSAGE => {
-            app.poll_ai(hwnd);
             0
         }
         WM_SETCURSOR if (lparam as u32 & 0xffff) == HTCLIENT => {
@@ -1145,34 +998,22 @@ pub fn run() -> io::Result<()> {
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
-            // Keys and clicks are what move the caret: the uses of the name
-            // at it are looked up again once it rests.
-            if matches!(
-                msg.message,
-                WM_KEYDOWN
-                    | WM_SYSKEYDOWN
-                    | WM_CHAR
-                    | WM_LBUTTONDOWN
-                    | WM_LBUTTONUP
-                    | WM_RBUTTONDOWN
-            ) && let Ok(mut app) = app.try_borrow_mut()
-            {
-                app.track_caret(win);
-                app.check_tag_pair(win);
-                app.check_sticky(win);
-            }
-            // Whatever changed the text, its colors or the view (keys, a
-            // reload, a language server's edit, a timer's syntax pass), the
-            // minimap is redrawn if what it shows changed.
+            // Painting and moving the mouse change nothing it looks after.
             if !matches!(
                 msg.message,
                 WM_PAINT | WM_MOUSEMOVE | WM_NCMOUSEMOVE | WM_SETCURSOR
-            ) && let Ok(app) = app.try_borrow()
+            ) && let Ok(mut app) = app.try_borrow_mut()
             {
-                app.check_minimap(win);
-                app.check_brackets(win);
-                app.check_lenses(win);
-                app.check_status(win);
+                let moves_caret = matches!(
+                    msg.message,
+                    WM_KEYDOWN
+                        | WM_SYSKEYDOWN
+                        | WM_CHAR
+                        | WM_LBUTTONDOWN
+                        | WM_LBUTTONUP
+                        | WM_RBUTTONDOWN
+                );
+                app.after_event(win, moves_caret);
             }
         }
         free_font(app.borrow().font);

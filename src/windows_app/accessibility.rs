@@ -93,7 +93,7 @@ pub(super) fn get_object(hwnd: Win, wparam: WPARAM, lparam: LPARAM) -> Option<LR
         let mut slot = slot.try_borrow_mut().ok()?;
         let Some(adapter) = slot.as_mut() else {
             if lparam as i32 == UIA_ROOT_OBJECT_ID {
-                hwnd.waker().wake(ACCESSIBILITY_START_MESSAGE);
+                hwnd.waker().wake_with(ACCESSIBILITY_START_MESSAGE, 0);
             }
             return None;
         };

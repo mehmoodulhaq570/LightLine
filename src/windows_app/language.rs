@@ -3,7 +3,6 @@ use super::*;
 use lightline::lsp::{Command as LspCommand, Position as LspPosition, Range as LspRange};
 
 pub(super) const LSP_MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
-pub(super) const LSP_EVENT_MESSAGE: u32 = WM_APP + 7;
 
 impl App {
     /// Errors and warnings reported for every open file, for the status bar.
@@ -51,7 +50,7 @@ impl App {
                 self.python_interpreter = workflow::detect_python_interpreter(Some(&root));
             }
             let waker = hwnd.waker();
-            let wake = Arc::new(move || waker.wake(LSP_EVENT_MESSAGE));
+            let wake = Arc::new(move || waker.wake(Wake::Language));
             let client = LspClient::start(
                 language,
                 root.clone(),
@@ -935,7 +934,7 @@ impl App {
         self.hover_mouse = None;
         self.hover_target = None;
         self.hover_card = None;
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
     }
 
     pub(super) fn mouse_hover_move(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -1031,12 +1030,12 @@ impl App {
         if self.hover_card.take().is_some() {
             hwnd.invalidate();
         }
-        hwnd.kill_timer(6);
-        hwnd.set_timer(6, 500);
+        hwnd.kill_timer(Timer::Hover);
+        hwnd.set_timer(Timer::Hover, 500);
     }
 
     pub(super) fn begin_mouse_hover(&mut self, hwnd: Win) {
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
         let Some((x, y)) = self.hover_mouse.take() else {
             return;
         };

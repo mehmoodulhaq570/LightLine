@@ -133,7 +133,7 @@ impl App {
         let waker = hwnd.waker();
         std::thread::spawn(move || {
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
-            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
     }
 
@@ -184,7 +184,7 @@ impl App {
                 return;
             }
             let _ = tx.send(super::ai_chat::AiEvent::ClaudeOffer(dir, offer));
-            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
     }
 
@@ -212,7 +212,7 @@ impl App {
             let _ = tx.send(super::ai_chat::AiEvent::ChatLoaded(chat_store::load(
                 &dir, &id,
             )));
-            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
         hwnd.invalidate();
     }
@@ -261,7 +261,7 @@ impl App {
         std::thread::spawn(move || {
             let _ = chat_store::delete(&dir, &id);
             let _ = tx.send(super::ai_chat::AiEvent::Chats(chat_store::list(&dir)));
-            waker.wake(super::ai_chat::AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
         hwnd.invalidate();
     }
