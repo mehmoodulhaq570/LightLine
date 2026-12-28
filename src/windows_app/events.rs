@@ -12,9 +12,13 @@ use super::*;
 /// Ctrl, Shift and Alt as they were when the input being handled arrived.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Modifiers {
+    /// The key of LightLine's shortcuts: Command on macOS.
     pub(super) ctrl: bool,
     pub(super) shift: bool,
     pub(super) alt: bool,
+    /// The key that says Control, which is the shell's in the terminal. Only
+    /// on macOS is it another one than `ctrl`.
+    pub(super) control: bool,
     /// For a key press with Ctrl and Alt held: whether the keyboard layout
     /// types a character for it. Windows reports AltGr as Ctrl+Alt, so on
     /// German, French or Polish layouts AltGr+Q is `@`, text rather than a

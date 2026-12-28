@@ -41,7 +41,35 @@ pub(super) fn decode_utf16_input(pending_high: &mut Option<u16>, unit: u16) -> O
     }
 }
 
+/// Whether Ctrl with `key` moves in the document or edits it.
+fn is_document_ctrl_key(key: u32, shift: bool) -> bool {
+    is_editor_ctrl_key(key, shift)
+        || (key == 0x44 && !shift)
+        || [VK_UP, VK_DOWN, VK_OEM_2, VK_OEM_PERIOD]
+            .iter()
+            .any(|&vk| key == vk as u32)
+}
+
 impl App {
+    /// Whether what is typed goes to the shell (or the running program).
+    pub(super) fn shell_has_keys(&self) -> bool {
+        self.terminal_focus
+            && !self.quick_open
+            && !self.search_input
+            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
+            && !self.settings_typing()
+            && !(self.side_view == SideView::Review && self.commit_focus)
+            && self.explorer_input.is_none()
+    }
+
+    /// Whether Control is held for the shell, `ctrl` being held for LightLine.
+    fn control_for_shell(&self, ctrl: bool) -> bool {
+        match self.replayed_modifiers {
+            Some(_) => ctrl && COMMAND_IS_CONTROL,
+            None => self.modifiers.control,
+        }
+    }
+
     pub(super) fn key(&mut self, hwnd: Win, key: u32) -> bool {
         self.clear_hover(hwnd);
         if !matches!(key as u16, VK_SHIFT | VK_CONTROL | VK_MENU) {
@@ -135,14 +163,7 @@ impl App {
             hwnd.invalidate();
             return true;
         }
-        if self.terminal_focus
-            && !self.quick_open
-            && !self.search_input
-            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
-            && !self.settings_typing()
-            && !(self.side_view == SideView::Review && self.commit_focus)
-            && self.explorer_input.is_none()
-        {
+        if self.shell_has_keys() {
             let alt = self.modifier_down(VK_MENU);
             // Ctrl+` hides the panel even while the shell has focus.
             if ctrl && !shift && key == VK_OEM_3 as u32 {
@@ -159,9 +180,17 @@ impl App {
                 self.hide_terminal(hwnd);
                 return true;
             }
-            // Reserved application chords fall through to the handlers below.
+            let control = self.control_for_shell(ctrl);
+            if let Some(text) = shell_text(key, ctrl && !control, alt) {
+                self.send_terminal_text(hwnd, text);
+                return true;
+            }
+            // Reserved application chords fall through to the handlers below:
+            // all of them where the shell has a Control key of its own, but
+            // those for the document, which doesn't have the keyboard.
             let reserved_chord = ctrl
                 && match key {
+                    _ if !control => !is_document_ctrl_key(key, shift),
                     0x50 => true,                          // Ctrl+P and Ctrl+Shift+P
                     0x52 | 0x42 | 0x57 => shift,           // Ctrl+Shift+R/B/W
                     v if v == VK_OEM_COMMA as u32 => true, // Ctrl+, (settings)
@@ -179,11 +208,13 @@ impl App {
                     // Ordinary Ctrl+V and Ctrl+Shift+V both paste into the shell.
                     self.paste_into_terminal(hwnd);
                     true
-                } else if ctrl && shift && key == 0x43 {
+                } else if ctrl && (shift || !control) && key == 0x43 {
                     self.copy_terminal_selection(hwnd);
                     true
+                } else if ctrl && !control {
+                    true
                 } else {
-                    self.send_terminal_key(hwnd, key, ctrl, shift, alt)
+                    self.send_terminal_key(hwnd, key, control, shift, alt)
                 };
             }
         }
@@ -1166,14 +1197,7 @@ impl App {
             self.ai_char(hwnd, unit);
             return;
         }
-        if self.terminal_focus
-            && !self.quick_open
-            && !self.search_input
-            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
-            && !self.settings_typing()
-            && !(self.side_view == SideView::Review && self.commit_focus)
-            && self.explorer_input.is_none()
-        {
+        if self.shell_has_keys() {
             // Enter/Tab/Backspace/Escape and arrows arrive through key(); only
             // forward printable text (including surrogate-paired characters).
             if unit < 32 || unit == 127 {

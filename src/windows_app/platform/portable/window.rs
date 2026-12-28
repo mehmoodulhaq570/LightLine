@@ -56,6 +56,8 @@ struct Running {
     mouse: Point,
     left: bool,
     middle: bool,
+    /// The left button is down as the right one (macOS' Control+click).
+    left_is_right: bool,
     /// The last press on the title bar, for a double click.
     title_press: Option<Instant>,
     /// Less than a notch of the wheel, kept for the next turn.
@@ -228,6 +230,21 @@ impl Running {
         });
     }
 
+    /// `button`, or the right one for macOS' Control+click.
+    fn meant(&mut self, button: MouseButton, down: bool) -> MouseButton {
+        if button != MouseButton::Left {
+            return button;
+        }
+        if down {
+            self.left_is_right = cfg!(target_os = "macos") && self.keys.control_key();
+        }
+        if self.left_is_right {
+            MouseButton::Right
+        } else {
+            button
+        }
+    }
+
     /// The edge or corner at `point` that resizes the window.
     fn edge_at(&self, point: Point) -> Option<ResizeDirection> {
         let (_, win) = self.app.as_ref()?;
@@ -375,7 +392,8 @@ impl Running {
             }
             return;
         }
-        let alt = code == Some(VK_MENU.into());
+        // On macOS the menu bar's titles don't wait for it: it types.
+        let alt = code == Some(VK_MENU.into()) && !cfg!(target_os = "macos");
         if !pressed {
             if alt {
                 self.handle(|app, win| {
@@ -387,15 +405,17 @@ impl Running {
         }
         let held = self.keys;
         self.handle(|app, win| {
-            let with_alt = alt || (held.alt_key() && !held.control_key());
-            let mut handled = false;
-            if let Some(code) = code {
-                handled = if with_alt || code == u32::from(VK_F10) {
+            #[cfg(target_os = "macos")]
+            let handled = code.is_some_and(|code| mac_press(app, win, code, held, &event));
+            #[cfg(not(target_os = "macos"))]
+            let handled = code.is_some_and(|code| {
+                let with_alt = alt || (held.alt_key() && !held.control_key());
+                if with_alt || code == u32::from(VK_F10) {
                     app.alt_key_pressed(win, code, event.repeat)
                 } else {
                     app.key_pressed(win, code)
-                };
-            }
+                }
+            });
             // Text comes after its key, as on Windows. Keys held with Ctrl,
             // Alt or the system's key are shortcuts, not text; on macOS
             // Option types characters.
@@ -639,6 +659,7 @@ impl ApplicationHandler<Message> for Running {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
+                let button = self.meant(button, down);
                 match button {
                     MouseButton::Left => self.left = down,
                     MouseButton::Middle => self.middle = down,
@@ -677,13 +698,82 @@ impl ApplicationHandler<Message> for Running {
     }
 }
 
+/// A key was pressed on macOS, with `held`; mac_keys.rs says what it is
+/// there. Whether LightLine took it.
+#[cfg(target_os = "macos")]
+fn mac_press(app: &mut App, win: Win, code: u32, held: ModifiersState, event: &KeyEvent) -> bool {
+    let types = event
+        .text
+        .as_ref()
+        .is_some_and(|text| !text.starts_with(char::is_control));
+    // Command+Backspace deletes to the start of the line, or what's selected.
+    if code == u32::from(VK_BACK)
+        && held == ModifiersState::SUPER
+        && document_has_keys(app)
+        && app.selection_range().is_none()
+    {
+        app.modifiers = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        app.key_pressed(win, VK_HOME.into());
+        app.modifiers = Modifiers::default();
+        return app.key_pressed(win, VK_BACK.into());
+    }
+    let held = super::mac_keys::Held {
+        command: held.super_key(),
+        control: held.control_key(),
+        option: held.alt_key(),
+        shift: held.shift_key(),
+    };
+    let Some((code, modifiers)) = super::mac_keys::press(code, held, types, app.shell_has_keys())
+    else {
+        return false;
+    };
+    app.modifiers = modifiers;
+    if (modifiers.alt && !modifiers.ctrl) || code == u32::from(VK_F10) {
+        app.alt_key_pressed(win, code, event.repeat)
+    } else {
+        app.key_pressed(win, code)
+    }
+}
+
+/// Whether what is typed goes into the document, not into a box or a list.
+#[cfg(target_os = "macos")]
+fn document_has_keys(app: &App) -> bool {
+    !(app.shell_has_keys()
+        || app.menu_bar.is_some()
+        || app.menu_bar_focus.is_some()
+        || app.run_choice.is_some()
+        || app.run_config_panel.is_some()
+        || app.ai_provider.is_some()
+        || app.ai_typing()
+        || app.rename_box.is_some()
+        || app.explorer_input.is_some()
+        || app.quick_open
+        || app.search_input
+        || app.commit_focus
+        || app.settings_typing()
+        || app.extensions_search_active
+        || app.panel_focus
+        || app.find_mode
+        || app.welcome
+        || app.showing_diff())
+}
+
 /// The keys held, as App reads them. On macOS Command is what Ctrl is
-/// elsewhere (more in Step 6.2).
+/// elsewhere.
 fn modifiers(keys: ModifiersState) -> Modifiers {
+    let command = if cfg!(target_os = "macos") {
+        keys.super_key()
+    } else {
+        keys.control_key()
+    };
     Modifiers {
-        ctrl: keys.control_key() || (cfg!(target_os = "macos") && keys.super_key()),
+        ctrl: command,
         shift: keys.shift_key(),
         alt: keys.alt_key(),
+        control: keys.control_key(),
         // AltGr is a key of its own here, not Ctrl and Alt.
         altgr_text: false,
     }

@@ -1391,9 +1391,12 @@ impl App {
     }
 
     pub(super) fn send_terminal_char(&mut self, hwnd: Win, ch: char) {
+        self.send_terminal_text(hwnd, ch.encode_utf8(&mut [0; 4]));
+    }
+
+    pub(super) fn send_terminal_text(&mut self, hwnd: Win, text: &str) {
         self.reset_terminal_scrollback();
-        let mut buffer = [0u8; 4];
-        let bytes = ch.encode_utf8(&mut buffer).as_bytes();
+        let bytes = text.as_bytes();
         let delivered = match self.terminal_tab {
             TerminalTab::Terminal => match self.terminals.get_mut(self.terminal_active) {
                 Some(pane) => pane.service.input(pane.id, bytes).is_ok(),

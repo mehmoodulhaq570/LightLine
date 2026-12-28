@@ -83,6 +83,23 @@ pub(in crate::windows_app) fn drag_distance() -> i32 {
     4
 }
 
+/// Whether the key of LightLine's shortcuts is the Control key itself.
+pub(in crate::windows_app) const COMMAND_IS_CONTROL: bool = !cfg!(target_os = "macos");
+
+/// What the shell is sent instead of a key, where the system has keys of its
+/// own to move and delete with.
+#[cfg(target_os = "macos")]
+pub(in crate::windows_app) use super::mac_keys::shell_text;
+
+#[cfg(not(target_os = "macos"))]
+pub(in crate::windows_app) fn shell_text(
+    _key: u32,
+    _command: bool,
+    _alt: bool,
+) -> Option<&'static str> {
+    None
+}
+
 /// What showing a file in the system's file manager is called.
 pub(in crate::windows_app) const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
     "Reveal in Finder"

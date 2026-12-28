@@ -95,6 +95,7 @@ fn held_modifiers() -> events::Modifiers {
         ctrl: down(VK_CONTROL),
         shift: down(VK_SHIFT),
         alt: down(VK_MENU),
+        control: down(VK_CONTROL),
         altgr_text: false,
     }
 }

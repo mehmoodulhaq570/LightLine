@@ -112,5 +112,18 @@ pub(in crate::windows_app) fn drag_distance() -> i32 {
     unsafe { GetSystemMetrics(SM_CXDRAG) }.max(1)
 }
 
+/// Whether the key of LightLine's shortcuts is the Control key itself.
+pub(in crate::windows_app) const COMMAND_IS_CONTROL: bool = true;
+
+/// What the shell is sent instead of a key, where the system has keys of its
+/// own to move and delete with: none here.
+pub(in crate::windows_app) fn shell_text(
+    _key: u32,
+    _command: bool,
+    _alt: bool,
+) -> Option<&'static str> {
+    None
+}
+
 /// What showing a file in the system's file manager is called.
 pub(in crate::windows_app) const REVEAL_LABEL: &str = "Reveal in File Explorer";
