@@ -49,7 +49,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_line_problem(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         problem: &LspDiagnostic,
         more: usize,
         current: bool,
@@ -85,7 +85,7 @@ impl App {
                 tone,
             );
         }
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let text_top = y + (self.line_height - self.text_height(hdc)) / 2;
         let extra = (more > 0).then(|| format!("  +{more}"));
         let extra_width = extra
@@ -115,7 +115,7 @@ impl App {
             Self::label(hdc, extra, end, text_top, self.theme.muted, row_clip);
             end += extra_width;
         }
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         end.min(right)
     }
 }

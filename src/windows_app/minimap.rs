@@ -230,13 +230,13 @@ impl App {
     }
 
     /// Draws `pane`'s strip, over the text under it.
-    pub(super) fn paint_minimap(&self, hdc: HDC, hwnd: HWND, pane: usize) {
+    pub(super) fn paint_minimap(&self, hdc: Dc, hwnd: HWND, pane: usize) {
         let Some(layout) = self.minimap_layout(hwnd, pane) else {
             self.minimap_shown.borrow_mut()[pane] = None;
             return;
         };
         let rect = layout.rect;
-        if !GdiCanvas(hdc).visible(rect) {
+        if !hdc.visible(rect) {
             return;
         }
         let width = rect.right - rect.left;
@@ -273,7 +273,7 @@ impl App {
         // row redraw passes through the strip), with the lines on screen
         // shaded.
         let mut clip = RECT::default();
-        unsafe { GetClipBox(hdc, &mut clip) };
+        unsafe { GetClipBox(hdc.0, &mut clip) };
         let from = (clip.top - rect.top).clamp(0, height);
         let to = (clip.bottom - rect.top).clamp(from, height);
         if from == to {
@@ -299,7 +299,7 @@ impl App {
             info.bmiHeader.biBitCount = 32;
             info.bmiHeader.biCompression = BI_RGB;
             SetDIBitsToDevice(
-                hdc,
+                hdc.0,
                 rect.left,
                 rect.top + from,
                 width as u32,
@@ -321,8 +321,8 @@ impl App {
     }
 
     // Whether the whole of `rect` is inside what this paint draws.
-    fn minimap_fully_drawn(&self, hdc: HDC, rect: RECT) -> bool {
-        GdiCanvas(hdc).fully_visible(rect)
+    fn minimap_fully_drawn(&self, hdc: Dc, rect: RECT) -> bool {
+        hdc.fully_visible(rect)
     }
 
     // The strip's pixels without the shading: each line a row of blocks in

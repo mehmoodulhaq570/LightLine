@@ -493,7 +493,7 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
-    pub(super) fn paint_more_menu(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_more_menu(&self, hdc: Dc, hwnd: HWND) {
         let Some(layout) = self.more_menu_layout(hwnd) else {
             return;
         };
@@ -514,7 +514,7 @@ impl App {
             self.popup_edge(),
             self.popup_bg(),
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         for (index, (action, row)) in layout.rows.iter().enumerate() {
             if highlighted == Some(index) {
                 Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);

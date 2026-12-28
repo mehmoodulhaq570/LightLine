@@ -191,10 +191,10 @@ fn utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn measure_width(hdc: HDC, text: &[u16]) -> i32 {
+fn measure_width(hdc: Dc, text: &[u16]) -> i32 {
     let mut size = SIZE::default();
     unsafe {
-        GetTextExtentPoint32W(hdc, text.as_ptr(), text.len() as i32, &mut size);
+        GetTextExtentPoint32W(hdc.0, text.as_ptr(), text.len() as i32, &mut size);
     }
     size.cx
 }
@@ -291,7 +291,7 @@ pub(super) fn show_dialog(
         let mut row_width = 0;
         for button in buttons {
             let label = utf16(button.label);
-            let width = measure_width(measure_dc, &label) + button_pad_x * 2;
+            let width = measure_width(GdiCanvas(measure_dc), &label) + button_pad_x * 2;
             row_width += width + button_gap;
             items.push(DialogButtonItem {
                 label,
@@ -303,7 +303,7 @@ pub(super) fn show_dialog(
             });
         }
         row_width -= button_gap;
-        let title_width = measure_width(measure_dc, &utf16(title));
+        let title_width = measure_width(GdiCanvas(measure_dc), &utf16(title));
 
         let message_utf16 = utf16(message);
         let mut calc = RECT {
@@ -648,22 +648,22 @@ fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
         let mut client = RECT::default();
         GetClientRect(hwnd, &mut client);
 
-        App::fill(hdc, client, themed(DLG_BG));
+        App::fill(GdiCanvas(hdc), client, themed(DLG_BG));
         let header = RECT {
             left: 0,
             top: 0,
             right: client.right,
             bottom: state.header_height,
         };
-        App::fill(hdc, header, themed(DLG_HEADER));
+        App::fill(GdiCanvas(hdc), header, themed(DLG_HEADER));
         let accent = RECT {
             left: 0,
             top: 0,
             right: client.right,
             bottom: state.scale(3).max(2),
         };
-        App::fill(hdc, accent, themed(DLG_ACCENT));
-        draw_border(hdc, client, themed(DLG_BORDER));
+        App::fill(GdiCanvas(hdc), accent, themed(DLG_ACCENT));
+        draw_border(GdiCanvas(hdc), client, themed(DLG_BORDER));
 
         SetBkMode(hdc, TRANSPARENT as i32);
 
@@ -702,7 +702,7 @@ fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
 
-        draw_icon(hdc, state);
+        draw_icon(GdiCanvas(hdc), state);
 
         // Message body.
         SelectObject(hdc, state.font);
@@ -734,7 +734,7 @@ fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
             } else {
                 themed(DLG_BTN)
             };
-            App::rounded_fill(hdc, button.rect, state.radius, color);
+            App::rounded_fill(GdiCanvas(hdc), button.rect, state.radius, color);
             let text_color = if is_primary {
                 label_on(color, 240, 246, 255)
             } else {
@@ -770,40 +770,40 @@ fn paint_dialog(state: &mut DialogState, hwnd: HWND) {
     }
 }
 
-fn draw_border(hdc: HDC, rect: RECT, color: u32) {
+fn draw_border(hdc: Dc, rect: RECT, color: u32) {
     unsafe {
         let pen = CreatePen(PS_SOLID, 1, color);
-        let previous_pen = SelectObject(hdc, pen);
-        let previous_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-        Rectangle(hdc, 0, 0, rect.right, rect.bottom);
-        SelectObject(hdc, previous_brush);
-        SelectObject(hdc, previous_pen);
+        let previous_pen = SelectObject(hdc.0, pen);
+        let previous_brush = SelectObject(hdc.0, GetStockObject(NULL_BRUSH));
+        Rectangle(hdc.0, 0, 0, rect.right, rect.bottom);
+        SelectObject(hdc.0, previous_brush);
+        SelectObject(hdc.0, previous_pen);
         DeleteObject(pen);
     }
 }
 
-fn draw_icon(hdc: HDC, state: &DialogState) {
+fn draw_icon(hdc: Dc, state: &DialogState) {
     unsafe {
         let brush = CreateSolidBrush(state.icon.tint());
-        let previous_brush = SelectObject(hdc, brush);
-        let previous_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
+        let previous_brush = SelectObject(hdc.0, brush);
+        let previous_pen = SelectObject(hdc.0, GetStockObject(NULL_PEN));
         Ellipse(
-            hdc,
+            hdc.0,
             state.icon_rect.left,
             state.icon_rect.top,
             state.icon_rect.right,
             state.icon_rect.bottom,
         );
-        SelectObject(hdc, previous_brush);
-        SelectObject(hdc, previous_pen);
+        SelectObject(hdc.0, previous_brush);
+        SelectObject(hdc.0, previous_pen);
         DeleteObject(brush);
 
-        SelectObject(hdc, state.title_font);
-        SetTextColor(hdc, ui(10, 16, 28));
+        SelectObject(hdc.0, state.title_font);
+        SetTextColor(hdc.0, ui(10, 16, 28));
         let mut rect = state.icon_rect;
         let glyph = utf16(state.icon.glyph());
         DrawTextW(
-            hdc,
+            hdc.0,
             glyph.as_ptr(),
             glyph.len() as i32,
             &mut rect,

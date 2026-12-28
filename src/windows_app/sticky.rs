@@ -105,7 +105,7 @@ impl App {
     /// `lines` is `sticky_lines` for the pane, worked out once by its paint.
     pub(super) fn paint_sticky(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         pane: usize,
         lines: Vec<usize>,
         left: i32,
@@ -127,7 +127,7 @@ impl App {
             right,
             bottom: top + height + edge,
         };
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         if !c.visible(strip) {
             return;
         }

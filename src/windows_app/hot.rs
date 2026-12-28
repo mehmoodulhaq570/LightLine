@@ -377,7 +377,7 @@ impl App {
         let width = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let width = self.text_width(hdc, text);
+            let width = self.text_width(GdiCanvas(hdc), text);
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
@@ -503,7 +503,7 @@ impl App {
 
     /// The fill behind a hovered title-bar button: red for close, as in
     /// Windows. Drawn before the button's glyph.
-    pub(super) fn paint_hot_title_button(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_hot_title_button(&self, hdc: Dc, hwnd: HWND) {
         if let Some(hot @ Hot::TitleButton(index)) = self.hot
             && let Some(rect) = self.hot_rect(hwnd, hot)
         {
@@ -523,13 +523,13 @@ impl App {
     }
 
     /// The tip of the button under the mouse. Drawn over everything.
-    pub(super) fn paint_hot_tip(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_hot_tip(&self, hdc: Dc, hwnd: HWND) {
         let Some((card, text)) = self.hot.and_then(|hot| self.tip_layout(hwnd, hot)) else {
             return;
         };
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, card, s(6), self.theme.edge, self.theme.sidebar_bg);
-        let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        let old = hdc.swap_font(self.ui_font);
         self.label_mid(
             hdc,
             text,
@@ -538,6 +538,6 @@ impl App {
             self.theme.text,
             card,
         );
-        GdiCanvas(hdc).use_font(old);
+        hdc.use_font(old);
     }
 }

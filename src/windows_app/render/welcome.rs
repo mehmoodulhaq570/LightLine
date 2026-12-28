@@ -492,7 +492,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: HWND, hdc: HDC, rect: RECT) {
+    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: HWND, hdc: Dc, rect: RECT) {
         let layout = self.welcome_layout(rect);
         let hot = match self.hot {
             Some(Hot::Welcome(index)) => Some(index),
@@ -515,7 +515,7 @@ impl App {
         self.paint_welcome_status(hdc, rect, &layout);
     }
 
-    fn paint_welcome_header(&self, hwnd: HWND, hdc: HDC, rect: RECT, layout: &WelcomeLayout) {
+    fn paint_welcome_header(&self, hwnd: HWND, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
         let header = RECT {
             left: 0,
@@ -542,7 +542,7 @@ impl App {
     }
 
     // The editor's rail (see paint_rail), with Home selected in the top row.
-    fn paint_welcome_nav(&self, hdc: HDC, layout: &WelcomeLayout, hot: Option<usize>) {
+    fn paint_welcome_nav(&self, hdc: Dc, layout: &WelcomeLayout, hot: Option<usize>) {
         let s = |value: i32| self.scale(value);
         let rail = RECT {
             left: 0,
@@ -598,13 +598,13 @@ impl App {
     }
 
     // The logo, name, version, one line about it, and the speed pill.
-    fn paint_welcome_head(&self, hdc: HDC, layout: &WelcomeLayout) {
+    fn paint_welcome_head(&self, hdc: Dc, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
         let head = layout.head;
         let logo = s(48);
         unsafe {
             DrawIconEx(
-                hdc,
+                hdc.0,
                 head.left,
                 head.top + (head.bottom - head.top - logo) / 2,
                 self.hero_icon,
@@ -614,7 +614,7 @@ impl App {
                 null_mut(),
                 DI_NORMAL,
             );
-            SelectObject(hdc, self.title_font);
+            SelectObject(hdc.0, self.title_font);
         }
         let text_left = head.left + logo + s(16);
         let clip = RECT {
@@ -628,7 +628,7 @@ impl App {
         let name_middle = head.top + s(18);
         self.label_mid(hdc, name, text_left, name_middle, self.theme.text, clip);
         let name_width = self.text_width(hdc, name);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let version = format!("v{VERSION}");
         let chip = RECT {
             left: text_left + name_width + s(10),
@@ -647,7 +647,7 @@ impl App {
                 chip,
             );
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         self.label_ellipsis(
             hdc,
             "A fast, light code editor. Everything here is one click or one key away.",
@@ -661,7 +661,7 @@ impl App {
             return;
         };
         self.card_outline(hdc, pill, (pill.bottom - pill.top) / 2, self.theme.edge);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let lead = "Started in ";
         let value = format!("{ms} ms");
         let dot = s(7);
@@ -685,9 +685,9 @@ impl App {
         self.label_mid(hdc, &value, x, middle, self.theme.text, pill);
     }
 
-    fn paint_welcome_rows(&self, hdc: HDC, layout: &WelcomeLayout, hot: Option<usize>) {
+    fn paint_welcome_rows(&self, hdc: Dc, layout: &WelcomeLayout, hot: Option<usize>) {
         let s = |value: i32| self.scale(value);
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         c.use_font(self.small_font);
         c.letter_spacing(s(1));
         for (label, left, top) in &layout.sections {
@@ -719,7 +719,7 @@ impl App {
             if hovered && !matches!(row.kind, RowKind::Link(_)) {
                 Self::rounded_fill(hdc, rect, s(4), self.theme.active_bg);
             }
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             match row.kind {
                 RowKind::Start(index) => {
                     let (label, key, glyph, _) = START[index];
@@ -731,7 +731,7 @@ impl App {
                         middle - s(8),
                         s(16),
                     );
-                    GdiCanvas(hdc).use_font(self.small_font);
+                    hdc.use_font(self.small_font);
                     let key_width = self.text_width(hdc, key);
                     self.label_mid(
                         hdc,
@@ -741,7 +741,7 @@ impl App {
                         self.theme.muted,
                         inside,
                     );
-                    GdiCanvas(hdc).use_font(self.ui_font);
+                    hdc.use_font(self.ui_font);
                     self.label_ellipsis(
                         hdc,
                         label,
@@ -807,7 +807,7 @@ impl App {
         }
 
         if let Some((left, top)) = layout.foot {
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             Self::label(
                 hdc,
                 "Ctrl+Shift+H brings this page back.",
@@ -834,7 +834,7 @@ impl App {
 
     // A folder: its icon, its name, the folder it's in (dimmed), and how long
     // ago it changed; under the mouse, × instead of the age.
-    fn paint_recent_row(&self, hdc: HDC, row: &Row, inside: RECT, index: usize, hovered: bool) {
+    fn paint_recent_row(&self, hdc: Dc, row: &Row, inside: RECT, index: usize, hovered: bool) {
         let s = |value: i32| self.scale(value);
         let Some(path) = self.recent.get(index) else {
             return;
@@ -856,7 +856,7 @@ impl App {
         let right = if hovered {
             row.rect.right - s(32)
         } else {
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             let age = recent_age(path);
             let width = self.text_width(hdc, &age);
             self.label_mid(
@@ -867,7 +867,7 @@ impl App {
                 self.theme.muted,
                 inside,
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             inside.right - width - s(12)
         };
         let name = path.file_name().map_or_else(
@@ -916,7 +916,7 @@ impl App {
 
     // Get started: an icon tile, the title and what it's for, and its key.
     // Compact (narrow or short window): icon, title and key on one line.
-    fn paint_step_row(&self, hdc: HDC, layout: &WelcomeLayout, row: &Row, index: usize) {
+    fn paint_step_row(&self, hdc: Dc, layout: &WelcomeLayout, row: &Row, index: usize) {
         let s = |value: i32| self.scale(value);
         let (title, about, key, glyph, tint, _) = STEPS[index];
         let color = match tint {
@@ -933,7 +933,7 @@ impl App {
             ..row.rect
         };
         let middle = (inside.top + inside.bottom) / 2;
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let key_right = if key.is_empty() {
             inside.right
         } else {
@@ -968,7 +968,7 @@ impl App {
             right: key_right,
             ..inside
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         if layout.compact_steps {
             self.label_ellipsis(
                 hdc,
@@ -981,11 +981,11 @@ impl App {
             return;
         }
         self.label_ellipsis(hdc, title, text_left, middle - s(18), self.theme.text, clip);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         self.label_ellipsis(hdc, about, text_left, middle + s(1), self.theme.muted, clip);
     }
 
-    fn paint_welcome_status(&self, hdc: HDC, rect: RECT, layout: &WelcomeLayout) {
+    fn paint_welcome_status(&self, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
         let bar = RECT {
             left: 0,
@@ -1002,7 +1002,7 @@ impl App {
             },
             self.theme.edge,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let middle = (layout.status_top + rect.bottom) / 2;
         let left_text = match &self.workspace_branch {
             Some(branch) => format!("Ready  \u{2022}  {branch}"),

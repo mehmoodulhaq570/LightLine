@@ -747,11 +747,11 @@ impl App {
 
     /// Runs `f` with a screen DC holding `font`, to measure text outside a
     /// paint.
-    pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(HDC) -> T) -> T {
+    pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(Dc) -> T) -> T {
         unsafe {
             let hdc = GetDC(null_mut());
             let old = GdiCanvas(hdc).swap_font(font);
-            let result = f(hdc);
+            let result = f(GdiCanvas(hdc));
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(null_mut(), hdc);
             result
@@ -1721,10 +1721,10 @@ impl App {
         }
     }
 
-    pub(super) fn refresh_terminal_cell_width(&mut self, hdc: HDC) {
-        let old = GdiCanvas(hdc).swap_font(self.font);
+    pub(super) fn refresh_terminal_cell_width(&mut self, hdc: Dc) {
+        let old = hdc.swap_font(self.font);
         let width = self.text_width(hdc, "M");
-        GdiCanvas(hdc).use_font(old);
+        hdc.use_font(old);
         if width > 0 {
             self.cell_width = width;
         }
@@ -1737,7 +1737,7 @@ impl App {
         unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(hdc, "M");
+            let width = self.text_width(GdiCanvas(hdc), "M");
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width.max(1)

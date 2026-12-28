@@ -58,7 +58,7 @@ fn argb_of(color: u32) -> u32 {
 /// the few radios on screen.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn smooth_radio(
-    hdc: HDC,
+    hdc: Dc,
     cx: f32,
     cy: f32,
     radius: f32,
@@ -70,7 +70,7 @@ pub(super) fn smooth_radio(
     ensure_gdiplus();
     unsafe {
         let mut graphics = null_mut();
-        if GdipCreateFromHDC(hdc, &mut graphics) != 0 {
+        if GdipCreateFromHDC(hdc.0, &mut graphics) != 0 {
             return;
         }
         GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
@@ -119,7 +119,7 @@ pub(super) fn smooth_radio(
 /// ends at this size, which look blurred on a scaled display.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn smooth_pill(
-    hdc: HDC,
+    hdc: Dc,
     x: f32,
     y: f32,
     w: f32,
@@ -130,7 +130,7 @@ pub(super) fn smooth_pill(
     ensure_gdiplus();
     unsafe {
         let mut graphics = null_mut();
-        if GdipCreateFromHDC(hdc, &mut graphics) != 0 {
+        if GdipCreateFromHDC(hdc.0, &mut graphics) != 0 {
             return;
         }
         GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
@@ -176,17 +176,17 @@ pub(super) struct ImageAsset {
 
 impl ImageAsset {
     /// Draws the whole image scaled into `rect`.
-    pub(super) fn draw(&self, hdc: HDC, rect: RECT) {
+    pub(super) fn draw(&self, hdc: Dc, rect: RECT) {
         let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
         unsafe {
-            let mem_dc = CreateCompatibleDC(hdc);
+            let mem_dc = CreateCompatibleDC(hdc.0);
             if mem_dc.is_null() {
                 return;
             }
             let old = SelectObject(mem_dc, self.bitmap);
-            SetStretchBltMode(hdc, HALFTONE);
+            SetStretchBltMode(hdc.0, HALFTONE);
             StretchBlt(
-                hdc,
+                hdc.0,
                 rect.left,
                 rect.top,
                 width,
@@ -427,7 +427,7 @@ pub(super) fn load_picture(path: &Path, density: f32) -> Option<ImageAsset> {
 impl App {
     pub(in crate::windows_app) fn paint_image_pane(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         image: &ImageAsset,
         bounds: RECT,
     ) {
@@ -441,17 +441,17 @@ impl App {
             let draw_h = ((image.height as f64) * scale).round().max(1.0) as i32;
             let x = bounds.left + (pane_w - draw_w) / 2;
             let y = bounds.top + (pane_h - draw_h) / 2;
-            let mem_dc = CreateCompatibleDC(hdc);
+            let mem_dc = CreateCompatibleDC(hdc.0);
             if mem_dc.is_null() {
                 return;
             }
             let old = SelectObject(mem_dc, image.bitmap);
             if draw_w == image.width && draw_h == image.height {
-                BitBlt(hdc, x, y, draw_w, draw_h, mem_dc, 0, 0, SRCCOPY);
+                BitBlt(hdc.0, x, y, draw_w, draw_h, mem_dc, 0, 0, SRCCOPY);
             } else {
-                SetStretchBltMode(hdc, HALFTONE);
+                SetStretchBltMode(hdc.0, HALFTONE);
                 StretchBlt(
-                    hdc,
+                    hdc.0,
                     x,
                     y,
                     draw_w,

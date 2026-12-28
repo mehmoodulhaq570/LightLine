@@ -312,7 +312,7 @@ impl App {
         unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let width = self.text_width(hdc, text);
+            let width = self.text_width(GdiCanvas(hdc), text);
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
@@ -329,7 +329,7 @@ impl App {
             let old = GdiCanvas(hdc).swap_font(self.ui_font);
             for (index, ch) in line.char_indices() {
                 let after = index + ch.len_utf8();
-                let distance = (self.text_width(hdc, &line[..after]) - x).abs();
+                let distance = (self.text_width(GdiCanvas(hdc), &line[..after]) - x).abs();
                 if distance < best.1 {
                     best = (start + after, distance);
                 }

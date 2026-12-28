@@ -182,7 +182,7 @@ fn step_glyph(kind: StepKind, error: bool) -> DebugGlyph {
 }
 
 impl App {
-    pub(in crate::windows_app) fn paint_ai_assistant(&self, hdc: HDC, rect: RECT) {
+    pub(in crate::windows_app) fn paint_ai_assistant(&self, hdc: Dc, rect: RECT) {
         let started = Instant::now();
         self.paint_ai_panel(hdc, rect);
         self.ai
@@ -190,7 +190,7 @@ impl App {
             .set((started.elapsed(), Some(Instant::now())));
     }
 
-    fn paint_ai_panel(&self, hdc: HDC, rect: RECT) {
+    fn paint_ai_panel(&self, hdc: Dc, rect: RECT) {
         let s = |value: i32| self.scale(value);
         self.panel_card(
             hdc,
@@ -222,7 +222,7 @@ impl App {
             right: rect.right - s(12),
             bottom: rect.bottom - s(12),
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + s(4);
         if !self.ai_ready() {
             let composer = RECT {
@@ -252,7 +252,7 @@ impl App {
             let (spans, height) = self.ai_chip_spans(hdc, &chips, inner_width, true);
             (spans, height + s(6))
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let lines = self.wrap_ranges(hdc, &self.ai.input, inner_width);
         let shown = lines.len().clamp(1, COMPOSER_LINES);
         let composer = RECT {
@@ -292,7 +292,7 @@ impl App {
     // and red from 95%.
     fn paint_claude_usage(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         items: &[(&str, u32)],
         min_left: i32,
         mid: i32,
@@ -360,9 +360,9 @@ impl App {
         }
     }
 
-    fn paint_ai_queued(&self, hdc: HDC, top: i32, composer: RECT) {
+    fn paint_ai_queued(&self, hdc: Dc, top: i32, composer: RECT) {
         let s = |value: i32| self.scale(value);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let mut hits = Vec::new();
         for (index, question) in self.ai.claude_queued.iter().enumerate() {
             let row = RECT {
@@ -406,7 +406,7 @@ impl App {
     /// The search box at the top of the model menu and the chats list: a
     /// field with an edge in the theme's accent, since typing goes there
     /// while the popup is open.
-    fn paint_ai_search_field(&self, hdc: HDC, field: RECT, radius: i32) {
+    fn paint_ai_search_field(&self, hdc: Dc, field: RECT, radius: i32) {
         self.panel_card(
             hdc,
             field,
@@ -418,7 +418,7 @@ impl App {
 
     /// The caret at `x` in a popup's search box, `inset` from its top and
     /// bottom. It stays lit: the popup is open only while it takes typing.
-    fn paint_ai_search_caret(&self, hdc: HDC, field: RECT, x: i32, inset: i32) {
+    fn paint_ai_search_caret(&self, hdc: Dc, field: RECT, x: i32, inset: i32) {
         let x = x.min(field.right - self.scale(10));
         Self::fill(
             hdc,
@@ -432,7 +432,7 @@ impl App {
         );
     }
 
-    fn paint_ai_history(&self, hdc: HDC, panel: RECT, header_bottom: i32) {
+    fn paint_ai_history(&self, hdc: Dc, panel: RECT, header_bottom: i32) {
         use super::super::ai_history::{HISTORY_ROWS, chat_when};
         let s = |value: i32| self.scale(value);
         let matches = self.ai_history_matches();
@@ -504,7 +504,7 @@ impl App {
 
         // The filter: a field like the model menu's, so it reads as a place
         // to type.
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let search = RECT {
             left: card.left + s(8),
             top: card.top + s(8),
@@ -552,7 +552,7 @@ impl App {
             } else {
                 "No chat has that in its title"
             };
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             self.label_ellipsis(
                 hdc,
                 note,
@@ -561,7 +561,7 @@ impl App {
                 self.theme.muted,
                 inner,
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             return;
         }
         let mut y = inner.top;
@@ -573,7 +573,7 @@ impl App {
                 if y + group_height > inner.bottom {
                     break;
                 }
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 self.label_mid(
                     hdc,
                     group,
@@ -582,7 +582,7 @@ impl App {
                     self.theme.muted,
                     inner,
                 );
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
                 y += group_height;
                 previous = Some(group);
             }
@@ -604,7 +604,7 @@ impl App {
                 );
             }
             let chat = &self.ai.history[index];
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             let when_width = self.text_width(hdc, &when);
             let mut right = rect.right - s(12) - when_width;
             self.label_mid(
@@ -615,7 +615,7 @@ impl App {
                 self.theme.muted,
                 rect,
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             if chosen {
                 let close = RECT {
                     left: right - s(28),
@@ -705,9 +705,9 @@ impl App {
 
     // A 35 px header like the side panels': CHAT and the chat's first
     // question, New Chat and Close.
-    fn paint_ai_header(&self, hdc: HDC, rect: RECT, header_bottom: i32) {
+    fn paint_ai_header(&self, hdc: Dc, rect: RECT, header_bottom: i32) {
         let s = |value: i32| self.scale(value);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let mid = (rect.top + header_bottom) / 2;
         let title = "CHAT";
         self.label_mid(hdc, title, rect.left + s(16), mid, self.theme.muted, rect);
@@ -765,7 +765,7 @@ impl App {
             .find(|entry| entry.role == Role::User)
         {
             let name = first.text.lines().next().unwrap_or_default();
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             self.label_ellipsis(
                 hdc,
                 &format!("\u{00b7}  {name}"),
@@ -777,7 +777,7 @@ impl App {
                     ..rect
                 },
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
         }
         Self::fill(
             hdc,
@@ -794,7 +794,7 @@ impl App {
     /// The themed model picker. It deliberately stays within the assistant
     /// card and above the composer, unlike the old native popup menu.
     // It opens above the message box (`above`), where its chip is.
-    fn paint_ai_model_picker(&self, hdc: HDC, panel: RECT, header_bottom: i32, above: i32) {
+    fn paint_ai_model_picker(&self, hdc: Dc, panel: RECT, header_bottom: i32, above: i32) {
         let s = |value: i32| self.scale(value);
         let models = model_menu_models(
             &self.ai.models,
@@ -870,7 +870,7 @@ impl App {
             search.top + s(12),
             self.theme.muted,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let query_empty = self.ai.model_query.is_empty();
         let query = if query_empty {
             "Search models..."
@@ -1178,7 +1178,7 @@ impl App {
     /// Standalone provider marks matching the model-picker mockup: the logo
     /// itself carries the identity, without a colored tile behind every icon.
     /// They are vector-drawn so they stay sharp at every Windows DPI.
-    fn paint_ai_model_icon(&self, hdc: HDC, rect: RECT, model: &str, cloud: bool) {
+    fn paint_ai_model_icon(&self, hdc: Dc, rect: RECT, model: &str, cloud: bool) {
         let s = |value: i32| self.scale(value);
         let name = model.to_ascii_lowercase();
         let cx = (rect.left + rect.right) / 2;
@@ -1187,7 +1187,7 @@ impl App {
             self.glyph_in(hdc, DebugGlyph::Burst, ui(255, 112, 67), rect, s(20));
             return;
         }
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let at = |dx: i32, dy: i32| (cx + s(dx), cy + s(dy));
         let around = |left: i32, top: i32, right: i32, bottom: i32| RECT {
             left: cx + left,
@@ -1322,7 +1322,7 @@ impl App {
 
     // The sparkle tile and title that open the setup and empty-chat views;
     // returns the y below the title.
-    fn paint_ai_intro(&self, hdc: HDC, area: RECT, title: &str) -> i32 {
+    fn paint_ai_intro(&self, hdc: Dc, area: RECT, title: &str) -> i32 {
         let s = |value: i32| self.scale(value);
         let tile = RECT {
             left: area.left,
@@ -1338,16 +1338,16 @@ impl App {
             s(22),
             ui(180, 150, 255),
         );
-        GdiCanvas(hdc).use_font(self.brand_font);
+        hdc.use_font(self.brand_font);
         let y = tile.bottom + s(16);
         Self::label(hdc, title, area.left, y, self.theme.text, area);
         let below = y + self.text_height(hdc) + s(10);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         below
     }
 
     // The promises, one per line with a check mark; returns the y below.
-    fn paint_ai_promises(&self, hdc: HDC, area: RECT, mut y: i32, line_height: i32) -> i32 {
+    fn paint_ai_promises(&self, hdc: Dc, area: RECT, mut y: i32, line_height: i32) -> i32 {
         let s = |value: i32| self.scale(value);
         for promise in AI_PROMISES {
             Self::label(hdc, "\u{2713}", area.left, y, self.theme.green, area);
@@ -1359,7 +1359,7 @@ impl App {
 
     // No model chosen yet: what the assistant does, and a button that asks
     // the server (Ollama by default) which models it has.
-    fn paint_ai_setup_state(&self, hdc: HDC, area: RECT) {
+    fn paint_ai_setup_state(&self, hdc: Dc, area: RECT) {
         let s = |value: i32| self.scale(value);
         let mut y = self.paint_ai_intro(hdc, area, "Connect a model");
         let line_height = self.text_height(hdc) + s(4);
@@ -1490,10 +1490,10 @@ impl App {
     }
 
     // A model is chosen but nothing has been asked yet.
-    fn paint_ai_empty_chat(&self, hdc: HDC, area: RECT) {
+    fn paint_ai_empty_chat(&self, hdc: Dc, area: RECT) {
         let s = |value: i32| self.scale(value);
         let mut y = self.paint_ai_intro(hdc, area, "Ask about your code");
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let small = self.text_height(hdc) + s(4);
         let model = if self.claude_code_on() {
             format!("{} model", self.claude_model_label())
@@ -1521,7 +1521,7 @@ impl App {
             format!("Answers come from {model}, running on this PC.")
         };
         y = self.paint_wrapped(hdc, &source, area, y, small, self.theme.muted);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         if self.claude_code_on()
             && let Some(offer) = &self.ai.claude_offer
         {
@@ -1578,7 +1578,7 @@ impl App {
         }
         self.ai.hits.borrow_mut().suggestions = hits;
         y += s(10);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         self.paint_wrapped(
             hdc,
             "Nothing is sent until you ask, and nothing runs in the background.",
@@ -1587,14 +1587,14 @@ impl App {
             small,
             self.theme.muted,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     // The empty panel's card that continues the last Claude Code chat here
     // (design/claude-code-next-design.html, part 4); returns the y below.
     fn paint_claude_offer(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         area: RECT,
         top: i32,
         offer: &lightline::chat_store::ChatSummary,
@@ -1612,10 +1612,10 @@ impl App {
             "Your last Claude Code conversation in this folder, {}.",
             super::super::ai_history::chat_ago(offer.updated, now)
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let small = self.text_height(hdc) + s(4);
         let about_lines = self.wrap_text(hdc, &about, inner.right - inner.left);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let buttons_height = s(28);
         let card = RECT {
             left: area.left,
@@ -1638,12 +1638,12 @@ impl App {
         let title = format!("Continue \u{201c}{}\u{201d}?", offer.title);
         self.label_ellipsis(hdc, &title, inner.left, y, self.theme.text, inner);
         y += line + s(4);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         for text in &about_lines {
             Self::label(hdc, text, inner.left, y, self.theme.muted, inner);
             y += small;
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         y += s(10);
 
         let label = "Continue";
@@ -1686,7 +1686,7 @@ impl App {
         card.bottom
     }
 
-    fn paint_ai_conversation(&self, hdc: HDC, area: RECT) {
+    fn paint_ai_conversation(&self, hdc: Dc, area: RECT) {
         let s = |value: i32| self.scale(value);
         if area.bottom <= area.top {
             return;
@@ -1717,7 +1717,7 @@ impl App {
             right: area.left + width,
             ..area
         });
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(area);
         let mut top = area.top - scroll;
@@ -1742,7 +1742,7 @@ impl App {
         last && self.ai.busy()
     }
 
-    fn ai_entry_height(&self, hdc: HDC, index: usize, entry: &ChatEntry, width: i32) -> i32 {
+    fn ai_entry_height(&self, hdc: Dc, index: usize, entry: &ChatEntry, width: i32) -> i32 {
         let bounds = RECT {
             left: 0,
             top: 0,
@@ -1757,7 +1757,7 @@ impl App {
     }
 
     // Paints entry `index` of the conversation within `bounds`.
-    fn paint_ai_entry(&self, hdc: HDC, index: usize, entry: &ChatEntry, bounds: RECT, clip: RECT) {
+    fn paint_ai_entry(&self, hdc: Dc, index: usize, entry: &ChatEntry, bounds: RECT, clip: RECT) {
         if entry.role == Role::User {
             self.ai_question(hdc, index, entry, bounds, clip, true);
         } else {
@@ -1770,7 +1770,7 @@ impl App {
     // returns its height either way. ai_question_pieces wraps it alike.
     fn ai_question(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         index: usize,
         entry: &ChatEntry,
         bounds: RECT,
@@ -1778,7 +1778,7 @@ impl App {
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + s(4);
         let pad = s(11);
         let widest = (bounds.right - bounds.left) * 85 / 100;
@@ -1806,7 +1806,7 @@ impl App {
         } else {
             Some(self.ai_chip_spans(hdc, &specs, inner_width, false))
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let chips_height = chips.as_ref().map_or(0, |(_, height)| s(6) + height);
         let height = s(16) + lines.len() as i32 * line_height + context + chips_height;
         if !paint || bounds.top + height <= clip.top || bounds.top >= clip.bottom {
@@ -1885,7 +1885,7 @@ impl App {
                 };
                 self.paint_ai_chip(hdc, rect, chip, false);
             }
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
         }
         height
     }
@@ -1896,7 +1896,7 @@ impl App {
     // painting share this, so they can't disagree. Returns its height.
     fn ai_answer(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         index: usize,
         entry: &ChatEntry,
         bounds: RECT,
@@ -1913,14 +1913,14 @@ impl App {
             right: bounds.right,
             ..clip
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + s(4);
         let mut y = bounds.top;
 
         // Who answered, by name.
         if shown(y, y + s(22)) {
             self.sparkle_glyph(hdc, bounds.left, y + s(4), s(12), self.theme.violet);
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             let name = if entry.model.is_empty() {
                 "Assistant".to_string()
             } else {
@@ -1934,7 +1934,7 @@ impl App {
                 self.theme.muted,
                 text_clip,
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
         }
         y += s(24);
         // Claude Code's task list, kept up to date at the top.
@@ -2028,7 +2028,7 @@ impl App {
                 }
             }
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
 
         // What's happening now: a step running, or the model thinking
         // before it writes or after a step.
@@ -2082,7 +2082,7 @@ impl App {
         if entry.asking {
             y = self.ai_permission_card(hdc, bounds, y, clip, paint);
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         for (text, color) in [
             (
                 entry.error.as_deref(),
@@ -2109,7 +2109,7 @@ impl App {
             y += s(10);
             if paint {
                 self.paint_ai_changes(hdc, index, entry, bounds, y, clip);
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
             }
             y += self.ai_changes_height(entry);
         }
@@ -2198,7 +2198,7 @@ impl App {
                     x = button.right + s(2);
                 }
                 let meta = answer_meta(entry.steps.len(), entry.took, entry.cost);
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 if !meta.is_empty() {
                     self.label_mid(
                         hdc,
@@ -2224,7 +2224,7 @@ impl App {
                         text_clip,
                     );
                 }
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
             }
             y += row;
         }
@@ -2237,7 +2237,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn ai_steps(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         (index, entry): (usize, &ChatEntry),
         steps: std::ops::Range<usize>,
         receiving: bool,
@@ -2278,7 +2278,7 @@ impl App {
                     },
                     s(14),
                 );
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 let text_clip = RECT {
                     left: rect.left,
                     right: rect.right,
@@ -2305,7 +2305,7 @@ impl App {
                         text_clip,
                     );
                 }
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
                 self.ai
                     .hits
                     .borrow_mut()
@@ -2390,7 +2390,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_ai_step_row(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         glyph: DebugGlyph,
         (main, detail): (&str, &str),
@@ -2420,7 +2420,7 @@ impl App {
             },
             s(14),
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let mid = (rect.top + rect.bottom) / 2;
         let mut right = rect.right;
         if !detail.is_empty() {
@@ -2456,7 +2456,7 @@ impl App {
                 ..clip
             },
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     // A Claude Code step as a tool line from `y` (design/claude-code-next-
@@ -2468,7 +2468,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn ai_tool_line(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         index: usize,
         tool: &ToolLine,
         dot: ToolDot,
@@ -2485,7 +2485,7 @@ impl App {
             right: bounds.right,
             ..clip
         };
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         let code_row = self.text_height(hdc) + s(2);
         let header = s(20).max(code_row);
         let top = y;
@@ -2521,11 +2521,11 @@ impl App {
                 },
                 s(11),
             );
-            GdiCanvas(hdc).use_font(self.semibold_font);
+            hdc.use_font(self.semibold_font);
             self.label_mid(hdc, &tool.name, inner, mid, self.theme.text, text_clip);
             let arg_left = inner + self.text_width(hdc, &tool.name) + s(8);
             if !tool.arg.is_empty() {
-                GdiCanvas(hdc).use_font(self.font);
+                hdc.use_font(self.font);
                 self.label_ellipsis(
                     hdc,
                     &tool.arg.replace('\t', " "),
@@ -2570,7 +2570,7 @@ impl App {
                     },
                     dim,
                 );
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 let mut x = inner + s(12);
                 if !tool.diff.is_empty() && dot == ToolDot::Done {
                     // "+1 −1" in the diff's colors, then Open diff.
@@ -2653,7 +2653,7 @@ impl App {
                 .collect()
         };
         if !boxed.is_empty() {
-            GdiCanvas(hdc).use_font(self.font);
+            hdc.use_font(self.font);
             let area = RECT {
                 left: inner,
                 top: y + s(3),
@@ -2729,7 +2729,7 @@ impl App {
             }
             y = area.bottom;
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         y + s(6)
     }
 
@@ -2738,7 +2738,7 @@ impl App {
     // what follows starts.
     fn ai_tasks(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         tasks: &[(TaskState, String)],
         bounds: RECT,
         y: i32,
@@ -2762,7 +2762,7 @@ impl App {
                 ..clip
             };
             let left = card.left + s(10);
-            GdiCanvas(hdc).use_font(self.heading_font);
+            hdc.use_font(self.heading_font);
             self.label_mid(
                 hdc,
                 "TASKS",
@@ -2799,7 +2799,7 @@ impl App {
                         (self.ui_font, self.theme.text)
                     }
                 };
-                GdiCanvas(hdc).use_font(font);
+                hdc.use_font(font);
                 let text_left = left + s(22);
                 self.label_ellipsis(
                     hdc,
@@ -2825,7 +2825,7 @@ impl App {
                 }
                 ty += row;
             }
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
         }
         card.bottom + s(8)
     }
@@ -2833,11 +2833,11 @@ impl App {
     // The permission card for a panel `width` wide: its title, its text's
     // lines, its buttons (placed from the card's inner left and the top of
     // the button area, wrapping only when they don't fit) and its height.
-    fn ai_permission_layout(&self, hdc: HDC, width: i32) -> PermissionLayout {
+    fn ai_permission_layout(&self, hdc: Dc, width: i32) -> PermissionLayout {
         let s = |value: i32| self.scale(value);
         let content = self.ai_card_content();
         let (title, text) = (content.title, content.text);
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         let code_row = self.text_height(hdc) + s(2);
         let code = content.code;
         let code_height = if code.is_empty() {
@@ -2845,10 +2845,10 @@ impl App {
         } else {
             code.len() as i32 * code_row + s(14)
         };
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let lines = self.wrap_text(hdc, &text, width - s(24));
         let small = self.text_height(hdc) + s(3);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let title_height = self.text_height(hdc) + s(4);
         let room = width - s(24);
         let (mut x, mut y) = (0, 0);
@@ -2891,7 +2891,7 @@ impl App {
     }
 
     // The permission card from `top`; returns where what follows starts.
-    fn ai_permission_card(&self, hdc: HDC, bounds: RECT, top: i32, clip: RECT, paint: bool) -> i32 {
+    fn ai_permission_card(&self, hdc: Dc, bounds: RECT, top: i32, clip: RECT, paint: bool) -> i32 {
         let s = |value: i32| self.scale(value);
         let width = bounds.right - bounds.left;
         let PermissionLayout {
@@ -2925,10 +2925,10 @@ impl App {
             right: card.right - s(12),
             ..clip
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         Self::label(hdc, &title, inner_left, ty, self.theme.text, text_clip);
         ty += self.text_height(hdc) + s(4);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let small = self.text_height(hdc) + s(3);
         for line in &lines {
             Self::label(hdc, line, inner_left, ty, self.theme.muted, text_clip);
@@ -2944,7 +2944,7 @@ impl App {
                 bottom: ty + s(8) + code.len() as i32 * code_row + s(4),
             };
             self.panel_card(hdc, area, s(4), self.theme.edge, self.theme.editor_bg);
-            GdiCanvas(hdc).use_font(self.font);
+            hdc.use_font(self.font);
             let code_clip = RECT {
                 left: area.left,
                 top: area.top.max(clip.top),
@@ -2973,9 +2973,9 @@ impl App {
                 cy += code_row;
             }
             ty = area.bottom;
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let button_top = ty + s(10);
         let mut hits = Vec::new();
         for (place, label, answer, primary) in buttons {
@@ -3023,7 +3023,7 @@ impl App {
     // Paints answer `index`'s changes card from `top`; returns its bottom.
     fn paint_ai_changes(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         index: usize,
         entry: &ChatEntry,
         bounds: RECT,
@@ -3078,7 +3078,7 @@ impl App {
         } else {
             ("Changes not applied".to_string(), String::new())
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let header_middle = card.top + s(16);
         let inner = RECT {
             left: card.left + s(12),
@@ -3093,7 +3093,7 @@ impl App {
             self.theme.text,
             inner,
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let note_width = self.text_width(hdc, &note);
         self.label_mid(
             hdc,
@@ -3169,7 +3169,7 @@ impl App {
                 }
                 _ => folder,
             };
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             let name_left = icon.right + s(8);
             let name_color = match item.status {
                 ProposalStatus::Skipped | ProposalStatus::Stale(_) => self.theme.muted,
@@ -3177,7 +3177,7 @@ impl App {
             };
             self.label_mid(hdc, &name, name_left, middle, name_color, inner);
             let name_right = name_left + self.text_width(hdc, &name);
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             let plus = format!("+{}", item.proposal.added);
             let minus = format!("\u{2212}{}", item.proposal.removed);
             let minus_left = inner.right - self.text_width(hdc, &minus);
@@ -3206,7 +3206,7 @@ impl App {
         }
         let mut buttons = Vec::new();
         if pending > 0 {
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             let mut x = inner.left;
             let button_top = y + s(9);
             for (label, button, fill) in [
@@ -3244,7 +3244,7 @@ impl App {
                 x = rect.right + s(6);
             }
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let mut hits = self.ai.hits.borrow_mut();
         hits.proposal_rows.extend(rows);
         hits.proposal_buttons.extend(buttons);
@@ -3258,7 +3258,7 @@ impl App {
     // card, so there's one way to apply a change.
     fn paint_ai_code_toolbars(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         index: usize,
         entry: &ChatEntry,
         view: &MarkdownSnippet,
@@ -3266,7 +3266,7 @@ impl App {
         clip: RECT,
     ) {
         let s = |value: i32| self.scale(value);
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let can_insert = self.ai_can_insert();
         let can_apply =
             entry.proposals.is_empty() && (can_insert || self.ai_replace_target(index).is_some());
@@ -3311,7 +3311,7 @@ impl App {
             }
             if can_apply {
                 let label = "Apply";
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 let button = RECT {
                     left: right - self.text_width(hdc, label) - s(16),
                     top: mid - s(11),
@@ -3328,10 +3328,10 @@ impl App {
                         .push((button, AiAction::Apply(block.text.clone(), index)));
                     right = button.left - s(6);
                 }
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
             }
             if !block.language.is_empty() {
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 self.label_mid(
                     hdc,
                     &block.language,
@@ -3343,7 +3343,7 @@ impl App {
                         ..strip
                     },
                 );
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
             }
         }
     }
@@ -3357,7 +3357,7 @@ impl App {
     // Disabled until a model is chosen.
     fn paint_ai_composer(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         input: RECT,
         chips: &[ChipSpec],
         spans: &[RECT],
@@ -3410,7 +3410,7 @@ impl App {
             right: input.right - s(12),
             bottom: row_top - s(4),
         };
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + s(4);
         let lines = if enabled {
             self.wrap_ranges(hdc, &self.ai.input, text.right - text.left)
@@ -3575,7 +3575,7 @@ impl App {
                     y: middle,
                 },
             ];
-            GdiCanvas(hdc).polygon(&points, color);
+            hdc.polygon(&points, color);
         }
         if enabled {
             let mut hits = self.ai.hits.borrow_mut();
@@ -3591,14 +3591,14 @@ impl App {
     /// width. Also the total height. `closable` chips leave room for a ✕.
     fn ai_chip_spans(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         chips: &[ChipSpec],
         width: i32,
         closable: bool,
     ) -> (Vec<RECT>, i32) {
         let s = |value: i32| self.scale(value);
         let (height, gap) = (s(22), s(5));
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let mut spans = Vec::with_capacity(chips.len());
         let (mut x, mut y) = (0, 0);
         for chip in chips {
@@ -3618,14 +3618,14 @@ impl App {
             });
             x += w + gap;
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let total = if chips.is_empty() { 0 } else { y + height };
         (spans, total)
     }
 
     /// One file chip; with `closable`, also its ✕, whose rectangle is
     /// returned for clicks.
-    fn paint_ai_chip(&self, hdc: HDC, rect: RECT, chip: &ChipSpec, closable: bool) -> Option<RECT> {
+    fn paint_ai_chip(&self, hdc: Dc, rect: RECT, chip: &ChipSpec, closable: bool) -> Option<RECT> {
         let s = |value: i32| self.scale(value);
         let back = self.theme.sidebar_bg;
         let accent = if chip.warn {
@@ -3692,7 +3692,7 @@ impl App {
             bottom: rect.bottom,
         });
         let text_right = close.map_or(rect.right - s(8), |close| close.left);
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let text = if chip.warn {
             blend(self.theme.warning, self.theme.text, 0.3)
         } else if chip.offered {
@@ -3714,13 +3714,13 @@ impl App {
         if let Some(close) = close {
             self.glyph_in(hdc, DebugGlyph::Close, self.theme.muted, close, s(10));
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         close
     }
 
     /// The @ list: matching project files above the message box, over the
     /// conversation, never above `top_limit`.
-    fn paint_ai_mentions(&self, hdc: HDC, composer: RECT, above: i32, top_limit: i32) {
+    fn paint_ai_mentions(&self, hdc: Dc, composer: RECT, above: i32, top_limit: i32) {
         let s = |value: i32| self.scale(value);
         let matches = self.ai_mention_matches();
         let row = s(26);
@@ -3741,7 +3741,7 @@ impl App {
             blend(self.theme.sidebar_bg, self.theme.blue, 0.4),
             self.theme.editor_bg,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let use_theme = self.has_extension("material-icon-theme");
         let mut hits = Vec::new();
         let mut y = card.top + s(4);
@@ -3797,12 +3797,12 @@ impl App {
             let name_left = rect.left + s(32);
             self.label_mid(hdc, &name, name_left, middle, self.theme.text, rect);
             if !folder.is_empty() {
-                GdiCanvas(hdc).use_font(self.small_font);
+                hdc.use_font(self.small_font);
                 let name_right = name_left
                     + {
-                        GdiCanvas(hdc).use_font(self.ui_font);
+                        hdc.use_font(self.ui_font);
                         let width = self.text_width(hdc, &name);
-                        GdiCanvas(hdc).use_font(self.small_font);
+                        hdc.use_font(self.small_font);
                         width
                     }
                     + s(12);
@@ -3819,12 +3819,12 @@ impl App {
                         ..rect
                     },
                 );
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
             }
             hits.push((rect, path.clone()));
             y += row;
         }
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let foot = RECT {
             top: card.bottom - footer,
             ..card
@@ -3847,13 +3847,13 @@ impl App {
             self.theme.muted,
             foot,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         self.ai.hits.borrow_mut().mentions = hits;
     }
 
     pub(in crate::windows_app) fn paint_wrapped(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         text: &str,
         area: RECT,
         mut y: i32,
@@ -3883,7 +3883,7 @@ impl App {
 
     // Like `wrap_text`, but each line is a byte range of `text`: the space
     // at a wrap belongs to neither line, a line break ends one.
-    fn wrap_ranges(&self, hdc: HDC, text: &str, width: i32) -> Vec<(usize, usize)> {
+    fn wrap_ranges(&self, hdc: Dc, text: &str, width: i32) -> Vec<(usize, usize)> {
         let mut lines = Vec::new();
         let mut base = 0;
         for paragraph in text.split('\n') {
@@ -3921,7 +3921,7 @@ impl App {
     // `text` wrapped to `width` pixels in the font selected into `hdc`:
     // at spaces where possible, inside a word only when it can't fit on a
     // line of its own. Line breaks in the text are kept.
-    fn wrap_text(&self, hdc: HDC, text: &str, width: i32) -> Vec<String> {
+    fn wrap_text(&self, hdc: Dc, text: &str, width: i32) -> Vec<String> {
         self.wrap_lines(hdc, text, width)
             .into_iter()
             .map(|(line, _)| line)
@@ -3933,7 +3933,7 @@ impl App {
     /// on from a word split between characters.
     pub(in crate::windows_app) fn wrap_lines(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         text: &str,
         width: i32,
     ) -> Vec<(String, Join)> {
@@ -3972,7 +3972,7 @@ impl App {
 
     pub(in crate::windows_app) fn sparkle_glyph(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         x: i32,
         y: i32,
         size: i32,
@@ -4003,7 +4003,7 @@ impl App {
                 y: cy - s / 6,
             },
         ];
-        GdiCanvas(hdc).shape(&points, Some(color), Some((color, self.scale(1).max(1))));
+        hdc.shape(&points, Some(color), Some((color, self.scale(1).max(1))));
     }
 }
 

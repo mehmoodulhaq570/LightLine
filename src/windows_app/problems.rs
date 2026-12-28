@@ -90,13 +90,13 @@ impl App {
         }
     }
 
-    pub(super) fn paint_problems(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_problems(&self, hdc: Dc, hwnd: HWND) {
         let Some(body) = self.problems_body(hwnd) else {
             return;
         };
         let s = |value: i32| self.scale(value);
         let rows = self.problem_rows();
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         if rows.is_empty() {
             Self::label(
                 hdc,

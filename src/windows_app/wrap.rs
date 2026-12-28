@@ -347,7 +347,7 @@ impl App {
     /// line's last row: elsewhere it is the next row's first byte.
     pub(super) fn nearest_byte(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         text: &str,
         (start, end): (usize, usize),
         end_is_candidate: bool,
@@ -399,7 +399,7 @@ impl App {
             let old = GdiCanvas(hdc).swap_font(self.font);
             let text = doc.line(line);
             let x = layout.indent(row, self.char_width)
-                + self.text_width(hdc, &text[layout.start(row)..byte]);
+                + self.text_width(GdiCanvas(hdc), &text[layout.start(row)..byte]);
             let target = self.line_rows(hwnd, pane, target_line);
             let target_text = doc.line(target_line);
             let range = (
@@ -407,7 +407,7 @@ impl App {
                 target.end(target_row, target_text.len()),
             );
             let byte = self.nearest_byte(
-                hdc,
+                GdiCanvas(hdc),
                 target_text,
                 range,
                 target.is_last(target_row),

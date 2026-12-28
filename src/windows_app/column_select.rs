@@ -86,7 +86,7 @@ impl App {
         let x = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(hdc, &doc.line(line)[layout.start(row)..byte]);
+            let width = self.text_width(GdiCanvas(hdc), &doc.line(line)[layout.start(row)..byte]);
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
@@ -153,7 +153,7 @@ impl App {
                     let at = |x: i32| {
                         doc.grapheme_position(Pos {
                             line,
-                            byte: self.nearest_byte(hdc, text, range, last, x - indent),
+                            byte: self.nearest_byte(GdiCanvas(hdc), text, range, last, x - indent),
                         })
                     };
                     let (from, to) = (at(anchor.x), at(head.x));

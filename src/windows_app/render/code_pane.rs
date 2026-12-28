@@ -14,7 +14,7 @@ pub(in crate::windows_app) fn blend(base: u32, over: u32, amount: f32) -> u32 {
 impl App {
     // What a pane shows when no file is open: how to open one, in place of
     // the stand-in document's empty line 1.
-    fn paint_empty_pane(&self, hdc: HDC, bounds: RECT) {
+    fn paint_empty_pane(&self, hdc: Dc, bounds: RECT) {
         let lines = [
             ("No file is open", self.brand_font, self.theme.text),
             (
@@ -27,7 +27,7 @@ impl App {
         let row = self.scale(28);
         let top =
             bounds.top + ((bounds.bottom - bounds.top) - row * lines.len() as i32).max(0) * 2 / 5;
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         for (index, (text, font, color)) in lines.into_iter().enumerate() {
             c.use_font(font);
@@ -40,7 +40,7 @@ impl App {
 
     pub(in crate::windows_app) fn paint_code_pane(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         hwnd: HWND,
         pane: usize,
         bounds: RECT,
@@ -91,7 +91,7 @@ impl App {
             );
             return;
         }
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let saved = c.save();
         c.clip(RECT {
             left,
@@ -226,7 +226,7 @@ impl App {
             // the backbuffer still shows them. Dragging a selection
             // redraws only the rows it changes.
             let line_top = self.editor_top() + screen_row as i32 * self.line_height;
-            let line_shows = GdiCanvas(hdc).visible(RECT {
+            let line_shows = hdc.visible(RECT {
                 left,
                 top: line_top,
                 right: rows_right,
@@ -299,7 +299,7 @@ impl App {
                 screen_row += 1;
                 if !line_shows
                     || y + self.line_height <= sticky_bottom
-                    || !GdiCanvas(hdc).visible(RECT {
+                    || !hdc.visible(RECT {
                         left,
                         top: y.max(sticky_bottom),
                         right: rows_right,

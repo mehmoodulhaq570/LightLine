@@ -45,7 +45,7 @@ mod rename;
 mod replace_in_files;
 mod workspace_edit;
 mod wrap;
-use canvas::{Canvas, GdiCanvas};
+use canvas::{Canvas, Dc, GdiCanvas};
 use code_actions::{CodeActionMenu, CodeActionRequest};
 mod debug_console;
 mod editor_config;

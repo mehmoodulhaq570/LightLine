@@ -83,7 +83,7 @@ impl App {
     /// the last measurement, not everything before the caret.
     pub(super) fn line_prefix_width(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         doc: &Document,
         line: usize,
         end: usize,
@@ -152,7 +152,7 @@ impl App {
     /// start hasn't changed (typing to the right of it), is known.
     fn line_byte_at_column(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         doc: &Document,
         line: usize,
         columns: usize,
@@ -240,7 +240,7 @@ impl App {
     /// the line (the only row of a line scrolled sideways, which can be long).
     pub(super) fn row_prefix_width(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         doc: &Document,
         line: usize,
         row_start: usize,
@@ -261,7 +261,7 @@ impl App {
     /// from its start for every bracket.
     pub(super) fn row_anchor(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         doc: &Document,
         line: usize,
         (row_start, row_end): (usize, usize),
@@ -311,9 +311,9 @@ impl App {
         let x = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.font);
-            let x = self.line_prefix_width(hdc, doc, cursor.line, cursor.byte)
+            let x = self.line_prefix_width(GdiCanvas(hdc), doc, cursor.line, cursor.byte)
                 + self.hint_shift(
-                    hdc,
+                    GdiCanvas(hdc),
                     &self.hints_on_line(tab, cursor.line),
                     0,
                     cursor.byte,

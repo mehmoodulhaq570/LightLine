@@ -28,7 +28,7 @@ impl App {
     /// staged changes, changes and history, every row 22 px.
     pub(in crate::windows_app) fn paint_git_review(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         editor_bottom: i32,
@@ -38,7 +38,7 @@ impl App {
         // Hovering a row repaints only that row, so rows outside what's
         // being painted are skipped instead of drawn and clipped away.
         let mut update = RECT::default();
-        unsafe { GetClipBox(hdc, &mut update) };
+        unsafe { GetClipBox(hdc.0, &mut update) };
         let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
 
         for (button, glyph) in [
@@ -291,7 +291,7 @@ impl App {
     /// its icon when there's one.
     fn paint_git_icon_button(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         button: GitButton,
         glyph: DebugGlyph,
@@ -325,7 +325,7 @@ impl App {
         );
     }
 
-    fn paint_commit_box(&self, hdc: HDC, box_rect: RECT) {
+    fn paint_commit_box(&self, hdc: Dc, box_rect: RECT) {
         let focused = self.commit_focus && self.focused;
         self.panel_card(
             hdc,
@@ -386,7 +386,7 @@ impl App {
         }
     }
 
-    fn paint_commit_button(&self, hdc: HDC, layout: &GitLayout) {
+    fn paint_commit_button(&self, hdc: Dc, layout: &GitLayout) {
         let primary = self.git_primary();
         let ready = match primary {
             GitPrimary::Busy => false,
@@ -472,7 +472,7 @@ impl App {
         self.glyph_in(hdc, DebugGlyph::ChevronDown, color, layout.drop, size);
     }
 
-    fn paint_git_branch(&self, hdc: HDC, layout: &GitLayout, clip: RECT) {
+    fn paint_git_branch(&self, hdc: Dc, layout: &GitLayout, clip: RECT) {
         let rect = layout.branch;
         let middle = (rect.top + rect.bottom) / 2;
         let size = self.scale(16);
@@ -563,7 +563,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_git_header(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         title: &str,
         count: usize,
@@ -596,7 +596,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_git_change(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         change: &Change,
         staged: bool,
@@ -722,7 +722,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn paint_git_commit(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         entry: &CommitEntry,
         look: CommitLook,
@@ -813,7 +813,7 @@ impl App {
         // Branch labels as pills before the age, right to left, each at
         // most 118 px. Tags are the release line above the row, and the
         // checked-out branch is named on the branch row.
-        let old_font = GdiCanvas(hdc).swap_font(self.small_font);
+        let old_font = hdc.swap_font(self.small_font);
         for git_ref in entry.refs.iter().filter(|git_ref| {
             matches!(
                 git_ref.kind,
@@ -830,7 +830,7 @@ impl App {
             self.paint_git_ref_pill(hdc, left, middle, git_ref, width, folder, background);
             text_right = left - self.scale(6);
         }
-        GdiCanvas(hdc).use_font(old_font);
+        hdc.use_font(old_font);
         // "feat(ai):" dimmed, so the eye lands on what changed.
         let limit = RECT {
             right: text_right,
@@ -865,7 +865,7 @@ impl App {
     /// (`docs/` of `docs/v0.14.0-notes`) still fits; it goes first.
     pub(in crate::windows_app) fn git_ref_pill_fit(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         git_ref: &workflow::GitRef,
         max: i32,
     ) -> (i32, bool) {
@@ -887,7 +887,7 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::windows_app) fn paint_git_ref_pill(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         middle: i32,
         git_ref: &workflow::GitRef,
@@ -958,7 +958,7 @@ impl App {
 
     /// A tag's line above its commit: a hollow diamond on the graph, the
     /// tag's name, a rule, and the commit's age.
-    fn paint_git_release(&self, hdc: HDC, rect: RECT, name: &str, time: i64, now: i64, clip: RECT) {
+    fn paint_git_release(&self, hdc: Dc, rect: RECT, name: &str, time: i64, now: i64, clip: RECT) {
         self.paint_git_lane(hdc, rect, false);
         let middle = (rect.top + rect.bottom) / 2;
         let lane = rect.left + self.scale(ROW_INDENT);
@@ -1010,7 +1010,7 @@ impl App {
     }
 
     /// The lane's line through a row under an opened commit.
-    fn paint_git_lane(&self, hdc: HDC, rect: RECT, _end: bool) {
+    fn paint_git_lane(&self, hdc: Dc, rect: RECT, _end: bool) {
         let lane = rect.left + self.scale(ROW_INDENT);
         let width = self.scale(2);
         Self::fill(
@@ -1029,7 +1029,7 @@ impl App {
     /// line counts and status letter.
     fn paint_git_commit_file(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         file: &workflow::CommitFile,
         highlighted: bool,
@@ -1121,7 +1121,7 @@ impl App {
     /// The hover card beside a commit (git_history.rs), over the editor:
     /// who and when, the subject, the body, its branches and tags, then a
     /// footer with the hash and the size of the change.
-    pub(in crate::windows_app) fn paint_git_card(&self, hdc: HDC, hwnd: HWND) {
+    pub(in crate::windows_app) fn paint_git_card(&self, hdc: Dc, hwnd: HWND) {
         use super::super::git_history::*;
         let Some(card) = self.git_card_layout(hwnd) else {
             return;
@@ -1138,7 +1138,7 @@ impl App {
             right: rect.right - s(CARD_PAD),
             bottom: rect.bottom,
         };
-        let old = GdiCanvas(hdc).swap_font(self.small_font);
+        let old = hdc.swap_font(self.small_font);
 
         // Who and when, beside a round badge with their initials.
         let mut top = rect.top + s(CARD_TOP);
@@ -1164,7 +1164,7 @@ impl App {
             inner,
         );
         let text_left = left + badge + s(9);
-        GdiCanvas(hdc).use_font(self.semibold_font);
+        hdc.use_font(self.semibold_font);
         self.label_ellipsis(
             hdc,
             &card.author,
@@ -1173,7 +1173,7 @@ impl App {
             self.theme.text,
             inner,
         );
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         self.label_ellipsis(
             hdc,
             &card.when,
@@ -1185,8 +1185,8 @@ impl App {
         top += s(CARD_HEADER + 4);
 
         // The subject, its "feat(git):" dimmed as in the list.
-        GdiCanvas(hdc).use_font(self.semibold_font);
-        let line_top = |top: i32, line: i32, hdc: HDC| top + (s(line) - self.text_height(hdc)) / 2;
+        hdc.use_font(self.semibold_font);
+        let line_top = |top: i32, line: i32, hdc: Dc| top + (s(line) - self.text_height(hdc)) / 2;
         for (index, line) in card.subject.iter().enumerate() {
             let y = line_top(top, CARD_SUBJECT_LINE, hdc);
             let mut x = left;
@@ -1195,10 +1195,10 @@ impl App {
                 && let Some(split) = conventional_prefix(line)
             {
                 let (prefix, after) = line.split_at(split);
-                GdiCanvas(hdc).use_font(self.ui_font);
+                hdc.use_font(self.ui_font);
                 Self::label(hdc, prefix, x, y, blend(self.theme.muted, face, 0.2), inner);
                 x += self.text_width(hdc, prefix);
-                GdiCanvas(hdc).use_font(self.semibold_font);
+                hdc.use_font(self.semibold_font);
                 rest = after;
             }
             self.label_ellipsis(hdc, rest, x, y, self.theme.text, inner);
@@ -1209,7 +1209,7 @@ impl App {
         }
 
         // The body, dimmer.
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         if !card.body.is_empty() {
             top += s(6);
             let ink = blend(self.theme.text, self.theme.muted, 0.55);
@@ -1330,12 +1330,12 @@ impl App {
             blend(self.theme.muted, shade, 0.35),
             inner,
         );
-        GdiCanvas(hdc).use_font(old);
+        hdc.use_font(old);
     }
 
     fn paint_git_scrollbar(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         layout: &GitLayout,
         rows: &[GitRow],
         right: i32,

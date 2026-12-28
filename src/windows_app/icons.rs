@@ -1,4 +1,5 @@
 use super::builtin_icons::BuiltinIcon;
+use super::canvas::Dc;
 use lightline::icon_theme::IconTheme;
 use resvg::{tiny_skia, usvg};
 use std::cell::RefCell;
@@ -544,7 +545,7 @@ impl IconSet {
     /// Draws the LightLine mark with its left edge at `x`, centred on
     /// `middle`, at the size the icon file holds nearest to `wanted`.
     /// Returns the size drawn.
-    pub(super) fn draw_brand(&self, hdc: HDC, x: i32, middle: i32, wanted: i32) -> i32 {
+    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
         let size = BRAND_SIZES
             .iter()
             .copied()
@@ -567,7 +568,7 @@ impl IconSet {
         };
         unsafe {
             DrawIconEx(
-                hdc,
+                hdc.0,
                 x,
                 middle - size / 2,
                 icon,
@@ -585,7 +586,7 @@ impl IconSet {
     // rasterizing `svg` into the atlas the first time.
     fn draw_atlas(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         key: AtlasKey,
         (x, y): (i32, i32),
         size: i32,
@@ -613,7 +614,7 @@ impl IconSet {
         };
         unsafe {
             AlphaBlend(
-                hdc,
+                hdc.0,
                 x,
                 y,
                 size,
@@ -657,7 +658,7 @@ impl IconSet {
     // Draws `glyph` in `color` (a COLORREF) as a `size`-pixel square at (x, y).
     pub(super) fn draw_glyph(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         glyph: DebugGlyph,
         color: u32,
         x: i32,
@@ -682,7 +683,7 @@ impl IconSet {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_for_path(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         path: &Path,
         is_dir: bool,
         expanded: bool,
@@ -706,7 +707,7 @@ impl IconSet {
     // explorer's workspace-root row, the Extensions panel's icon badges.
     pub(super) fn draw_generic(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         kind: GenericIcon,
         x: i32,
         y: i32,
@@ -734,7 +735,7 @@ impl IconSet {
 
     pub(super) fn draw_builtin(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         kind: BuiltinIcon,
         x: i32,
         y: i32,
@@ -749,7 +750,7 @@ impl IconSet {
     /// square at (x, y).
     pub(super) fn draw_own(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         icon: super::own_icons::OwnIcon,
         x: i32,
         y: i32,
@@ -764,7 +765,7 @@ impl IconSet {
     /// atlas, `size` pixels square at (x, y).
     pub(super) fn draw_svg_file(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         svg_path: &Path,
         x: i32,
         y: i32,
@@ -773,7 +774,7 @@ impl IconSet {
         self.draw_themed(hdc, svg_path.to_path_buf(), x, y, size)
     }
 
-    fn draw_themed(&self, hdc: HDC, svg_path: PathBuf, x: i32, y: i32, size: i32) -> bool {
+    fn draw_themed(&self, hdc: Dc, svg_path: PathBuf, x: i32, y: i32, size: i32) -> bool {
         let read = svg_path.clone();
         self.draw_atlas(hdc, AtlasKey::Themed(svg_path), (x, y), size, || {
             std::fs::read(read).ok()
@@ -867,6 +868,7 @@ impl Drop for IconSet {
 
 #[cfg(test)]
 mod icon_tests {
+    use super::super::canvas::GdiCanvas;
     use super::*;
 
     // Each of LightLine's own extension tiles draws, at 100%, 125% and 200%,
@@ -974,10 +976,10 @@ mod icon_tests {
         // And they draw from the atlas, at two sizes, onto a real DC.
         let icons = IconSet::new(96, 100);
         for icon_kind in all_icons {
-            assert!(icons.draw_builtin(hdc, icon_kind, 0, 0, 18));
-            assert!(icons.draw_builtin(hdc, icon_kind, 0, 0, 24));
+            assert!(icons.draw_builtin(GdiCanvas(hdc), icon_kind, 0, 0, 18));
+            assert!(icons.draw_builtin(GdiCanvas(hdc), icon_kind, 0, 0, 24));
         }
-        assert!(icons.draw_glyph(hdc, DebugGlyph::Close, 0xffffff, 0, 0, 300));
+        assert!(icons.draw_glyph(GdiCanvas(hdc), DebugGlyph::Close, 0xffffff, 0, 0, 300));
         assert!(
             icons.pages.borrow().len() >= 2,
             "a 300 px glyph gets a page of its own"

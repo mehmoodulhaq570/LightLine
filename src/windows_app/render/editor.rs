@@ -65,7 +65,7 @@ impl App {
     /// The status bar's left side, measured in `hdc`'s font (the small
     /// font): the branch, then the error and warning counts, each after its
     /// icon. Shared by painting and clicks.
-    pub(in crate::windows_app) fn status_left(&self, hdc: HDC) -> StatusLeft {
+    pub(in crate::windows_app) fn status_left(&self, hdc: Dc) -> StatusLeft {
         let s = |v: i32| self.scale(v);
         let icon = s(14);
         let branch = self.git_head_label();
@@ -93,7 +93,7 @@ impl App {
     }
 
     /// Where "Ready" (and its dot) starts at the status bar's right end.
-    pub(in crate::windows_app) fn status_ready_x(&self, hdc: HDC, rect: RECT) -> i32 {
+    pub(in crate::windows_app) fn status_ready_x(&self, hdc: Dc, rect: RECT) -> i32 {
         rect.right - self.text_width(hdc, &self.status_ready_label().0) - self.scale(16 + 14)
     }
 
@@ -118,7 +118,7 @@ impl App {
     // an .editorconfig ("Spaces: 2 · .editorconfig").
     pub(in crate::windows_app) fn status_language_control(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         editor_bottom: i32,
         chip_right: i32,
@@ -204,11 +204,16 @@ impl App {
             let c = GdiCanvas(hdc);
             let saved = c.save();
             c.use_font(self.small_font);
-            let left = self.status_left(hdc);
+            let left = self.status_left(GdiCanvas(hdc));
             let (health_left, left_info_right) = (left.health_left, left.health_right);
-            let ready_x = self.status_ready_x(hdc, rect);
-            let middle =
-                self.status_language_control(hdc, rect, editor_bottom, left_info_right, ready_x);
+            let ready_x = self.status_ready_x(GdiCanvas(hdc), rect);
+            let middle = self.status_language_control(
+                GdiCanvas(hdc),
+                rect,
+                editor_bottom,
+                left_info_right,
+                ready_x,
+            );
             c.restore(saved);
             ReleaseDC(hwnd, hdc);
             (health_left, left_info_right, middle, ready_x)
@@ -234,12 +239,12 @@ impl App {
 
     // VS Code's "Open Preview to the Side" glyph: a page split in two, lines
     // of text on the left half and a magnifying glass on the right.
-    fn paint_preview_icon(&self, hdc: HDC, button: RECT) {
+    fn paint_preview_icon(&self, hdc: Dc, button: RECT) {
         let s = |value: i32| self.scale(value);
         let size = s(16);
         let x = button.left + (button.right - button.left - size) / 2;
         let y = button.top + (button.bottom - button.top - size) / 2;
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         let (color, width) = (self.theme.muted, (s(3) / 2).max(1));
         let rect = |left: i32, top: i32, right: i32, bottom: i32| RECT {
             left: x + s(left),
@@ -267,7 +272,7 @@ impl App {
     fn paint_code_area_only(
         &self,
         hwnd: HWND,
-        hdc: HDC,
+        hdc: Dc,
         dirty: RECT,
         window: RECT,
         update: HRGN,
@@ -334,8 +339,8 @@ impl App {
             }
             self.card_outline(hdc, card, self.scale(CARD_RADIUS), self.theme.card_edge);
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
-        if GdiCanvas(hdc).visible(status) {
+        hdc.use_font(self.ui_font);
+        if hdc.visible(status) {
             self.paint_status_bar(hdc, window, editor_bottom);
         }
         self.paint_search_preview(hdc, bounds.left, bounds.right, code_bottom);
@@ -371,7 +376,7 @@ impl App {
     // The editor card before anything goes in it: the rounded body first,
     // then square fills for the code and gutter below the tab strip, which
     // stay clear of the rounded corners.
-    fn paint_editor_card_body(&self, hdc: HDC, card: RECT) {
+    fn paint_editor_card_body(&self, hdc: Dc, card: RECT) {
         let radius = self.scale(CARD_RADIUS);
         let edge = self.scale(1).max(1);
         let tab_strip_bottom = self.tab_strip_bottom();
@@ -405,7 +410,7 @@ impl App {
     }
 
     // The line between split panes, lit while it's dragged.
-    fn paint_pane_divider(&self, hdc: HDC, hwnd: HWND, code_bottom: i32) {
+    fn paint_pane_divider(&self, hdc: Dc, hwnd: HWND, code_bottom: i32) {
         let divider = self.pane_divider(hwnd);
         Self::fill(
             hdc,
@@ -426,7 +431,7 @@ impl App {
     // The status bar along the bottom of the window, from `editor_bottom`
     // down: background, branch, problem counts, position and the last
     // status message.
-    fn paint_status_bar(&self, hdc: HDC, rect: RECT, editor_bottom: i32) {
+    fn paint_status_bar(&self, hdc: Dc, rect: RECT, editor_bottom: i32) {
         Self::fill(
             hdc,
             RECT {
@@ -453,7 +458,7 @@ impl App {
             },
             self.theme.edge,
         );
-        let c = GdiCanvas(hdc);
+        let c = hdc;
         c.use_font(self.small_font);
         // The status bar's contents; its background is filled above.
         if c.visible(RECT {
@@ -690,6 +695,7 @@ impl App {
             // not its bounding box: typing redraws the editor and the status
             // bar, whose box would cover nearly the whole window. The sections
             // it misses are skipped below (`shows`).
+            let c = GdiCanvas(hdc);
             let clip_state = SaveDC(hdc);
             if has_update && !fresh {
                 SelectClipRgn(hdc, update);
@@ -758,21 +764,19 @@ impl App {
             SelectObject(hdc, self.ui_font);
             SetBkMode(hdc, TRANSPARENT as i32);
             if self.welcome {
-                self.paint_welcome(hwnd, hdc, rect);
-                self.paint_hot_tip(hdc, hwnd);
-                self.faded(hdc, motion::POPUP_QUICK, || {
-                    self.paint_quick_open(hdc, rect)
-                });
-                self.paint_run_configurations(hwnd, hdc);
-                self.paint_ai_provider(hwnd, hdc);
-                self.faded(hdc, motion::POPUP_MENU, || self.paint_menu_bar(hdc, hwnd));
+                self.paint_welcome(hwnd, c, rect);
+                self.paint_hot_tip(c, hwnd);
+                self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
+                self.paint_run_configurations(hwnd, c);
+                self.paint_ai_provider(hwnd, c);
+                self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
                 SelectObject(hdc, old_font);
                 present(hdc);
                 EndPaint(hwnd, &ps);
                 free_update();
                 return;
             }
-            let fast = self.paint_code_area_only(hwnd, hdc, dirty, rect, fast_region);
+            let fast = self.paint_code_area_only(hwnd, c, dirty, rect, fast_region);
             free_update();
             if fast {
                 SelectObject(hdc, old_font);
@@ -791,9 +795,9 @@ impl App {
             let selection_bg = self.theme.select_bg;
             // The backdrop the cards float on. The rail stays flush to the
             // window edge; only the side panel and editor become cards.
-            Self::fill(hdc, rect, self.theme.shell_bg);
+            Self::fill(c, rect, self.theme.shell_bg);
             Self::fill(
-                hdc,
+                c,
                 RECT {
                     left: 0,
                     top: 0,
@@ -805,7 +809,7 @@ impl App {
             // Dedicated workbench header: brand at left, command center in the
             // middle, and the native window controls remain in the OS frame.
             Self::fill(
-                hdc,
+                c,
                 RECT {
                     left: 0,
                     top: 0,
@@ -815,7 +819,7 @@ impl App {
                 self.theme.tab_bg,
             );
             Self::fill(
-                hdc,
+                c,
                 RECT {
                     left: 0,
                     top: chrome_top - self.scale(1).max(1),
@@ -831,9 +835,9 @@ impl App {
                 bottom: chrome_top,
             };
             if shows(header) {
-                self.paint_brand(hdc, chrome_top);
-                self.paint_menu_titles(hdc, hwnd);
-                self.paint_title_controls(hdc, hwnd, chrome_top);
+                self.paint_brand(c, chrome_top);
+                self.paint_menu_titles(c, hwnd);
+                self.paint_title_controls(c, hwnd, chrome_top);
             }
             if self.sidebar_width > 0 {
                 let panel = RECT {
@@ -843,7 +847,7 @@ impl App {
                     bottom: card_bottom,
                 };
                 self.panel_card(
-                    hdc,
+                    c,
                     panel,
                     card_radius,
                     self.theme.card_edge,
@@ -851,12 +855,12 @@ impl App {
                 );
             }
             let editor_card = self.editor_card(hwnd, editor_bottom);
-            self.paint_editor_card_body(hdc, editor_card);
+            self.paint_editor_card_body(c, editor_card);
             let c = GdiCanvas(hdc);
             // Tab strip rides the card's rounded top, so it is drawn as a
             // rounded fill clipped to the strip's height.
             Self::rounded_fill(
-                hdc,
+                c,
                 RECT {
                     left: editor_left + self.scale(1).max(1),
                     top: chrome_top + self.scale(1).max(1),
@@ -878,7 +882,7 @@ impl App {
             // The breadcrumbs sit on the editor's own background; a line
             // under the tab strip, which the active tab covers, as VS Code.
             Self::fill(
-                hdc,
+                c,
                 RECT {
                     left: editor_left + self.scale(1).max(1),
                     top: tab_strip_bottom,
@@ -888,7 +892,7 @@ impl App {
                 self.theme.editor_bg,
             );
             Self::fill(
-                hdc,
+                c,
                 RECT {
                     left: editor_left + self.scale(1).max(1),
                     top: tab_strip_bottom - self.scale(1).max(1),
@@ -925,7 +929,7 @@ impl App {
                     let crumb_middle = tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT) / 2;
                     c.use_font(self.small_font);
                     self.label_mid(
-                        hdc,
+                        c,
                         &format!("{}  \u{203a}  {}", path_part, self.tab_label(tab_index)),
                         left + self.scale(18),
                         crumb_middle,
@@ -946,11 +950,11 @@ impl App {
                         (split_rect, DebugGlyph::SplitEditor),
                         (more_rect, DebugGlyph::More),
                     ] {
-                        self.glyph_in(hdc, glyph, self.theme.muted, rect, self.scale(16));
+                        self.glyph_in(c, glyph, self.theme.muted, rect, self.scale(16));
                     }
                     if self.split_visible && pane == self.focused_pane {
                         Self::fill(
-                            hdc,
+                            c,
                             RECT {
                                 left,
                                 top: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT - 2),
@@ -982,12 +986,12 @@ impl App {
                     };
                     if index != self.active && self.hot == Some(Hot::Tab(slot)) {
                         let lit = self.hot_color(self.theme.tab_bg, hover_fill());
-                        Self::fill(hdc, bounds, lit);
+                        Self::fill(c, bounds, lit);
                     }
                     if index == self.active {
-                        Self::fill(hdc, bounds, self.theme.editor_bg);
+                        Self::fill(c, bounds, self.theme.editor_bg);
                         Self::fill(
-                            hdc,
+                            c,
                             RECT {
                                 left,
                                 top: chrome_top,
@@ -1001,7 +1005,7 @@ impl App {
                     match self.tabs[index].display_path() {
                         Some(path) => {
                             if !self.icons.draw_for_path(
-                                hdc,
+                                GdiCanvas(hdc),
                                 path,
                                 false,
                                 false,
@@ -1011,7 +1015,7 @@ impl App {
                                 self.scale(18),
                             ) {
                                 self.draw_vector_file(
-                                    hdc,
+                                    c,
                                     path,
                                     left + self.scale(11),
                                     chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
@@ -1021,14 +1025,14 @@ impl App {
                         }
                         None => {
                             if !self.icons.draw_generic(
-                                hdc,
+                                GdiCanvas(hdc),
                                 GenericIcon::File,
                                 left + self.scale(11),
                                 chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
                                 self.scale(18),
                             ) {
                                 self.draw_vector_file(
-                                    hdc,
+                                    c,
                                     std::path::Path::new("untitled"),
                                     left + self.scale(11),
                                     chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
@@ -1052,14 +1056,14 @@ impl App {
                     let shown = fit_with_ellipsis(c, &label, clip.right - clip.left);
                     c.text(
                         clip.left,
-                        chrome_top + (self.scale(TAB_HEIGHT) - self.text_height(hdc)) / 2,
+                        chrome_top + (self.scale(TAB_HEIGHT) - self.text_height(c)) / 2,
                         None,
                         label_color,
                         &shown,
                         clip,
                     );
                     self.glyph_in(
-                        hdc,
+                        c,
                         DebugGlyph::Close,
                         if index == self.active {
                             self.theme.text
@@ -1086,7 +1090,7 @@ impl App {
                                 let left = button.left + (button.right - button.left - size) / 2;
                                 let top = button.top + (button.bottom - button.top - size) / 2;
                                 Self::rounded_fill(
-                                    hdc,
+                                    c,
                                     RECT {
                                         left,
                                         top,
@@ -1097,11 +1101,11 @@ impl App {
                                     self.theme.select_bg,
                                 );
                             }
-                            self.paint_preview_icon(hdc, button);
+                            self.paint_preview_icon(c, button);
                         }
                         FileAction::Run => {
                             self.glyph_in(
-                                hdc,
+                                c,
                                 DebugGlyph::Start,
                                 self.theme.green,
                                 button,
@@ -1110,13 +1114,13 @@ impl App {
                         }
                     }
                 }
-                self.paint_run_choice_button(hwnd, hdc);
+                self.paint_run_choice_button(hwnd, c);
             }
 
             // The search box (Ctrl+P), in the title bar.
             let command_rect = self.command_center_rect(hwnd);
             if command_rect.right > command_rect.left && shows(command_rect) {
-                self.paint_command_center(hdc, hwnd);
+                self.paint_command_center(c, hwnd);
             }
             if shows(RECT {
                 left: 0,
@@ -1127,7 +1131,7 @@ impl App {
                 let c = GdiCanvas(hdc);
                 let rail_state = c.save();
                 c.set_origin(0, chrome_top);
-                self.paint_rail(hdc, editor_bottom - chrome_top);
+                self.paint_rail(c, editor_bottom - chrome_top);
                 c.restore(rail_state);
             }
             if shows(RECT {
@@ -1151,7 +1155,7 @@ impl App {
                 c.set_origin(0, self.side_origin());
                 let sidebar_bottom = card_bottom - self.side_origin();
                 if self.sidebar_width > 0 && self.side_view != SideView::Files {
-                    self.paint_side_panel(hdc, self.sidebar_right(), sidebar_bottom);
+                    self.paint_side_panel(c, self.sidebar_right(), sidebar_bottom);
                 }
                 if self.sidebar_width > 0 && self.side_view == SideView::Files {
                     if let Some(root) = self.workspace_root.clone()
@@ -1166,7 +1170,7 @@ impl App {
                         bottom: sidebar_bottom,
                     };
                     Self::label(
-                        hdc,
+                        c,
                         "EXPLORER",
                         self.scale(RAIL + 16),
                         self.scale(11),
@@ -1180,7 +1184,7 @@ impl App {
                         right: editor_left - self.scale(28),
                         bottom: self.scale(30),
                     };
-                    self.draw_collapse_all_icon(hdc, collapse_all_rect, self.theme.muted);
+                    self.draw_collapse_all_icon(c, collapse_all_rect, self.theme.muted);
                     // Collapse sidebar button at top right
                     let collapse_rect = RECT {
                         left: editor_left - self.scale(26),
@@ -1188,9 +1192,9 @@ impl App {
                         right: editor_left - self.scale(6),
                         bottom: self.scale(30),
                     };
-                    self.draw_close_icon(hdc, collapse_rect, self.theme.muted);
+                    self.draw_close_icon(c, collapse_rect, self.theme.muted);
                     Self::fill(
-                        hdc,
+                        c,
                         RECT {
                             left: self.scale(RAIL),
                             top: self.scale(39),
@@ -1207,7 +1211,7 @@ impl App {
                         let root_expanded = self.expanded_dirs.contains(root);
                         // The workspace row: 40 to EXPLORER_TOP, centred on 52.
                         let root_middle = self.scale(52);
-                        self.chevron(hdc, self.scale(RAIL + 16), root_middle, root_expanded);
+                        self.chevron(c, self.scale(RAIL + 16), root_middle, root_expanded);
                         let root_clip = RECT {
                             left: self.scale(RAIL + 28),
                             top: self.scale(40),
@@ -1215,7 +1219,7 @@ impl App {
                             bottom: self.scale(EXPLORER_TOP),
                         };
                         self.label_mid(
-                            hdc,
+                            c,
                             &root_name,
                             self.scale(RAIL + 28),
                             root_middle,
@@ -1234,7 +1238,7 @@ impl App {
                             right: editor_left - s(72),
                             bottom: btn_y + btn_h,
                         };
-                        self.draw_new_file_icon(hdc, rect_file, self.theme.muted);
+                        self.draw_new_file_icon(c, rect_file, self.theme.muted);
 
                         // New Folder button
                         let rect_folder = RECT {
@@ -1243,7 +1247,7 @@ impl App {
                             right: editor_left - s(50),
                             bottom: btn_y + btn_h,
                         };
-                        self.draw_new_folder_icon(hdc, rect_folder, self.theme.muted);
+                        self.draw_new_folder_icon(c, rect_folder, self.theme.muted);
 
                         // Refresh button
                         let rect_refresh = RECT {
@@ -1252,7 +1256,7 @@ impl App {
                             right: editor_left - s(28),
                             bottom: btn_y + btn_h,
                         };
-                        self.draw_refresh_icon(hdc, rect_refresh, self.theme.muted);
+                        self.draw_refresh_icon(c, rect_refresh, self.theme.muted);
 
                         // Close Workspace button
                         let rect_close = RECT {
@@ -1261,7 +1265,7 @@ impl App {
                             right: editor_left - s(6),
                             bottom: btn_y + btn_h,
                         };
-                        self.draw_close_icon(hdc, rect_close, self.theme.muted);
+                        self.draw_close_icon(c, rect_close, self.theme.muted);
 
                         let input_is_new = self
                             .explorer_input
@@ -1278,7 +1282,7 @@ impl App {
                                 bottom: top + self.scale(EXPLORER_ROW - 2),
                             };
                             self.panel_card(
-                                hdc,
+                                c,
                                 input_rect,
                                 self.scale(4),
                                 self.theme.blue,
@@ -1286,14 +1290,14 @@ impl App {
                             );
                             if input.is_folder {
                                 if !self.icons.draw_generic(
-                                    hdc,
+                                    GdiCanvas(hdc),
                                     GenericIcon::FolderOpen,
                                     self.scale(RAIL + 25),
                                     top + self.scale(2),
                                     self.scale(18),
                                 ) {
                                     self.draw_vector_folder(
-                                        hdc,
+                                        c,
                                         self.scale(RAIL + 25),
                                         top + self.scale(2),
                                         self.scale(18),
@@ -1302,14 +1306,14 @@ impl App {
                                 }
                             } else {
                                 if !self.icons.draw_generic(
-                                    hdc,
+                                    GdiCanvas(hdc),
                                     GenericIcon::File,
                                     self.scale(RAIL + 25),
                                     top + self.scale(2),
                                     self.scale(18),
                                 ) {
                                     self.draw_vector_file(
-                                        hdc,
+                                        c,
                                         std::path::Path::new(&input.buffer),
                                         self.scale(RAIL + 25),
                                         top + self.scale(2),
@@ -1319,18 +1323,18 @@ impl App {
                             }
                             let text_x = self.scale(RAIL + 49);
                             Self::label(
-                                hdc,
+                                c,
                                 &input.buffer,
                                 text_x,
                                 top + self.scale(1),
                                 self.theme.text,
                                 input_rect,
                             );
-                            let text_w = self.text_width(hdc, &input.buffer);
+                            let text_w = self.text_width(c, &input.buffer);
                             let caret_x = text_x + text_w;
                             if caret_x < input_rect.right - self.scale(4) {
                                 Self::fill(
-                                    hdc,
+                                    c,
                                     RECT {
                                         left: caret_x,
                                         top: top + self.scale(3),
@@ -1374,7 +1378,7 @@ impl App {
                                 && self.hot == Some(Hot::Explorer(row - self.explorer_first_row))
                             {
                                 Self::rounded_fill(
-                                    hdc,
+                                    c,
                                     RECT {
                                         left: self.scale(RAIL + 7),
                                         top,
@@ -1393,7 +1397,7 @@ impl App {
                                     bottom: top + self.scale(EXPLORER_ROW - 2),
                                 };
                                 self.panel_card(
-                                    hdc,
+                                    c,
                                     sel_rect,
                                     self.scale(ROW_ROUND),
                                     if is_being_renamed {
@@ -1418,7 +1422,7 @@ impl App {
                             for d in 0..item.depth.min(6) {
                                 let guide_x = self.scale(RAIL + 23 + d as i32 * 14 + 5);
                                 Self::fill(
-                                    hdc,
+                                    c,
                                     RECT {
                                         left: guide_x,
                                         top,
@@ -1432,14 +1436,14 @@ impl App {
                             let left = self.scale(RAIL + 23 + item.depth.min(6) as i32 * 14);
                             if item.entry.is_dir {
                                 self.chevron(
-                                    hdc,
+                                    c,
                                     left + self.scale(5),
                                     top + self.scale(EXPLORER_ROW / 2),
                                     item.expanded,
                                 );
                             }
                             if !self.icons.draw_for_path(
-                                hdc,
+                                GdiCanvas(hdc),
                                 &item.entry.path,
                                 item.entry.is_dir,
                                 item.expanded,
@@ -1450,7 +1454,7 @@ impl App {
                             ) {
                                 if item.entry.is_dir {
                                     self.draw_vector_folder(
-                                        hdc,
+                                        c,
                                         left + self.scale(12),
                                         top + self.scale(2),
                                         self.scale(18),
@@ -1458,7 +1462,7 @@ impl App {
                                     );
                                 } else {
                                     self.draw_vector_file(
-                                        hdc,
+                                        c,
                                         &item.entry.path,
                                         left + self.scale(12),
                                         top + self.scale(2),
@@ -1480,18 +1484,18 @@ impl App {
                                     bottom: top + self.scale(EXPLORER_ROW),
                                 };
                                 Self::label(
-                                    hdc,
+                                    c,
                                     input_buf,
                                     text_x,
                                     top + self.scale(1),
                                     self.theme.text,
                                     text_clip,
                                 );
-                                let text_w = self.text_width(hdc, input_buf);
+                                let text_w = self.text_width(c, input_buf);
                                 let caret_x = text_x + text_w;
                                 if caret_x < text_clip.right {
                                     Self::fill(
-                                        hdc,
+                                        c,
                                         RECT {
                                             left: caret_x,
                                             top: top + self.scale(1),
@@ -1503,7 +1507,7 @@ impl App {
                                 }
                             } else {
                                 Self::label(
-                                    hdc,
+                                    c,
                                     &name,
                                     left + self.scale(36),
                                     top + self.scale(1),
@@ -1525,7 +1529,7 @@ impl App {
                         }
                     } else {
                         Self::label(
-                            hdc,
+                            c,
                             "No folder opened",
                             self.scale(RAIL + 16),
                             self.scale(49),
@@ -1533,7 +1537,7 @@ impl App {
                             sidebar_clip,
                         );
                         Self::label(
-                            hdc,
+                            c,
                             "Open a folder to see its files here.",
                             self.scale(RAIL + 16),
                             self.scale(73),
@@ -1542,11 +1546,11 @@ impl App {
                         );
                         let button = self.open_folder_button();
                         if button.right > button.left {
-                            Self::rounded_fill(hdc, button, self.scale(6), self.theme.select_bg);
+                            Self::rounded_fill(c, button, self.scale(6), self.theme.select_bg);
                             let label = "Open Folder (Ctrl+Shift+O)";
-                            let width = self.text_width(hdc, label);
+                            let width = self.text_width(c, label);
                             self.label_mid(
-                                hdc,
+                                c,
                                 label,
                                 button.left + ((button.right - button.left - width) / 2).max(0),
                                 (button.top + button.bottom) / 2,
@@ -1556,10 +1560,10 @@ impl App {
                         }
                     }
                 }
-                GdiCanvas(hdc).restore(sidebar_state);
+                c.restore(sidebar_state);
             }
             if self.showing_diff() {
-                self.paint_diff(hdc, editor_left, editor_card.right, code_bottom);
+                self.paint_diff(c, editor_left, editor_card.right, code_bottom);
             } else {
                 let divider = if self.split_visible {
                     self.pane_divider(hwnd)
@@ -1567,7 +1571,7 @@ impl App {
                     editor_card.right
                 };
                 self.paint_code_pane(
-                    hdc,
+                    c,
                     hwnd,
                     0,
                     RECT {
@@ -1580,7 +1584,7 @@ impl App {
                 );
                 if self.split_visible {
                     self.paint_code_pane(
-                        hdc,
+                        c,
                         hwnd,
                         1,
                         RECT {
@@ -1591,11 +1595,11 @@ impl App {
                         },
                         selection_bg,
                     );
-                    self.paint_pane_divider(hdc, hwnd, code_bottom);
+                    self.paint_pane_divider(c, hwnd, code_bottom);
                 }
             }
             self.paint_search_preview(
-                hdc,
+                c,
                 self.pane_left(hwnd, self.focused_pane),
                 self.pane_right(hwnd, self.focused_pane),
                 code_bottom,
@@ -1608,14 +1612,14 @@ impl App {
                     bottom: card_bottom,
                 })
             {
-                self.paint_terminal(hwnd, hdc, editor_left, editor_card.right, card_bottom);
+                self.paint_terminal(hwnd, c, editor_left, editor_card.right, card_bottom);
             }
             // Card borders go on last: the interior fills above are square, so
             // drawing the outlines now is what keeps the rounded corners and
             // the 1px edge from being painted over.
             if self.sidebar_width > 0 {
                 self.card_outline(
-                    hdc,
+                    c,
                     RECT {
                         left: self.scale(RAIL) + gap,
                         top: chrome_top,
@@ -1626,7 +1630,7 @@ impl App {
                     self.theme.card_edge,
                 );
             }
-            self.card_outline(hdc, editor_card, card_radius, self.theme.card_edge);
+            self.card_outline(c, editor_card, card_radius, self.theme.card_edge);
             if self.ai_assistant_visible {
                 let ai_card = RECT {
                     left: editor_card.right + gap,
@@ -1635,11 +1639,11 @@ impl App {
                     bottom: card_bottom,
                 };
                 if shows(ai_card) {
-                    self.paint_ai_assistant(hdc, ai_card);
-                    self.card_outline(hdc, ai_card, card_radius, self.theme.card_edge);
+                    self.paint_ai_assistant(c, ai_card);
+                    self.card_outline(c, ai_card, card_radius, self.theme.card_edge);
                 }
             }
-            self.paint_status_bar(hdc, rect, editor_bottom);
+            self.paint_status_bar(c, rect, editor_bottom);
             if let Some(transition) = &self.transition {
                 let elapsed = transition.started.elapsed().as_millis();
                 if elapsed < TRANSITION_MS
@@ -1676,26 +1680,24 @@ impl App {
                     KillTimer(hwnd, 3);
                 }
             }
-            GdiCanvas(hdc).use_font(self.ui_font);
-            self.faded(hdc, motion::POPUP_QUICK, || {
-                self.paint_quick_open(hdc, rect)
+            c.use_font(self.ui_font);
+            self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
+            self.paint_find_widget(c, hwnd);
+            self.paint_rename_box(c, hwnd);
+            self.paint_signature(c, hwnd);
+            self.paint_code_actions(c, hwnd);
+            self.paint_hover_card(c, rect, editor_bottom);
+            self.paint_completion(c, rect, editor_bottom);
+            self.faded(c, motion::POPUP_CONTEXT, || {
+                self.paint_editor_context_menu(c, hwnd)
             });
-            self.paint_find_widget(hdc, hwnd);
-            self.paint_rename_box(hdc, hwnd);
-            self.paint_signature(hdc, hwnd);
-            self.paint_code_actions(hdc, hwnd);
-            self.paint_hover_card(hdc, rect, editor_bottom);
-            self.paint_completion(hdc, rect, editor_bottom);
-            self.faded(hdc, motion::POPUP_CONTEXT, || {
-                self.paint_editor_context_menu(hdc, hwnd)
-            });
-            self.paint_git_card(hdc, hwnd);
-            self.paint_more_menu(hdc, hwnd);
-            self.paint_run_choice_list(hwnd, hdc);
-            self.paint_run_configurations(hwnd, hdc);
-            self.paint_ai_provider(hwnd, hdc);
-            self.paint_hot_tip(hdc, hwnd);
-            self.faded(hdc, motion::POPUP_MENU, || self.paint_menu_bar(hdc, hwnd));
+            self.paint_git_card(c, hwnd);
+            self.paint_more_menu(c, hwnd);
+            self.paint_run_choice_list(hwnd, c);
+            self.paint_run_configurations(hwnd, c);
+            self.paint_ai_provider(hwnd, c);
+            self.paint_hot_tip(c, hwnd);
+            self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
             SelectObject(hdc, old_font);
             present(hdc);
             EndPaint(hwnd, &ps);
@@ -1703,23 +1705,23 @@ impl App {
     }
 
     // The Explorer's header buttons, centred in their rects.
-    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: HDC, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: Dc, rect: RECT, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFile, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: HDC, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: Dc, rect: RECT, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFolder, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: HDC, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: Dc, rect: RECT, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Refresh, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: HDC, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: Dc, rect: RECT, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Close, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: HDC, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: Dc, rect: RECT, color: u32) {
         self.glyph_in(hdc, DebugGlyph::CollapseAll, color, rect, self.scale(16));
     }
 }

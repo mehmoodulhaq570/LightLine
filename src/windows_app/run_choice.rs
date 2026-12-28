@@ -179,7 +179,7 @@ impl App {
 
     // The closed button, drawn with the tab strip so popups such as Quick Open
     // cover it.
-    pub(super) fn paint_run_choice_button(&self, hwnd: HWND, hdc: HDC) {
+    pub(super) fn paint_run_choice_button(&self, hwnd: HWND, hdc: Dc) {
         let Some(button) = self.run_choice_rect(hwnd) else {
             return;
         };
@@ -187,7 +187,7 @@ impl App {
             return;
         };
         let name = self.run_choice_name(&root);
-        let old_font = GdiCanvas(hdc).swap_font(self.ui_font);
+        let old_font = hdc.swap_font(self.ui_font);
         self.panel_card(
             hdc,
             button,
@@ -217,11 +217,11 @@ impl App {
             },
             self.scale(14),
         );
-        GdiCanvas(hdc).use_font(old_font);
+        hdc.use_font(old_font);
     }
 
     // The open list, drawn over everything else.
-    pub(super) fn paint_run_choice_list(&self, hwnd: HWND, hdc: HDC) {
+    pub(super) fn paint_run_choice_list(&self, hwnd: HWND, hdc: Dc) {
         if let Some((saved, selected, first)) = &self.run_choice {
             for (row, rect) in self.run_choice_rows(hwnd).into_iter().enumerate() {
                 let index = row + first;

@@ -99,7 +99,7 @@ impl App {
     /// Runs `draw`, which paints `popup`; while that is fading in, what was
     /// underneath is blended back over it. Elsewhere the two are the same
     /// pixels, so the popup's own rect isn't needed.
-    pub(super) fn faded(&self, hdc: HDC, popup: u8, draw: impl FnOnce()) {
+    pub(super) fn faded(&self, hdc: Dc, popup: u8, draw: impl FnOnce()) {
         let veil = self
             .popup_fade
             .filter(|(_, which)| which & popup != 0)
@@ -111,9 +111,9 @@ impl App {
         let mut client = RECT::default();
         unsafe { GetClientRect(self.hwnd, &mut client) };
         let (width, height) = (client.right, client.bottom);
-        let under = Surface::new(hdc, width, height);
+        let under = Surface::new(hdc.0, width, height);
         if let Some(under) = &under {
-            unsafe { BitBlt(under.dc, 0, 0, width, height, hdc, 0, 0, SRCCOPY) };
+            unsafe { BitBlt(under.dc, 0, 0, width, height, hdc.0, 0, 0, SRCCOPY) };
         }
         draw();
         if let Some(under) = &under {
@@ -125,7 +125,7 @@ impl App {
             };
             unsafe {
                 AlphaBlend(
-                    hdc, 0, 0, width, height, under.dc, 0, 0, width, height, blend,
+                    hdc.0, 0, 0, width, height, under.dc, 0, 0, width, height, blend,
                 )
             };
         }

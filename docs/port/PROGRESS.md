@@ -15,7 +15,7 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 1.1 | `Canvas` trait + `GdiCanvas`; `render/primitives.rs` | **merged** | #228 | Pixel-identical; no slowdown; exe −0.015% |
 | 1.2 | Code area onto `Canvas` | **merged** | #230, #231 | 1.2a code pane, sticky lines, minimap; 1.2b `editor.rs` drawing (its paint entry moves in 2.2). Pixel-identical, no slowdown |
 | 1.3 | Rest of `render/` onto `Canvas` | **merged** | #232–#235 | Panel fonts, terminal clip and shell icons; AI panel; shapes (ellipse, outlined polygon, arc, pie) for AI logos and Powerline, where a review caught a 1 px Llama icon shift before merge; wrapped text, letter spacing, code pane checks. Left in `render/`: the Welcome logo (`DrawIconEx`), with images in Step 3 |
-| 1.4 | Remaining files, signature sweep | open | #236 | 1.4a/b **merged** (#236): fonts in 19 files; context menu icons, Markdown preview, Claude Code menu. 1.4c: Settings and run config clips, 41 measuring font switches, minimap check. Moved to later steps: font/bitmap lifetime, the Markdown measuring context and `dialog.rs` (Step 2), images (Step 3). Next: the `hdc: HDC` → canvas signature sweep |
+| 1.4 | Remaining files, signature sweep | open | #236, #237 | 1.4a/b **merged** (#236): fonts in 19 files; context menu icons, Markdown preview, Claude Code menu. 1.4c **merged** (#237): Settings and run config clips, 41 measuring font switches, minimap check. 1.4d: drawing code takes `Dc` (an alias of the platform canvas) instead of `HDC`. Moved to later steps: font/bitmap lifetime, the Markdown measuring context and `dialog.rs` (Step 2), images (Step 3) |
 | 2.1 | Input events | todo | | |
 | 2.2 | Redraw, timers, wakeups | todo | | |
 | 2.3 | Dialogs without nested loops | todo | | |

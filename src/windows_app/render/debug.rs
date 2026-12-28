@@ -21,7 +21,7 @@ impl App {
     /// stack and breakpoints, every row 22 px.
     pub(in crate::windows_app) fn paint_debug_panel(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         bottom: i32,
@@ -30,7 +30,7 @@ impl App {
         let layout = self.debug_panel_layout(left, right);
         // Hover repaints one row; rows outside the update region are skipped.
         let mut update = RECT::default();
-        unsafe { GetClipBox(hdc, &mut update) };
+        unsafe { GetClipBox(hdc.0, &mut update) };
         let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_debug_button(hdc, layout.more, DebugButton::More, DebugGlyph::More, None);
@@ -80,7 +80,7 @@ impl App {
     /// An icon button: lit under the mouse.
     fn paint_debug_button(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         rect: RECT,
         button: DebugButton,
         glyph: DebugGlyph,
@@ -99,7 +99,7 @@ impl App {
     }
 
     /// ▶ joined to the configuration picker.
-    fn paint_launch_bar(&self, hdc: HDC, layout: &DebugLayout) {
+    fn paint_launch_bar(&self, hdc: Dc, layout: &DebugLayout) {
         let radius = self.scale(4);
         self.panel_card(
             hdc,
@@ -186,7 +186,7 @@ impl App {
     }
 
     /// Continue/Pause, Step Over, Into, Out | Restart, Stop.
-    fn paint_debug_toolbar(&self, hdc: HDC, layout: &DebugLayout) {
+    fn paint_debug_toolbar(&self, hdc: Dc, layout: &DebugLayout) {
         self.panel_card(
             hdc,
             layout.bar,
@@ -249,7 +249,7 @@ impl App {
     }
 
     /// One line: a dot, what's happening, where, and maybe a link.
-    fn paint_debug_status(&self, hdc: HDC, layout: &DebugLayout, clip: RECT) {
+    fn paint_debug_status(&self, hdc: Dc, layout: &DebugLayout, clip: RECT) {
         let status = self.debug_status();
         let rect = layout.state;
         let middle = (rect.top + rect.bottom) / 2;
@@ -304,7 +304,7 @@ impl App {
         }
     }
 
-    fn paint_debug_row(&self, hdc: HDC, row: &DebugRow, rect: RECT, hot: bool, clip: RECT) {
+    fn paint_debug_row(&self, hdc: Dc, row: &DebugRow, rect: RECT, hot: bool, clip: RECT) {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         let top = middle - self.text_height(hdc) / 2;
@@ -536,7 +536,7 @@ impl App {
 
     fn paint_debug_scrollbar(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         layout: &DebugLayout,
         count: usize,
         right: i32,

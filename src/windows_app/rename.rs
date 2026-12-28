@@ -103,7 +103,7 @@ impl App {
         let prefix_width = unsafe {
             let hdc = GetDC(hwnd);
             let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(hdc, prefix);
+            let width = self.text_width(GdiCanvas(hdc), prefix);
             GdiCanvas(hdc).use_font(old);
             ReleaseDC(hwnd, hdc);
             width
@@ -152,7 +152,7 @@ impl App {
         })
     }
 
-    pub(super) fn paint_rename_box(&self, hdc: HDC, hwnd: HWND) {
+    pub(super) fn paint_rename_box(&self, hdc: Dc, hwnd: HWND) {
         let (Some(rename), Some((card, field))) = (&self.rename_box, self.rename_layout(hwnd))
         else {
             return;
@@ -172,7 +172,7 @@ impl App {
             self.theme.edge,
             self.theme.sidebar_bg,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         self.paint_find_field(
             hdc,
             field,

@@ -901,10 +901,10 @@ impl App {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
 
-    pub(super) fn paint_settings_panel(&self, hdc: HDC, left: i32, _right: i32, bottom: i32) {
+    pub(super) fn paint_settings_panel(&self, hdc: Dc, left: i32, _right: i32, bottom: i32) {
         let s = |value: i32| self.scale(value);
         let right = self.sidebar_right();
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         let json = self.settings_json_button(right);
         let json_hot = self.hot == Some(Hot::Settings(SettingsHot::Json));
         if json_hot {
@@ -930,8 +930,8 @@ impl App {
             right,
             bottom,
         };
-        let state = GdiCanvas(hdc).save();
-        GdiCanvas(hdc).clip(clip);
+        let state = hdc.save();
+        hdc.clip(clip);
         let hot_row = match self.hot {
             Some(Hot::Settings(SettingsHot::Row(index))) => Some(index),
             _ => None,
@@ -947,7 +947,7 @@ impl App {
             let Some(setting) = row_setting(row) else {
                 match row {
                     Row::Heading(title) => {
-                        GdiCanvas(hdc).use_font(self.small_font);
+                        hdc.use_font(self.small_font);
                         self.label_mid(
                             hdc,
                             title,
@@ -956,7 +956,7 @@ impl App {
                             self.theme.muted,
                             rect,
                         );
-                        GdiCanvas(hdc).use_font(self.ui_font);
+                        hdc.use_font(self.ui_font);
                     }
                     Row::NoMatch => {
                         self.label_mid(
@@ -1048,10 +1048,10 @@ impl App {
                 self.theme.sky,
             );
         }
-        GdiCanvas(hdc).restore(state);
+        hdc.restore(state);
     }
 
-    fn paint_settings_field(&self, hdc: HDC, left: i32, right: i32) {
+    fn paint_settings_field(&self, hdc: Dc, left: i32, right: i32) {
         let s = |value: i32| self.scale(value);
         let field = self.settings_field(left, right);
         let active = self.settings_search_active;
@@ -1082,7 +1082,7 @@ impl App {
                 .filter(|(_, row)| row_setting(*row).is_some())
                 .count();
             let count = format!("{shown} of {}", setting_count());
-            GdiCanvas(hdc).use_font(self.small_font);
+            hdc.use_font(self.small_font);
             let width = self.text_width(hdc, &count);
             self.label_mid(
                 hdc,
@@ -1092,7 +1092,7 @@ impl App {
                 self.theme.muted,
                 field,
             );
-            GdiCanvas(hdc).use_font(self.ui_font);
+            hdc.use_font(self.ui_font);
             text_right -= width + s(8);
         }
         let clip = RECT {
@@ -1134,7 +1134,7 @@ impl App {
         }
     }
 
-    fn paint_settings_json_link(&self, hdc: HDC, row: RECT) {
+    fn paint_settings_json_link(&self, hdc: Dc, row: RECT) {
         let s = |value: i32| self.scale(value);
         let middle = (row.top + row.bottom) / 2;
         let icon = RECT {
@@ -1147,19 +1147,19 @@ impl App {
         let text_left = icon.right + s(6);
         self.label_mid(hdc, text, text_left, middle, self.theme.sky, row);
         let note = "for everything else";
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let width = self.text_width(hdc, note);
         let note_left = row.right - s(12) - width;
         if note_left > text_left + self.text_width(hdc, text) + s(16) {
             self.label_mid(hdc, note, note_left, middle, self.theme.muted, row);
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     // An on/off switch filling `switch`; off is an outline on `background`.
     // Drawn anti-aliased at the display's exact scale (GDI's RoundRect gave
     // stair-stepped, blurred-looking ends at 125%).
-    fn paint_switch(&self, hdc: HDC, switch: RECT, on: bool, background: u32) {
+    fn paint_switch(&self, hdc: Dc, switch: RECT, on: bool, background: u32) {
         let scale = self.scale(1000) as f32 / 1000.0;
         let (x, y) = (switch.left as f32, switch.top as f32);
         let (w, h) = (
@@ -1199,7 +1199,7 @@ impl App {
     }
 
     // − value + in one box.
-    fn paint_stepper(&self, hdc: HDC, control: RECT, value: &str) {
+    fn paint_stepper(&self, hdc: Dc, control: RECT, value: &str) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, control, s(4), self.theme.edge, self.theme.editor_bg);
         let (minus, plus) = self.stepper_buttons(control);
@@ -1231,7 +1231,7 @@ impl App {
     }
 
     // A drop-down box: the value and a chevron.
-    fn paint_choice(&self, hdc: HDC, control: RECT, value: &str) {
+    fn paint_choice(&self, hdc: Dc, control: RECT, value: &str) {
         let s = |value: i32| self.scale(value);
         self.panel_card(hdc, control, s(4), self.theme.edge, self.theme.editor_bg);
         let middle = (control.top + control.bottom) / 2;

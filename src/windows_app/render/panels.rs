@@ -3,7 +3,7 @@ use super::blend;
 use crate::windows_app::panels::{QUICK_MODES, QuickLayout};
 
 impl App {
-    pub(in crate::windows_app) fn paint_rail(&self, hdc: HDC, editor_bottom: i32) {
+    pub(in crate::windows_app) fn paint_rail(&self, hdc: Dc, editor_bottom: i32) {
         let selected = match self.side_view {
             SideView::Files => self.explorer_visible.then_some(0),
             SideView::Search => self.explorer_visible.then_some(1),
@@ -99,7 +99,7 @@ impl App {
 
     pub(in crate::windows_app) fn paint_side_panel(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         editor_left: i32,
         editor_bottom: i32,
     ) {
@@ -331,7 +331,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn paint_diff(&self, hdc: HDC, left: i32, right: i32, bottom: i32) {
+    pub(in crate::windows_app) fn paint_diff(&self, hdc: Dc, left: i32, right: i32, bottom: i32) {
         let top = self.editor_top();
         let mid = left + (right - left) / 2;
         Self::fill(
@@ -429,7 +429,7 @@ impl App {
                 rect,
             );
         }
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         let stageable = self.can_stage_blocks();
         for (index, row) in self.diff_rows.iter().enumerate().skip(self.diff_first) {
             let y = top + self.scale(43) + (index - self.diff_first) as i32 * self.line_height;
@@ -538,7 +538,7 @@ impl App {
                 }
             }
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
         if self.diff_rows.is_empty() {
             Self::label(
                 hdc,
@@ -568,7 +568,7 @@ impl App {
 
     pub(in crate::windows_app) fn paint_search_preview(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         left: i32,
         right: i32,
         bottom: i32,
@@ -622,7 +622,7 @@ impl App {
                 bottom: y + self.scale(30),
             },
         );
-        GdiCanvas(hdc).use_font(self.font);
+        hdc.use_font(self.font);
         for (index, (number, line)) in hit.context.iter().enumerate() {
             let top = y + self.scale(34) + index as i32 * self.scale(21);
             let color = if *number == hit.line + 1 {
@@ -644,10 +644,10 @@ impl App {
                 },
             );
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
-    pub(in crate::windows_app) fn paint_quick_open(&self, hdc: HDC, rect: RECT) {
+    pub(in crate::windows_app) fn paint_quick_open(&self, hdc: Dc, rect: RECT) {
         if !self.quick_open {
             return;
         }
@@ -680,8 +680,8 @@ impl App {
         let body = self.popup_bg();
         // Square at the top, where it joins the input: the card starts
         // higher and is clipped; its top edge is the line they share.
-        let state = GdiCanvas(hdc).save();
-        GdiCanvas(hdc).clip(card);
+        let state = hdc.save();
+        hdc.clip(card);
         self.panel_card(
             hdc,
             RECT {
@@ -692,7 +692,7 @@ impl App {
             self.theme.blue,
             body,
         );
-        GdiCanvas(hdc).restore(state);
+        hdc.restore(state);
         Self::fill(
             hdc,
             RECT {
@@ -701,7 +701,7 @@ impl App {
             },
             self.theme.blue,
         );
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
 
         let needle = self.quick_needle();
         if rows.is_empty() {
@@ -787,7 +787,7 @@ impl App {
 
     // The footer: a line, the mode buttons (or the picker's name) and the
     // keys, or where the list is when it scrolls.
-    fn paint_quick_footer(&self, hdc: HDC, layout: &QuickLayout, count: usize, body: u32) {
+    fn paint_quick_footer(&self, hdc: Dc, layout: &QuickLayout, count: usize, body: u32) {
         let s = |value: i32| self.scale(value);
         let footer = layout.footer;
         Self::fill(
@@ -801,7 +801,7 @@ impl App {
             self.theme.edge,
         );
         let middle = (footer.top + footer.bottom) / 2;
-        GdiCanvas(hdc).use_font(self.small_font);
+        hdc.use_font(self.small_font);
         let current = self.quick_query.chars().next();
         let mut used_right = footer.left + s(8);
         for &(rect, prefix) in &layout.modes {
@@ -881,7 +881,7 @@ impl App {
                 }
             }
         }
-        GdiCanvas(hdc).use_font(self.ui_font);
+        hdc.use_font(self.ui_font);
     }
 
     /// Keycaps ending at `right`, right to left ("" is a gap between two
@@ -889,7 +889,7 @@ impl App {
     /// unless the small font was.
     fn paint_keycaps<K: AsRef<str>>(
         &self,
-        hdc: HDC,
+        hdc: Dc,
         keys: &[K],
         right: i32,
         middle: i32,
@@ -899,7 +899,7 @@ impl App {
             return right;
         }
         let s = |value: i32| self.scale(value);
-        let old = GdiCanvas(hdc).swap_font(self.small_font);
+        let old = hdc.swap_font(self.small_font);
         let fill = blend(body, self.theme.text, 0.12);
         let mut x = right;
         for key in keys.iter().rev() {
@@ -919,7 +919,7 @@ impl App {
             self.label_mid(hdc, key, cap.left + s(5), middle, self.theme.text, cap);
             x = cap.left - s(3);
         }
-        GdiCanvas(hdc).use_font(old);
+        hdc.use_font(old);
         x + s(3)
     }
 
