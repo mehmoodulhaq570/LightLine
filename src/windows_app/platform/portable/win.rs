@@ -51,6 +51,9 @@ pub(super) enum Message {
     /// Whether the window fills a screen of its own now.
     #[cfg(target_os = "macos")]
     FullScreen(bool),
+    /// What the check in CI asks for (check.rs).
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    Check(serde_json::Value),
 }
 
 static LOOP: OnceLock<EventLoopProxy<Message>> = OnceLock::new();

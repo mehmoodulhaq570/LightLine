@@ -4,6 +4,8 @@
 
 pub(in crate::windows_app) mod accessibility;
 mod canvas;
+#[cfg(all(debug_assertions, target_os = "macos"))]
+mod check;
 mod damage;
 mod files;
 mod fonts;

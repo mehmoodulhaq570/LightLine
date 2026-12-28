@@ -1,11 +1,12 @@
-name: Linux app
+name: Linux and macOS app
 
-# LightLine itself on a virtual Linux screen: docs/port/STEP3.md, 3.3. The app
-# isn't released for Linux yet; `--cfg port_ui` builds it.
+# LightLine itself on a virtual Linux screen (docs/port/STEP3.md, 3.3) and on
+# macOS (docs/port/STEP6.md). The app isn't released for either yet;
+# `--cfg port_ui` builds it.
 on:
   pull_request:
     branches: [main]
-    paths: ["src/**", "Cargo.*", "tools/linux_check.py", ".github/workflows/linux-app.yml"]
+    paths: ["src/**", "Cargo.*", "tools/linux_check.py", "tools/mac_check.py", ".github/workflows/linux-app.yml"]
   workflow_dispatch:
 
 permissions:
@@ -54,6 +55,41 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: linux-screenshots
+          path: shots
+
+  macos-app:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: --cfg port_ui
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin as rust.yml and release.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+          components: clippy, rustfmt
+
+      # A debug build, which takes the check's orders.
+      - name: Build
+        run: cargo build --locked
+      - name: Run it
+        run: python3 -I tools/mac_check.py target/debug/lightline shots
+        timeout-minutes: 8
+        env:
+          LIGHTLINE_PRINT_SHOTS: "1"
+      - name: Test the app
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --bin lightline
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --bin lightline -- -D warnings
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: macos-screenshots
           path: shots
 
   # A report, not a gate: the numbers of docs/port/PROGRESS.md.

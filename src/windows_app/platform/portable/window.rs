@@ -41,6 +41,8 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     set_loop(events.create_proxy());
     #[cfg(target_os = "macos")]
     super::mac::before_start();
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    super::check::listen();
     signals::listen();
     let mut running = Running::default();
     let ended = events.run_app(&mut running);
@@ -69,6 +71,9 @@ struct Running {
     /// What was opened in Finder, for when no dialog is up.
     #[cfg(target_os = "macos")]
     to_open: std::collections::VecDeque<PathBuf>,
+    /// Where the check wants a picture of the next finished frame.
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    shot: Option<PathBuf>,
     /// Everything is saved, and LightLine ends.
     saved: bool,
     failed: Option<io::Error>,
@@ -618,6 +623,14 @@ impl ApplicationHandler<Message> for Running {
             Message::Menu(choice) => self.chosen(choice),
             #[cfg(target_os = "macos")]
             Message::Open(paths) => self.to_open.extend(paths),
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            Message::Check(order) => match super::check::carry_out(&order) {
+                Some(super::check::Order::Shot(path)) => self.shot = Some(path),
+                Some(super::check::Order::Wheel(lines)) => {
+                    self.wheel(MouseScrollDelta::LineDelta(0.0, lines));
+                }
+                None => {}
+            },
             #[cfg(target_os = "macos")]
             Message::FullScreen(on) => {
                 host(|host| {
@@ -767,6 +780,13 @@ impl ApplicationHandler<Message> for Running {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         self.catch_up(events);
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        if host(|host| host.damage.is_empty()) == Some(true)
+            && let Some(path) = self.shot.take()
+            && let Some((app, _)) = &self.app
+        {
+            super::check::write_shot(&app.borrow(), &path);
+        }
         // Asleep until something happens, or the next timer.
         events.set_control_flow(
             host(|host| host.next_due())
