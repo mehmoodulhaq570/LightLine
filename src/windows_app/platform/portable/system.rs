@@ -83,6 +83,13 @@ pub(in crate::windows_app) fn drag_distance() -> i32 {
     4
 }
 
+/// What showing a file in the system's file manager is called.
+pub(in crate::windows_app) const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+    "Reveal in Finder"
+} else {
+    "Open Containing Folder"
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;

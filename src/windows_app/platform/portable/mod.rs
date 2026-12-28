@@ -29,7 +29,8 @@ pub(in crate::windows_app) use pictures::{
 pub(in crate::windows_app) use present::Paint;
 pub(in crate::windows_app) use surface::Surface;
 pub(in crate::windows_app) use system::{
-    drag_distance, local_minutes, process_age_ms, start_voice_typing, system_animations,
+    REVEAL_LABEL, drag_distance, local_minutes, process_age_ms, start_voice_typing,
+    system_animations,
 };
 pub(in crate::windows_app) use win::{Waker, Win};
 pub(in crate::windows_app) use window::run;

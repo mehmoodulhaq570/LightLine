@@ -34,7 +34,7 @@ jobs:
       - name: Install a virtual screen and fonts
         run: >
           sudo apt-get update &&
-          sudo apt-get install -y xvfb xdotool imagemagick fonts-dejavu-core fonts-noto-cjk libxkbcommon-x11-0
+          sudo apt-get install -y xvfb xdotool sway grim wtype imagemagick fonts-dejavu-core fonts-noto-cjk libxkbcommon-x11-0
 
       - name: Build
         run: cargo build --locked

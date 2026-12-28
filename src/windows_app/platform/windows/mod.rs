@@ -23,7 +23,8 @@ pub(in crate::windows_app) use pictures::{
     AppIcon, IconPage, Picture, SentPicture, smooth_pill, smooth_radio, svg_fonts,
 };
 pub(in crate::windows_app) use system::{
-    drag_distance, local_minutes, process_age_ms, start_voice_typing, system_animations,
+    REVEAL_LABEL, drag_distance, local_minutes, process_age_ms, start_voice_typing,
+    system_animations,
 };
 pub(in crate::windows_app) use win::{Waker, Win};
 pub(in crate::windows_app) use window::run;

@@ -2435,7 +2435,7 @@ impl App {
             MenuItem::command(CMD_NEW_FOLDER, "New Folder..."),
             MenuItem::command(CMD_ADD_FILE, "Add File..."),
             MenuItem::Separator,
-            MenuItem::command(CMD_REVEAL, "Reveal in File Explorer"),
+            MenuItem::command(CMD_REVEAL, REVEAL_LABEL),
             MenuItem::command(CMD_COPY_PATH, "Copy Path"),
             MenuItem::command(CMD_COPY_REL_PATH, "Copy Relative Path"),
             MenuItem::Separator,

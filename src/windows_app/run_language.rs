@@ -84,11 +84,15 @@ fn plain(path: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
-// Windows paths: the same file whatever the case or the form.
+// Windows paths: the same file whatever the case or the form. On Linux names
+// that differ in case are different files.
 fn same_file(a: &Path, b: &Path) -> bool {
-    plain(a)
-        .as_os_str()
-        .eq_ignore_ascii_case(plain(b).as_os_str())
+    let (a, b) = (plain(a), plain(b));
+    if cfg!(target_os = "linux") {
+        a == b
+    } else {
+        a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
+    }
 }
 
 // A list, oldest first: [{"path": "C:\\scripts\\hello", "language": "Python"},
@@ -510,6 +514,15 @@ mod tests {
         assert!(parse_chosen("not json").is_empty());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_differ_in_case_are_different_files() {
+        let same = |a: &str, b: &str| same_file(Path::new(a), Path::new(b));
+        assert!(same("/src/hello", "/src/hello"));
+        assert!(!same("/src/hello", "/src/Hello"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_file_is_the_same_whatever_its_case_or_form() {
         assert!(same_file(
