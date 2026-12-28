@@ -56,6 +56,42 @@ Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
 
 Clippy runs only in CI.
 
+## Done 2026-12-20 to 2026-12-28 (this run of sessions)
+
+Before the port:
+- #222: fixes for AltGr typing, bracket matching and LSP edit order; auto-import; code rows drawn once instead of twice.
+- #223: docs saying LightLine runs on Linux under Wine (CI tried it with screenshots).
+
+Port groundwork:
+- #224: the plan and progress docs.
+- #225: the CI screenshot check, `screenshot-check.yml` (job `pixels`: 5 views plus a wheel-scroll stale-pixel check).
+- #227: the experiments under `tools/` (outside the workspace).
+  - tiny-skia + cosmic-text text drawing passed the speed bar.
+  - winit input and the `Waker` design: 250/250 wakeups, 22–166 µs median.
+- #229: fixed a line left behind when wheel-scrolling, found by the new check.
+
+Step 1, Canvas (#228, #230–#238):
+- `trait Canvas: Copy`, with `GdiCanvas(pub HDC)` behind it.
+- Drawing code takes `hdc: Dc` (`type Dc = GdiCanvas`); raw GDI calls use `hdc.0`.
+
+Step 2 so far:
+- #239: `events::Modifiers` in `App::modifiers`, set in window.rs for each input message.
+- #240: `keys.rs` has LightLine's own `VK_*` table.
+- #241: the AltGr layout lookup moved to window.rs.
+- #242: UI code takes `Win` (`window_handle.rs`) instead of HWND; the window procedures shadow theirs with `let hwnd = Win(hwnd)`.
+- #243: `Win::invalidate`, `invalidate_rect`, `set_timer` and `kill_timer`.
+- #244: `Waker` (`wake`, `wake_timer`) for threads. Raw PostMessageW is left only for WM_CLOSE (input.rs, menu_bar.rs, window.rs).
+
+Speed on every merged port PR: 0 changed pixels, 0 stale scroll pixels, 0 idle wakeups. Keystroke cost was within the noise of release v0.22.0, and the exe changed by under 0.02%. The per-PR numbers are in `docs/port/PROGRESS.md`.
+
+The per-PR routine:
+1. Rebuild the branch on `origin/main` by cherry-picking, and update PROGRESS.md.
+2. Open the PR with `gh api .../pulls` and `-F body=@file`.
+3. Run `perf.yml` and `build.yml` on the branch, and `build.yml` on `main` to compare exe sizes.
+4. Subscribe to the PR, and start a perf-guard agent review.
+5. When the checks finish, read the pixels log (`^\| [a-z]|Wheel`) and the perf log (`^(rust|markdown) (release|new) \{'wakeups`).
+6. Squash-merge with `-f sha=<head>`, then watch `main`'s Rust run.
+
 ## Where things stand
 
 - **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Unreleased on `main`: #186 (outline/indents) and #187 (keybindings.json).
