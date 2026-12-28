@@ -14,7 +14,7 @@ pub(in crate::windows_app) fn blend(base: u32, over: u32, amount: f32) -> u32 {
 impl App {
     // What a pane shows when no file is open: how to open one, in place of
     // the stand-in document's empty line 1.
-    fn paint_empty_pane(&self, hdc: Dc, bounds: RECT) {
+    fn paint_empty_pane(&self, hdc: Dc, bounds: Rect) {
         let lines = [
             ("No file is open", self.brand_font, self.theme.text),
             (
@@ -43,7 +43,7 @@ impl App {
         hdc: Dc,
         hwnd: Win,
         pane: usize,
-        bounds: RECT,
+        bounds: Rect,
         selection_bg: u32,
     ) {
         // The card ends a gap above the status bar (or the terminal's top
@@ -57,7 +57,7 @@ impl App {
             self.paint_image_pane(
                 hdc,
                 image,
-                RECT {
+                Rect {
                     left,
                     top: self.editor_top(),
                     right,
@@ -70,7 +70,7 @@ impl App {
             self.paint_markdown_pane(
                 hdc,
                 preview,
-                RECT {
+                Rect {
                     left,
                     top: self.editor_top(),
                     right,
@@ -82,7 +82,7 @@ impl App {
         if self.tabs[self.tab_for_pane(pane)].is_placeholder() {
             self.paint_empty_pane(
                 hdc,
-                RECT {
+                Rect {
                     left,
                     top: self.editor_top(),
                     right,
@@ -93,7 +93,7 @@ impl App {
         }
         let c = hdc;
         let saved = c.save();
-        c.clip(RECT {
+        c.clip(Rect {
             left,
             top: self.editor_top(),
             right,
@@ -157,7 +157,7 @@ impl App {
         // compact control without visually merging into the source text.
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: left + self.scale(GUTTER) - self.scale(1).max(1),
                 top: self.editor_top(),
                 right: left + self.scale(GUTTER),
@@ -226,7 +226,7 @@ impl App {
             // the backbuffer still shows them. Dragging a selection
             // redraws only the rows it changes.
             let line_top = self.editor_top() + screen_row as i32 * self.line_height;
-            let line_shows = hdc.visible(RECT {
+            let line_shows = hdc.visible(Rect {
                 left,
                 top: line_top,
                 right: rows_right,
@@ -299,7 +299,7 @@ impl App {
                 screen_row += 1;
                 if !line_shows
                     || y + self.line_height <= sticky_bottom
-                    || !hdc.visible(RECT {
+                    || !hdc.visible(Rect {
                         left,
                         top: y.max(sticky_bottom),
                         right: rows_right,
@@ -389,7 +389,7 @@ impl App {
                 let starts_hidden = |byte: usize| cut && byte >= shown_end;
                 // Draws `from..to` of this row in `color`, in pieces
                 // that leave room for the hints inside it.
-                let draw_text = |from: usize, to: usize, color: u32, clip: &RECT| {
+                let draw_text = |from: usize, to: usize, color: u32, clip: &Rect| {
                     let mut piece_start = from;
                     let cuts = row_hints
                         .iter()
@@ -415,7 +415,7 @@ impl App {
                     };
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left,
                             top: y,
                             right,
@@ -435,7 +435,7 @@ impl App {
                     // folding and breakpoint controls.
                     let number_right =
                         left + self.scale(GUTTER) - self.scale(GUTTER_NUMBER_RIGHT_INSET);
-                    let number_clip = RECT {
+                    let number_clip = Rect {
                         left,
                         top: y,
                         right: number_right,
@@ -509,7 +509,7 @@ impl App {
                         });
                         if guide_x >= code_left && guide_x < right {
                             c.fill(
-                                RECT {
+                                Rect {
                                     left: guide_x,
                                     top: y,
                                     right: guide_x + 1,
@@ -536,7 +536,7 @@ impl App {
                     // The bar runs down every row of a wrapped line.
                     if let Some(bar_color) = bar {
                         c.fill(
-                            RECT {
+                            Rect {
                                 left: gutter_edge,
                                 top: y,
                                 right: gutter_edge + self.scale(3),
@@ -547,12 +547,12 @@ impl App {
                     }
                     if row == 0 && diff.deleted.contains(&index) {
                         let pts = [
-                            POINT { x: gutter_edge, y },
-                            POINT {
+                            Point { x: gutter_edge, y },
+                            Point {
                                 x: gutter_edge + self.scale(3),
                                 y: y + self.scale(3),
                             },
-                            POINT {
+                            Point {
                                 x: gutter_edge,
                                 y: y + self.scale(6),
                             },
@@ -567,7 +567,7 @@ impl App {
                         if x2 > x1 && x1 < right {
                             Self::fill(
                                 hdc,
-                                RECT {
+                                Rect {
                                     left: x1,
                                     top: y,
                                     right: x2.min(right),
@@ -587,7 +587,7 @@ impl App {
                         let x2 = x_to(to) + if past_end { self.scale(8) } else { 0 };
                         if x2 > x1 && x1 < right {
                             c.fill(
-                                RECT {
+                                Rect {
                                     left: x1,
                                     top: y,
                                     right: x2.min(right),
@@ -598,7 +598,7 @@ impl App {
                         }
                     }
                 }
-                let clip = RECT {
+                let clip = Rect {
                     left: code_left,
                     top: y,
                     right,
@@ -621,7 +621,7 @@ impl App {
                         if x2 > x1 {
                             Self::fill(
                                 hdc,
-                                RECT {
+                                Rect {
                                     left: x1,
                                     top: y + self.scale(2),
                                     right: x2,
@@ -669,7 +669,7 @@ impl App {
                         let side = self.scale(10).min(*width);
                         let top = y + (self.line_height - side) / 2;
                         if x >= code_left && x + side <= right && top + side <= bottom {
-                            let square = RECT {
+                            let square = Rect {
                                 left: x,
                                 top,
                                 right: x + side,
@@ -680,7 +680,7 @@ impl App {
                             let edge = self.scale(1).max(1);
                             Self::fill(
                                 hdc,
-                                RECT {
+                                Rect {
                                     left: square.left + edge,
                                     top: square.top + edge,
                                     right: square.right - edge,
@@ -692,7 +692,7 @@ impl App {
                     } else if x < right && x + width > code_left {
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x.max(code_left),
                                 top: y + self.scale(2),
                                 right: (x + width).min(right),
@@ -736,7 +736,7 @@ impl App {
                                     x,
                                     y,
                                     color,
-                                    RECT {
+                                    Rect {
                                         right: text_right,
                                         ..clip
                                     },
@@ -780,7 +780,7 @@ impl App {
                             x,
                             y,
                             blame_color,
-                            RECT {
+                            Rect {
                                 right: text_right,
                                 ..clip
                             },
@@ -799,7 +799,7 @@ impl App {
                     let pill_h = self.scale(13);
                     let pill_y = y + (self.line_height - pill_h) / 2;
                     c.fill(
-                        RECT {
+                        Rect {
                             left: pill_x,
                             top: pill_y,
                             right: pill_x + pill_w,
@@ -848,25 +848,25 @@ impl App {
                     if x2 > code_left && x1 < right {
                         let (x1, x2) = (x1.max(code_left), x2.min(right));
                         for side in [
-                            RECT {
+                            Rect {
                                 left: x1,
                                 top,
                                 right: x2,
                                 bottom: top + edge,
                             },
-                            RECT {
+                            Rect {
                                 left: x1,
                                 top: low - edge,
                                 right: x2,
                                 bottom: low,
                             },
-                            RECT {
+                            Rect {
                                 left: x1,
                                 top,
                                 right: x1 + edge,
                                 bottom: low,
                             },
-                            RECT {
+                            Rect {
                                 left: x2 - edge,
                                 top,
                                 right: x2,
@@ -910,7 +910,7 @@ impl App {
                     if x1 < right && x2 > code_left {
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x1.max(code_left),
                                 top: (y + self.line_height - self.scale(2)).min(bottom),
                                 right: x2.min(right),
@@ -933,7 +933,7 @@ impl App {
             for &(x, y, width, bracket, color) in &pair_marks {
                 if x < right && x >= code_left {
                     c.fill(
-                        RECT {
+                        Rect {
                             left: x,
                             top: y,
                             right: (x + width).min(right),
@@ -983,7 +983,7 @@ impl App {
                 let y = self.editor_top() + row as i32 * self.line_height;
                 if y < bottom && x < right && x >= code_left {
                     c.fill(
-                        RECT {
+                        Rect {
                             left: x,
                             top: y,
                             right: x + self.scale(2).max(2),
@@ -1028,7 +1028,7 @@ impl App {
             };
             if y < bottom && x < right && x >= code_left {
                 c.fill(
-                    RECT {
+                    Rect {
                         left: x,
                         top: y,
                         right: x + self.scale(2).max(2),
@@ -1074,7 +1074,7 @@ impl App {
             let right = slider.right - self.scale(gap);
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     left: right - self.scale(width),
                     right,
                     ..slider

@@ -146,7 +146,7 @@ impl App {
     }
 
     // Above the caret's line, or below it at the top of the editor.
-    fn signature_layout(&self, hwnd: Win) -> Option<RECT> {
+    fn signature_layout(&self, hwnd: Win) -> Option<Rect> {
         let card = self.signature.as_ref()?;
         if self.welcome || self.doc().id() != card.document {
             return None;
@@ -167,7 +167,7 @@ impl App {
         } else {
             card.y + self.line_height + s(4)
         };
-        Some(RECT {
+        Some(Rect {
             left,
             top,
             right: left + width,
@@ -191,7 +191,7 @@ impl App {
         let previous = hdc.swap_font(self.font);
         let label = &card.help.label;
         let (start, end) = card.help.active.unwrap_or((label.len(), label.len()));
-        let clip = RECT {
+        let clip = Rect {
             left: outer.left + s(PADDING),
             right: outer.right - s(PADDING),
             ..outer
@@ -216,7 +216,7 @@ impl App {
             let y = top + self.line_height - s(2);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left,
                     top: y,
                     right,

@@ -51,13 +51,13 @@ pub(super) fn describe(options: SearchOptions) -> String {
 
 impl App {
     /// The three toggles inside the right end of `field`, left to right.
-    pub(super) fn option_toggles(&self, field: RECT) -> [RECT; 3] {
+    pub(super) fn option_toggles(&self, field: Rect) -> [Rect; 3] {
         let size = self.scale(SIZE);
         let top = (field.top + field.bottom - size) / 2;
         let right = field.right - self.scale(4);
         std::array::from_fn(|index| {
             let left = right - (3 - index as i32) * size - (2 - index as i32) * self.scale(GAP);
-            RECT {
+            Rect {
                 left,
                 top,
                 right: left + size,
@@ -67,17 +67,17 @@ impl App {
     }
 
     /// Where the field's text has to stop so it doesn't run under them.
-    pub(super) fn option_toggles_left(&self, field: RECT) -> i32 {
+    pub(super) fn option_toggles_left(&self, field: Rect) -> i32 {
         self.option_toggles(field)[0].left - self.scale(4)
     }
 
-    pub(super) fn option_toggle_at(&self, field: RECT, x: i32, y: i32) -> Option<usize> {
+    pub(super) fn option_toggle_at(&self, field: Rect, x: i32, y: i32) -> Option<usize> {
         self.option_toggles(field)
             .iter()
             .position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
 
-    pub(super) fn paint_option_toggles(&self, hdc: Dc, field: RECT, options: SearchOptions) {
+    pub(super) fn paint_option_toggles(&self, hdc: Dc, field: Rect, options: SearchOptions) {
         hdc.use_font(self.ui_font);
         for (index, rect) in self.option_toggles(field).into_iter().enumerate() {
             let on = is_on(options, index);
@@ -105,7 +105,7 @@ impl App {
                 let y = middle + self.text_height(hdc) / 2;
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left,
                         top: y,
                         right: left + width,

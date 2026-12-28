@@ -56,9 +56,9 @@ impl App {
     /// The Explorer's Open Folder button, shown while no folder is open: a
     /// file opened on its own doesn't make its folder the workspace, as in
     /// VS Code (#7). In the side panel's coordinates, as painted.
-    pub(super) fn open_folder_button(&self) -> RECT {
+    pub(super) fn open_folder_button(&self) -> Rect {
         let left = self.scale(RAIL + 16);
-        RECT {
+        Rect {
             left,
             top: self.scale(104),
             right: (self.editor_left() - self.scale(16)).min(left + self.scale(220)),

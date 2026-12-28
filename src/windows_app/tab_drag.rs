@@ -111,7 +111,7 @@ impl App {
     }
 
     fn invalidate_tab_strip(&self, hwnd: Win) {
-        let strip = RECT {
+        let strip = Rect {
             left: self.editor_left(),
             top: self.chrome_top(),
             right: self.editor_right(hwnd),

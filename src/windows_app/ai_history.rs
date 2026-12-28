@@ -360,7 +360,7 @@ impl App {
         y: i32,
     ) {
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         if let Some((_, row)) = hits.history_delete.filter(|(rect, _)| inside(rect)) {
             self.ai_delete_history_row(hwnd, row);
         } else if let Some((_, row)) = hits.history_rows.iter().find(|(rect, _)| inside(rect)) {

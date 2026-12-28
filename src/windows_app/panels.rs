@@ -33,12 +33,12 @@ pub(super) const QUICK_MODES: [(char, &str); 4] = [
 
 /// Where Quick Open's parts are, in the window. Painting and clicks share it.
 pub(super) struct QuickLayout {
-    pub(super) card: RECT,
+    pub(super) card: Rect,
     // The rows shown (one, for the message, when nothing matches).
-    pub(super) rows: Vec<RECT>,
-    pub(super) footer: RECT,
+    pub(super) rows: Vec<Rect>,
+    pub(super) footer: Rect,
     // The mode buttons, with their prefixes; none in the pickers.
-    pub(super) modes: Vec<(RECT, char)>,
+    pub(super) modes: Vec<(Rect, char)>,
 }
 
 /// The Command Palette's commands: name and the id `run_command` runs.
@@ -210,7 +210,7 @@ impl App {
         let top = s(WORKBENCH_HEADER - 4) - s(1).max(1);
         let shown = count.saturating_sub(self.quick_first).clamp(1, QUICK_ROWS);
         let rows = (0..shown as i32)
-            .map(|row| RECT {
+            .map(|row| Rect {
                 left: left + s(4),
                 top: top + s(QUICK_PAD) + row * s(QUICK_ROW),
                 right: left + width - s(4),
@@ -218,7 +218,7 @@ impl App {
             })
             .collect();
         let footer_top = top + s(QUICK_PAD * 2) + shown as i32 * s(QUICK_ROW);
-        let footer = RECT {
+        let footer = Rect {
             left,
             top: footer_top,
             right: left + width,
@@ -231,7 +231,7 @@ impl App {
             for (prefix, name) in QUICK_MODES {
                 let width = self.text_width(hdc, &format!("{prefix}  {name}")) + s(14);
                 modes.push((
-                    RECT {
+                    Rect {
                         left: x,
                         top: footer.top + s(5),
                         right: x + width,
@@ -244,7 +244,7 @@ impl App {
             hdc.use_font(old);
         }
         QuickLayout {
-            card: RECT {
+            card: Rect {
                 left,
                 top,
                 right: left + width,
@@ -275,10 +275,10 @@ impl App {
     /// Where Quick Open's text is typed while it's open: the command
     /// center, widened to the list below it (over the menu titles, which
     /// can't be used while it's open).
-    pub(super) fn quick_input_rect(&self, hwnd: Win) -> RECT {
+    pub(super) fn quick_input_rect(&self, hwnd: Win) -> Rect {
         let client = hwnd.client_rect();
         let (left, right) = self.quick_span(client.right);
-        RECT {
+        Rect {
             left,
             right,
             ..self.command_center_rect(hwnd)

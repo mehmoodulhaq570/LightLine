@@ -197,7 +197,7 @@ impl App {
 
     /// Where rail item `hot` is drawn, in the rail's own coordinates, with
     /// the rail's editor area ending at `editor_bottom`.
-    pub(super) fn rail_item_rect(&self, hot: Hot, editor_bottom: i32) -> Option<RECT> {
+    pub(super) fn rail_item_rect(&self, hot: Hot, editor_bottom: i32) -> Option<Rect> {
         let s = |value: i32| self.scale(value);
         let top = match hot {
             Hot::RailMenu => s(RAIL_MENU_ROW),
@@ -209,7 +209,7 @@ impl App {
             Hot::RailSettings => editor_bottom,
             _ => top + s(RAIL_ROW),
         };
-        Some(RECT {
+        Some(Rect {
             left: 0,
             top,
             right: s(RAIL),
@@ -218,14 +218,14 @@ impl App {
     }
 
     // Where `hot` is in the window.
-    fn hot_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
+    fn hot_rect(&self, hwnd: Win, hot: Hot) -> Option<Rect> {
         let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         match hot {
             Hot::TitleButton(index) => {
                 let button = self.scale(46);
                 let left = client.right - button * 3 + button * index as i32;
-                Some(RECT {
+                Some(Rect {
                     left,
                     top: 0,
                     right: left + button,
@@ -237,7 +237,7 @@ impl App {
             Hot::Welcome(index) => self.welcome_layout(client).hot_rect(index),
             Hot::Git(git) => {
                 let origin = self.side_origin();
-                self.git_hot_rect(git).map(|rect| RECT {
+                self.git_hot_rect(git).map(|rect| Rect {
                     top: rect.top + origin,
                     bottom: rect.bottom + origin,
                     ..rect
@@ -245,7 +245,7 @@ impl App {
             }
             Hot::Debug(debug) => {
                 let origin = self.side_origin();
-                self.debug_hot_rect(debug).map(|rect| RECT {
+                self.debug_hot_rect(debug).map(|rect| Rect {
                     top: rect.top + origin,
                     bottom: rect.bottom + origin,
                     ..rect
@@ -254,7 +254,7 @@ impl App {
             Hot::Terminal(terminal) => self.terminal_hot_rect(hwnd, terminal),
             Hot::Extensions(extensions) => {
                 let origin = self.side_origin();
-                self.extensions_hot_rect(extensions).map(|rect| RECT {
+                self.extensions_hot_rect(extensions).map(|rect| Rect {
                     top: rect.top + origin,
                     bottom: rect.bottom + origin,
                     ..rect
@@ -262,7 +262,7 @@ impl App {
             }
             Hot::Settings(settings) => {
                 let origin = self.side_origin();
-                self.settings_hot_rect(settings).map(|rect| RECT {
+                self.settings_hot_rect(settings).map(|rect| Rect {
                     top: rect.top + origin,
                     bottom: rect.bottom + origin,
                     ..rect
@@ -270,7 +270,7 @@ impl App {
             }
             Hot::Explorer(row) => {
                 let top = self.side_origin() + self.scale(EXPLORER_TOP + row as i32 * EXPLORER_ROW);
-                Some(RECT {
+                Some(Rect {
                     left: self.scale(RAIL),
                     top,
                     right: self.sidebar_right(),
@@ -280,7 +280,7 @@ impl App {
             Hot::QuickRow(row) => self.quick_layout_now(hwnd).rows.get(row).copied(),
             Hot::Tab(slot) => {
                 let left = self.editor_left() + slot as i32 * self.scale(TAB_WIDTH);
-                Some(RECT {
+                Some(Rect {
                     left,
                     top: chrome_top,
                     right: left + self.scale(TAB_WIDTH),
@@ -289,7 +289,7 @@ impl App {
             }
             rail => {
                 let editor_bottom = client.bottom - self.scale(STATUS) - chrome_top;
-                self.rail_item_rect(rail, editor_bottom).map(|rect| RECT {
+                self.rail_item_rect(rail, editor_bottom).map(|rect| Rect {
                     top: rect.top + chrome_top,
                     bottom: rect.bottom + chrome_top,
                     ..rect
@@ -367,7 +367,7 @@ impl App {
     }
 
     // The tip's card: right of a rail button, or under a title-bar button.
-    fn tip_layout(&self, hwnd: Win, hot: Hot) -> Option<(RECT, &'static str)> {
+    fn tip_layout(&self, hwnd: Win, hot: Hot) -> Option<(Rect, &'static str)> {
         let text = self.hot_tip(hwnd, hot)?;
         let item = self.hot_rect(hwnd, hot)?;
         let s = |value: i32| self.scale(value);
@@ -386,7 +386,7 @@ impl App {
             } else {
                 item.top - s(2) - height
             };
-            RECT {
+            Rect {
                 left: right - width,
                 top,
                 right,
@@ -404,7 +404,7 @@ impl App {
             )
         {
             let right = item.right.min(client.right - s(6));
-            RECT {
+            Rect {
                 left: right - width,
                 top: item.bottom + s(4),
                 right,
@@ -413,7 +413,7 @@ impl App {
         } else {
             let middle = (item.top + item.bottom) / 2;
             let top = (middle - height / 2).min(client.bottom - s(STATUS) - height);
-            RECT {
+            Rect {
                 left: s(RAIL) + s(6),
                 top,
                 right: s(RAIL) + s(6) + width,

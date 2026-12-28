@@ -451,7 +451,7 @@ impl App {
         for guide in guides.into_iter().flatten() {
             let x = self.guide_x(hwnd, pane, guide.level, space_width);
             for area in self.rows_showing(hwnd, pane, &[(guide.start, guide.end)]) {
-                let column = RECT {
+                let column = Rect {
                     left: x - 1,
                     right: x + 2,
                     ..area

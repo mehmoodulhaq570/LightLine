@@ -240,26 +240,26 @@ fn clear_terminal_rename_for_session(
 
 pub(super) struct TerminalHeaderLayout {
     pub(super) header_bottom: i32,
-    pub(super) problems: RECT,
-    pub(super) output: RECT,
-    pub(super) debug: RECT,
-    pub(super) terminal: RECT,
+    pub(super) problems: Rect,
+    pub(super) output: Rect,
+    pub(super) debug: Rect,
+    pub(super) terminal: Rect,
     /// The toolbar, right to left: close, maximize, then (Terminal) kill,
     /// the profile ▾ and + or (Output) Stop. Empty when not shown.
-    pub(super) plus: RECT,
-    pub(super) chevron: RECT,
-    pub(super) kill: RECT,
-    pub(super) maximize: RECT,
-    pub(super) hide: RECT,
+    pub(super) plus: Rect,
+    pub(super) chevron: Rect,
+    pub(super) kill: Rect,
+    pub(super) maximize: Rect,
+    pub(super) hide: Rect,
     /// The line between the tab-specific buttons and maximize/close.
     pub(super) separator: i32,
 }
 
 pub(super) struct TerminalProfileMenuLayout {
-    pub(super) rect: RECT,
-    pub(super) shell_rows: Vec<(ShellKind, RECT)>,
-    pub(super) settings: Option<RECT>,
-    pub(super) footer: RECT,
+    pub(super) rect: Rect,
+    pub(super) shell_rows: Vec<(ShellKind, Rect)>,
+    pub(super) settings: Option<Rect>,
+    pub(super) footer: Rect,
 }
 
 pub(super) enum TerminalProfileMenuHit {
@@ -688,7 +688,7 @@ impl App {
         });
         let mut x = left + s(8);
         let mut tab = |width: i32| {
-            let rect = RECT {
+            let rect = Rect {
                 left: x,
                 top,
                 right: x + width + s(20),
@@ -703,13 +703,13 @@ impl App {
         let terminal = tab(widths[3]);
 
         let middle = (top + header_bottom) / 2;
-        let button = |right: i32, width: i32| RECT {
+        let button = |right: i32, width: i32| Rect {
             left: right - width,
             top: middle - s(11),
             right,
             bottom: middle + s(11),
         };
-        let none = RECT {
+        let none = Rect {
             left: right,
             top,
             right,
@@ -757,8 +757,8 @@ impl App {
     }
 
     /// The shell list's area, when it's showing.
-    pub(super) fn shell_list_rect(&self, right: i32, top: i32, bottom: i32) -> Option<RECT> {
-        (self.shell_list_shown() && self.terminal_tab == TerminalTab::Terminal).then(|| RECT {
+    pub(super) fn shell_list_rect(&self, right: i32, top: i32, bottom: i32) -> Option<Rect> {
+        (self.shell_list_shown() && self.terminal_tab == TerminalTab::Terminal).then(|| Rect {
             left: right - self.scale(SHELL_LIST_WIDTH),
             top: top + self.scale(TERMINAL_HEADER),
             right,
@@ -767,9 +767,9 @@ impl App {
     }
 
     /// Shell `index`'s row in the list.
-    pub(super) fn shell_row_rect(&self, list: RECT, index: usize) -> RECT {
+    pub(super) fn shell_row_rect(&self, list: Rect, index: usize) -> Rect {
         let top = list.top + self.scale(2) + self.scale(SHELL_ROW) * index as i32;
-        RECT {
+        Rect {
             left: list.left + 1,
             top,
             right: list.right,
@@ -778,8 +778,8 @@ impl App {
     }
 
     /// The 🗑 at the right of a shell's row.
-    pub(super) fn shell_row_kill(&self, row: RECT) -> RECT {
-        RECT {
+    pub(super) fn shell_row_kill(&self, row: Rect) -> Rect {
+        Rect {
             left: row.right - self.scale(6) - self.scale(22),
             top: row.top,
             right: row.right - self.scale(6),
@@ -815,7 +815,7 @@ impl App {
         let layout = self.terminal_header_layout(left, right, top);
         if y >= top && y < layout.header_bottom && x >= left && x < right {
             let inside =
-                |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+                |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
             let tabs = [
                 layout.problems,
                 layout.output,
@@ -844,7 +844,7 @@ impl App {
     }
 
     /// Where `hot` is, in the window.
-    pub(super) fn terminal_hot_rect(&self, hwnd: Win, hot: TerminalHot) -> Option<RECT> {
+    pub(super) fn terminal_hot_rect(&self, hwnd: Win, hot: TerminalHot) -> Option<Rect> {
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
@@ -897,8 +897,8 @@ impl App {
     ) -> TerminalHeaderHit {
         let layout = self.terminal_header_layout(left, right, top);
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-        let within = |rect: &RECT| x >= rect.left && x < rect.right;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+        let within = |rect: &Rect| x >= rect.left && x < rect.right;
         if inside(&layout.hide) {
             return TerminalHeaderHit::Hide;
         }
@@ -936,7 +936,7 @@ impl App {
         left: i32,
         right: i32,
         bottom: i32,
-    ) -> RECT {
+    ) -> Rect {
         let width = self.scale(164);
         let height = self.scale(30);
         let left = anchor_x
@@ -945,7 +945,7 @@ impl App {
         let top = anchor_y
             .min(bottom - height - self.scale(4))
             .max(self.scale(4));
-        RECT {
+        Rect {
             left,
             top,
             right: left + width,
@@ -953,7 +953,7 @@ impl App {
         }
     }
 
-    pub(super) fn terminal_rename_field_rect(&self, hwnd: Win) -> Option<RECT> {
+    pub(super) fn terminal_rename_field_rect(&self, hwnd: Win) -> Option<Rect> {
         let (session_id, _) = self.terminal_rename_input.as_ref()?;
         let index = terminal_pane_index(&self.terminals, *session_id)?;
         let left = self.editor_left();
@@ -962,7 +962,7 @@ impl App {
         let client = hwnd.client_rect();
         if let Some(list) = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS)) {
             let row = self.shell_row_rect(list, index);
-            return Some(RECT {
+            return Some(Rect {
                 left: (row.right - self.scale(230)).max(left + self.scale(8)),
                 top: row.top - self.scale(4),
                 right: row.right - self.scale(4),
@@ -971,7 +971,7 @@ impl App {
         }
         let layout = self.terminal_header_layout(left, right, top);
         let tab = layout.terminal;
-        Some(RECT {
+        Some(Rect {
             left: tab.left,
             top: layout.header_bottom + self.scale(3),
             right: (tab.left + self.scale(230)).min(right - self.scale(8)),
@@ -1044,7 +1044,7 @@ impl App {
             .map(|(index, shell)| {
                 (
                     *shell,
-                    RECT {
+                    Rect {
                         left: menu_left + s(4),
                         top: shell_top + index as i32 * row_height,
                         right: menu_left + width - s(4),
@@ -1054,7 +1054,7 @@ impl App {
             })
             .collect::<Vec<_>>();
         let after_shells = shell_top + row_height * 4;
-        let action = RECT {
+        let action = Rect {
             left: menu_left + s(4),
             top: after_shells + s(4),
             right: menu_left + width - s(4),
@@ -1062,7 +1062,7 @@ impl App {
         };
         if self.terminal_profile_defaults_open {
             TerminalProfileMenuLayout {
-                rect: RECT {
+                rect: Rect {
                     left: menu_left,
                     top: menu_top,
                     right: menu_left + width,
@@ -1074,7 +1074,7 @@ impl App {
             }
         } else {
             TerminalProfileMenuLayout {
-                rect: RECT {
+                rect: Rect {
                     left: menu_left,
                     top: menu_top,
                     right: menu_left + width,
@@ -1082,7 +1082,7 @@ impl App {
                 },
                 shell_rows,
                 settings: Some(action),
-                footer: RECT::default(),
+                footer: Rect::default(),
             }
         }
     }
@@ -1098,7 +1098,7 @@ impl App {
     ) -> TerminalProfileMenuHit {
         let layout = self.terminal_profile_menu_layout(left, right, top, bottom);
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         for (shell, rect) in &layout.shell_rows {
             if inside(rect) {
                 return TerminalProfileMenuHit::Shell(*shell);
@@ -1693,7 +1693,7 @@ mod input_tests {
         let clamp = |anchor_x: i32, anchor_y: i32| {
             let left = anchor_x.min(right_bound - width - 6).max(left_bound + 6);
             let top = anchor_y.min(bottom_bound - height - 4).max(4);
-            RECT {
+            Rect {
                 left,
                 top,
                 right: left + width,

@@ -105,7 +105,7 @@ const MAX_THUMBNAILS: usize = 64;
 impl App {
     /// Draws `path`'s thumbnail into `rect`, true when it could. The first
     /// call for a picture starts reading it on a worker and draws nothing.
-    pub(super) fn draw_ai_thumbnail(&self, hdc: Dc, path: &Path, rect: RECT) -> bool {
+    pub(super) fn draw_ai_thumbnail(&self, hdc: Dc, path: &Path, rect: Rect) -> bool {
         let mut thumbnails = self.ai.thumbnails.borrow_mut();
         if let Some(found) = thumbnails.get(path) {
             if let Some(asset) = found {

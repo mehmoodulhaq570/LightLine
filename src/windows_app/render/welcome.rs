@@ -61,7 +61,7 @@ pub(in crate::windows_app) enum WelcomeAction {
 /// The tip for Welcome target `index` (in `WelcomeLayout::targets`), if it
 /// has one: the rail's buttons, the speed pill and a Recent row's ×.
 pub(in crate::windows_app) fn welcome_tip(
-    targets: &[(RECT, WelcomeAction)],
+    targets: &[(Rect, WelcomeAction)],
     index: usize,
 ) -> Option<&'static str> {
     match targets.get(index)?.1 {
@@ -213,7 +213,7 @@ enum RowKind {
 
 #[derive(Clone, Copy)]
 struct Row {
-    rect: RECT,
+    rect: Rect,
     kind: RowKind,
     // Its index in `targets`, and its ×'s for a Recent row.
     target: usize,
@@ -224,12 +224,12 @@ struct Row {
 // rectangles and click targets always come from the same numbers. Needs no
 // DC: nothing here depends on a text's width.
 pub(in crate::windows_app) struct WelcomeLayout {
-    pub(in crate::windows_app) targets: Vec<(RECT, WelcomeAction)>,
+    pub(in crate::windows_app) targets: Vec<(Rect, WelcomeAction)>,
     rail_right: i32,
     content_top: i32,
     status_top: i32,
-    head: RECT,
-    pill: Option<(RECT, usize)>,
+    head: Rect,
+    pill: Option<(Rect, usize)>,
     // Section labels: text, left, top.
     sections: Vec<(&'static str, i32, i32)>,
     rows: Vec<Row>,
@@ -238,7 +238,7 @@ pub(in crate::windows_app) struct WelcomeLayout {
 }
 
 impl App {
-    pub(in crate::windows_app) fn welcome_layout(&self, rect: RECT) -> WelcomeLayout {
+    pub(in crate::windows_app) fn welcome_layout(&self, rect: Rect) -> WelcomeLayout {
         let s = |value: i32| self.scale(value);
         let mut targets = Vec::new();
         let status_top = rect.bottom - s(STATUS);
@@ -248,7 +248,7 @@ impl App {
         for (index, (_, _, action)) in NAV_ITEMS.iter().enumerate() {
             let top = content_top + s(RAIL_FIRST_ROW + index as i32 * RAIL_ROW);
             targets.push((
-                RECT {
+                Rect {
                     left: 0,
                     top,
                     right: rail_right,
@@ -258,7 +258,7 @@ impl App {
             ));
         }
         targets.push((
-            RECT {
+            Rect {
                 left: 0,
                 top: status_top - s(44),
                 right: rail_right,
@@ -315,7 +315,7 @@ impl App {
             .min(wanted_pad)
             .max(s(16));
 
-        let head = RECT {
+        let head = Rect {
             left: inner_left,
             top: content_top + top_pad,
             right: inner_right,
@@ -323,7 +323,7 @@ impl App {
         };
         let pill = (wide && self.startup_ms.is_some_and(|ms| ms > 0)).then(|| {
             let middle = (head.top + head.bottom) / 2;
-            let rect = RECT {
+            let rect = Rect {
                 left: inner_right - s(PILL_W),
                 top: middle - s(PILL_H) / 2,
                 right: inner_right,
@@ -337,7 +337,7 @@ impl App {
         let mut rows: Vec<Row> = Vec::new();
         // Adds a row (and its target) if it fits above the page's bottom.
         let mut push_row =
-            |targets: &mut Vec<(RECT, WelcomeAction)>, rect: RECT, kind: RowKind, action| {
+            |targets: &mut Vec<(Rect, WelcomeAction)>, rect: Rect, kind: RowKind, action| {
                 if rect.bottom > bottom {
                     return false;
                 }
@@ -346,7 +346,7 @@ impl App {
                     let size = s(20);
                     let middle = (rect.top + rect.bottom) / 2;
                     targets.push((
-                        RECT {
+                        Rect {
                             left: rect.right - s(6) - size,
                             top: middle - size / 2,
                             right: rect.right - s(6),
@@ -368,7 +368,7 @@ impl App {
                 true
             };
         // A row spans its column plus 8 px each side for the hover fill.
-        let row_rect = |left: i32, right: i32, top: i32, height: i32| RECT {
+        let row_rect = |left: i32, right: i32, top: i32, height: i32| Rect {
             left: left - s(8),
             top,
             right: right + s(8),
@@ -442,7 +442,7 @@ impl App {
         let step_height = s(if compact_steps { ROW_H } else { STEP_H });
         let step_pad = if compact_steps { 8 } else { 10 };
         for (index, step) in STEPS.iter().enumerate() {
-            let rect = RECT {
+            let rect = Rect {
                 left: right_left - s(step_pad),
                 top: y,
                 right: inner_right + s(step_pad),
@@ -465,7 +465,7 @@ impl App {
             let top = y + line * s(LINK_H);
             push_row(
                 &mut targets,
-                RECT {
+                Rect {
                     left,
                     top,
                     right: left + cell - s(12),
@@ -492,7 +492,7 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: Win, hdc: Dc, rect: RECT) {
+    pub(in crate::windows_app) fn paint_welcome(&self, hwnd: Win, hdc: Dc, rect: Rect) {
         let layout = self.welcome_layout(rect);
         let hot = match self.hot {
             Some(Hot::Welcome(index)) => Some(index),
@@ -500,7 +500,7 @@ impl App {
         };
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: layout.rail_right,
                 top: layout.content_top,
                 right: rect.right,
@@ -515,9 +515,9 @@ impl App {
         self.paint_welcome_status(hdc, rect, &layout);
     }
 
-    fn paint_welcome_header(&self, hwnd: Win, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
+    fn paint_welcome_header(&self, hwnd: Win, hdc: Dc, rect: Rect, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
-        let header = RECT {
+        let header = Rect {
             left: 0,
             top: 0,
             right: rect.right,
@@ -526,7 +526,7 @@ impl App {
         Self::fill(hdc, header, self.theme.tab_bg);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: layout.content_top - s(1).max(1),
                 right: rect.right,
@@ -544,7 +544,7 @@ impl App {
     // The editor's rail (see paint_rail), with Home selected in the top row.
     fn paint_welcome_nav(&self, hdc: Dc, layout: &WelcomeLayout, hot: Option<usize>) {
         let s = |value: i32| self.scale(value);
-        let rail = RECT {
+        let rail = Rect {
             left: 0,
             top: layout.content_top,
             right: layout.rail_right,
@@ -553,14 +553,14 @@ impl App {
         Self::fill(hdc, rail, self.theme.rail_bg);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: layout.rail_right - s(1).max(1),
                 ..rail
             },
             self.theme.edge,
         );
         let size = s(22);
-        let home = RECT {
+        let home = Rect {
             left: 0,
             top: layout.content_top + s(RAIL_MENU_ROW),
             right: layout.rail_right,
@@ -568,7 +568,7 @@ impl App {
         };
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: home.top + s(6),
                 right: s(2).max(2),
@@ -617,7 +617,7 @@ impl App {
             SelectObject(hdc.0, self.title_font);
         }
         let text_left = head.left + logo + s(16);
-        let clip = RECT {
+        let clip = Rect {
             left: text_left,
             right: layout
                 .pill
@@ -630,7 +630,7 @@ impl App {
         let name_width = self.text_width(hdc, name);
         hdc.use_font(self.small_font);
         let version = format!("v{VERSION}");
-        let chip = RECT {
+        let chip = Rect {
             left: text_left + name_width + s(10),
             top: name_middle - s(8),
             right: text_left + name_width + s(10) + self.text_width(hdc, &version) + s(12),
@@ -670,7 +670,7 @@ impl App {
         let middle = (pill.top + pill.bottom) / 2;
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: middle - dot / 2,
                 right: x + dot,
@@ -697,7 +697,7 @@ impl App {
                 *left,
                 top + s(4),
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: *left,
                     top: *top,
                     right: layout.head.right,
@@ -711,7 +711,7 @@ impl App {
             let hovered = hot.is_some_and(|index| index == row.target || Some(index) == row.forget);
             let rect = row.rect;
             let middle = (rect.top + rect.bottom) / 2;
-            let inside = RECT {
+            let inside = Rect {
                 left: rect.left + s(8),
                 right: rect.right - s(8),
                 ..rect
@@ -748,7 +748,7 @@ impl App {
                         inside.left + s(26),
                         middle - self.text_height(hdc) / 2,
                         self.link_color(hovered),
-                        RECT {
+                        Rect {
                             right: inside.right - key_width - s(12),
                             ..inside
                         },
@@ -793,7 +793,7 @@ impl App {
                         let base = middle + self.text_height(hdc) / 2 - s(2);
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: rect.left + s(20),
                                 top: base,
                                 right: rect.left + s(20) + width,
@@ -814,7 +814,7 @@ impl App {
                 left,
                 top,
                 self.theme.muted,
-                RECT {
+                Rect {
                     left,
                     top,
                     right: layout.head.right,
@@ -834,7 +834,7 @@ impl App {
 
     // A folder: its icon, its name, the folder it's in (dimmed), and how long
     // ago it changed; under the mouse, × instead of the age.
-    fn paint_recent_row(&self, hdc: Dc, row: &Row, inside: RECT, index: usize, hovered: bool) {
+    fn paint_recent_row(&self, hdc: Dc, row: &Row, inside: Rect, index: usize, hovered: bool) {
         let s = |value: i32| self.scale(value);
         let Some(path) = self.recent.get(index) else {
             return;
@@ -875,7 +875,7 @@ impl App {
             |name| name.to_string_lossy().into_owned(),
         );
         let text_top = middle - self.text_height(hdc) / 2;
-        let clip = RECT { right, ..inside };
+        let clip = Rect { right, ..inside };
         let name_left = inside.left + s(26);
         self.label_ellipsis(hdc, &name, name_left, text_top, self.theme.text, clip);
         let folder_left = name_left + self.text_width(hdc, &name) + s(10);
@@ -890,7 +890,7 @@ impl App {
             );
         }
         if hovered && let Some(forget) = row.forget {
-            let close = RECT {
+            let close = Rect {
                 left: row.rect.right - s(26),
                 top: middle - s(10),
                 right: row.rect.right - s(6),
@@ -927,7 +927,7 @@ impl App {
             Tint::Muted => self.theme.muted,
         };
         let pad = s(if layout.compact_steps { 8 } else { 10 });
-        let inside = RECT {
+        let inside = Rect {
             left: row.rect.left + pad,
             right: row.rect.right - pad,
             ..row.rect
@@ -938,7 +938,7 @@ impl App {
             inside.right
         } else {
             let width = self.text_width(hdc, key) + s(12);
-            let chip = RECT {
+            let chip = Rect {
                 left: inside.right - width,
                 top: middle - s(9),
                 right: inside.right,
@@ -953,7 +953,7 @@ impl App {
                 .draw_glyph(hdc, glyph, color, inside.left, middle - s(8), s(16));
             inside.left + s(26)
         } else {
-            let tile = RECT {
+            let tile = Rect {
                 left: inside.left,
                 top: middle - s(16),
                 right: inside.left + s(32),
@@ -963,7 +963,7 @@ impl App {
             self.glyph_in(hdc, glyph, color, tile, s(17));
             tile.right + s(12)
         };
-        let clip = RECT {
+        let clip = Rect {
             left: text_left,
             right: key_right,
             ..inside
@@ -985,9 +985,9 @@ impl App {
         self.label_ellipsis(hdc, about, text_left, middle + s(1), self.theme.muted, clip);
     }
 
-    fn paint_welcome_status(&self, hdc: Dc, rect: RECT, layout: &WelcomeLayout) {
+    fn paint_welcome_status(&self, hdc: Dc, rect: Rect, layout: &WelcomeLayout) {
         let s = |value: i32| self.scale(value);
-        let bar = RECT {
+        let bar = Rect {
             left: 0,
             top: layout.status_top,
             right: rect.right,
@@ -996,7 +996,7 @@ impl App {
         Self::fill(hdc, bar, self.theme.status_bg);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 bottom: bar.top + s(1).max(1),
                 ..bar
             },
@@ -1076,7 +1076,7 @@ impl WelcomeLayout {
 
     /// What to redraw when target `index` gains or loses the mouse: a Recent
     /// row's × lights its whole row.
-    pub(in crate::windows_app) fn hot_rect(&self, index: usize) -> Option<RECT> {
+    pub(in crate::windows_app) fn hot_rect(&self, index: usize) -> Option<Rect> {
         let rect = self.targets.get(index)?.0;
         Some(
             self.rows

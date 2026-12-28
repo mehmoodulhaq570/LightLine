@@ -457,68 +457,68 @@ pub(super) enum AiAction {
 /// Where the panel's buttons were painted, for mouse clicks.
 #[derive(Default, Clone)]
 pub(super) struct AiHits {
-    pub(super) connect: Option<RECT>,
-    pub(super) set_key: Option<RECT>,
-    pub(super) model: Option<RECT>,
-    pub(super) model_menu: Option<RECT>,
-    pub(super) model_search: Option<RECT>,
-    pub(super) model_rows: Vec<(RECT, String)>,
-    pub(super) model_refresh: Option<RECT>,
-    pub(super) model_turn_off: Option<RECT>,
-    pub(super) model_provider: Option<RECT>,
-    pub(super) provider: Option<RECT>,
-    pub(super) new_chat: Option<RECT>,
+    pub(super) connect: Option<Rect>,
+    pub(super) set_key: Option<Rect>,
+    pub(super) model: Option<Rect>,
+    pub(super) model_menu: Option<Rect>,
+    pub(super) model_search: Option<Rect>,
+    pub(super) model_rows: Vec<(Rect, String)>,
+    pub(super) model_refresh: Option<Rect>,
+    pub(super) model_turn_off: Option<Rect>,
+    pub(super) model_provider: Option<Rect>,
+    pub(super) provider: Option<Rect>,
+    pub(super) new_chat: Option<Rect>,
     /// The "Continue …?" card's buttons.
-    pub(super) offer_continue: Option<RECT>,
-    pub(super) offer_history: Option<RECT>,
+    pub(super) offer_continue: Option<Rect>,
+    pub(super) offer_history: Option<Rect>,
     /// The ✕ on each queued question's row, by its place in the queue.
-    pub(super) queued_close: Vec<(RECT, usize)>,
-    pub(super) composer: Option<RECT>,
-    pub(super) send: Option<RECT>,
-    pub(super) actions: Vec<(RECT, AiAction)>,
+    pub(super) queued_close: Vec<(Rect, usize)>,
+    pub(super) composer: Option<Rect>,
+    pub(super) send: Option<Rect>,
+    pub(super) actions: Vec<(Rect, AiAction)>,
     /// The @ list's rows.
-    pub(super) mentions: Vec<(RECT, PathBuf)>,
+    pub(super) mentions: Vec<(Rect, PathBuf)>,
     /// The ✕ on each attached file's chip, by its index.
-    pub(super) chip_close: Vec<(RECT, usize)>,
+    pub(super) chip_close: Vec<(Rect, usize)>,
     /// The permission card's buttons.
-    pub(super) permission: Vec<(RECT, super::claude_code_ask::CardButton)>,
+    pub(super) permission: Vec<(Rect, super::claude_code_ask::CardButton)>,
     /// The ✕ on the chip for the selection or the open file.
-    pub(super) context_close: Option<RECT>,
+    pub(super) context_close: Option<Rect>,
     /// The question box's controls (claude_code_input.rs): +, the mode, the
     /// effort, the microphone, the open menu and its rows.
-    pub(super) claude_plus: Option<RECT>,
-    pub(super) claude_mode: Option<RECT>,
-    pub(super) claude_effort: Option<RECT>,
-    pub(super) claude_mic: Option<RECT>,
-    pub(super) claude_menu: Option<RECT>,
-    pub(super) claude_rows: Vec<(RECT, super::claude_code_input::ClaudeItem)>,
+    pub(super) claude_plus: Option<Rect>,
+    pub(super) claude_mode: Option<Rect>,
+    pub(super) claude_effort: Option<Rect>,
+    pub(super) claude_mic: Option<Rect>,
+    pub(super) claude_menu: Option<Rect>,
+    pub(super) claude_rows: Vec<(Rect, super::claude_code_input::ClaudeItem)>,
     /// The menu list's scrollbar (when it scrolls) and how far it can go.
-    pub(super) claude_track: Option<RECT>,
-    pub(super) claude_thumb: Option<RECT>,
+    pub(super) claude_track: Option<Rect>,
+    pub(super) claude_thumb: Option<Rect>,
     pub(super) claude_scroll_max: i32,
     /// The empty panel's actions.
-    pub(super) suggestions: Vec<(RECT, AiTask)>,
+    pub(super) suggestions: Vec<(Rect, AiTask)>,
     /// The header's clock (earlier chats), the list's card, its rows (by
     /// position in the filtered list) and the ✕ on the chosen row.
-    pub(super) history_button: Option<RECT>,
-    pub(super) history_card: Option<RECT>,
-    pub(super) history_search: Option<RECT>,
-    pub(super) history_rows: Vec<(RECT, usize)>,
-    pub(super) history_delete: Option<(RECT, usize)>,
+    pub(super) history_button: Option<Rect>,
+    pub(super) history_card: Option<Rect>,
+    pub(super) history_search: Option<Rect>,
+    pub(super) history_rows: Vec<(Rect, usize)>,
+    pub(super) history_delete: Option<(Rect, usize)>,
     /// "Read" lines, with the file and line each opens.
-    pub(super) steps: Vec<(RECT, PathBuf, usize)>,
+    pub(super) steps: Vec<(Rect, PathBuf, usize)>,
     /// A finished answer's folded steps: the line, its entry and the
     /// group's first step.
-    pub(super) step_groups: Vec<(RECT, usize, usize)>,
+    pub(super) step_groups: Vec<(Rect, usize, usize)>,
     /// Claude Code's edits: the changed lines, the answer and the file,
     /// for the diff view.
-    pub(super) step_diffs: Vec<(RECT, usize, PathBuf)>,
+    pub(super) step_diffs: Vec<(Rect, usize, PathBuf)>,
     /// The changes card: a file's row (entry, file) and its buttons.
-    pub(super) proposal_rows: Vec<(RECT, usize, usize)>,
-    pub(super) proposal_buttons: Vec<(RECT, usize, ProposalButton)>,
+    pub(super) proposal_rows: Vec<(Rect, usize, usize)>,
+    pub(super) proposal_buttons: Vec<(Rect, usize, ProposalButton)>,
     /// The conversation's area, and where each of its texts was painted
     /// (ai_select.rs).
-    pub(super) conversation: Option<RECT>,
+    pub(super) conversation: Option<Rect>,
     pub(super) texts: Vec<super::ai_select::ChatText>,
 }
 
@@ -1945,7 +1945,7 @@ impl App {
     /// A click inside the panel.
     pub(super) fn ai_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         if y >= chrome_top

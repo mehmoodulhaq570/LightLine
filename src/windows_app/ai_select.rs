@@ -37,7 +37,7 @@ impl ChatPoint {
 pub(super) struct ChatText {
     pub(super) entry: usize,
     pub(super) text: usize,
-    pub(super) rect: RECT,
+    pub(super) rect: Rect,
 }
 
 /// How far `value` is outside `low..high`; 0 inside.
@@ -223,7 +223,7 @@ impl App {
             nearest_piece(&pieces, x, y).map(|index| {
                 let piece = &pieces[index];
                 let mut extents = vec![0; piece.text.len()];
-                let mut size = SIZE::default();
+                let mut size = Size::default();
                 hdc.use_font(piece.font);
                 unsafe {
                     GetTextExtentExPointW(
@@ -233,7 +233,7 @@ impl App {
                         0,
                         null_mut(),
                         extents.as_mut_ptr(),
-                        &mut size,
+                        size.win32_mut(),
                     )
                 };
                 ChatPoint {
@@ -402,7 +402,7 @@ impl App {
             return false;
         }
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let hits = self.ai.hits.borrow();
         hits.texts.iter().any(|text| inside(&text.rect))
             && !hits.actions.iter().any(|(rect, _)| inside(rect))

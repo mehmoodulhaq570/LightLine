@@ -1640,7 +1640,7 @@ impl App {
             let count = self.quick_count();
             let layout = hwnd.measuring(None, |hdc| self.quick_layout(hdc, rect.right, count));
             let inside =
-                |area: RECT| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+                |area: Rect| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
             if inside(layout.card) {
                 if let Some(row) = layout.rows.iter().position(|row| inside(*row)) {
                     if row < count {
@@ -1793,7 +1793,7 @@ impl App {
                 return;
             }
             if self.side_view == SideView::Search {
-                let contains = |rect: RECT| {
+                let contains = |rect: Rect| {
                     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
                 };
                 let left = self.scale(RAIL);

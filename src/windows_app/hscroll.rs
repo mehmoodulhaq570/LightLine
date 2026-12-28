@@ -340,7 +340,7 @@ impl App {
     /// a touchpad swipe, or Shift with the ordinary wheel. Scrolls the code
     /// pane under the mouse; `delta` is in wheel units, positive to the
     /// right, 120 a notch.
-    pub(super) fn wheel_sideways(&mut self, hwnd: Win, point: POINT, delta: i32) {
+    pub(super) fn wheel_sideways(&mut self, hwnd: Win, point: Point, delta: i32) {
         if self.welcome
             || self.quick_open
             || self.run_choice.is_some()
@@ -391,7 +391,7 @@ impl App {
             (old + pixels).max(0)
         };
         if self.set_scroll_x(pane, scroll) {
-            let area = RECT {
+            let area = Rect {
                 left: self.pane_left(hwnd, pane),
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)

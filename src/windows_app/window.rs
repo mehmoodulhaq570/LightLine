@@ -231,11 +231,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             if default_hit != HTCLIENT as LRESULT {
                 return default_hit;
             }
-            let mut point = POINT {
+            let mut point = Point {
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd.0, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
             let rect = hwnd.client_rect();
             let controls_left = rect.right - app.scale(46 * 3);
             let command = app.command_center_rect(hwnd);
@@ -263,7 +263,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             app.set_dpi((wparam & 0xffff) as u32);
             app.transition = None;
             hwnd.kill_timer(3);
-            let suggested = unsafe { &*(lparam as *const RECT) };
+            let suggested = unsafe { &*(lparam as *const Rect) };
             unsafe {
                 SetWindowPos(
                     hwnd.0,
@@ -472,9 +472,9 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         }
         WM_SETCURSOR if (lparam as u32 & 0xffff) == HTCLIENT => {
             unsafe {
-                let mut point = POINT::default();
-                GetCursorPos(&mut point);
-                ScreenToClient(hwnd.0, &mut point);
+                let mut point = Point::default();
+                GetCursorPos(point.win32_mut());
+                ScreenToClient(hwnd.0, point.win32_mut());
                 if app.run_config_panel.is_some() {
                     app.run_config_hover(hwnd, point.x, point.y);
                     return 1;
@@ -833,11 +833,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             // Where the mouse was when the wheel turned, in client
             // coordinates: the message carries it in screen coordinates.
-            let mut point = POINT {
+            let mut point = Point {
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd.0, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
             if app.run_config_panel.is_some() {
                 app.run_config_scroll(hwnd, (wparam >> 16) as i16 as i32, point.x);
                 return 0;
@@ -1017,11 +1017,11 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
         }
         // A tilt wheel or a sideways touchpad swipe (positive: right).
         WM_MOUSEHWHEEL => {
-            let mut point = POINT {
+            let mut point = Point {
                 x: (lparam as u32 & 0xffff) as i16 as i32,
                 y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
             };
-            unsafe { ScreenToClient(hwnd.0, &mut point) };
+            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
             app.wheel_sideways(hwnd, point, (wparam >> 16) as i16 as i32);
             0
         }

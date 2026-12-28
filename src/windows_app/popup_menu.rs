@@ -87,8 +87,8 @@ impl Win {
                     }
                 }
             }
-            let mut point = POINT { x, y };
-            ClientToScreen(self.0, &mut point);
+            let mut point = Point { x, y };
+            ClientToScreen(self.0, point.win32_mut());
             let chosen = TrackPopupMenu(menu, flags, point.x, point.y, 0, self.0, null());
             DestroyMenu(menu);
             chosen as usize

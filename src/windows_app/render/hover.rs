@@ -4,7 +4,7 @@ impl App {
     pub(in crate::windows_app) fn paint_hover_card(
         &self,
         hdc: Dc,
-        window: RECT,
+        window: Rect,
         editor_bottom: i32,
     ) {
         let Some(card) = &self.hover_card else { return };
@@ -31,7 +31,7 @@ impl App {
         };
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: y,
                 right: x + width,
@@ -41,7 +41,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: x + 1,
                 top: y + 1,
                 right: x + width - 1,
@@ -49,7 +49,7 @@ impl App {
             },
             ui(24, 38, 60),
         );
-        let content = RECT {
+        let content = Rect {
             left: x + padding,
             top: y + padding,
             right: x + width - padding,

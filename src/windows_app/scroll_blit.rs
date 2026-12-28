@@ -191,7 +191,7 @@ impl App {
         let top = self.editor_top();
         let edge = self.scale(1).max(1);
         let rows = (bottom - edge - self.scale(CARD_RADIUS) - top) / self.line_height.max(1);
-        let area = RECT {
+        let area = Rect {
             left: self.pane_left(hwnd, pane),
             top,
             right: minimap.map_or(track.left, |strip| strip.left),
@@ -217,7 +217,7 @@ impl App {
         if kept <= 0 || area.right <= area.left {
             return false;
         }
-        let moved_rows = RECT {
+        let moved_rows = Rect {
             top: to_top,
             bottom: to_bottom,
             ..area
@@ -225,7 +225,7 @@ impl App {
         unsafe {
             // Parts waiting to be redrawn move with the rows they're on.
             let pending = CreateRectRgn(0, 0, 0, 0);
-            let within = CreateRectRgnIndirect(&area);
+            let within = CreateRectRgnIndirect(area.win32());
             if pending.is_null() || within.is_null() {
                 DeleteObject(pending);
                 DeleteObject(within);
@@ -254,25 +254,25 @@ impl App {
         let pane_right = self.pane_right(hwnd, pane);
         let mut redraw = vec![
             // The pinned lines and the rows scrolled into view under them...
-            RECT {
+            Rect {
                 bottom: to_top,
                 ..area
             },
             // ...or at the bottom...
-            RECT {
+            Rect {
                 top: to_bottom,
                 ..area
             },
             // ...the strip along the bottom corners, which shows part of a
             // row...
-            RECT {
+            Rect {
                 top: area.bottom,
                 bottom,
                 right: pane_right,
                 ..area
             },
             // ...and the scrollbar.
-            RECT {
+            Rect {
                 bottom: track.bottom.min(bottom),
                 ..track
             },
@@ -284,7 +284,7 @@ impl App {
         // The moved rows are in the backbuffer but not yet on screen: paint
         // copies them out with what it draws.
         self.blitted = Some(match self.blitted {
-            Some(earlier) => RECT {
+            Some(earlier) => Rect {
                 left: earlier.left.min(moved_rows.left),
                 top: earlier.top.min(moved_rows.top),
                 right: earlier.right.max(moved_rows.right),

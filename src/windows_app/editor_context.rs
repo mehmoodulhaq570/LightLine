@@ -81,7 +81,7 @@ fn title_case(value: &str) -> String {
 
 #[derive(Clone)]
 pub(super) struct EditorContextMenu {
-    anchor: POINT,
+    anchor: Point,
     diagnostic: Option<EditorContextDiagnostic>,
     has_selection: bool,
     has_hunk: bool,
@@ -114,7 +114,7 @@ impl EditorContextMenu {
             Some(EditorContextAction::Paste)
         };
         Self {
-            anchor: POINT { x, y },
+            anchor: Point { x, y },
             diagnostic,
             has_selection,
             has_hunk,
@@ -209,12 +209,12 @@ enum ContextElementKind {
 
 #[derive(Clone, Copy)]
 struct ContextElement {
-    rect: RECT,
+    rect: Rect,
     kind: ContextElementKind,
 }
 
 struct ContextLayout {
-    menu: RECT,
+    menu: Rect,
     elements: Vec<ContextElement>,
 }
 
@@ -229,7 +229,7 @@ impl ContextLayout {
     }
 }
 
-fn in_rect(rect: RECT, x: i32, y: i32) -> bool {
+fn in_rect(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -427,7 +427,7 @@ impl App {
         let min_top = self.chrome_top() + s(10);
         let max_bottom = client.bottom - self.scale(STATUS) - s(10);
         let top = (menu.anchor.y + s(8)).min(max_bottom - height).max(min_top);
-        let bounds = RECT {
+        let bounds = Rect {
             left,
             top,
             right: left + width,
@@ -443,7 +443,7 @@ impl App {
                 } else {
                     0
                 };
-                let rect = RECT {
+                let rect = Rect {
                     left: bounds.left + inset,
                     top: y,
                     right: bounds.right - inset,
@@ -614,7 +614,7 @@ impl App {
             return;
         };
         let s = |value: i32| self.scale(value);
-        let shadow = RECT {
+        let shadow = Rect {
             left: layout.menu.left + s(5),
             top: layout.menu.top + s(6),
             right: layout.menu.right + s(5),
@@ -636,7 +636,7 @@ impl App {
                 }
                 ContextElementKind::Divider => Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: layout.menu.left + s(11),
                         top: (element.rect.top + element.rect.bottom) / 2,
                         right: layout.menu.right - s(11),
@@ -662,7 +662,7 @@ impl App {
         }
     }
 
-    fn paint_context_diagnostic(&self, hdc: Dc, rect: RECT, menu: &EditorContextMenu) {
+    fn paint_context_diagnostic(&self, hdc: Dc, rect: Rect, menu: &EditorContextMenu) {
         let Some(problem) = menu.diagnostic.as_ref() else {
             return;
         };
@@ -672,7 +672,7 @@ impl App {
             2 => self.theme.warning,
             _ => self.theme.info,
         };
-        let icon = RECT {
+        let icon = Rect {
             left: rect.left + s(14),
             top: rect.top + s(13),
             right: rect.left + s(48),
@@ -690,7 +690,7 @@ impl App {
             icon,
         );
         let text_left = icon.right + s(11);
-        let clip = RECT {
+        let clip = Rect {
             left: text_left,
             right: rect.right - s(16),
             ..rect
@@ -722,7 +722,7 @@ impl App {
     fn paint_context_row(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         menu: &EditorContextMenu,
         action: EditorContextAction,
         enabled: bool,
@@ -768,7 +768,7 @@ impl App {
         } else {
             self.text_width(hdc, shortcut) + s(14)
         };
-        let label_clip = RECT {
+        let label_clip = Rect {
             left: label_x,
             right: rect.right - shortcut_width - s(11),
             ..rect
@@ -779,7 +779,7 @@ impl App {
             let badge_text = "Recommended";
             let badge_width = self.text_width(hdc, badge_text) + s(14);
             let preferred = label_x + self.text_width(hdc, &label) + s(10);
-            let badge = RECT {
+            let badge = Rect {
                 left: preferred.min(rect.right - badge_width - s(7)),
                 top: center_y - s(9),
                 right: (preferred + badge_width).min(rect.right - s(7)),
@@ -797,7 +797,7 @@ impl App {
         }
 
         if !shortcut.is_empty() {
-            let badge = RECT {
+            let badge = Rect {
                 left: rect.right - shortcut_width - s(6),
                 top: center_y - s(10),
                 right: rect.right - s(6),
@@ -842,7 +842,7 @@ impl App {
         let (c, width) = (hdc, s(1).max(1));
         // Offsets are scaled as positive numbers and then subtracted, as
         // s(-n) can round to a different pixel than -s(n).
-        let rect = |left_off: i32, top: i32, right_off: i32, bottom: i32| RECT {
+        let rect = |left_off: i32, top: i32, right_off: i32, bottom: i32| Rect {
             left: left + left_off,
             top: center_y + top,
             right: left + right_off,

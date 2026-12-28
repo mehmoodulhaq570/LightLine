@@ -18,7 +18,7 @@ impl App {
     pub(in crate::windows_app) fn paint_completion(
         &self,
         hdc: Dc,
-        window: RECT,
+        window: Rect,
         editor_bottom: i32,
     ) {
         let Some(popup) = &self.completion else {
@@ -60,7 +60,7 @@ impl App {
             y = (popup.y - height - self.scale(20)).max(self.editor_top());
         }
 
-        let outer = RECT {
+        let outer = Rect {
             left: x,
             top: y,
             right: x + width,
@@ -69,7 +69,7 @@ impl App {
         Self::fill(hdc, outer, self.theme.edge);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: x + 1,
                 top: y + 1,
                 right: x + width - 1,
@@ -86,7 +86,7 @@ impl App {
             if selected_row {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: x + 1,
                         top,
                         right: x + width - 1,
@@ -166,7 +166,7 @@ impl App {
                     text_x,
                     text_y,
                     self.theme.text,
-                    RECT {
+                    Rect {
                         left: text_x,
                         top,
                         right: label_right,
@@ -181,7 +181,7 @@ impl App {
                     label_right + self.scale(6),
                     text_y,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: label_right + self.scale(6),
                         top,
                         right: x + width - padding,
@@ -194,7 +194,7 @@ impl App {
             let top = y + height - padding - footer_height;
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x + 1,
                     top,
                     right: x + width - 1,
@@ -208,7 +208,7 @@ impl App {
                 x + padding + self.scale(4),
                 top + self.scale(4),
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: x + padding,
                     top,
                     right: x + width - padding,

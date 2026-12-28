@@ -516,15 +516,15 @@ struct Line {
 
 /// Where the titles are: one each, or folded into one button.
 pub(super) enum Titles {
-    Full(Vec<RECT>),
-    Compact(RECT),
+    Full(Vec<Rect>),
+    Compact(Rect),
 }
 
 struct Panel {
-    rect: RECT,
+    rect: Rect,
     // Each row: its index in the lines, and where it is.
-    rows: Vec<(usize, RECT)>,
-    separators: Vec<RECT>,
+    rows: Vec<(usize, Rect)>,
+    separators: Vec<Rect>,
 }
 
 struct Drop {
@@ -534,7 +534,7 @@ struct Drop {
     sub: Option<Panel>,
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -684,11 +684,11 @@ impl App {
         let client = hwnd.client_rect();
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
         let mut left = s(BAR_LEFT);
-        let rects: Vec<RECT> = self
+        let rects: Vec<Rect> = self
             .title_widths(hwnd)
             .into_iter()
             .map(|width| {
-                let rect = RECT {
+                let rect = Rect {
                     left,
                     top,
                     right: left + width + s(TITLE_PAD) * 2,
@@ -704,7 +704,7 @@ impl App {
         if usable_right - titles_right - s(SEARCH_GAP) >= s(MIN_SEARCH) {
             Titles::Full(rects)
         } else {
-            Titles::Compact(RECT {
+            Titles::Compact(Rect {
                 left: s(BAR_LEFT),
                 top,
                 right: s(BAR_LEFT + COMPACT_WIDTH),
@@ -734,7 +734,7 @@ impl App {
     }
 
     /// Where hover target `hot` (a menu title or the menu button) is.
-    pub(super) fn menu_title_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
+    pub(super) fn menu_title_rect(&self, hwnd: Win, hot: Hot) -> Option<Rect> {
         match (self.menu_titles(hwnd), hot) {
             (Titles::Full(rects), Hot::MenuTitle(index)) => rects.get(index).copied(),
             (Titles::Compact(button), Hot::MenuButton) => Some(button),
@@ -752,7 +752,7 @@ impl App {
         left: i32,
         top: i32,
         min_width: i32,
-        client: RECT,
+        client: Rect,
     ) -> Panel {
         let s = |value: i32| self.scale(value);
         let widest = lines
@@ -792,7 +792,7 @@ impl App {
         };
         let mut y = top + s(INSET);
         let mut panel = Panel {
-            rect: RECT::default(),
+            rect: Rect::default(),
             rows: Vec::new(),
             separators: Vec::new(),
         };
@@ -800,7 +800,7 @@ impl App {
             if line.is_some() {
                 panel.rows.push((
                     index,
-                    RECT {
+                    Rect {
                         left: left + s(INSET),
                         top: y,
                         right: left + width - s(INSET),
@@ -810,7 +810,7 @@ impl App {
                 y += row;
             } else {
                 let middle = y + s(SEPARATOR) / 2;
-                panel.separators.push(RECT {
+                panel.separators.push(Rect {
                     left: left + s(INSET + 8),
                     top: middle,
                     right: left + width - s(INSET + 8),
@@ -819,7 +819,7 @@ impl App {
                 y += s(SEPARATOR);
             }
         }
-        panel.rect = RECT {
+        panel.rect = Rect {
             left,
             top,
             right: left + width,
@@ -895,9 +895,9 @@ impl App {
 
     // What changes on screen when the menu bar does: the title bar and the
     // open panels with their shadows.
-    fn menu_damage(&self, hwnd: Win) -> Vec<RECT> {
+    fn menu_damage(&self, hwnd: Win) -> Vec<Rect> {
         let client = hwnd.client_rect();
-        let mut areas = vec![RECT {
+        let mut areas = vec![Rect {
             left: 0,
             top: 0,
             right: client.right,
@@ -906,7 +906,7 @@ impl App {
         if let Some(drop) = self.menu_drop(hwnd) {
             let margin = self.scale(8);
             for panel in drop.list.iter().chain([&drop.menu]).chain(drop.sub.iter()) {
-                areas.push(RECT {
+                areas.push(Rect {
                     left: panel.rect.left - margin,
                     top: panel.rect.top - margin,
                     right: panel.rect.right + margin,
@@ -1497,7 +1497,7 @@ impl App {
         access: Option<char>,
         (x, middle): (i32, i32),
         color: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         self.label_mid(hdc, text, x, middle, color, clip);
         let Some(access) = access.filter(|_| self.menu_underlines()) else {
@@ -1514,7 +1514,7 @@ impl App {
         let y = middle + self.text_height(hdc) / 2 - self.scale(2).max(1);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: y,
                 right: left + width,
@@ -1608,7 +1608,7 @@ impl App {
                     let top = middle + offset - thick / 2;
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: center - half,
                             top,
                             right: center + half,
@@ -1631,7 +1631,7 @@ impl App {
     ) {
         let s = |value: i32| self.scale(value);
         let rect = panel.rect;
-        let shadow = RECT {
+        let shadow = Rect {
             left: rect.left + s(4),
             top: rect.top + s(5),
             right: rect.right + s(4),
@@ -1680,7 +1680,7 @@ impl App {
                 line.access,
                 (row.left + s(10), middle),
                 text,
-                RECT { right, ..row },
+                Rect { right, ..row },
             );
         }
     }

@@ -117,12 +117,12 @@ fn extends(
 }
 
 pub(super) struct FindLayout {
-    card: RECT,
-    find: RECT,
-    replace: Option<RECT>,
+    card: Rect,
+    find: Rect,
+    replace: Option<Rect>,
     // Right of each field: the match count, then the Replace All hint.
-    count: RECT,
-    hint: Option<RECT>,
+    count: Rect,
+    hint: Option<Rect>,
 }
 
 impl App {
@@ -425,7 +425,7 @@ impl App {
         }
         let rows = if self.replace_mode { 2 } else { 1 };
         let top = self.editor_top();
-        let card = RECT {
+        let card = Rect {
             left: right - width,
             top,
             right,
@@ -435,13 +435,13 @@ impl App {
         let row = |index: i32| {
             let top = card.top + s(INSET) + (s(ROW) + s(ROW_GAP)) * index;
             (
-                RECT {
+                Rect {
                     left: card.left + s(INSET),
                     top,
                     right: field_right,
                     bottom: top + s(ROW),
                 },
-                RECT {
+                Rect {
                     left: field_right + s(10),
                     top,
                     right: card.right - s(INSET),
@@ -497,7 +497,7 @@ impl App {
         };
         let s = |value: i32| self.scale(value);
         let card = layout.card;
-        let shadow = RECT {
+        let shadow = Rect {
             left: card.left + s(4),
             top: card.top + s(5),
             right: card.right + s(4),
@@ -569,7 +569,7 @@ impl App {
     pub(super) fn paint_find_field(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         text: &str,
         placeholder: &str,
         focused: bool,
@@ -583,7 +583,7 @@ impl App {
             self.theme.edge
         };
         self.panel_card(hdc, rect, s(6), edge, self.theme.editor_bg);
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(9),
             top: rect.top,
             right: text_right,
@@ -597,7 +597,7 @@ impl App {
             let half = self.text_height(hdc) / 2 + s(1);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: inner.left - s(1),
                     top: middle - half,
                     right: inner.left + self.text_width(hdc, shown) + s(1),
@@ -618,7 +618,7 @@ impl App {
             let half = self.text_height(hdc) / 2;
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x,
                     top: middle - half,
                     right: x + s(2).max(1),
@@ -630,7 +630,7 @@ impl App {
     }
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 

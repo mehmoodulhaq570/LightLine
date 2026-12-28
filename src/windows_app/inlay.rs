@@ -149,7 +149,7 @@ impl App {
         tab.inlay_hints = placed;
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes.filter(|&pane| self.tab_for_pane(pane) == index) {
-            let area = RECT {
+            let area = Rect {
                 left: self.pane_left(hwnd, pane),
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)

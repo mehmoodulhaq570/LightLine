@@ -25,13 +25,13 @@ impl App {
         left: i32,
         right: i32,
         bottom: i32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let layout = self.debug_panel_layout(left, right);
         // Hover repaints one row; rows outside the update region are skipped.
-        let mut update = RECT::default();
-        unsafe { GetClipBox(hdc.0, &mut update) };
-        let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
+        let mut update = Rect::default();
+        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+        let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_debug_button(hdc, layout.more, DebugButton::More, DebugGlyph::More, None);
         if shows(&layout.bar) {
@@ -46,7 +46,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: layout.divider,
                 right,
@@ -81,7 +81,7 @@ impl App {
     fn paint_debug_button(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         button: DebugButton,
         glyph: DebugGlyph,
         color: Option<u32>,
@@ -116,7 +116,7 @@ impl App {
             if self.debug_hot(button) {
                 Self::rounded_fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: rect.left + 1,
                         top: rect.top + 1,
                         right: rect.right - 1,
@@ -129,7 +129,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: layout.go.right,
                 top: layout.go.top + 1,
                 right: layout.go.right + 1,
@@ -148,7 +148,7 @@ impl App {
         let pick = layout.pick;
         let middle = (pick.top + pick.bottom) / 2;
         let size = self.scale(16);
-        let chevron = RECT {
+        let chevron = Rect {
             left: pick.right - self.scale(26),
             ..pick
         };
@@ -178,7 +178,7 @@ impl App {
             text_left,
             middle - self.text_height(hdc) / 2,
             color,
-            RECT {
+            Rect {
                 right: text_right,
                 ..pick
             },
@@ -223,7 +223,7 @@ impl App {
         let middle = (layout.bar.top + layout.bar.bottom) / 2;
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: gap,
                 top: middle - self.scale(8),
                 right: gap + 1,
@@ -249,7 +249,7 @@ impl App {
     }
 
     /// One line: a dot, what's happening, where, and maybe a link.
-    fn paint_debug_status(&self, hdc: Dc, layout: &DebugLayout, clip: RECT) {
+    fn paint_debug_status(&self, hdc: Dc, layout: &DebugLayout, clip: Rect) {
         let status = self.debug_status();
         let rect = layout.state;
         let middle = (rect.top + rect.bottom) / 2;
@@ -282,7 +282,7 @@ impl App {
             text_right = link_rect.left - self.scale(8);
         }
         let top = middle - self.text_height(hdc) / 2;
-        let limit = RECT {
+        let limit = Rect {
             right: text_right,
             ..clip
         };
@@ -304,12 +304,12 @@ impl App {
         }
     }
 
-    fn paint_debug_row(&self, hdc: Dc, row: &DebugRow, rect: RECT, hot: bool, clip: RECT) {
+    fn paint_debug_row(&self, hdc: Dc, row: &DebugRow, rect: Rect, hot: bool, clip: Rect) {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         let top = middle - self.text_height(hdc) / 2;
         let size = s(16);
-        let limit = RECT {
+        let limit = Rect {
             right: rect.right - s(8),
             ..rect
         };
@@ -433,7 +433,7 @@ impl App {
                     } else {
                         self.theme.text
                     },
-                    RECT {
+                    Rect {
                         right: location_left - s(8),
                         ..rect
                     },
@@ -491,7 +491,7 @@ impl App {
                     })
                     .unwrap_or_default();
                 let name_left = rect.left + s(DEBUG_INDENT) + s(22);
-                let text_limit = RECT {
+                let text_limit = Rect {
                     right: text_right,
                     ..rect
                 };
@@ -557,7 +557,7 @@ impl App {
             / max_first as i32;
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: right - self.scale(5),
                 top: track_top + offset,
                 right: right - self.scale(1),

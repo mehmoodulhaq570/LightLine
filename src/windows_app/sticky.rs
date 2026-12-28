@@ -121,7 +121,7 @@ impl App {
         let height = lines.len() as i32 * self.line_height;
         let right = right - self.scale(SCROLLBAR);
         let edge = self.scale(1).max(1);
-        let strip = RECT {
+        let strip = Rect {
             left,
             top,
             right,
@@ -137,7 +137,7 @@ impl App {
         let code_left = left + self.scale(GUTTER + PAD);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 bottom: top + height,
                 ..strip
             },
@@ -145,7 +145,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: left + self.scale(GUTTER) - edge,
                 right: left + self.scale(GUTTER),
                 bottom: top + height,
@@ -159,7 +159,7 @@ impl App {
             let number = (line + 1).to_string();
             let number_right = left + self.scale(GUTTER) - self.scale(GUTTER_NUMBER_RIGHT_INSET);
             let source = doc.line(line);
-            let clip = RECT {
+            let clip = Rect {
                 left: code_left,
                 top: y,
                 right,
@@ -177,7 +177,7 @@ impl App {
                 None,
                 self.theme.line_number,
                 &number,
-                RECT {
+                Rect {
                     left,
                     top: y,
                     right: number_right,
@@ -199,7 +199,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 top: top + height,
                 ..strip
             },
@@ -258,7 +258,7 @@ impl App {
                 .unwrap_or_default();
             if lines != shown {
                 let rows = lines.len().max(shown.len()) as i32;
-                let area = RECT {
+                let area = Rect {
                     left: self.pane_left(hwnd, pane),
                     top: self.editor_top(),
                     right: self.pane_right(hwnd, pane),

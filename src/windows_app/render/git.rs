@@ -32,14 +32,14 @@ impl App {
         left: i32,
         right: i32,
         editor_bottom: i32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let layout = self.git_layout(left, right);
         // Hovering a row repaints only that row, so rows outside what's
         // being painted are skipped instead of drawn and clipped away.
-        let mut update = RECT::default();
-        unsafe { GetClipBox(hdc.0, &mut update) };
-        let shows = |rect: &RECT| rect.bottom > update.top && rect.top < update.bottom;
+        let mut update = Rect::default();
+        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+        let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         for (button, glyph) in [
             (GitButton::Commit, DebugGlyph::Check),
@@ -59,7 +59,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: layout.divider,
                 right,
@@ -88,7 +88,7 @@ impl App {
             if top >= editor_bottom {
                 break;
             }
-            let rect = RECT {
+            let rect = Rect {
                 left,
                 top,
                 right,
@@ -147,7 +147,7 @@ impl App {
                     let first = rect.top + (button.top - rect.top) / 2;
                     let middle = (button.top + button.bottom) / 2;
                     self.label_mid(hdc, &stash.message, left, first, self.theme.text, rect);
-                    let files_clip = RECT {
+                    let files_clip = Rect {
                         right: button.left - self.scale(6),
                         ..rect
                     };
@@ -213,7 +213,7 @@ impl App {
                     if line_left < right - self.scale(12) {
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: line_left,
                                 top: middle,
                                 right: right - self.scale(8),
@@ -292,7 +292,7 @@ impl App {
     fn paint_git_icon_button(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         button: GitButton,
         glyph: DebugGlyph,
         count: usize,
@@ -325,7 +325,7 @@ impl App {
         );
     }
 
-    fn paint_commit_box(&self, hdc: Dc, box_rect: RECT) {
+    fn paint_commit_box(&self, hdc: Dc, box_rect: Rect) {
         let focused = self.commit_focus && self.focused;
         self.panel_card(
             hdc,
@@ -348,7 +348,7 @@ impl App {
         };
         let middle = (box_rect.top + box_rect.bottom) / 2;
         let text_left = box_rect.left + self.scale(8);
-        let inside = RECT {
+        let inside = Rect {
             left: text_left,
             top: box_rect.top,
             right: box_rect.right - self.scale(8),
@@ -375,7 +375,7 @@ impl App {
             let half = self.scale(8);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: caret_x,
                     top: middle - half,
                     right: caret_x + 1,
@@ -401,7 +401,7 @@ impl App {
         } else {
             (self.theme.active_bg, self.theme.edge)
         };
-        let whole = RECT {
+        let whole = Rect {
             right: layout.drop.right,
             ..layout.primary
         };
@@ -414,7 +414,7 @@ impl App {
                 let lit = blend(fill, self.theme.text, 0.1);
                 Self::rounded_fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: rect.left + 1,
                         top: rect.top + 1,
                         right: rect.right - 1,
@@ -427,7 +427,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: layout.drop.left,
                 top: layout.drop.top + 1,
                 right: layout.drop.left + 1,
@@ -472,7 +472,7 @@ impl App {
         self.glyph_in(hdc, DebugGlyph::ChevronDown, color, layout.drop, size);
     }
 
-    fn paint_git_branch(&self, hdc: Dc, layout: &GitLayout, clip: RECT) {
+    fn paint_git_branch(&self, hdc: Dc, layout: &GitLayout, clip: Rect) {
         let rect = layout.branch;
         let middle = (rect.top + rect.bottom) / 2;
         let size = self.scale(16);
@@ -486,7 +486,7 @@ impl App {
         );
         let text_right = layout.sync[0].left - self.scale(6);
         let name_left = rect.left + size + self.scale(6);
-        let limit = RECT {
+        let limit = Rect {
             right: text_right,
             ..clip
         };
@@ -564,12 +564,12 @@ impl App {
     fn paint_git_header(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         title: &str,
         count: usize,
         section: GitSection,
         hot: bool,
-        clip: RECT,
+        clip: Rect,
     ) {
         let middle = (rect.top + rect.bottom) / 2;
         let collapsed = self.git_section_collapsed(section);
@@ -597,7 +597,7 @@ impl App {
     fn paint_git_change(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         change: &Change,
         staged: bool,
         highlighted: bool,
@@ -695,7 +695,7 @@ impl App {
         } else {
             self.theme.text
         };
-        let limit = RECT {
+        let limit = Rect {
             right: text_right,
             ..rect
         };
@@ -704,7 +704,7 @@ impl App {
         if deleted && name_width > 0 {
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: name_left,
                     top: middle,
                     right: name_left + name_width,
@@ -723,13 +723,13 @@ impl App {
     fn paint_git_commit(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         entry: &CommitEntry,
         look: CommitLook,
         selected: bool,
         hot: bool,
         now: i64,
-        clip: RECT,
+        clip: Rect,
     ) {
         let background = if selected {
             self.theme.select_bg
@@ -750,7 +750,7 @@ impl App {
         let width = self.scale(2);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: lane - width / 2,
                 top: if look.newest { middle } else { rect.top },
                 right: lane - width / 2 + width,
@@ -832,7 +832,7 @@ impl App {
         }
         hdc.use_font(old_font);
         // "feat(ai):" dimmed, so the eye lands on what changed.
-        let limit = RECT {
+        let limit = Rect {
             right: text_right,
             ..rect
         };
@@ -897,7 +897,7 @@ impl App {
     ) {
         let s = |value: i32| self.scale(value);
         let height = s(18);
-        let pill = RECT {
+        let pill = Rect {
             left,
             top: middle - height / 2,
             right: left + width,
@@ -926,7 +926,7 @@ impl App {
         self.icons
             .draw_glyph(hdc, glyph, ink, icon_left, middle - size / 2, size);
         let mark = if git_ref.synced { s(14) } else { 0 };
-        let limit = RECT {
+        let limit = Rect {
             right: pill.right - s(7) - mark,
             ..pill
         };
@@ -958,7 +958,7 @@ impl App {
 
     /// A tag's line above its commit: a hollow diamond on the graph, the
     /// tag's name, a rule, and the commit's age.
-    fn paint_git_release(&self, hdc: Dc, rect: RECT, name: &str, time: i64, now: i64, clip: RECT) {
+    fn paint_git_release(&self, hdc: Dc, rect: Rect, name: &str, time: i64, now: i64, clip: Rect) {
         self.paint_git_lane(hdc, rect, false);
         let middle = (rect.top + rect.bottom) / 2;
         let lane = rect.left + self.scale(ROW_INDENT);
@@ -988,7 +988,7 @@ impl App {
             text_left,
             middle - self.text_height(hdc) / 2,
             self.theme.warning,
-            RECT {
+            Rect {
                 right: age_left - self.scale(8),
                 ..rect
             },
@@ -998,7 +998,7 @@ impl App {
         if line_left < line_right {
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: line_left,
                     top: middle,
                     right: line_right,
@@ -1010,12 +1010,12 @@ impl App {
     }
 
     /// The lane's line through a row under an opened commit.
-    fn paint_git_lane(&self, hdc: Dc, rect: RECT, _end: bool) {
+    fn paint_git_lane(&self, hdc: Dc, rect: Rect, _end: bool) {
         let lane = rect.left + self.scale(ROW_INDENT);
         let width = self.scale(2);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: lane - width / 2,
                 top: rect.top,
                 right: lane - width / 2 + width,
@@ -1030,11 +1030,11 @@ impl App {
     fn paint_git_commit_file(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         file: &workflow::CommitFile,
         highlighted: bool,
         hot: bool,
-        clip: RECT,
+        clip: Rect,
     ) {
         if highlighted {
             Self::fill(hdc, rect, self.theme.select_bg);
@@ -1101,7 +1101,7 @@ impl App {
         };
         let name_left = icon_left + size + self.scale(6);
         let top = middle - self.text_height(hdc) / 2;
-        let limit = RECT {
+        let limit = Rect {
             right: text_right,
             ..rect
         };
@@ -1132,7 +1132,7 @@ impl App {
         let edge = blend(self.theme.edge, self.theme.blue, 0.2);
         self.panel_card(hdc, rect, s(8), edge, face);
         let left = rect.left + s(CARD_PAD);
-        let inner = RECT {
+        let inner = Rect {
             left,
             top: rect.top,
             right: rect.right - s(CARD_PAD),
@@ -1239,7 +1239,7 @@ impl App {
 
         // The footer: hash, files, +added −removed, and a five-block bar.
         top += s(10);
-        let footer = RECT {
+        let footer = Rect {
             left: rect.left + 1,
             top,
             right: rect.right - 1,
@@ -1249,7 +1249,7 @@ impl App {
         Self::fill(hdc, footer, shade);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 bottom: top + 1,
                 ..footer
             },
@@ -1258,7 +1258,7 @@ impl App {
         let middle = top + s(CARD_FOOTER) / 2;
         let mut x = left;
         let hash_width = self.text_width(hdc, &card.hash) + s(12);
-        let chip = RECT {
+        let chip = Rect {
             left: x,
             top: middle - s(9),
             right: x + hash_width,
@@ -1309,7 +1309,7 @@ impl App {
                     let left = bar_left + index as i32 * (block + gap);
                     Self::rounded_fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left,
                             top: middle - block / 2,
                             right: left + block,
@@ -1346,7 +1346,7 @@ impl App {
         if total <= viewport || rows.is_empty() {
             return;
         }
-        let track = RECT {
+        let track = Rect {
             left: right - self.scale(5),
             top: layout.list_top + self.scale(2),
             right: right - self.scale(1),
@@ -1366,7 +1366,7 @@ impl App {
         };
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: track.left,
                 top: track.top + offset,
                 right: track.right,

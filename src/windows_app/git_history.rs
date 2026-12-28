@@ -29,7 +29,7 @@ pub(super) const CARD_HINT: i32 = 20;
 /// A commit's hover card, laid out: wrapped text and what goes in its
 /// footer.
 pub(super) struct GitCard {
-    pub rect: RECT,
+    pub rect: Rect,
     pub author: String,
     pub when: String,
     pub subject: Vec<String>,
@@ -502,7 +502,7 @@ impl App {
             (age, date) => format!("{age}  \u{b7}  {date}"),
         };
         let mut card = GitCard {
-            rect: RECT::default(),
+            rect: Rect::default(),
             author,
             when,
             subject,
@@ -515,7 +515,7 @@ impl App {
         let top = (row.top + self.side_origin() - s(4))
             .min(client.bottom - s(STATUS) - height - s(4))
             .max(s(4));
-        card.rect = RECT {
+        card.rect = Rect {
             left,
             top,
             right: left + width,

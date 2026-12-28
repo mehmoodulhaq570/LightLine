@@ -26,8 +26,8 @@ pub(super) struct ReplaceRequest {
 impl App {
     // Rows of the Search panel, top to bottom: query, replacement (with the
     // Replace All button at its right), the count, the results.
-    pub(super) fn search_query_box(&self, left: i32, right: i32) -> RECT {
-        RECT {
+    pub(super) fn search_query_box(&self, left: i32, right: i32) -> Rect {
+        Rect {
             left: left + self.scale(8),
             top: self.scale(47),
             right: right - self.scale(8),
@@ -35,8 +35,8 @@ impl App {
         }
     }
 
-    pub(super) fn replace_box(&self, left: i32, right: i32) -> RECT {
-        RECT {
+    pub(super) fn replace_box(&self, left: i32, right: i32) -> Rect {
+        Rect {
             left: left + self.scale(8),
             top: self.scale(84),
             right: self.replace_all_button(right).left - self.scale(6),
@@ -44,8 +44,8 @@ impl App {
         }
     }
 
-    pub(super) fn replace_all_button(&self, right: i32) -> RECT {
-        RECT {
+    pub(super) fn replace_all_button(&self, right: i32) -> Rect {
+        Rect {
             left: right - self.scale(8 + 92),
             top: self.scale(84),
             right: right - self.scale(8),
