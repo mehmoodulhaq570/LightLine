@@ -1126,11 +1126,7 @@ fn install_pyright() -> Result<PathBuf, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let output = crate::jobs::output(&mut command).map_err(|error| error.to_string())?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1254,11 +1250,7 @@ fn run_server(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        process.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut process);
     let mut child = match process.spawn() {
         Ok(child) => {
             crate::jobs::adopt(&child);
@@ -2931,6 +2923,7 @@ fn strip_snippet(text: &str) -> String {
 /// Reverse of [`file_uri`]: turn a file:// URI back into a native path.
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut text = percent_decode(rest.as_bytes());
     // Drop the leading slash on /C:/... Windows paths.
     #[cfg(windows)]
@@ -3124,14 +3117,17 @@ mod tests {
 
     #[test]
     fn python_interpreter_settings_include_venv_details() {
-        let settings = python_settings(Some(Path::new(
-            r"D:\Projects\demo\.venv\Scripts\python.exe",
-        )));
+        let python = if cfg!(windows) {
+            r"D:\Projects\demo\.venv\Scripts\python.exe"
+        } else {
+            "/projects/demo/.venv/bin/python"
+        };
+        let settings = python_settings(Some(Path::new(python)));
         assert_eq!(
             settings
                 .pointer("/python/pythonPath")
                 .and_then(Value::as_str),
-            Some(r"D:\Projects\demo\.venv\Scripts\python.exe")
+            Some(python)
         );
         assert_eq!(
             settings.pointer("/python/venv").and_then(Value::as_str),

@@ -5,8 +5,8 @@
 //! streamed events. Ollama on this PC is the default, so code never leaves
 //! the machine unless the user points `aiEndpoint` somewhere else.
 //!
-//! A cloud service wants an API key. It's kept in Windows Credential Manager
-//! under the service's host name (or read from OPENAI_API_KEY, or
+//! A cloud service wants an API key. It's kept in the system's store of
+//! secrets (credentials.rs) under the service's host name (or read from OPENAI_API_KEY, or
 //! ANTHROPIC_API_KEY for Claude), sent only to that host, and kept out of
 //! every error message.
 //!
@@ -297,7 +297,7 @@ pub fn is_local(endpoint: &str) -> bool {
 /// Where a key comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeySource {
-    /// Windows Credential Manager, set with AI: Set API Key.
+    /// The system's store of secrets, set with AI: Set API Key.
     Saved,
     /// The OPENAI_API_KEY environment variable.
     Environment,
@@ -332,8 +332,7 @@ pub fn is_anthropic(endpoint: &str) -> bool {
     host(endpoint) == ANTHROPIC_HOST
 }
 
-// The Credential Manager entry holding the key for `endpoint`'s host.
-#[cfg(windows)]
+// What the key for `endpoint`'s host is stored as (credentials.rs).
 fn key_target(endpoint: &str) -> String {
     format!("LightLine AI API key: {}", host(endpoint))
 }
@@ -345,7 +344,6 @@ pub fn find_key(endpoint: &str) -> Option<(String, KeySource)> {
     if is_local(endpoint) {
         return None;
     }
-    #[cfg(windows)]
     if let Some(key) = crate::credentials::read(&key_target(endpoint)) {
         return Some((key, KeySource::Saved));
     }
@@ -362,13 +360,11 @@ pub fn server(endpoint: &str) -> Server {
 }
 
 /// Saves `key` for `endpoint`'s host.
-#[cfg(windows)]
 pub fn save_key(endpoint: &str, key: &str) -> std::io::Result<()> {
-    crate::credentials::write(&key_target(endpoint), "LightLine", key.trim())
+    crate::credentials::write(&key_target(endpoint), key.trim())
 }
 
 /// Removes the key saved for `endpoint`'s host. False when there was none.
-#[cfg(windows)]
 pub fn remove_key(endpoint: &str) -> std::io::Result<bool> {
     crate::credentials::delete(&key_target(endpoint))
 }

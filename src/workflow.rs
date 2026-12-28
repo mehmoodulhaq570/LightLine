@@ -3,8 +3,6 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::Stdio;
@@ -14,8 +12,7 @@ use std::time::Duration;
 
 fn background_command(program: &str) -> Command {
     let mut command = Command::new(program);
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    crate::jobs::background(&mut command);
     command
 }
 
