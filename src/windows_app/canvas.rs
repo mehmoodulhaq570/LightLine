@@ -38,6 +38,10 @@ pub(super) trait Canvas: Copy {
     /// Whether all of `rect` is inside the clip.
     fn fully_visible(self, rect: RECT) -> bool;
 
+    /// Draws `source` (from its top-left, `dest`'s size) over `dest` at
+    /// `alpha` (0 = unchanged, 255 = only `source`): the crossfade.
+    fn blend(self, dest: RECT, source: Self, alpha: u8);
+
     /// Makes `font` the one `None` draws and measures with. A bridge for
     /// callers that still pass `None`; it goes away by Step 1.4.
     fn use_font(self, font: Self::Font);
@@ -291,6 +295,30 @@ impl Canvas for GdiCanvas {
 
     fn visible(self, rect: RECT) -> bool {
         unsafe { RectVisible(self.0, &rect) != 0 }
+    }
+
+    fn blend(self, dest: RECT, source: Self, alpha: u8) {
+        let (width, height) = (dest.right - dest.left, dest.bottom - dest.top);
+        unsafe {
+            AlphaBlend(
+                self.0,
+                dest.left,
+                dest.top,
+                width,
+                height,
+                source.0,
+                0,
+                0,
+                width,
+                height,
+                BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: alpha,
+                    AlphaFormat: 0,
+                },
+            );
+        }
     }
 
     fn fully_visible(self, rect: RECT) -> bool {
