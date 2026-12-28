@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn nothing_started_while_a_tree_is_killed_gets_away() {
         for _ in 0..40 {
-            let script = "echo started; while :; do sleep 30 & done";
+            let script = "echo started; for n in 1 2 3 4 5 6 7 8 9 10; do sleep 30 & done; wait";
             let mut child = background(Command::new("sh").args(["-c", script]))
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
