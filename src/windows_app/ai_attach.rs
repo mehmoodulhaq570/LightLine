@@ -562,7 +562,7 @@ impl App {
         }
         let mut budget = MAX_ATTACHED_BYTES;
         let attachments = std::mem::take(&mut self.ai.attachments);
-        let files = attachments
+        attachments
             .iter()
             .map(|attached| {
                 if attached.image {
@@ -578,8 +578,7 @@ impl App {
                     &mut budget,
                 )
             })
-            .collect();
-        files
+            .collect()
     }
 
     // The text to send for `path`, and its line count when all of it was
