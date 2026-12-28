@@ -74,10 +74,14 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.0c | Fonts by role | **merged** | #269 | `Face::Ui`, `UiSemibold`, `Code`, and `FontHandle`. One less slow look at Windows' font list at the start |
 | 3.0d | The last drawing that calls GDI itself | **merged** | #269 | Gradient, pixels, clip bounds and unit widths in `Canvas` |
 | 3.0e | Pictures and icons | **merged** | #269 | `Picture`, `IconPage`, `AppIcon` |
-| 3.0f | Surfaces and damage | open | #268 | Until then the draft checks 3.0b to 3.0f together |
-| 3.0g–3.0i | Events, later answers, starting and stopping | open |  | [STEP3.md](STEP3.md). Written so far: timers and wakes, then the mouse |
-| 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux; a keystroke's row draws in 14–16 µs, a full repaint in about 460 µs. The other installed fonts are read on a worker into a table of which has which character, and each is opened only when a character needs it (STEP3.md had them all in one database). Known gaps: GNOME's font setting isn't read; text has no ClearType-like smoothing |
-| 3.2a–3.4 | The window, the app under Xvfb, the speed check | todo |  |  |
+| 3.0f | Surfaces and damage | **merged** | #268 | `Surface`, `Damage` and `Paint`: the same GDI calls in the same order, in one file |
+| 3.0g | Events | **merged** | #270 | `Timer`, `Wake`, the mouse, keys, size, scale and closing reach `App` without window messages (`events.rs`, `mouse.rs`) |
+| 3.0h | Answers that come later | **merged** | #270 | `App::pick`, `App::popup` and `App::ask` share one queue; LightLine's dialog has no window of its own |
+| 3.0i | Starting, stopping and crashing | **merged** | #270 | All Win32 is in `platform/windows`. `Settings::settings_dir` knows each system's folder: on Linux `~/.config/lightline`, in small letters as is usual there (PLAN.md had capitals). Compiling the UI for Linux went from 2,114 errors to 12, all names of the still empty `platform/portable` |
+| 3.1a, 3.1b | `SkiaCanvas`: shapes, text and pictures | open | #271 | `src/skia_canvas`. Widths are whole pixels; text that needs shaping (accents, Hebrew, Hindi) is shaped alone. No second font database is built: a family is added when a character needs it |
+| 3.2a–3.2c | The window, title bar, scale, clipboard, file dialogs | open | #271 | `platform/portable`. Dialogs and menus are drawn inside the window, with pixels of their own. Not yet: AccessKit for screen readers, pictures from the clipboard |
+| 3.3 | The app under Xvfb and in sway | open | #271 | `tools/linux_check.py`, X11 at 1, 1.25 and 2, Wayland at 1 and 1.5: typing, saving, scrolling, menus, dialogs, idle, `kill -TERM` |
+| 3.4 | The speed check on Linux | open | #271 | `tools/linux_perf.py` |
 | 4.1–4.3 | Terminal, processes, paths, tools | todo | | |
 | 5.1–5.3 | Linux | todo | | |
 | 6.1–6.4 | macOS | todo | | |
