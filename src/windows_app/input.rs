@@ -2210,11 +2210,40 @@ impl App {
         // Typing goes back to the document, so the find box closes.
         self.find_mode = false;
         self.replace_mode = false;
-        self.move_cursor(pos, extend);
-        self.dragging = true;
-        unsafe {
+        let (time, last_x, last_y) = self.editor_last_click;
+        let now = unsafe { GetMessageTime() };
+        let near = self.scale(4);
+        let double = !extend
+            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (x - last_x).abs() <= near
+            && (y - last_y).abs() <= near;
+        // A third click starts over rather than counting as another double.
+        self.editor_last_click = if double { (0, 0, 0) } else { (now, x, y) };
+        if double {
+            // Select the word under the click, caret at its end.
+            let pos = self.doc().clamp(pos);
+            let (start, end) = super::ai_composer::word_around(self.doc().line(pos.line), pos.byte);
+            self.move_cursor(
+                Pos {
+                    line: pos.line,
+                    byte: end,
+                },
+                false,
+            );
+            if start != end {
+                self.view_mut().selection_anchor = Some(Pos {
+                    line: pos.line,
+                    byte: start,
+                });
+            }
             take_keyboard(hwnd);
-            SetCapture(hwnd.0);
+        } else {
+            self.move_cursor(pos, extend);
+            self.dragging = true;
+            unsafe {
+                take_keyboard(hwnd);
+                SetCapture(hwnd.0);
+            }
         }
         self.refresh_after_editor_input(hwnd, stays_in_editor, &before);
     }

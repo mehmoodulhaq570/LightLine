@@ -37,6 +37,8 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Edits from a language server in the right order.** When a server sends several edits starting at the same place, they're now applied in the order it sent them, as the protocol requires. Before, two imports added at the top of a file could land swapped, and an insertion just before a replaced piece of text could be deleted with it. This affected Format Document, Rename and quick fixes.
 - **Undo after Format Document.** One Ctrl+Z now undoes the whole format. Before, it undid the server's edits one at a time.
 - **Matching bracket from a closing bracket.** With the caret on `)`, `]` or `}`, the highlight now marks the bracket it closes. Before, it marked the character just before the closing bracket, or nothing for an empty pair like `()`.
+- **Double-click selects the word.** Double-clicking a word in the editor now selects the whole word, with the caret at its end.
+- **Markdown preview follows outside edits.** When another program changes a Markdown file, its open preview updates, even when no tab is open on the file itself.
 
 ## [v0.22.0] - 2026-12-27
 

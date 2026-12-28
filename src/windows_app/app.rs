@@ -1081,6 +1081,9 @@ pub(super) struct App {
     pub(super) settings_query: String,
     pub(super) settings_search_active: bool,
     pub(super) dragging: bool,
+    /// The editor's last plain click (message time, x, y), to tell a
+    /// double-click.
+    pub(super) editor_last_click: (i32, i32, i32),
     /// A column selection is being dragged (column_select.rs), the box it
     /// made last, and whether Column Selection Mode is on.
     pub(super) column_dragging: bool,
@@ -1886,6 +1889,7 @@ impl App {
             settings_query: String::new(),
             settings_search_active: false,
             dragging: false,
+            editor_last_click: (0, 0, 0),
             column_dragging: false,
             column_box: None,
             column_mode: false,
@@ -3111,10 +3115,15 @@ impl App {
                 return;
             }
         }
-        if let Some(path) = self.tabs.get(index).and_then(|t| t.document.path.clone())
+        // A file shown by another tab too (its Markdown preview, or the file
+        // behind it) stays watched.
+        if let Some(path) = self.tabs.get(index).and_then(|t| t.display_path())
             && let Some(watcher) = &self.watcher
+            && !self.tabs.iter().enumerate().any(|(other, tab)| {
+                other != index && tab.display_path().is_some_and(|p| Self::same_path(p, path))
+            })
         {
-            watcher.unwatch_file(path);
+            watcher.unwatch_file(path.to_path_buf());
         }
         self.close_lsp_tab(index);
         self.close_tools(index);
@@ -3898,6 +3907,14 @@ impl App {
                             );
                         }
                         needs_refresh = true;
+                    }
+                    // A preview with no tab open on its file reads the disk
+                    // again; one with a tab follows that tab's reload.
+                    for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
+                        if Self::same_path(&preview.source, &path) {
+                            preview.invalidate();
+                            needs_refresh = true;
+                        }
                     }
                 }
                 lightline::watcher::WatchEvent::DirectoryChanged(dir) => {
