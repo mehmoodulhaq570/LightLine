@@ -689,9 +689,7 @@ fn ico_entry(data: &[u8], size: i32) -> Option<&[u8]> {
             best = Some((score, offset, length));
         }
     }
-    let Some((_, offset, length)) = best else {
-        return None;
-    };
+    let (_, offset, length) = best?;
     Some(&data[offset..offset + length])
 }
 
