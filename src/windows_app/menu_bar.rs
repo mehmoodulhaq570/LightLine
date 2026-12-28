@@ -695,8 +695,14 @@ impl App {
                 .iter()
                 .map(|(title, _, _)| self.text_width(hdc, title))
                 .collect();
-            let left = self.brand_right(hdc) + self.scale(BRAND_GAP);
-            (widths, left.max(self.scale(BAR_LEFT)))
+            let usual = self.scale(BAR_LEFT);
+            // On Windows the brand's font is known, and fits.
+            let left = if cfg!(windows) {
+                usual
+            } else {
+                usual.max(self.brand_right(hdc) + self.scale(BRAND_GAP))
+            };
+            (widths, left)
         });
         *self.menu_title_widths.borrow_mut() = Some((key, measured.clone()));
         measured

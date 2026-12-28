@@ -135,7 +135,32 @@ class Run:
         self.x("xdotool", "windowunmap", self.window)
 
     def show_again(self):
-        pass
+        self.x("xdotool", "windowmap", self.window)
+        time.sleep(1)
+
+    def number_pad_4(self):
+        """The key as it is, with NumLock on: asked for the character,
+        xdotool would press another."""
+        self.x("xdotool", "key", "Num_Lock")
+        self.x("xdotool", "key", "83")
+        self.x("xdotool", "key", "Num_Lock")
+        time.sleep(0.4)
+
+    def session(self):
+        """What is kept for the next start."""
+        found = glob.glob(os.path.join(self.root, "**", "session.json"), recursive=True)
+        if len(found) != 1:
+            raise Failed("no session is kept: %s" % found)
+        with open(found[0], encoding="utf-8") as f:
+            return f.read()
+
+    def stop(self, sent=signal.SIGTERM):
+        """Ends LightLine as the system does."""
+        self.program.send_signal(sent)
+        try:
+            return self.program.wait(10)
+        except subprocess.TimeoutExpired:
+            raise Failed("LightLine didn't end within 10 s of the signal")
 
     def picture(self, path):
         self.x("import", "-window", self.window, path)
@@ -310,6 +335,9 @@ class WaylandRun(Run):
 
     def show_again(self):
         self.x("swaymsg", "workspace", "1")
+        time.sleep(1)
+
+    number_pad_4 = None
 
     def picture(self, path):
         self.x("grim", path)
@@ -409,16 +437,43 @@ def check(run):
     if used > 2 or woken > 15:
         raise Failed("LightLine doesn't sleep when idle")
 
-    # Ended by the system: the work is offered back.
-    run.program.send_signal(signal.SIGTERM)
-    try:
-        code = run.program.wait(10)
-    except subprocess.TimeoutExpired:
-        raise Failed("LightLine didn't end within 10 s of SIGTERM")
-    expect("SIGTERM ends it in order", 0, code)
+    # Whatever was over the window is gone again: X11 keeps nothing of it.
     run.show_again()
+    run.shot("shown-again")
+
+    # Ended by the system: the work is offered back. Also when it ends once
+    # more while the question is up.
+    expect("SIGTERM ends it in order", 0, run.stop())
     run.start()
     run.shot("offered-back")
+    expect("SIGTERM ends it at the question", 0, run.stop())
+    run.start()
+    run.keys("Return")
+    run.shot("recovered")
+    run.changed("offered-back", "recovered")
+    run.mouse(600, 200, 1)
+    run.keys("ctrl+Home")
+    wanted = "x// typed, with Shift: (A-Z)"
+    if run.number_pad_4:
+        run.type("n")
+        run.number_pad_4()
+        run.type("m")
+        wanted = "n4m" + wanted
+    run.keys("ctrl+s")
+    time.sleep(0.5)
+    with open(run.file, encoding="utf-8") as f:
+        expect("unsaved work comes back", wanted, f.readline().rstrip("\n"))
+
+    # The desktop goes away under it. On X11 that ends a program at once.
+    if run.SYSTEM == "wayland":
+        run.keys("ctrl+Home")
+        run.type("kept")
+        run.server.terminate()
+        try:
+            run.program.wait(10)
+        except subprocess.TimeoutExpired:
+            raise Failed("LightLine doesn't end with the desktop")
+        expect("work is kept when the desktop goes", True, "kept" + wanted in run.session())
 
 
 def main():
