@@ -8,6 +8,7 @@
 //! makes them from a keyboard, and what it shows on the screen: a picture is
 //! the frame LightLine hands over.
 
+use super::present::Layers;
 use super::win::{Message, host, send};
 use crate::windows_app::app::App;
 use objc2::rc::Retained;
@@ -209,13 +210,12 @@ pub(super) fn write_shot(app: &App, path: &Path) {
     host(|host| {
         let whole = host.whole();
         let mut pixels = vec![0u32; (whole.right * whole.bottom) as usize];
-        frame.copy_to(whole, &mut pixels, whole.right as usize);
-        if let Some(composing) = &host.composing {
-            composing.copy_to(whole, &mut pixels, whole);
-        }
-        if let Some(overlay) = &host.overlay {
-            overlay.copy_to(whole, &mut pixels, whole);
-        }
+        let layers = Layers {
+            frame,
+            composing: host.composing.as_ref(),
+            overlay: host.overlay.as_ref(),
+        };
+        layers.copy_to(whole, &mut pixels, whole.right as usize, whole);
         let mut file = Vec::with_capacity(8 + pixels.len() * 4);
         file.extend((whole.right as u32).to_le_bytes());
         file.extend((whole.bottom as u32).to_le_bytes());
