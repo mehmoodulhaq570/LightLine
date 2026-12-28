@@ -51,6 +51,22 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// Save changes? before closing the tab at `index`, which shows the
+    /// document with this id.
+    CloseTab { index: usize, doc: u64 },
+    /// Save changes? for the tab at `index` while closing the window or
+    /// the workspace; `discarded` are the tabs answered No so far.
+    Closing {
+        closing: Closing,
+        index: usize,
+        discarded: Vec<usize>,
+    },
+    /// Send a secrets file? (AI Assistant): sends the question on Send.
+    SendQuestion {
+        question: String,
+        context: Option<super::ai_chat::AiContext>,
+        added: bool,
+    },
     /// Recover unsaved work, at startup: opens the session with or without
     /// it, then the file or folder LightLine was started with.
     Recover {
@@ -85,6 +101,9 @@ impl App {
     fn ask_next(&mut self, hwnd: Win) {
         while let Some(ask) = self.asks.pop_front() {
             if dialog::open_dialog(hwnd, &ask.title, &ask.message, ask.icon, ask.buttons) {
+                // A confirmed close that hasn't happened yet waits for no
+                // dialog: closing again asks again.
+                self.close_confirmed = false;
                 self.asking = Some(ask.then);
                 return;
             }
@@ -145,6 +164,17 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::Closing {
+                closing,
+                index,
+                discarded,
+            } => self.closing_answered(hwnd, answer, closing, index, discarded),
+            Then::CloseTab { index, doc } => self.close_tab_answered(hwnd, answer, index, doc),
+            Then::SendQuestion {
+                question,
+                context,
+                added,
+            } => self.ai_secrets_answered(hwnd, answer, question, context, added),
             Then::Recover { session, arg } => self.recover_answered(hwnd, answer, *session, arg),
             Then::Uninstall(id) => self.uninstall_extension(hwnd, &id, answer == dialog::DLG_YES),
             Then::Pyright(roots) => self.pyright_answered(hwnd, answer, roots),

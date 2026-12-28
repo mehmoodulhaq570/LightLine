@@ -159,9 +159,13 @@ impl App {
     }
 
     pub(super) fn close_workspace(&mut self, hwnd: Win) {
-        if !self.can_close_window(hwnd) {
-            return;
+        if self.can_close_window(hwnd, Closing::Workspace) {
+            self.clear_workspace(hwnd);
         }
+    }
+
+    /// Closes the workspace, once its unsaved tabs are answered.
+    pub(super) fn clear_workspace(&mut self, hwnd: Win) {
         self.workspace_root = None;
         self.workspace_generation += 1;
         self.workspace_branch = None;
