@@ -947,7 +947,7 @@ pub fn detect_python_interpreter(root: Option<&Path>) -> Option<PathBuf> {
                 folder.join(".venv").join("Scripts").join("python.exe"),
                 folder.join(".venv").join("bin").join("python"),
             ] {
-                if candidate.is_file() {
+                if candidate.is_file() && crate::paths::may_run_from(folder, ".venv") {
                     return Some(candidate);
                 }
             }

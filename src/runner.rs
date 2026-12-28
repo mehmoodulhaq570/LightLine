@@ -163,30 +163,6 @@ fn nearest(file: &Path, markers: &[&str]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-#[cfg(windows)]
-fn run_folder() -> std::io::Result<PathBuf> {
-    Ok(std::env::temp_dir().join("lightline-run"))
-}
-
-/// Linux has one temp folder for all users, and what is in this one gets
-/// run: it must be this user's alone.
-#[cfg(not(windows))]
-fn run_folder() -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    let user = unsafe { libc::getuid() };
-    let folder = std::env::temp_dir().join(format!("lightline-run-{user}"));
-    // It is mostly there already; what is there is what counts.
-    let _ = std::fs::DirBuilder::new().mode(0o700).create(&folder);
-    let found = std::fs::symlink_metadata(&folder)?;
-    if !found.is_dir() || found.uid() != user || found.mode() & 0o077 != 0 {
-        return Err(std::io::Error::other(format!(
-            "{} is open to other users; delete it and run again",
-            folder.display()
-        )));
-    }
-    Ok(folder)
-}
-
 /// Where Run puts the program built from the C or C++ file `source`: beside
 /// it on Windows. Elsewhere its name would have no extension, and could be
 /// that of a file or folder of the project.
@@ -215,7 +191,8 @@ pub fn build_output_dir(source: &Path) -> std::io::Result<PathBuf> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-    let directory = run_folder()?.join(format!("{stem}-{:016x}", hasher.finish()));
+    let directory = crate::paths::temp_folder("lightline-run")?
+        .join(format!("{stem}-{:016x}", hasher.finish()));
     std::fs::create_dir_all(&directory)?;
     Ok(directory)
 }
@@ -317,7 +294,9 @@ fn prepare_language(
                             let executable = root
                                 .join("node_modules/.bin")
                                 .join(if cfg!(windows) { "tsx.cmd" } else { "tsx" });
-                            executable.is_file().then_some(executable)
+                            (executable.is_file()
+                                && crate::paths::may_run_from(root, "node_modules"))
+                            .then_some(executable)
                         });
                 let tsx = local.or_else(|| resolve("tsx"))
                     .ok_or("tsx was not found. Install it in the project with `npm install --save-dev tsx`, or globally with `npm install -g tsx`.")?;

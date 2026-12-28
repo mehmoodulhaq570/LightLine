@@ -129,8 +129,8 @@ pub fn download_setup(release: &Release, name: &str) -> Result<std::path::PathBu
     let sums = fetch(sums_url, SUMS_LIMIT)?;
     let setup = fetch(setup_url, SETUP_LIMIT)?;
     check_hash(&setup, &String::from_utf8_lossy(&sums), name)?;
-    let folder = std::env::temp_dir().join("LightLine-update");
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let folder =
+        crate::paths::temp_folder("LightLine-update").map_err(|error| error.to_string())?;
     let path = folder.join(name);
     std::fs::write(&path, &setup).map_err(|error| error.to_string())?;
     Ok(path)

@@ -185,8 +185,11 @@ pub fn prettier_for(file: &Path) -> Option<std::path::PathBuf> {
     };
     file.ancestors()
         .skip(1)
-        .map(|folder| folder.join("node_modules").join(".bin").join(launcher))
-        .find(|candidate| candidate.is_file())
+        .find_map(|folder| {
+            let candidate = folder.join("node_modules").join(".bin").join(launcher);
+            (candidate.is_file() && crate::paths::may_run_from(folder, "node_modules"))
+                .then_some(candidate)
+        })
         .or_else(|| crate::workflow::resolve_command("prettier"))
 }
 

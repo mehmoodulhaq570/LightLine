@@ -7,6 +7,10 @@
 //! first thread that needs the answer and may wait for it (`complete`), so
 //! nothing starts at launch. Until it has answered, or if it doesn't, the
 //! folders such tools are mostly in stand in for it.
+//!
+//! On Linux and macOS its empty and relative entries are left out wherever it
+//! comes from. They mean the folder a program is started in, which is mostly
+//! the workspace: a `clangd` in a project someone else made would be run.
 
 use std::ffi::OsString;
 
@@ -60,15 +64,15 @@ mod shell {
     pub fn path() -> Option<OsString> {
         match ANSWER.get() {
             Some(Some(path)) => Some(path.clone()),
-            _ if from_terminal() => std::env::var_os("PATH"),
+            _ if from_terminal() => own_absolute().clone(),
             _ => Some(stand_in().clone()),
         }
     }
 
     /// The PATH to start a program with, when LightLine's own won't do: npm's
-    /// launchers look for `node` in it.
+    /// launchers look for `node` in it, and a bare name is looked up in it.
     pub fn for_programs() -> Option<OsString> {
-        (!from_terminal()).then(path).flatten()
+        path().filter(|path| std::env::var_os("PATH").as_ref() != Some(path))
     }
 
     pub fn is_complete() -> bool {
@@ -84,8 +88,25 @@ mod shell {
         }
     }
 
+    const SYSTEM: &str = "/usr/local/bin:/usr/bin:/bin";
+
     fn own() -> OsString {
-        std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into())
+        std::env::var_os("PATH").unwrap_or_else(|| SYSTEM.into())
+    }
+
+    /// LightLine's own PATH, without the entries that aren't absolute.
+    fn own_absolute() -> &'static Option<OsString> {
+        static PATH: OnceLock<Option<OsString>> = OnceLock::new();
+        PATH.get_or_init(|| std::env::var_os("PATH").map(absolute))
+    }
+
+    /// `path` as it is if all its entries are absolute.
+    fn absolute(path: OsString) -> OsString {
+        if std::env::split_paths(&path).all(|folder| folder.is_absolute()) {
+            path
+        } else {
+            merged(path, OsString::new())
+        }
     }
 
     /// LightLine's own PATH and the folders tools are mostly in.
@@ -132,7 +153,11 @@ mod shell {
                 }
             }
         }
-        std::env::join_paths(folders).unwrap_or(first)
+        if folders.is_empty() {
+            // An empty PATH means the current folder.
+            return SYSTEM.into();
+        }
+        std::env::join_paths(folders).unwrap_or_else(|_| SYSTEM.into())
     }
 
     /// Starts `shell` as a terminal would, with the user's files read, and
@@ -202,13 +227,24 @@ mod shell {
 
         /// A "shell" that runs `script` whatever it is asked.
         fn shell(name: &str, script: &str) -> PathBuf {
-            use std::os::unix::fs::PermissionsExt;
+            use std::io::Write;
             let folder =
                 std::env::temp_dir().join(format!("lightline-shell-{name}-{}", std::process::id()));
             std::fs::create_dir_all(&folder).unwrap();
             let shell = folder.join("sh");
-            std::fs::write(&shell, format!("#!/bin/sh\n{script}\n")).unwrap();
-            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // Written by another program. A copy of the open file that a test
+            // beside this one passes on, starting a program of its own, would
+            // make starting this one fail: "Text file busy".
+            let mut writer = Command::new("/bin/sh")
+                .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+                .arg(&shell)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut input = writer.stdin.take().unwrap();
+            writeln!(input, "#!/bin/sh\n{script}").unwrap();
+            drop(input);
+            assert!(writer.wait().unwrap().success());
             shell
         }
 
@@ -258,6 +294,12 @@ mod shell {
             let merge = |a: &str, b: &str| merged(a.into(), b.into()).into_string().unwrap();
             assert_eq!(merge("/a:.:/b::/a", "/b:/c:bin"), "/a:/b:/c");
             assert_eq!(merge("", "/usr/bin"), "/usr/bin");
+            assert_eq!(merge(".:bin", ""), SYSTEM);
+            let own = |path: &str| absolute(path.into()).into_string().unwrap();
+            assert_eq!(own("/a:/b:/a"), "/a:/b:/a");
+            assert_eq!(own("/a:.:/b"), "/a:/b");
+            assert_eq!(own("/a:"), "/a");
+            assert_eq!(own(""), SYSTEM);
         }
     }
 }
