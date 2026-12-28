@@ -56,7 +56,7 @@ Not proven by that, so for a real Mac:
 - What is on the screen: the three buttons over the title bar and whether they sit well in it, the menu bar, sharpness on a Retina screen (the runner's scale is 1), moving between screens.
 - Moving the window by its title bar. The double click and full screen are tried, and only noted.
 - File dialogs, and ⌘C and ⌘V in them. Notifications and permissions (Desktop, Documents, the Keychain).
-- Speed. `softbuffer` copies the whole window for every frame on macOS (STEP3.md, 3.0-present), which counts most on a big Retina window.
+- Speed on a big Retina window. The frames are IOSurfaces of LightLine's own (`platform/portable/mac_screen.rs`), and only what changed is copied into them: `softbuffer` made a new picture of the whole window for every blink of the caret.
 - That Apple accepts the signature: there is no account yet.
 
 ## Known gaps
