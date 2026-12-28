@@ -115,6 +115,22 @@ fn is_typed_text(count: i32, first: u16) -> bool {
     count != 0 && first >= 0x20 && first != 0x7f
 }
 
+/// Where a mouse message says the mouse is, in the window.
+fn mouse_point(lparam: LPARAM) -> Point {
+    Point {
+        x: (lparam as u32 & 0xffff) as i16 as i32,
+        y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
+    }
+}
+
+/// The same of a wheel message, which carries it in screen coordinates:
+/// where the mouse was when the wheel turned.
+fn wheel_point(hwnd: Win, lparam: LPARAM) -> Point {
+    let mut point = mouse_point(lparam);
+    unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
+    point
+}
+
 fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     #[cfg(debug_assertions)]
     if msg == crash::CRASH_TEST_MESSAGE {
@@ -326,95 +342,12 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_SETCURSOR if (lparam as u32 & 0xffff) == HTCLIENT => {
+            let mut point = Point::default();
             unsafe {
-                let mut point = Point::default();
                 GetCursorPos(point.win32_mut());
                 ScreenToClient(hwnd.0, point.win32_mut());
-                if app.run_config_panel.is_some() {
-                    app.run_config_hover(hwnd, point.x, point.y);
-                    return 1;
-                }
-                if app.ai_provider.is_some() {
-                    app.ai_provider_hover(hwnd, point.x, point.y);
-                    return 1;
-                }
-                let over_ai = app.ai_assistant_visible
-                    && !app.welcome
-                    && !app.quick_open
-                    && point.x >= app.editor_right(hwnd)
-                    && !app.on_ai_edge(hwnd, point.x);
-                // The message box and the popups' search boxes take typing;
-                // the conversation's text can be selected.
-                let over_ai_input = over_ai
-                    && ({
-                        let hits = app.ai.hits.borrow();
-                        [hits.composer, hits.model_search, hits.history_search]
-                            .into_iter()
-                            .flatten()
-                            .any(|rect| {
-                                point.x >= rect.left
-                                    && point.x < rect.right
-                                    && point.y >= rect.top
-                                    && point.y < rect.bottom
-                            })
-                    } || app.ai_over_text(point.x, point.y));
-                let over_lens = !app.welcome
-                    && !app.quick_open
-                    && point.y >= app.editor_top()
-                    && point.y < app.editor_area(hwnd, false).bottom
-                    && point.x >= app.editor_left()
-                    && point.x < app.editor_right(hwnd)
-                    && app
-                        .lens_at(hwnd, app.pane_at_x(hwnd, point.x), point.x, point.y)
-                        .is_some();
-                let cursor = if over_lens {
-                    Cursor::Hand
-                } else if over_ai_input {
-                    Cursor::Text
-                } else if over_ai {
-                    Cursor::Arrow
-                } else if app.terminal_resizing
-                    || (app.terminal_visible
-                        && (point.y - app.terminal_top(hwnd)).abs() <= app.scale(4))
-                {
-                    Cursor::ResizeRow
-                } else if app.divider_dragging
-                    || app.sidebar_dragging
-                    || app.ai_dragging
-                    || app.on_ai_edge(hwnd, point.x)
-                    || app.split_divider_at(hwnd, point.x, point.y)
-                    || (app.sidebar_width > 0
-                        && app.sidebar_started.is_none()
-                        && (point.x - app.editor_left()).abs() <= app.scale(4))
-                {
-                    Cursor::ResizeColumn
-                } else if app.welcome
-                    || app.quick_open
-                    || app.scrollbar_grab.is_some()
-                    || app.scrollbar_at(hwnd, point.x, point.y).is_some()
-                    || app.minimap_grab.is_some()
-                    || app.minimap_at(hwnd, point.x, point.y).is_some()
-                    || app.showing_diff()
-                    || point.y < app.editor_top()
-                    || point.x < app.editor_left()
-                    || {
-                        let rect = hwnd.client_rect();
-                        point.y
-                            >= rect.bottom
-                                - app.scale(
-                                    STATUS
-                                        + if app.terminal_visible {
-                                            app.terminal_height
-                                        } else {
-                                            0
-                                        },
-                                )
-                    }
-                {
-                    Cursor::Arrow
-                } else {
-                    Cursor::Text
-                };
+            }
+            if let Some(cursor) = app.cursor_at(hwnd, point) {
                 hwnd.set_cursor(cursor);
             }
             1
@@ -525,359 +458,57 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_LBUTTONDOWN => {
-            // Alt held for Alt+Click or Shift+Alt+drag isn't a tap on Alt.
-            app.menu_alt_interrupted();
-            app.cancel_pending_chord(hwnd);
-            let shift = app.modifiers.shift;
-            app.mouse_click(
-                hwnd,
-                (lparam as u32 & 0xffff) as i16 as i32,
-                ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-                shift,
-            );
+            app.left_press(hwnd, mouse_point(lparam));
             0
         }
         WM_MBUTTONDOWN => {
             app.menu_alt_interrupted();
-            app.middle_press(
-                hwnd,
-                (lparam as u32 & 0xffff) as i16 as i32,
-                ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-            );
+            let point = mouse_point(lparam);
+            app.middle_press(hwnd, point.x, point.y);
             0
         }
         WM_MBUTTONUP => {
-            if std::mem::take(&mut app.column_dragging) {
-                hwnd.release_mouse();
-            }
-            0
-        }
-        // A column drag with the middle button holds MK_MBUTTON, not MK_LBUTTON.
-        WM_MOUSEMOVE if app.column_dragging && wparam & 0x0011 != 0 => {
-            app.mouse_drag(
-                hwnd,
-                (lparam as u32 & 0xffff) as i16 as i32,
-                ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-            );
+            app.middle_release(hwnd);
             0
         }
         WM_MOUSEMOVE => {
-            if (app.dragging
-                || app.scrollbar_grab.is_some()
-                || app.minimap_grab.is_some()
-                || app.problem_scrollbar_grab.is_some()
-                || app.divider_dragging
-                || app.tab_drag.is_some()
-                || app.sidebar_dragging
-                || app.ai_dragging
-                || app.ai.selecting
-                || app.ai.picking
-                || app.terminal_resizing
-                || app.terminal_selecting)
-                && wparam & 1 != 0
-            {
-                app.mouse_drag(
-                    hwnd,
-                    (lparam as u32 & 0xffff) as i16 as i32,
-                    ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-                );
-            } else {
-                app.mouse_hover_move(
-                    hwnd,
-                    (lparam as u32 & 0xffff) as i16 as i32,
-                    ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-                );
-            }
+            // MK_LBUTTON and MK_MBUTTON.
+            let (left, middle) = (wparam & 1 != 0, wparam & 0x10 != 0);
+            app.mouse_moved(hwnd, mouse_point(lparam), left, middle);
             0
         }
         WM_LBUTTONUP => {
-            app.run_config_end_drag();
-            app.minimap_grab = None;
-            if app.problem_scrollbar_grab.take().is_some() {
-                // Released away from it, the scrollbar is no longer under the
-                // mouse.
-                app.problem_scrollbar_hover = false;
-                app.invalidate_problems(hwnd);
-            }
-            if app.scrollbar_grab.take().is_some() {
-                app.invalidate_scrollbar(hwnd, app.focused_pane);
-                // Released away from the scrollbar, it's no longer under the
-                // mouse; the move that would say so came while it was held.
-                // Released on it, it is, and the mouse capture may have ended
-                // the watch for the mouse leaving the window: set it again.
-                let over = app.scrollbar_at(
-                    hwnd,
-                    (lparam as u32 & 0xffff) as i16 as i32,
-                    ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-                );
-                app.scrollbar_hover = None;
-                app.set_scrollbar_hover(hwnd, over);
-            }
-            app.dragging = false;
-            app.column_dragging = false;
-            app.divider_dragging = false;
-            app.end_tab_drag();
-            app.sidebar_dragging = false;
-            if std::mem::take(&mut app.ai_dragging) {
-                // The edge's accent line goes.
-                hwnd.invalidate();
-            }
-            app.ai.selecting = false;
-            app.ai.picking = false;
-            app.ai.claude_thumb_grab = None;
-            app.terminal_resizing = false;
-            // Selection itself (anchor/end) stays put so it's still visible
-            // and copyable with Ctrl+Shift+C after releasing the mouse.
-            app.terminal_selecting = false;
-            hwnd.release_mouse();
+            app.left_release(hwnd, mouse_point(lparam));
             0
         }
         WM_CAPTURECHANGED | WM_CANCELMODE => {
-            app.run_config_end_drag();
-            // WM_LBUTTONUP has already cleared these before its ReleaseCapture
-            // sends WM_CAPTURECHANGED, so only repaint when a drag was cut short.
-            let was_dragging = app.dragging
-                || app.divider_dragging
-                || app.sidebar_dragging
-                || app.ai_dragging
-                || app.terminal_resizing
-                || app.terminal_selecting;
-            app.dragging = false;
-            app.column_dragging = false;
-            app.divider_dragging = false;
-            app.end_tab_drag();
-            app.sidebar_dragging = false;
-            app.ai_dragging = false;
-            app.ai.selecting = false;
-            app.ai.picking = false;
-            app.ai.claude_thumb_grab = None;
-            app.terminal_resizing = false;
-            app.terminal_selecting = false;
-            app.problem_scrollbar_grab = None;
-            app.minimap_grab = None;
-            if app.scrollbar_grab.take().is_some() {
-                app.invalidate_scrollbar(hwnd, app.focused_pane);
-            }
-            if was_dragging {
-                hwnd.invalidate();
-            }
+            app.drag_cut_short(hwnd);
             0
         }
         WM_MOUSELEAVE => {
-            app.set_scrollbar_hover(hwnd, None);
-            app.clear_hot(hwnd);
+            app.mouse_left(hwnd);
             0
         }
         WM_RBUTTONUP => {
-            let x = (lparam as u32 & 0xffff) as i16 as i32;
-            let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-            app.mouse_right_click(hwnd, x, y);
+            let point = mouse_point(lparam);
+            app.mouse_right_click(hwnd, point.x, point.y);
             0
         }
         WM_MOUSEWHEEL => {
-            if app.run_choice.is_some() {
-                app.run_choice_key(
-                    hwnd,
-                    if (wparam >> 16) as i16 > 0 {
-                        VK_UP as u32
-                    } else {
-                        VK_DOWN as u32
-                    },
-                );
-                return 0;
-            }
-            // Where the mouse was when the wheel turned, in client
-            // coordinates: the message carries it in screen coordinates.
-            let mut point = Point {
-                x: (lparam as u32 & 0xffff) as i16 as i32,
-                y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-            };
-            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
-            if app.run_config_panel.is_some() {
-                app.run_config_scroll(hwnd, (wparam >> 16) as i16 as i32, point.x);
-                return 0;
-            }
-            if app.ai_provider.is_some() {
-                app.ai_provider_scroll(hwnd, (wparam >> 16) as i16 as i32);
-                return 0;
-            }
-            if app.editor_context.is_some() {
-                return 0;
-            }
-            if app.menu_bar.is_some() {
-                app.close_menu_bar(hwnd);
-                return 0;
-            }
-            app.cancel_rename(hwnd);
-            app.dismiss_code_actions(hwnd);
-            app.hide_signature(hwnd);
-            let delta = (wparam >> 16) as i16;
-            if app.quick_open {
-                app.scroll_quick_open(hwnd, delta as i32);
-                return 0;
-            }
-            // Over the Assistant panel the wheel scrolls the conversation,
-            // never the editor or terminal beside it.
-            if app.ai_assistant_visible && !app.welcome && point.x >= app.editor_right(hwnd) {
-                app.ai_scroll(hwnd, delta as i32);
-                return 0;
-            }
-            let rect = hwnd.client_rect();
-            if app.scroll_problems(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
-                || app.scroll_debug_console(hwnd, point.x, point.y, if delta > 0 { -3 } else { 3 })
-            {
-                return 0;
-            }
-            if app.terminal_visible
-                && point.x >= app.editor_left()
-                && point.y >= app.terminal_top(hwnd)
-            {
-                // Over the Problems or Debug Console tab strip: nothing to
-                // scroll.
-                if matches!(
-                    app.terminal_tab,
-                    TerminalTab::Problems | TerminalTab::DebugConsole
-                ) {
-                    return 0;
-                }
-
-                app.scroll_terminal(hwnd, delta as i32);
-                return 0;
-            }
-            if app.sidebar_width > 0 && point.x >= app.scale(RAIL) && point.x < app.editor_left() {
-                if !app.explorer_visible {
-                    return 0;
-                }
-                if app.side_view == SideView::Settings {
-                    app.scroll_settings_panel(hwnd, delta as i32);
-                    return 0;
-                }
-                if app.side_view == SideView::Extensions {
-                    // Installed, featured and in use are one list.
-                    let max = app
-                        .extension_rows()
-                        .len()
-                        .saturating_sub(app.extensions_visible_rows(hwnd));
-                    app.extensions_first = if delta > 0 {
-                        app.extensions_first.saturating_sub(1)
-                    } else {
-                        (app.extensions_first + 1).min(max)
-                    };
-                    app.forget_extensions_hot_row(hwnd);
-                    hwnd.invalidate();
-                    return 0;
-                }
-                if app.side_view == SideView::Debug {
-                    // Variables, call stack and breakpoints are one list.
-                    let max = app
-                        .debug_rows()
-                        .len()
-                        .saturating_sub(app.debug_visible_rows(hwnd));
-                    app.debug_first = if delta > 0 {
-                        app.debug_first.saturating_sub(3)
-                    } else {
-                        (app.debug_first + 3).min(max)
-                    };
-                    app.forget_debug_hot_row(hwnd);
-                    hwnd.invalidate();
-                    return 0;
-                }
-                if app.side_view != SideView::Files {
-                    // Every list scrolls by whole rows, and the source control
-                    // list mixes headers, files and commits, so its bound and
-                    // its page size come from the row model itself.
-                    let (count, visible) = match app.side_view {
-                        SideView::Search => (
-                            app.search_results.len(),
-                            ((rect.bottom
-                                - app.scale(STATUS + WORKBENCH_HEADER)
-                                - app.search_list_top())
-                                / app.scale(48).max(1))
-                            .max(1) as usize,
-                        ),
-                        SideView::Review => (app.git_rows().len(), app.git_visible_rows(hwnd)),
-                        _ => (
-                            app.changes.len(),
-                            ((rect.bottom - app.scale(STATUS + WORKBENCH_HEADER + 113))
-                                / app.scale(EXPLORER_ROW).max(1))
-                            .max(1) as usize,
-                        ),
-                    };
-                    let max = count.saturating_sub(visible);
-                    app.panel_first = if delta > 0 {
-                        app.panel_first.saturating_sub(3)
-                    } else {
-                        (app.panel_first + 3).min(max)
-                    };
-                    app.forget_git_hot_row(hwnd);
-                    hwnd.invalidate();
-                    return 0;
-                }
-                let visible = ((rect.bottom
-                    - app.scale(STATUS + WORKBENCH_HEADER + EXPLORER_TOP + 38))
-                    / app.scale(EXPLORER_ROW).max(1))
-                .max(1) as usize;
-                let max_first = app.explorer_rows().len().saturating_sub(visible);
-                app.explorer_first_row = if delta > 0 {
-                    app.explorer_first_row.saturating_sub(3)
-                } else {
-                    (app.explorer_first_row + 3).min(max_first)
-                };
-                hwnd.invalidate();
-                return 0;
-            }
-            if app.showing_diff() && point.x >= app.editor_left() {
-                let visible = ((rect.bottom - app.scale(STATUS) - app.editor_top())
-                    / app.line_height.max(1))
-                .max(1) as usize;
-                let max = app.diff_rows.len().saturating_sub(visible);
-                app.diff_first = if delta > 0 {
-                    app.diff_first.saturating_sub(3)
-                } else {
-                    (app.diff_first + 3).min(max)
-                };
-                hwnd.invalidate();
-                return 0;
-            }
-            // The wheel scrolls the pane under the mouse, as in VS Code, and
-            // leaves the focus where it is. Focusing that pane switched the
-            // active tab: scrolling a preview beside its file hid the file's
-            // preview button, and closed the find box.
-            let pane =
-                if app.split_visible && point.x >= app.editor_left() && point.y >= app.editor_top()
-                {
-                    usize::from(point.x >= app.pane_divider(hwnd))
-                } else {
-                    app.focused_pane
-                };
-            // A Markdown preview scrolls by pixels, not document lines.
-            if app.tabs[app.tab_for_pane(pane)].markdown.is_some() {
-                let pixels = -(delta as i32) * app.scale(48) / 120;
-                app.scroll_markdown(hwnd, pane, pixels);
-                return 0;
-            }
-            // Shift+wheel scrolls sideways, as in VS Code (hscroll.rs):
-            // turning it down goes towards the lines' ends.
-            if app.modifiers.shift {
-                app.wheel_sideways(hwnd, point, -(delta as i32));
-                return 0;
-            }
-            // Scroll by screen rows: a wrapped line has several, a folded
-            // block one. Only the code panes are redrawn, and mostly not
-            // even those (scroll_blit.rs).
-            if delta != 0 {
-                app.glide_scroll(hwnd, pane, if delta > 0 { -3 } else { 3 });
-            }
+            app.wheel(
+                hwnd,
+                wheel_point(hwnd, lparam),
+                (wparam >> 16) as i16 as i32,
+            );
             0
         }
         // A tilt wheel or a sideways touchpad swipe (positive: right).
         WM_MOUSEHWHEEL => {
-            let mut point = Point {
-                x: (lparam as u32 & 0xffff) as i16 as i32,
-                y: ((lparam as u32 >> 16) & 0xffff) as i16 as i32,
-            };
-            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
-            app.wheel_sideways(hwnd, point, (wparam >> 16) as i16 as i32);
+            app.wheel_sideways(
+                hwnd,
+                wheel_point(hwnd, lparam),
+                (wparam >> 16) as i16 as i32,
+            );
             0
         }
         WM_CLOSE => {

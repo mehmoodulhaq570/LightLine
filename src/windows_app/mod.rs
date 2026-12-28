@@ -43,6 +43,7 @@ mod menu_bar;
 mod merge_conflict;
 mod more_menu;
 mod motion;
+mod mouse;
 mod platform;
 mod rename;
 mod replace_in_files;
