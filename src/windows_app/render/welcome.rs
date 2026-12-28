@@ -712,6 +712,7 @@ impl App {
             match row.kind {
                 RowKind::Start(index) => {
                     let (label, key, glyph, _) = START[index];
+                    let key = &shown_keys(key);
                     self.icons.draw_glyph(
                         hdc,
                         glyph,
@@ -799,7 +800,7 @@ impl App {
             hdc.use_font(self.small_font);
             Self::label(
                 hdc,
-                "Ctrl+Shift+H brings this page back.",
+                &shown_keys("Ctrl+Shift+H brings this page back."),
                 left,
                 top,
                 self.theme.muted,
@@ -908,6 +909,7 @@ impl App {
     fn paint_step_row(&self, hdc: Dc, layout: &WelcomeLayout, row: &Row, index: usize) {
         let s = |value: i32| self.scale(value);
         let (title, about, key, glyph, tint, _) = STEPS[index];
+        let key = &shown_keys(key);
         let color = match tint {
             Tint::Violet => self.theme.violet,
             Tint::Blue => self.theme.blue,

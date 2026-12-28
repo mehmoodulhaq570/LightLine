@@ -8,7 +8,7 @@ use super::keys::code_of;
 use super::overlay::{Did, Overlay};
 use super::signals;
 use super::win::{Message, Win, arrived, dpi_of, host, send, set_loop};
-use crate::windows_app::events::Modifiers;
+use crate::windows_app::events::{EatenText, Modifiers};
 use crate::windows_app::platform::{Show, Shown};
 use crate::windows_app::*;
 use std::time::Instant;
@@ -27,6 +27,8 @@ const EDGE: i32 = 5;
 const NOTCH: f64 = 120.0;
 
 pub(in crate::windows_app) fn run() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    super::system::leave_appimage();
     crash::install_hook();
     open_fonts();
     let mut builder = EventLoop::<Message>::with_user_event();
@@ -40,6 +42,10 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     // LightLine has no use for the mouse moving over other windows.
     events.listen_device_events(DeviceEvents::Never);
     set_loop(events.create_proxy());
+    #[cfg(target_os = "macos")]
+    super::mac::before_start();
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    super::check::listen();
     signals::listen();
     let mut running = Running::default();
     let ended = events.run_app(&mut running);
@@ -57,12 +63,20 @@ struct Running {
     mouse: Point,
     left: bool,
     middle: bool,
+    /// The left button is down as the right one (macOS' Control+click).
+    left_is_right: bool,
     /// The last press on the title bar, for a double click.
     title_press: Option<Instant>,
     /// Less than a notch of the wheel, kept for the next turn.
     wheel: (f64, f64),
     /// The other fonts are being loaded.
     fonts_asked: bool,
+    /// What was opened in Finder, for when no dialog is up.
+    #[cfg(target_os = "macos")]
+    to_open: std::collections::VecDeque<PathBuf>,
+    /// Where the check wants a picture of the next finished frame.
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    shot: Option<PathBuf>,
     /// Everything is saved, and LightLine ends.
     saved: bool,
     failed: Option<io::Error>,
@@ -79,6 +93,12 @@ enum After {
 
 impl Running {
     fn start(&mut self, events: &ActiveEventLoop) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::ActiveEventLoopExtMacOS;
+            // LightLine has one window and tabs of its own.
+            events.set_allows_automatic_window_tabbing(false);
+        }
         let attributes = Window::default_attributes()
             .with_title("LightLine")
             .with_inner_size(LogicalSize::new(1000.0, 700.0))
@@ -103,6 +123,8 @@ impl Running {
         };
         let window = events.create_window(attributes).map_err(io::Error::other)?;
         window.set_ime_allowed(true);
+        #[cfg(target_os = "macos")]
+        super::mac::take_title_clicks(&window);
         let window = std::rc::Rc::new(window);
         let win = Win::open(window.clone());
         let icons = AppIcons::new().ok_or_else(|| {
@@ -111,7 +133,8 @@ impl Running {
                 "LightLine icon could not be loaded",
             )
         })?;
-        // For X11's taskbars; Wayland's take it from the desktop file.
+        // For X11's taskbars; Wayland's take it from the desktop file, and
+        // macOS from the bundle.
         let (side, rgba) = icons.large.rgba();
         window.set_window_icon(Icon::from_rgba(rgba, side, side).ok());
         let app = RefCell::new(App::new(win, icons.hero));
@@ -273,6 +296,21 @@ impl Running {
         });
     }
 
+    /// `button`, or the right one for macOS' Control+click.
+    fn meant(&mut self, button: MouseButton, down: bool) -> MouseButton {
+        if button != MouseButton::Left {
+            return button;
+        }
+        if down {
+            self.left_is_right = cfg!(target_os = "macos") && self.keys.control_key();
+        }
+        if self.left_is_right {
+            MouseButton::Right
+        } else {
+            button
+        }
+    }
+
     /// The edge or corner at `point` that resizes the window.
     fn edge_at(&self, point: Point) -> Option<ResizeDirection> {
         let (_, win) = self.app.as_ref()?;
@@ -334,6 +372,9 @@ impl Running {
         self.left = false;
         if twice {
             self.title_press = None;
+            #[cfg(target_os = "macos")]
+            super::mac::title_double_clicked(*win);
+            #[cfg(not(target_os = "macos"))]
             win.toggle_maximized();
         } else {
             self.title_press = Some(now);
@@ -420,7 +461,8 @@ impl Running {
             }
             return;
         }
-        let alt = code == Some(VK_MENU.into());
+        // On macOS the menu bar's titles don't wait for it: it types.
+        let alt = code == Some(VK_MENU.into()) && !cfg!(target_os = "macos");
         if !pressed {
             if alt {
                 self.handle(|app, win| {
@@ -432,15 +474,17 @@ impl Running {
         }
         let held = self.keys;
         self.handle(|app, win| {
-            let with_alt = alt || (held.alt_key() && !held.control_key());
-            let mut handled = false;
-            if let Some(code) = code {
-                handled = if with_alt || code == u32::from(VK_F10) {
+            #[cfg(target_os = "macos")]
+            let handled = code.is_some_and(|code| mac_press(app, win, code, held, &event));
+            #[cfg(not(target_os = "macos"))]
+            let handled = code.is_some_and(|code| {
+                let with_alt = alt || (held.alt_key() && !held.control_key());
+                if with_alt || code == u32::from(VK_F10) {
                     app.alt_key_pressed(win, code, event.repeat)
                 } else {
                     app.key_pressed(win, code)
-                };
-            }
+                }
+            });
             // Text comes after its key, as on Windows. Keys held with Ctrl,
             // Alt or the system's key are shortcuts, not text; on macOS
             // Option types characters.
@@ -451,6 +495,9 @@ impl Running {
                 for unit in text.encode_utf16() {
                     app.typed(win, unit);
                 }
+            } else if app.pending_chord.is_none() {
+                // The key made no text to eat: the next one's is its own.
+                app.eaten_text = EatenText::None;
             }
             After::Caret
         });
@@ -487,8 +534,58 @@ impl Running {
             } else if host(|host| std::mem::take(&mut host.close_asked)).unwrap_or(false) {
                 self.close(events);
             } else {
+                #[cfg(target_os = "macos")]
+                if self.open_next() {
+                    continue;
+                }
                 return;
             }
+        }
+    }
+
+    /// Opens the next of what was opened in Finder. False when there is
+    /// nothing to open now.
+    #[cfg(target_os = "macos")]
+    fn open_next(&mut self) -> bool {
+        if self.app.is_none() || self.waiting() {
+            return false;
+        }
+        let Some(path) = self.to_open.pop_front() else {
+            return false;
+        };
+        self.handle(|app, win| {
+            app.open_start_path(win, path);
+            After::Event
+        });
+        host(|host| host.window.set_minimized(false));
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn chosen(&mut self, choice: super::mac::Choice) {
+        use super::mac::Choice;
+        match choice {
+            Choice::Quit => self.close_requested(),
+            // A dialog wants its answer first.
+            _ if self.waiting() => {}
+            Choice::About => self.handle(|app, win| {
+                app.run_menu_action(win, menu_bar::Action::About, false);
+                After::Event
+            }),
+            Choice::Settings => self.handle(|app, win| {
+                app.open_settings_panel(win);
+                After::Event
+            }),
+        }
+    }
+
+    /// The window was asked to close: so is a dialog that is up, else
+    /// LightLine asks about unsaved work.
+    fn close_requested(&mut self) {
+        if self.waiting() {
+            self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
+        } else {
+            host(|host| host.close_asked = true);
         }
     }
 
@@ -553,10 +650,14 @@ impl ApplicationHandler<Message> for Running {
                 app.timer_due(win, timer);
                 After::Event
             }),
-            Message::Picked(paths) => self.handle(|app, win| {
-                app.shown(win, Shown::Picked(paths));
-                After::Event
-            }),
+            Message::Picked(paths) => {
+                #[cfg(target_os = "macos")]
+                super::mac::edit_menu(false);
+                self.handle(|app, win| {
+                    app.shown(win, Shown::Picked(paths));
+                    After::Event
+                });
+            }
             Message::Fonts => {
                 if take_other_fonts() {
                     self.handle(|app, win| {
@@ -568,6 +669,35 @@ impl ApplicationHandler<Message> for Running {
             }
             // `exiting` saves.
             Message::Quit => events.exit(),
+            #[cfg(target_os = "macos")]
+            Message::Menu(choice) => self.chosen(choice),
+            #[cfg(target_os = "macos")]
+            Message::Open(paths) => self.to_open.extend(paths),
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            Message::Check(order) => match super::check::carry_out(&order) {
+                Some(super::check::Order::Shot(path)) => self.shot = Some(path),
+                Some(super::check::Order::Wheel(lines)) => {
+                    self.wheel(MouseScrollDelta::LineDelta(0.0, lines));
+                }
+                Some(super::check::Order::RightClick(x, y)) => {
+                    let scale = host(|host| host.window.scale_factor()).unwrap_or(1.0);
+                    self.mouse = Point {
+                        x: (x * scale) as i32,
+                        y: (y * scale) as i32,
+                    };
+                    self.mouse_moved();
+                    self.pressed(MouseButton::Right);
+                    self.released(MouseButton::Right);
+                }
+                None => {}
+            },
+            #[cfg(target_os = "macos")]
+            Message::FullScreen(on) => {
+                host(|host| {
+                    host.full_screen = on;
+                    host.redraw(host.whole());
+                });
+            }
         }
     }
 
@@ -576,8 +706,9 @@ impl ApplicationHandler<Message> for Running {
             WindowEvent::RedrawRequested => {
                 // Not asked for: another window lay over this one, and
                 // nothing kept what was under it (X11 without a compositor).
+                // macOS keeps it, and asks a second time while it resizes.
                 host(|host| {
-                    if !std::mem::take(&mut host.redraw_asked) {
+                    if !std::mem::take(&mut host.redraw_asked) && !cfg!(target_os = "macos") {
                         let whole = host.whole();
                         host.damage.add(whole, whole);
                     }
@@ -588,11 +719,13 @@ impl ApplicationHandler<Message> for Running {
                     After::Nothing
                 });
                 if !std::mem::replace(&mut self.fonts_asked, true) {
+                    #[cfg(target_os = "macos")]
+                    super::mac::after_first_paint();
                     load_other_fonts(|| send(Message::Fonts));
                 }
             }
             // The same, when that came together with a redraw of our own.
-            WindowEvent::Occluded(false) => {
+            WindowEvent::Occluded(false) if !cfg!(target_os = "macos") => {
                 host(|host| host.redraw(host.whole()));
             }
             WindowEvent::Resized(size) => {
@@ -645,13 +778,7 @@ impl ApplicationHandler<Message> for Running {
                     });
                 }
             }
-            WindowEvent::CloseRequested => {
-                if self.waiting() {
-                    self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
-                } else {
-                    host(|host| host.close_asked = true);
-                }
-            }
+            WindowEvent::CloseRequested => self.close_requested(),
             WindowEvent::ModifiersChanged(keys) => self.keys = keys.state(),
             WindowEvent::KeyboardInput {
                 event,
@@ -689,6 +816,7 @@ impl ApplicationHandler<Message> for Running {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
+                let button = self.meant(button, down);
                 match button {
                     MouseButton::Left => self.left = down,
                     MouseButton::Middle => self.middle = down,
@@ -718,6 +846,13 @@ impl ApplicationHandler<Message> for Running {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         self.catch_up(events);
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        if host(|host| host.damage.is_empty()) == Some(true)
+            && let Some(path) = self.shot.take()
+            && let Some((app, _)) = &self.app
+        {
+            super::check::write_shot(&app.borrow(), &path);
+        }
         // Asleep until something happens, or the next timer.
         events.set_control_flow(
             host(|host| host.next_due())
@@ -727,13 +862,99 @@ impl ApplicationHandler<Message> for Running {
     }
 }
 
+/// A key was pressed on macOS, with `held`; mac_keys.rs says what it is
+/// there. Whether LightLine took it.
+#[cfg(target_os = "macos")]
+fn mac_press(app: &mut App, win: Win, code: u32, held: ModifiersState, event: &KeyEvent) -> bool {
+    let types = event
+        .text
+        .as_ref()
+        .is_some_and(|text| !text.starts_with(char::is_control));
+    let held = super::mac_keys::Held {
+        command: held.super_key(),
+        control: held.control_key(),
+        option: held.alt_key(),
+        shift: held.shift_key(),
+    };
+    let Some(held) = super::mac_keys::named(code, held, types) else {
+        return false;
+    };
+    app.modifiers = held;
+    let press = |app: &mut App, code: u32, held: Modifiers| {
+        if (held.alt && !held.ctrl) || code == u32::from(VK_F10) {
+            app.alt_key_pressed(win, code, event.repeat)
+        } else {
+            app.key_pressed(win, code)
+        }
+    };
+    // The user's own shortcuts are the keys they name. Control alone names
+    // none.
+    if (held.ctrl || !held.control) && app.has_keybinding(code) {
+        return press(app, code, held);
+    }
+    if code == u32::from(VK_BACK) && !held.shift && held.ctrl != held.alt && !box_has_keys(app) {
+        if app.find_mode {
+            app.delete_in_find_box(win, held.ctrl);
+            return true;
+        }
+        // To the start of the line, for each caret, or what it has selected.
+        if held.ctrl && !app.tab().read_only() {
+            let carets = app.carets();
+            let carets = carets.into_iter().map(super::mac_keys::to_line_start);
+            app.set_carets(carets.collect(), 0);
+            app.modifiers = Modifiers::default();
+            return app.key_pressed(win, code);
+        }
+    }
+    let Some((key, does)) = super::mac_keys::press(code, held, app.shell_has_keys()) else {
+        return false;
+    };
+    app.modifiers = does;
+    // A key that stands for another: that one's binding isn't its own.
+    if (key, does) != (code, held) {
+        app.replayed_modifiers = Some((does.ctrl, does.shift, does.alt));
+    }
+    let handled = press(app, key, does);
+    app.replayed_modifiers = None;
+    handled
+}
+
+/// Whether what is typed goes into a box or a list, not into the document or
+/// the find box.
+#[cfg(target_os = "macos")]
+fn box_has_keys(app: &App) -> bool {
+    app.shell_has_keys()
+        || app.menu_bar.is_some()
+        || app.menu_bar_focus.is_some()
+        || app.run_choice.is_some()
+        || app.run_config_panel.is_some()
+        || app.ai_provider.is_some()
+        || app.ai_typing()
+        || app.rename_box.is_some()
+        || app.explorer_input.is_some()
+        || app.quick_open
+        || app.search_input
+        || app.commit_focus
+        || app.settings_typing()
+        || app.extensions_search_active
+        || app.panel_focus
+        || app.welcome
+        || app.showing_diff()
+}
+
 /// The keys held, as App reads them. On macOS Command is what Ctrl is
-/// elsewhere (more in Step 6.2).
+/// elsewhere.
 fn modifiers(keys: ModifiersState) -> Modifiers {
+    let command = if cfg!(target_os = "macos") {
+        keys.super_key()
+    } else {
+        keys.control_key()
+    };
     Modifiers {
-        ctrl: keys.control_key() || (cfg!(target_os = "macos") && keys.super_key()),
+        ctrl: command,
         shift: keys.shift_key(),
         alt: keys.alt_key(),
+        control: keys.control_key(),
         // AltGr is a key of its own here, not Ctrl and Alt.
         altgr_text: false,
     }

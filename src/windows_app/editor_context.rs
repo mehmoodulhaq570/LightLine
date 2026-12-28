@@ -762,7 +762,7 @@ impl App {
             ui(81, 94, 119)
         };
         let label_x = rect.left + s(40);
-        let shortcut = action_shortcut(action);
+        let shortcut = &shown_keys(action_shortcut(action));
         let shortcut_width = if shortcut.is_empty() {
             0
         } else {

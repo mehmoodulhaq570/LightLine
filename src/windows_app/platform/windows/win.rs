@@ -5,7 +5,7 @@
 //! written `hwnd.0`: what is still Windows-only, for Step 2.4 (window
 //! services) to replace.
 
-use super::super::{Cursor, Show, Shown};
+use super::super::{Cursor, Show, Shown, TitleBar};
 use crate::windows_app::events::{Timer, Wake};
 use windows_sys::Win32::Foundation::HWND;
 
@@ -148,6 +148,14 @@ impl Win {
     /// Whether the keyboard types into this window now.
     pub(in crate::windows_app) fn has_keyboard(self) -> bool {
         unsafe { GetFocus() == self.0 }
+    }
+
+    /// LightLine draws all of the title bar.
+    pub(in crate::windows_app) fn title_bar(self) -> TitleBar {
+        TitleBar {
+            left: 0,
+            buttons: true,
+        }
     }
 
     #[inline]

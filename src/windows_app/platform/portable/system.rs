@@ -1,5 +1,25 @@
 //! Small things only the system knows.
 
+/// What an AppImage's runtime tells the program in it. zsh takes an exported
+/// ARGV0 for the name of every program it starts, and then cargo and all else
+/// that rustup stands in for don't know what they are.
+#[cfg(target_os = "linux")]
+const OF_THE_APPIMAGE: [&str; 4] = ["ARGV0", "APPDIR", "APPIMAGE", "OWD"];
+
+/// Keeps what an AppImage's runtime set from the programs LightLine starts.
+/// At the very start: the environment can only be changed safely while there
+/// is one thread.
+#[cfg(target_os = "linux")]
+pub(super) fn leave_appimage() {
+    if std::env::var_os("APPIMAGE").is_none() {
+        return;
+    }
+    for name in OF_THE_APPIMAGE {
+        // SAFETY: no other thread runs yet.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 /// Whether the desktop lets things move on screen.
 pub(in crate::windows_app) fn system_animations() -> bool {
     lightline::skia_canvas::desktop_animations()
@@ -81,6 +101,23 @@ pub(in crate::windows_app) fn start_voice_typing() {}
 /// what Windows uses. winit doesn't say what the desktop's own is.
 pub(in crate::windows_app) fn drag_distance() -> i32 {
     4
+}
+
+/// Whether the key of LightLine's shortcuts is the Control key itself.
+pub(in crate::windows_app) const COMMAND_IS_CONTROL: bool = !cfg!(target_os = "macos");
+
+/// What the shell is sent instead of a key, where the system has keys of its
+/// own to move and delete with.
+#[cfg(target_os = "macos")]
+pub(in crate::windows_app) use super::mac_keys::shell_text;
+
+#[cfg(not(target_os = "macos"))]
+pub(in crate::windows_app) fn shell_text(
+    _key: u32,
+    _command: bool,
+    _alt: bool,
+) -> Option<&'static str> {
+    None
 }
 
 /// What showing a file in the system's file manager is called.

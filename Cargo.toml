@@ -82,10 +82,9 @@ image = { version = "0.25.10", default-features = false, features = [
 flate2 = "1.1.10"
 libc = "0.2.189"
 notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
-# The window, the frames shown in it, the clipboard and the file dialogs
+# The window, the clipboard and the file dialogs
 # (src/windows_app/platform/portable).
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
-softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 arboard = { version = "3.7.0", default-features = false, features = ["image-data", "wayland-data-control"] }
 rfd = "0.18.0"
 pollster = "0.4.0"
@@ -93,9 +92,41 @@ pollster = "0.4.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 # In pure Rust: no libdbus needed to build or run.
 secret-service = { version = "6.0.0", features = ["rt-default", "crypto-rust"] }
+# The frames shown in the window (platform/portable/screen.rs).
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7.0"
+# The menu bar, files opened from Finder and full screen, which winit leaves to
+# its user (platform/portable/mac.rs). rfd and arboard bring the same ones.
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSEvent",
+    "NSGraphicsContext",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSDictionary",
+    "NSGeometry",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+    "NSUserDefaults",
+    "NSValue",
+] }
+# The frames shown in the window (platform/portable/mac_screen.rs).
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "bitflags", "libc", "objc2", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-foundation"] }
 
 [profile.release]
 lto = "thin"

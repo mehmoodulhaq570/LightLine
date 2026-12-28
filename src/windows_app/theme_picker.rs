@@ -95,7 +95,7 @@ impl App {
         }
         if variants.is_empty() {
             items.push(MenuItem::Note(
-                "Install color themes from Extensions (Ctrl+Shift+X)".into(),
+                shown_keys("Install color themes from Extensions (Ctrl+Shift+X)").into_owned(),
             ));
         }
         let popup = Popup {

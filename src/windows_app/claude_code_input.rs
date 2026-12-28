@@ -248,7 +248,7 @@ impl App {
                     row(
                         ClaudeItem::Image,
                         "Image or screenshot\u{2026}",
-                        "a picture file, or Ctrl+V",
+                        shown_keys("a picture file, or Ctrl+V"),
                     ),
                 ];
                 rows.push(row(

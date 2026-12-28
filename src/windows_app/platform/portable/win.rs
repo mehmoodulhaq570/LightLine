@@ -8,10 +8,11 @@
 use super::composing::Composing;
 use super::damage::Damage;
 use super::overlay::Overlay;
-use super::present::Screen;
+use super::screen::Screen;
 use crate::windows_app::dialog::Dialog;
 use crate::windows_app::events::{Timer, Wake};
-use crate::windows_app::platform::{Cursor, Show};
+use crate::windows_app::platform::{Cursor, Show, TitleBar};
+use crate::windows_app::scaled;
 use lightline::geometry::Rect;
 use std::cell::RefCell;
 use std::io;
@@ -42,6 +43,18 @@ pub(super) enum Message {
     Fonts,
     /// The system asks LightLine to end (SIGTERM and its like).
     Quit,
+    /// An item of macOS' menu bar was chosen.
+    #[cfg(target_os = "macos")]
+    Menu(super::mac::Choice),
+    /// Files or folders were opened with LightLine in Finder.
+    #[cfg(target_os = "macos")]
+    Open(Vec<std::path::PathBuf>),
+    /// Whether the window fills a screen of its own now.
+    #[cfg(target_os = "macos")]
+    FullScreen(bool),
+    /// What the check in CI asks for (check.rs).
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    Check(serde_json::Value),
 }
 
 static LOOP: OnceLock<EventLoopProxy<Message>> = OnceLock::new();
@@ -77,10 +90,16 @@ pub(super) struct Host {
     /// App has a file dialog or a menu to show.
     pub(super) show_asked: bool,
     pub(super) close_asked: bool,
+    /// The window fills a screen of its own (macOS).
+    pub(super) full_screen: bool,
     started: Instant,
     cursor: Option<CursorIcon>,
     timers: Vec<Running>,
 }
+
+/// The room macOS' three window buttons take, with the space around them, at a
+/// scale of 1.
+const MAC_BUTTONS: i32 = 72;
 
 /// How long a paste waits for the program the text was copied in.
 const PASTE_WAIT: Duration = Duration::from_secs(2);
@@ -166,6 +185,7 @@ impl Win {
             answer: None,
             show_asked: false,
             close_asked: false,
+            full_screen: false,
             started: Instant::now(),
             cursor: None,
             timers: Vec::new(),
@@ -275,6 +295,23 @@ impl Win {
         host(|host| host.window.has_focus()).unwrap_or(false)
     }
 
+    /// macOS draws its three buttons over LightLine's title bar, and none in
+    /// full screen. They don't grow with LightLine's zoom.
+    pub(in crate::windows_app) fn title_bar(self) -> TitleBar {
+        let mac = cfg!(target_os = "macos");
+        let left = host(|host| {
+            if mac && !host.full_screen {
+                scaled(MAC_BUTTONS, host.dpi, 100)
+            } else {
+                0
+            }
+        });
+        TitleBar {
+            left: left.unwrap_or(0),
+            buttons: !mac,
+        }
+    }
+
     pub(in crate::windows_app) fn is_maximized(self) -> bool {
         host(|host| host.window.is_maximized()).unwrap_or(false)
     }
@@ -358,7 +395,14 @@ impl Win {
     }
 
     pub(in crate::windows_app) fn double_click_ms(self) -> u32 {
-        400
+        #[cfg(target_os = "macos")]
+        {
+            super::mac::double_click_ms()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            400
+        }
     }
 
     /// Has the event loop show the file dialog or menu App has ready
@@ -377,6 +421,10 @@ impl Win {
     /// Shows `dialog` in the window: Wayland can't put a second window over
     /// the first. False when there is no room to draw it in.
     pub(in crate::windows_app) fn show_dialog(self, dialog: Dialog) -> bool {
+        // macOS' menu bar can have LightLine ask while its window is in the
+        // Dock.
+        #[cfg(target_os = "macos")]
+        host(|host| host.window.set_minimized(false));
         self.show_overlay(Overlay::dialog(dialog, self.client_rect()))
     }
 

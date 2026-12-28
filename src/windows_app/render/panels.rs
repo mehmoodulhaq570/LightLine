@@ -967,7 +967,7 @@ impl App {
         } else if self.quick_loading {
             "Loading workspace files...".into()
         } else if self.workspace_root.is_none() {
-            "Open a workspace first (Ctrl+Shift+O)".into()
+            shown_keys("Open a workspace first (Ctrl+Shift+O)").into_owned()
         } else {
             "No matching files".into()
         }
@@ -1000,7 +1000,7 @@ impl App {
                         icon: QuickIcon::Command,
                         name: name.to_string(),
                         detail: String::new(),
-                        keys: self.keymap.palette_keys(id, &keys),
+                        keys: shown_caps(self.keymap.palette_keys(id, &keys)),
                     }
                 })
                 .collect()

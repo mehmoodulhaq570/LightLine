@@ -13,7 +13,7 @@
 
 use super::menu_bar::Action;
 use super::*;
-use lightline::keybindings::{Binding, Chord};
+use lightline::keybindings::{Binding, Chord, pressed_for, shown_chord};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -49,7 +49,7 @@ impl Keymap {
                     None => {
                         skipped.push(format!(
                             "{}: no command named \"{name}\"",
-                            lightline::keybindings::keys_label(binding.chord, binding.then)
+                            shown_chord(binding.chord, binding.then)
                         ));
                         continue;
                     }
@@ -71,7 +71,7 @@ impl Keymap {
             .copied()
             .collect();
         for keys in clashes {
-            let label = lightline::keybindings::label(keys.0);
+            let label = shown_chord(keys.0, None);
             skipped.push(format!("{label}: it starts a two-step shortcut"));
             keymap.map.remove(&keys);
             keymap.order.retain(|other| *other != keys);
@@ -90,6 +90,7 @@ impl Keymap {
     // Whether the user's file binds or turns off this one-step key, or
     // starts a two-step one with it: then LightLine's own use of it is gone.
     fn takes(&self, chord: Chord) -> bool {
+        let chord = pressed_for(chord);
         self.map.contains_key(&(chord, None)) || self.starts.contains(&chord)
     }
 
@@ -105,7 +106,7 @@ impl Keymap {
             .rev()
             .find(|keys| self.map.get(keys) == Some(&Some(action)))
         {
-            return Cow::Owned(lightline::keybindings::keys_label(chord.0, chord.1));
+            return Cow::Owned(shown_chord(chord.0, chord.1));
         }
         if let Action::Keys {
             key,
@@ -173,7 +174,7 @@ impl Keymap {
         }
         // A two-step key's two chords are keycaps with a gap between.
         let caps = |chord: Chord| {
-            lightline::keybindings::label(chord)
+            shown_chord(chord, None)
                 .split('+')
                 .map(|key| Cow::Owned(key.to_owned()))
                 .collect::<Vec<_>>()
@@ -285,7 +286,7 @@ impl App {
             }
             self.pending_chord = None;
             self.chord_ate_char = true;
-            let first_label = lightline::keybindings::label(first);
+            let first_label = shown_chord(first, None);
             match self.keymap.get_pair(first, held) {
                 Some(target) => {
                     self.status.clear();
@@ -299,7 +300,7 @@ impl App {
                     self.invalidate_status_bar(hwnd);
                 }
                 None => {
-                    let label = lightline::keybindings::label(held);
+                    let label = shown_chord(held, None);
                     self.status = format!("{first_label} {label} isn't a shortcut");
                     self.invalidate_status_bar(hwnd);
                 }
@@ -309,7 +310,7 @@ impl App {
         if self.keymap.starts.contains(&held) {
             self.pending_chord = Some(held);
             self.chord_ate_char = true;
-            let label = lightline::keybindings::label(held);
+            let label = shown_chord(held, None);
             self.status = format!("{label} was pressed. Waiting for the second key...");
             self.invalidate_status_bar(hwnd);
             return true;
@@ -373,7 +374,7 @@ impl App {
             let written = path
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&path, lightline::keybindings::TEMPLATE));
+                .and_then(|()| std::fs::write(&path, lightline::keybindings::template()));
             if let Err(error) = written {
                 self.status = format!("Could not create keybindings.json: {error}");
                 hwnd.invalidate();
@@ -399,6 +400,12 @@ mod tests {
 
     fn chord(key: &str) -> Chord {
         lightline::keybindings::parse_chord(key).unwrap()
+    }
+
+    // The user's own key as keycaps: one on macOS.
+    fn own_caps(key: &str) -> Vec<String> {
+        let label = shown_chord(chord(key), None);
+        label.split('+').map(str::to_owned).collect()
     }
 
     #[test]
@@ -488,7 +495,7 @@ mod tests {
             ],
             &mut skipped,
         );
-        assert_eq!(keys(&keymap, 48, &run), ["Ctrl", "Alt", "R"]);
+        assert_eq!(keys(&keymap, 48, &run), own_caps("ctrl+alt+r"));
         assert_eq!(keys(&keymap, 62, &go_to_line), ["F7", "", ":"]);
 
         // Turned off or taken: the key goes, ":" stays.
@@ -527,7 +534,11 @@ mod tests {
         );
         assert_eq!(keymap.get_pair(chord("ctrl+k"), chord("q")), None);
         assert_eq!(skipped.len(), 1, "{skipped:?}");
-        assert!(skipped[0].starts_with("Ctrl+K: it starts"), "{skipped:?}");
+        let ctrl_k = shown_chord(chord("ctrl+k"), None);
+        assert!(
+            skipped[0].starts_with(&format!("{ctrl_k}: it starts")),
+            "{skipped:?}"
+        );
 
         // Menus and the palette show both steps.
         let save = Action::Keys {
@@ -538,7 +549,7 @@ mod tests {
         };
         assert_eq!(
             keymap.shown("", Action::Command(OPEN_KEYBINDINGS)),
-            "Ctrl+K Ctrl+S"
+            shown_chord(chord("ctrl+k"), Some(chord("ctrl+s")))
         );
         assert_eq!(keymap.shown("Ctrl+S", save), "Ctrl+S");
         let keys = keymap
@@ -546,7 +557,9 @@ mod tests {
             .iter()
             .map(|key| key.to_string())
             .collect::<Vec<_>>();
-        assert_eq!(keys, ["Ctrl", "K", "", "Z"]);
+        let mut wanted = own_caps("ctrl+k");
+        wanted.extend(["".to_owned(), "Z".to_owned()]);
+        assert_eq!(keys, wanted);
 
         // A default key that starts a two-step one is no longer shown.
         let keymap = Keymap::resolve(

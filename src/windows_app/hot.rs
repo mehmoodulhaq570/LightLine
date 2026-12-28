@@ -9,6 +9,7 @@
 
 use super::render::welcome_tip;
 use super::*;
+use std::borrow::Cow;
 
 /// Debug builds: a live test's mouse move to (LOWORD, HIWORD of lParam);
 /// see `App::hover_for_test`.
@@ -78,7 +79,7 @@ impl App {
         if y < chrome_top {
             let button = self.scale(46);
             let controls_left = client.right - button * 3;
-            if x >= controls_left {
+            if x >= controls_left && hwnd.title_bar().buttons {
                 return Some(Hot::TitleButton(
                     ((x - controls_left) / button.max(1)).clamp(0, 2) as usize,
                 ));
@@ -367,11 +368,11 @@ impl App {
     }
 
     // The tip's card: right of a rail button, or under a title-bar button.
-    fn tip_layout(&self, hwnd: Win, hot: Hot) -> Option<(Rect, &'static str)> {
-        let text = self.hot_tip(hwnd, hot)?;
+    fn tip_layout(&self, hwnd: Win, hot: Hot) -> Option<(Rect, Cow<'static, str>)> {
+        let text = shown_keys(self.hot_tip(hwnd, hot)?);
         let item = self.hot_rect(hwnd, hot)?;
         let s = |value: i32| self.scale(value);
-        let width = hwnd.measuring(Some(self.ui_font), |hdc| self.text_width(hdc, text)) + s(20);
+        let width = hwnd.measuring(Some(self.ui_font), |hdc| self.text_width(hdc, &text)) + s(20);
         let height = s(28);
         let client = hwnd.client_rect();
         // The Welcome page's own tips (not its rail's) go under the item.
@@ -515,7 +516,7 @@ impl App {
         let old = hdc.swap_font(self.ui_font);
         self.label_mid(
             hdc,
-            text,
+            &text,
             card.left + s(10),
             (card.top + card.bottom) / 2,
             self.theme.text,

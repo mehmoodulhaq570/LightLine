@@ -1104,7 +1104,7 @@ impl App {
                     "Using {} \u{00b7} paste a key to save one instead",
                     ai::key_variable(&card.endpoint())
                 ),
-                None => "Paste your API key (Ctrl+V)".to_string(),
+                None => shown_keys("Paste your API key (Ctrl+V)").into_owned(),
             };
             self.provider_field(hdc, key, &dots, &placeholder, card.focus == Focus::Key);
         }

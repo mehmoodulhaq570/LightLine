@@ -613,7 +613,7 @@ impl App {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
                     access: Some(access.to_ascii_lowercase()),
-                    shortcut: self.keymap.shown(shortcut, action),
+                    shortcut: shown_keys(self.keymap.shown(shortcut, action)),
                     action,
                     enabled: self.needs_met(needs),
                 }),
@@ -714,6 +714,7 @@ impl App {
         let client = hwnd.client_rect();
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
         let (widths, bar_left) = self.title_widths(hwnd);
+        let bar_left = self.title_left() + bar_left;
         let mut left = bar_left;
         let rects: Vec<Rect> = widths
             .into_iter()
@@ -730,7 +731,7 @@ impl App {
             .collect();
         let titles_right = rects.last().map_or(bar_left, |rect| rect.right);
         // The same right edge the search box is centred against.
-        let usable_right = client.right - s(46 * 3 + 16);
+        let usable_right = client.right - s(self.title_buttons_width(16));
         if usable_right - titles_right - s(SEARCH_GAP) >= s(MIN_SEARCH) {
             Titles::Full(rects)
         } else {

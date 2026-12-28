@@ -85,8 +85,8 @@ impl Composing {
     }
 
     /// Copies what of it lies in `area` of the window into `target`.
-    pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], window: Rect) {
-        copy_over(&self.pixels, self.rect, area, target, window);
+    pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], stride: usize, window: Rect) {
+        copy_over(&self.pixels, self.rect, area, (target, stride), window);
     }
 }
 

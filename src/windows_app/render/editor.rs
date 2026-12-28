@@ -586,7 +586,7 @@ impl App {
                     .any(|word| lower.contains(word));
                     self.label_mid(
                         hdc,
-                        message,
+                        &shown_keys(message),
                         left,
                         middle,
                         if failed {
@@ -1430,7 +1430,7 @@ impl App {
                     let button = self.open_folder_button();
                     if button.right > button.left {
                         Self::rounded_fill(c, button, self.scale(6), self.theme.select_bg);
-                        let label = "Open Folder (Ctrl+Shift+O)";
+                        let label = &shown_keys("Open Folder (Ctrl+Shift+O)");
                         let width = self.text_width(c, label);
                         self.label_mid(
                             c,

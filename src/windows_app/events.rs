@@ -12,9 +12,13 @@ use super::*;
 /// Ctrl, Shift and Alt as they were when the input being handled arrived.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Modifiers {
+    /// The key of LightLine's shortcuts: Command on macOS.
     pub(super) ctrl: bool,
     pub(super) shift: bool,
     pub(super) alt: bool,
+    /// The key that says Control, which is the shell's in the terminal. Only
+    /// on macOS is it another one than `ctrl`.
+    pub(super) control: bool,
     /// For a key press with Ctrl and Alt held: whether the keyboard layout
     /// types a character for it. Windows reports AltGr as Ctrl+Alt, so on
     /// German, French or Polish layouts AltGr+Q is `@`, text rather than a
@@ -173,7 +177,8 @@ impl App {
     /// The window is shown: opens the last session, or what LightLine was
     /// started with.
     pub(super) fn start(&mut self, hwnd: Win) {
-        self.start_session(hwnd, std::env::args_os().nth(1).map(PathBuf::from));
+        let started_with = session::start_argument(std::env::args_os(), cfg!(target_os = "macos"));
+        self.start_session(hwnd, started_with);
         // No shell starts here: launching PowerShell (and its profile) on every
         // start cost startup time, hid the Welcome screen and took keyboard
         // focus from the editor. Ctrl+` starts the first terminal on demand.
@@ -376,7 +381,9 @@ impl App {
     /// Whether `point` is where the title bar drags the window.
     pub(super) fn on_title_bar(&self, hwnd: Win, point: Point) -> bool {
         let rect = hwnd.client_rect();
-        let controls_left = rect.right - self.scale(46 * 3);
+        let controls_left = rect.right - self.scale(self.title_buttons_width(0));
+        // Between and around the system's buttons, which take their clicks.
+        let system = (0..self.title_left()).contains(&point.x);
         let command = self.command_center_rect(hwnd);
         let over_command = point.x >= command.left
             && point.x < command.right
@@ -384,7 +391,7 @@ impl App {
             && point.y < command.bottom;
         point.y >= 0
             && point.y < self.chrome_top()
-            && point.x >= self.menu_bar_right(hwnd)
+            && (system || point.x >= self.menu_bar_right(hwnd))
             && point.x < controls_left
             && !over_command
     }

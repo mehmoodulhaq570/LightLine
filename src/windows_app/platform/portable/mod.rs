@@ -4,14 +4,22 @@
 
 pub(in crate::windows_app) mod accessibility;
 mod canvas;
+#[cfg(all(debug_assertions, target_os = "macos"))]
+mod check;
 mod composing;
 mod damage;
 mod files;
 mod fonts;
 mod keys;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(any(test, target_os = "macos"))]
+mod mac_keys;
 mod overlay;
 mod pictures;
 mod present;
+#[cfg_attr(target_os = "macos", path = "mac_screen.rs")]
+mod screen;
 mod signals;
 mod surface;
 mod system;
@@ -30,8 +38,8 @@ pub(in crate::windows_app) use pictures::{
 pub(in crate::windows_app) use present::Paint;
 pub(in crate::windows_app) use surface::Surface;
 pub(in crate::windows_app) use system::{
-    REVEAL_LABEL, drag_distance, local_minutes, process_age_ms, start_voice_typing,
-    system_animations,
+    COMMAND_IS_CONTROL, REVEAL_LABEL, drag_distance, local_minutes, process_age_ms, shell_text,
+    start_voice_typing, system_animations,
 };
 pub(in crate::windows_app) use win::{Waker, Win};
 pub(in crate::windows_app) use window::run;
