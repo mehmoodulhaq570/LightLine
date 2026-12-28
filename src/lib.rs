@@ -6,7 +6,6 @@ pub mod claude_code;
 #[cfg(windows)]
 pub mod clipboard;
 pub mod color_theme;
-#[cfg(windows)]
 pub mod credentials;
 pub mod debug;
 pub mod document;
@@ -20,6 +19,9 @@ pub mod image_cache;
 pub mod jobs;
 pub mod keybindings;
 pub mod local_history;
+// Pyright's own copy is set up on Windows only, until Step 4.3 of
+// docs/port/PLAN.md.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod lsp;
 pub mod markdown;
 pub mod markdown_syntax;
@@ -28,6 +30,8 @@ pub mod runner;
 pub mod settings;
 pub mod sha256;
 pub mod syntax;
+// Sessions run on Windows only, until Step 4.1 of docs/port/PLAN.md.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub mod terminal;
 pub mod text_search;
 pub mod tree_queries;
