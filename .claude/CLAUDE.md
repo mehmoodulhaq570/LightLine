@@ -8,7 +8,7 @@ The root `CLAUDE.md` covers commands, crate layout, UI structure, settings, debu
 - Speed numbers to protect: cold start ~0.1 s, keystroke to screen ~2–3 ms (3,000-line Rust file with rust-analyzer), 0 wakeups/s idle and unfocused.
 - Complexity is opt-in: editing must stay fast and savable with LSP, Git, terminal, extensions and AI off or failing.
 - Never start a process at launch, never add a repeating timer (the 530 ms caret blink while focused is the only one), never copy a whole document per keystroke, never invalidate the whole window for a small change.
-- Portability: no Win32 calls in `src/` outside `windows_app/`, `terminal/platform.rs`, `clipboard.rs`, `geometry.rs` (conversions only) and the `windows.rs` files of `credentials/`, `jobs/` and `watcher/`. Linux and macOS have files beside those (`docs/port/`). macOS is not planned (issue #35, `wontfix`, left open).
+- Portability: no Win32 calls in `src/` outside `windows_app/`, `terminal/windows.rs`, `clipboard.rs`, `geometry.rs` (conversions only) and the `windows.rs` files of `credentials/`, `jobs/` and `watcher/`. Linux and macOS have files beside those (`docs/port/`). macOS is not planned (issue #35, `wontfix`, left open).
 - Privacy: no telemetry; network only on a user action (extensions, Git push/pull/fetch, Install debugpy, allowed Markdown web images, Pyright and checker downloads after asking, Check for Updates, the AI Assistant). Checker downloads are pinned with SHA-256 in `extensions/tool_download.rs`. AI keys go in Windows Credential Manager, never in LightLine's files.
 
 ## UI details not in the root file
