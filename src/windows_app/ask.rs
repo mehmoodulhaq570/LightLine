@@ -51,6 +51,12 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// Recover unsaved work, at startup: opens the session with or without
+    /// it, then the file or folder LightLine was started with.
+    Recover {
+        session: Box<lightline::workflow::Session>,
+        arg: Option<PathBuf>,
+    },
     /// Removing an extension whose servers LightLine downloaded programs
     /// for: removes it, and those programs too on Delete.
     Uninstall(String),
@@ -139,6 +145,7 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::Recover { session, arg } => self.recover_answered(hwnd, answer, *session, arg),
             Then::Uninstall(id) => self.uninstall_extension(hwnd, &id, answer == dialog::DLG_YES),
             Then::Pyright(roots) => self.pyright_answered(hwnd, answer, roots),
             Then::Download {
