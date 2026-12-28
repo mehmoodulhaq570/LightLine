@@ -1041,11 +1041,7 @@ fn find_in_path_with(path_var: &std::ffi::OsStr, file_names: &[&str]) -> Option<
 /// LightLine's own Pyright location, like IDEs that provision language servers
 /// for you: `%APPDATA%\LightLine\pyright`.
 fn pyright_home() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("pyright"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("pyright"))
 }
 
 fn managed_pyright_script() -> Option<PathBuf> {

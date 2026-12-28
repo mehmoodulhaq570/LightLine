@@ -14,7 +14,7 @@ const MAX_BYTES: u64 = 5 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 fn lightline_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("LightLine"))
+    crate::settings::Settings::settings_dir()
 }
 
 // FNV-1a: a stable file name for a URL (std's hasher may change between
