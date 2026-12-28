@@ -7,12 +7,12 @@ use std::path::PathBuf;
 
 #[cfg(windows)]
 #[path = "windows/mod.rs"]
-mod system;
+mod this_system;
 #[cfg(not(windows))]
 #[path = "portable/mod.rs"]
-mod system;
+mod this_system;
 
-pub(super) use system::*;
+pub(super) use this_system::*;
 
 /// The mouse pointer's shapes LightLine uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
