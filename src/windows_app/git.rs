@@ -886,17 +886,17 @@ impl App {
             count => message.push_str(&format!(" {count} new files will be deleted.")),
         }
         message.push_str(" Git cannot recover them once discarded.");
-        if !self.confirm_git(hwnd, "Discard all changes", &message) {
-            return;
-        }
         let (untracked, tracked): (Vec<Change>, Vec<Change>) =
             unstaged.into_iter().partition(|change| change.untracked);
-        self.git_write(
+        let action = GitAction::Discard {
+            paths: tracked.into_iter().map(|change| change.path).collect(),
+            untracked: untracked.into_iter().map(|change| change.path).collect(),
+        };
+        self.confirm_git(
             hwnd,
-            GitAction::Discard {
-                paths: tracked.into_iter().map(|change| change.path).collect(),
-                untracked: untracked.into_iter().map(|change| change.path).collect(),
-            },
+            "Discard all changes",
+            &message,
+            Then::GitWrite(action),
         );
     }
 
@@ -1118,20 +1118,21 @@ impl App {
             Some(GitRow::Change { staged, change }) if staged => {
                 self.git_write(hwnd, GitAction::Unstage(vec![change.path]));
             }
-            Some(GitRow::Change { change, .. })
-                if self.stage_conflicts_anyway(hwnd, std::slice::from_ref(&change)) =>
-            {
-                self.git_write(hwnd, GitAction::Stage(vec![change.path]));
+            Some(GitRow::Change { change, .. }) => {
+                let action = GitAction::Stage(vec![change.path.clone()]);
+                self.stage_checked(hwnd, std::slice::from_ref(&change), action);
             }
             _ => {}
         }
     }
 
-    /// Staging a conflicted file tells Git it's resolved. If it still has
-    /// conflict markers, ask first: committing them is easy to miss.
-    fn stage_conflicts_anyway(&mut self, hwnd: Win, changes: &[Change]) -> bool {
+    /// Runs `stage`, which stages `changes`. Staging a conflicted file tells
+    /// Git it's resolved, so if one still has conflict markers this asks
+    /// first: committing them is easy to miss.
+    fn stage_checked(&mut self, hwnd: Win, changes: &[Change], stage: GitAction) {
         let Some(root) = self.git_root.clone() else {
-            return true;
+            self.git_write(hwnd, stage);
+            return;
         };
         let marked: Vec<String> = changes
             .iter()
@@ -1145,7 +1146,8 @@ impl App {
             .map(|change| display_path(&change.path))
             .collect();
         if marked.is_empty() {
-            return true;
+            self.git_write(hwnd, stage);
+            return;
         }
         let message = format!(
             "{} still {} conflict markers (<<<<<<< and >>>>>>>). Staging marks the conflict \
@@ -1153,7 +1155,12 @@ impl App {
             marked.join(", "),
             if marked.len() == 1 { "has" } else { "have" }
         );
-        self.confirm_git(hwnd, "Stage with conflicts", &message)
+        self.confirm_git(
+            hwnd,
+            "Stage with conflicts",
+            &message,
+            Then::GitWrite(stage),
+        );
     }
 
     /// Makes the workspace folder a Git repository.
@@ -1193,15 +1200,13 @@ impl App {
                 display_path(&change.path)
             )
         };
-        if !self.confirm_git(hwnd, "Discard changes", &message) {
-            return;
-        }
         let (paths, untracked) = if change.untracked {
             (Vec::new(), vec![change.path])
         } else {
             (vec![change.path], Vec::new())
         };
-        self.git_write(hwnd, GitAction::Discard { paths, untracked });
+        let action = GitAction::Discard { paths, untracked };
+        self.confirm_git(hwnd, "Discard changes", &message, Then::GitWrite(action));
     }
 
     pub(super) fn git_stash(&mut self, hwnd: Win) {
@@ -1216,9 +1221,7 @@ impl App {
 
     pub(super) fn git_stage_all(&mut self, hwnd: Win) {
         let changes = self.changes.clone();
-        if self.stage_conflicts_anyway(hwnd, &changes) {
-            self.git_write(hwnd, GitAction::Stage(Vec::new()));
-        }
+        self.stage_checked(hwnd, &changes, GitAction::Stage(Vec::new()));
     }
 
     pub(super) fn git_unstage_all(&mut self, hwnd: Win) {
@@ -1261,44 +1264,48 @@ impl App {
         }
         if !self.changes.iter().any(|change| change.staged) {
             let message = "Nothing is staged. Stage every change and commit?";
-            if !self.confirm_git(hwnd, "Commit", message) {
-                return;
-            }
-            let action = GitAction::Stage(Vec::new());
-            if !self.git_write(hwnd, action) {
-                return;
-            }
-            // The commit itself waits for the stage to land; a stale index
-            // would otherwise commit an empty tree.
-            self.commit_after_stage = true;
+            self.confirm_git(hwnd, "Commit", message, Then::StageAndCommit);
             return;
         }
         self.git_write(hwnd, GitAction::Commit);
     }
 
-    fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str) -> bool {
+    /// Commit with nothing staged, answered Yes: stages everything, and the
+    /// commit itself waits for the stage to land; a stale index would
+    /// otherwise commit an empty tree.
+    pub(super) fn stage_all_and_commit(&mut self, hwnd: Win) {
+        if self.git_write(hwnd, GitAction::Stage(Vec::new())) {
+            self.commit_after_stage = true;
+        }
+    }
+
+    /// Asks a Yes/Cancel question about a Git change; `then` runs on Yes.
+    fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str, then: Then) {
         self.panel_focus = true;
         hwnd.invalidate();
-        dialog::show_dialog(
-            hwnd.0,
-            title,
-            message,
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Yes",
-                    id: dialog::DLG_YES,
-                    is_default: false,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Cancel",
-                    id: dialog::DLG_CANCEL,
-                    is_default: true,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: title.into(),
+                message: message.into(),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Yes",
+                        id: dialog::DLG_YES,
+                        is_default: false,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Cancel",
+                        id: dialog::DLG_CANCEL,
+                        is_default: true,
+                        is_cancel: true,
+                    },
+                ],
+                then,
+            },
+        );
     }
 
     /// Run one write on the worker channel. Only one may be in flight: Git

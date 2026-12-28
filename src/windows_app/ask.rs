@@ -8,7 +8,8 @@
 //! While a dialog is up, the window handles nothing but its paint and the
 //! answer (window.rs), as it did while `show_dialog` held `App`: input is
 //! off anyway (the window is disabled), and work that arrives waits in its
-//! queue until the dialog closes. Dialogs asked meanwhile wait their turn.
+//! queue until the dialog closes. Its wake is noted and sent again after
+//! the answer (`missed_wake`). Dialogs asked meanwhile wait their turn.
 
 use super::*;
 use dialog::{DialogButton, DialogIcon};
@@ -42,6 +43,11 @@ pub(super) enum Then {
     RestartServer,
     /// Update Available: downloads it, or opens its page.
     Update(lightline::updates::Release),
+    /// A Git confirmation (Discard, Stage with conflicts): runs the write on Yes.
+    GitWrite(GitAction),
+    /// Commit with nothing staged: on Yes, stages everything, then commits
+    /// once the stage has landed.
+    StageAndCommit,
 }
 
 impl App {
@@ -78,6 +84,19 @@ impl App {
         if self.asking.is_none() {
             self.ask_next(hwnd);
         }
+        if self.asking.is_none() {
+            let waker = hwnd.waker();
+            for message in std::mem::take(&mut self.missed_wakes) {
+                waker.wake(message);
+            }
+        }
+    }
+
+    /// Background wake `message` arrived while a dialog was up.
+    pub(super) fn missed_wake(&mut self, message: u32) {
+        if !self.missed_wakes.contains(&message) {
+            self.missed_wakes.push(message);
+        }
     }
 
     fn then(&mut self, hwnd: Win, then: Then, answer: isize) {
@@ -103,6 +122,16 @@ impl App {
                 }
             }
             Then::Update(release) => self.update_answered(hwnd, answer, release),
+            Then::GitWrite(action) => {
+                if answer == dialog::DLG_YES {
+                    self.git_write(hwnd, action);
+                }
+            }
+            Then::StageAndCommit => {
+                if answer == dialog::DLG_YES {
+                    self.stage_all_and_commit(hwnd);
+                }
+            }
         }
     }
 }
