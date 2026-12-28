@@ -70,8 +70,8 @@ impl App {
         let Some(root) = self.run_configuration_root() else {
             return false;
         };
-        // File changed on disk is being asked: the run starts after
-        // Overwrite, so it's handled, and isn't an error yet.
+        // Where to save, or File changed on disk, is being asked: the run
+        // starts once it's saved, so it's handled, and isn't an error yet.
         let mut waiting = false;
         let result = (|| {
             let saved = Configurations::load(&root)?;
@@ -86,6 +86,7 @@ impl App {
             if self.doc().is_dirty() && !self.tab().read_only() && !self.save_then(hwnd, again) {
                 if self.awaiting_answer() {
                     waiting = true;
+                    self.status = "Save the file before running this configuration".into();
                     return Ok(None);
                 }
                 return Err("Save the file before running this configuration".into());
