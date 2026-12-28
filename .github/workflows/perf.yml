@@ -1,8 +1,6 @@
 name: Speed check
 
-# Compares this ref's exe with the latest release, in turns on one runner:
-#   gh workflow run perf.yml --ref <branch>
-# Shared runners are noisy: compare the two columns, not numbers from another run or PC.
+# Throwaway: compares two commits of the Linux app on one runner. Never merged.
 on:
   workflow_dispatch:
 
@@ -11,36 +9,29 @@ permissions:
 
 jobs:
   perf:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: --cfg port_ui
     steps:
       - uses: actions/checkout@v7
-
-      # Same pin as rust.yml and release.yml.
+        with:
+          fetch-depth: 0
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
         with:
           toolchain: 1.98.0
-          components: rust-analyzer
-
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: Download the latest release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install a virtual screen and fonts
+        run: sudo apt-get update && sudo apt-get install -y xvfb xdotool fonts-dejavu-core fonts-noto-cjk libxkbcommon-x11-0
+      - name: Build both
         run: |
-          gh release download -p lightline.exe -p SHA256SUMS.txt -D "$RUNNER_TEMP/old"
-          cd "$RUNNER_TEMP/old"
-          grep ' \*\?lightline.exe$' SHA256SUMS.txt | sha256sum -c
-
+          cp tools/linux_perf.py "$RUNNER_TEMP/linux_perf.py"
+          for commit in $(cat .compare); do
+            git checkout -q "$commit"
+            cargo build --locked --release
+            cp target/release/lightline "$RUNNER_TEMP/lightline-$commit"
+          done
       - name: Compare
-        shell: bash
         run: |
-          set -o pipefail
-          old="$(cygpath -m "$RUNNER_TEMP")/old/lightline.exe"
-          new="$(cygpath -m "$PWD/target/release/lightline.exe")"
-          python -I tools/perf_check.py 5 . "release=$old" "new=$new" | tee perf.txt
-          echo "== startup, 20 runs" | tee -a perf.txt
-          STARTONLY=1 python -I tools/perf_check.py 20 . "release=$old" "new=$new" | tee -a perf.txt
-          { echo '```'; cat perf.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          set -- $(git show ${{ github.sha }}:.compare)
+          python3 -I "$RUNNER_TEMP/linux_perf.py" "before=$RUNNER_TEMP/lightline-$1" "after=$RUNNER_TEMP/lightline-$2" "before again=$RUNNER_TEMP/lightline-$1"
