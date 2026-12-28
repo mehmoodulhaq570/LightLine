@@ -1188,28 +1188,11 @@ pub fn run() -> io::Result<()> {
         // SetFocus would activate the window even when the launcher asked
         // for it to open without taking the foreground (SW_SHOWNOACTIVATE).
         take_keyboard(win);
-        if let Some(path) = std::env::args_os().nth(1) {
-            if workflow::load_session()
-                .tabs
-                .iter()
-                .any(|tab| tab.recovery.is_some())
-            {
-                app.borrow_mut().restore_session(win);
-            }
-            // A folder (Explorer's "Open with LightLine", `lightline .`)
-            // becomes the workspace; anything else opens as a file.
-            let path = PathBuf::from(path);
-            if path.is_dir() {
-                app.borrow_mut().set_workspace(win, path);
-            } else {
-                app.borrow_mut().open(win, Some(path));
-            }
-        } else {
-            app.borrow_mut().restore_session(win);
-        }
-        // Until now, gaining focus (SetFocus above) and other early events
-        // could not snapshot the still-empty editor over the saved session.
-        app.borrow_mut().restoring = false;
+        // Until it's open (or, with unsaved work to recover, until that's
+        // answered), gaining focus (SetFocus above) and other early events
+        // can't snapshot the still-empty editor over the saved session.
+        app.borrow_mut()
+            .start_session(win, std::env::args_os().nth(1).map(PathBuf::from));
         // No shell starts here: launching PowerShell (and its profile) on every
         // start cost startup time, hid the Welcome screen and took keyboard
         // focus from the editor. Ctrl+` starts the first terminal on demand.
