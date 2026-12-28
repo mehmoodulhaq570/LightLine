@@ -25,6 +25,9 @@ pub(super) enum Order {
     Shot(PathBuf),
     /// Turns the wheel by so many lines.
     Wheel(f32),
+    /// Clicks with the right button, at this point in points. An event made
+    /// here has the left button's number, whatever its kind.
+    RightClick(f64, f64),
 }
 
 /// Takes orders, if a script gives any.
@@ -54,6 +57,12 @@ pub(super) fn carry_out(order: &Value) -> Option<Order> {
     let path = || PathBuf::from(text("path"));
     match text("do") {
         "shot" => return Some(Order::Shot(path())),
+        "right click" => {
+            return Some(Order::RightClick(
+                order["x"].as_f64()?,
+                order["y"].as_f64()?,
+            ));
+        }
         "wheel" => return Some(Order::Wheel(order["lines"].as_f64()? as f32)),
         "key" => {
             for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
@@ -71,8 +80,6 @@ pub(super) fn carry_out(order: &Value) -> Option<Order> {
                     "move" => NSEventType::MouseMoved,
                     "down" => NSEventType::LeftMouseDown,
                     "up" => NSEventType::LeftMouseUp,
-                    "right down" => NSEventType::RightMouseDown,
-                    "right up" => NSEventType::RightMouseUp,
                     _ => return None,
                 };
                 let event =
@@ -203,6 +210,9 @@ pub(super) fn write_shot(app: &App, path: &Path) {
         let whole = host.whole();
         let mut pixels = vec![0u32; (whole.right * whole.bottom) as usize];
         frame.copy_to(whole, &mut pixels, whole.right as usize);
+        if let Some(composing) = &host.composing {
+            composing.copy_to(whole, &mut pixels, whole);
+        }
         if let Some(overlay) = &host.overlay {
             overlay.copy_to(whole, &mut pixels, whole);
         }

@@ -392,11 +392,12 @@ def check(run):
     run.shot("welcome")
     run.changed("editor", "welcome")
     run.keys("escape")
-    run.mouse(140, 150, "right down", "right up")
+    run.order("right click", x=140, y=107)
+    time.sleep(0.4)
     run.shot("explorer-menu")
     run.changed("editor", "explorer-menu")
     run.keys("escape")
-    run.mouse(140, 150, "down", "up", held=["control"])
+    run.mouse(140, 107, "down", "up", held=["control"])
     run.shot("explorer-menu-again")
     run.changed("editor", "explorer-menu-again")
     run.keys("escape")
@@ -445,7 +446,9 @@ def check(run):
 
     # Asleep when idle and not in front.
     run.order("hide")
-    time.sleep(3)
+    # Past the save five seconds after the last change, and the look five
+    # seconds later at whether there is more to save.
+    time.sleep(12)
     cpu, wakeups = run.used()
     time.sleep(5)
     cpu, wakeups = (now - before for now, before in zip(run.used(), (cpu, wakeups)))

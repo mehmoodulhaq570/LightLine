@@ -679,6 +679,16 @@ impl ApplicationHandler<Message> for Running {
                 Some(super::check::Order::Wheel(lines)) => {
                     self.wheel(MouseScrollDelta::LineDelta(0.0, lines));
                 }
+                Some(super::check::Order::RightClick(x, y)) => {
+                    let scale = host(|host| host.window.scale_factor()).unwrap_or(1.0);
+                    self.mouse = Point {
+                        x: (x * scale) as i32,
+                        y: (y * scale) as i32,
+                    };
+                    self.mouse_moved();
+                    self.pressed(MouseButton::Right);
+                    self.released(MouseButton::Right);
+                }
                 None => {}
             },
             #[cfg(target_os = "macos")]
