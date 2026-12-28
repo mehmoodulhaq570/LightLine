@@ -195,7 +195,7 @@ impl App {
             }
             if self.client_for(language, &root).is_none() {
                 let waker = hwnd.waker();
-                let wake = Arc::new(move || waker.wake(super::language::LSP_EVENT_MESSAGE));
+                let wake = Arc::new(move || waker.wake(Wake::Language));
                 self.lsp.push(LspClient::start(
                     language,
                     root.clone(),

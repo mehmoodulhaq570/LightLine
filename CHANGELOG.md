@@ -38,6 +38,7 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Undo after Format Document.** One Ctrl+Z now undoes the whole format. Before, it undid the server's edits one at a time.
 - **Matching bracket from a closing bracket.** With the caret on `)`, `]` or `}`, the highlight now marks the bracket it closes. Before, it marked the character just before the closing bracket, or nothing for an empty pair like `()`.
 - **Quiet while a question is open.** A timer that came due while one of LightLine's questions was open kept firing until you answered. It now waits for your answer. Images in a Markdown preview that finish loading meanwhile now appear once you answer; before, they could stay blank until the preview was drawn again.
+- **The window keeps drawing behind Open, Save and folder dialogs.** Moving one of them, or a right-click menu in the Explorer, no longer leaves blank areas in LightLine's window until it closes.
 - **The caret after a question asked while you were in another program.** When LightLine asked something while another program was in front, the caret could stay hidden after you answered, until you switched away and back. It now shows right away.
 
 ## [v0.22.0] - 2026-12-27

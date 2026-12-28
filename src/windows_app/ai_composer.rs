@@ -10,7 +10,6 @@
 use super::*;
 
 /// How long Copy shows its tick.
-pub(super) const AI_COPIED_TIMER: usize = 29;
 const COPIED_FOR_MS: u32 = 1500;
 
 /// One drawn row of the message box: where it is, and the bytes of the
@@ -387,7 +386,7 @@ impl App {
             Ok(()) => {
                 self.status = "Copied".into();
                 self.ai.copied = Some(text.to_string());
-                hwnd.set_timer(AI_COPIED_TIMER, COPIED_FOR_MS);
+                hwnd.set_timer(Timer::AiCopied, COPIED_FOR_MS);
             }
             Err(error) => self.status = format!("Couldn't copy: {error}"),
         }
@@ -395,7 +394,7 @@ impl App {
 
     /// The tick's time is up.
     pub(super) fn ai_copied_done(&mut self, hwnd: Win) {
-        hwnd.kill_timer(AI_COPIED_TIMER);
+        hwnd.kill_timer(Timer::AiCopied);
         if self.ai.copied.take().is_some() {
             hwnd.invalidate();
         }

@@ -159,9 +159,7 @@ pub(super) enum WorkerMessage {
 pub(super) type RecoveryCache = ((u64, u64), workflow::RecoveryText);
 
 // Posted when a background job has sent its result (see `WorkerSender`).
-pub(super) const WORKER_EVENT_MESSAGE: u32 = WM_APP + 11;
 // Posted when the file watcher has events waiting (see poll_watcher).
-pub(super) const WATCHER_EVENT_MESSAGE: u32 = WM_APP + 12;
 
 // The background jobs' side of the worker channel: sending a result also
 // wakes the window to apply it, so nothing has to check on a timer.
@@ -175,7 +173,7 @@ impl WorkerSender {
     // Fails only once the window is gone, when the result has nowhere to go.
     pub(super) fn send(&self, message: WorkerMessage) {
         if self.tx.send(message).is_ok() {
-            self.waker.wake(WORKER_EVENT_MESSAGE);
+            self.waker.wake(Wake::Worker);
         }
     }
 }
@@ -1074,11 +1072,15 @@ pub(super) struct App {
     pub(super) modifiers: super::events::Modifiers,
     /// Dialogs waiting to be shown (`ask.rs`), and what the one that is up
     /// does with its answer.
-    pub(super) asks: std::collections::VecDeque<Ask>,
+    pub(super) asks: std::collections::VecDeque<ask::Question>,
+    /// The system's dialog or menu to show once App is free.
+    pub(super) to_show: Option<Show>,
     pub(super) asking: Option<Then>,
     // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
     // again once it's answered so their queued results aren't left waiting.
-    pub(super) missed_wakes: Vec<u32>,
+    pub(super) missed_wakes: Vec<Wake>,
+    /// What the last key press leaves out of the text it makes.
+    pub(super) eaten_text: events::EatenText,
     // Every unsaved tab was answered: the next WM_CLOSE closes the window
     // without asking again.
     pub(super) close_confirmed: bool,
@@ -1122,7 +1124,7 @@ pub(super) struct App {
     // shown in the find box.
     pub(super) find_origin: Pos,
     pub(super) find_count: (usize, usize),
-    // A big file's count still going, a slice per FIND_COUNT_TIMER.
+    // A big file's count still going, a slice per Timer::FindCount.
     pub(super) find_counting: Option<find_widget::FindCounting>,
     // The last finished count, while it still applies (find_widget.rs).
     pub(super) find_index: Option<find_widget::FindIndex>,
@@ -1173,10 +1175,10 @@ pub(super) struct App {
     pub(super) directory_cache: HashMap<PathBuf, Vec<ExplorerEntry>>,
     pub(super) directory_requests: HashMap<PathBuf, u64>,
     pub(super) directory_request_serial: u64,
-    // A RECOVERY_TIMER is pending (see arm_recovery).
+    // A Timer::Recovery is pending (see arm_recovery).
     pub(super) recovery_armed: std::cell::Cell<bool>,
     pub(super) recovery_key: RefCell<Option<session::RecoveryKey>>,
-    // Documents (ids) whose text RECOVERY_COPY_TIMER is copying, in slices,
+    // Documents (ids) whose text Timer::RecoveryCopy is copying, in slices,
     // before the next snapshot (session.rs).
     pub(super) recovery_copies: Vec<u64>,
     pub(super) welcome: bool,
@@ -1395,7 +1397,7 @@ pub(super) struct App {
     pub(super) minimap_shown: RefCell<[Option<super::minimap::MinimapShown>; 2]>,
     pub(super) minimap_pixels: RefCell<[Option<super::minimap::MinimapPixels>; 2]>,
     pub(super) minimap_grab: Option<(usize, i32)>,
-    // The edit whose minimap redraw MINIMAP_TIMER is waiting for.
+    // The edit whose minimap redraw Timer::Minimap is waiting for.
     pub(super) minimap_waiting: std::cell::Cell<Option<u64>>,
     pub(super) syntax_epoch: u64,
     // What check_brackets last saw in each pane.
@@ -1621,6 +1623,20 @@ fn shifted_mark_lines(
         .collect()
 }
 
+/// What the Open and Save dialogs offer.
+pub(super) const TEXT_FILES: &[FileFilter] = &[
+    ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
+    ALL_FILES,
+];
+
+/// How a save was asked for (`App::save_in`).
+#[derive(Clone, Copy)]
+struct SaveHow {
+    save_as: bool,
+    format: bool,
+    background: bool,
+}
+
 impl App {
     // The code font at `fontSize` pixels (at 100% scale) in `fontFamily`, or
     // the default family when that isn't installed.
@@ -1752,8 +1768,10 @@ impl App {
             replayed_modifiers: None,
             modifiers: super::events::Modifiers::default(),
             asks: std::collections::VecDeque::new(),
+            to_show: None,
             asking: None,
             missed_wakes: Vec::new(),
+            eaten_text: events::EatenText::None,
             close_confirmed: false,
             overwrite_confirmed: None,
             keymap: super::keybindings::Keymap::default(),
@@ -1795,7 +1813,7 @@ impl App {
             popups_shown: 0,
             popup_fade: None,
             scroll_glide: None,
-            system_animations: super::motion::system_animations(),
+            system_animations: system_animations(),
             sidebar_dragging: false,
             ai_user_width: None,
             ai_dragging: false,
@@ -1844,7 +1862,7 @@ impl App {
             replace_request: None,
             terminal: TerminalService::new({
                 let waker = hwnd.waker();
-                move || waker.wake(TERMINAL_EVENT_MESSAGE)
+                move || waker.wake(Wake::Terminal)
             }),
             terminal_tab: TerminalTab::Terminal,
             terminals: Vec::new(),
@@ -1977,7 +1995,7 @@ impl App {
             restoring: true,
             watcher: Some({
                 let waker = hwnd.waker();
-                lightline::watcher::FileWatcher::start(move || waker.wake(WATCHER_EVENT_MESSAGE))
+                lightline::watcher::FileWatcher::start(move || waker.wake(Wake::Watcher))
             }),
             settings,
             git_diff_cache: HashMap::new(),
@@ -2337,8 +2355,6 @@ impl App {
                 .clone()
                 .or_else(|| self.workspace_root.as_ref().map(|root| root.join("_")));
             std::thread::spawn(move || {
-                #[cfg(windows)]
-                use std::os::windows::process::CommandExt;
                 let prettier = near
                     .as_deref()
                     .and_then(lightline::formatter::prettier_for)
@@ -2349,8 +2365,7 @@ impl App {
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null());
-                    #[cfg(windows)]
-                    cmd.creation_flags(0x08000000);
+                    lightline::jobs::background(&mut cmd);
                     cmd.status().is_ok_and(|status| status.success())
                 });
                 tx.send(WorkerMessage::ExtensionInstalled("prettier".into(), found));
@@ -2512,7 +2527,7 @@ impl App {
         self.sidebar_from = width;
         self.sidebar_target = width;
         self.sidebar_started = None;
-        hwnd.kill_timer(5);
+        hwnd.kill_timer(Timer::Sidebar);
         hwnd.invalidate();
     }
 
@@ -2681,12 +2696,12 @@ impl App {
             self.sidebar_width = target;
             self.sidebar_target = target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         } else {
             self.sidebar_from = self.sidebar_width;
             self.sidebar_target = target;
             self.sidebar_started = Some(Instant::now());
-            hwnd.set_timer(5, 16);
+            hwnd.set_timer(Timer::Sidebar, 16);
         }
         hwnd.invalidate();
     }
@@ -2749,7 +2764,7 @@ impl App {
         if elapsed >= 1.0 {
             self.sidebar_width = self.sidebar_target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         }
         hwnd.invalidate();
     }
@@ -2851,9 +2866,9 @@ impl App {
                 syntax.take_recolored()
             });
         if pending {
-            hwnd.set_timer(2, 16);
+            hwnd.set_timer(Timer::Syntax, 16);
         } else {
-            hwnd.kill_timer(2);
+            hwnd.kill_timer(Timer::Syntax);
         }
 
         // Only lines whose colors changed are redrawn: while a parse was
@@ -3194,7 +3209,7 @@ impl App {
         }
         self.set_metrics(self.dpi, zoom);
         self.transition = None;
-        hwnd.kill_timer(3);
+        hwnd.kill_timer(Timer::Crossfade);
         let count = self.visible_tab_count(hwnd);
         if self.active >= self.tab_first + count {
             self.tab_first = self.active + 1 - count;
@@ -3275,7 +3290,7 @@ impl App {
             bottom: top + height,
         };
         snapshot.copy_from(backbuffer.canvas(), shown, (0, 0));
-        hwnd.set_timer(3, 16);
+        hwnd.set_timer(Timer::Crossfade, 16);
         self.transition = Some(Transition {
             previous_frame: snapshot,
             started: Instant::now(),
@@ -3286,7 +3301,7 @@ impl App {
 
     pub(super) fn cancel_transition(&mut self, hwnd: Win) {
         if self.transition.take().is_some() {
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
             hwnd.invalidate();
         }
     }
@@ -3979,14 +3994,14 @@ impl App {
             if !self.status.is_empty() {
                 // Repaint once it expires so the message goes away on time.
                 self.hwnd
-                    .set_timer(STATUS_TIMER, VISIBLE.as_millis() as u32 + 50);
+                    .set_timer(Timer::Status, VISIBLE.as_millis() as u32 + 50);
             }
         }
         (!self.status.is_empty() && seen.1.elapsed() < VISIBLE).then_some(self.status.as_str())
     }
 
     pub(super) fn schedule_gutter_diff(&mut self) {
-        self.hwnd.set_timer(GUTTER_DIFF_TIMER, 120);
+        self.hwnd.set_timer(Timer::GutterDiff, 120);
     }
 
     /// Moves the active buffer's gutter marks with an edit that replaced
@@ -4016,7 +4031,7 @@ impl App {
         const LIVE_GUTTER_LINE_LIMIT: usize = 50_000;
         // Differing lines compared on the UI thread; a few microseconds.
         const INLINE_GUTTER_LINES: usize = 64;
-        self.hwnd.kill_timer(GUTTER_DIFF_TIMER);
+        self.hwnd.kill_timer(Timer::GutterDiff);
         let Some(path) = self.doc().path.clone() else {
             return;
         };
@@ -4292,37 +4307,9 @@ impl App {
         );
     }
 
-    pub(super) fn dialog(&self, hwnd: Win, save: bool) -> Option<PathBuf> {
-        self.file_dialog(hwnd, save, false)
-    }
-
-    /// The Open dialog with "All files" selected, for picking a file of any
-    /// kind rather than one to edit (Explorer: Add File...).
-    pub(super) fn pick_any_file(&self, hwnd: Win) -> Option<PathBuf> {
-        self.file_dialog(hwnd, false, true)
-    }
-
-    fn file_dialog(&self, hwnd: Win, save: bool, all_files: bool) -> Option<PathBuf> {
-        const FILTERS: &[FileFilter] = &[
-            ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
-            ALL_FILES,
-        ];
-        if save {
-            let name = match &self.doc().path {
-                Some(path) => path.file_name()?.to_string_lossy().into_owned(),
-                None => String::new(),
-            };
-            hwnd.save_file(FILTERS, &name)
-        } else if all_files {
-            hwnd.pick_file(FILTERS, 1)
-        } else {
-            hwnd.pick_file(FILTERS, 0)
-        }
-    }
-
-    /// Saves the active file; true once it's written. When the file changed
-    /// on disk, this answers false and asks File changed on disk; `after`
-    /// runs if that answer saves it, so the caller can go on.
+    /// Saves the active file; true once it's written. When something must be
+    /// asked first (where to save it, or File changed on disk), this answers
+    /// false; `after` runs if the answer saves it, so the caller can go on.
     pub(super) fn save_then(&mut self, hwnd: Win, after: AfterSave) -> bool {
         self.save_in(hwnd, false, true, false, Some(after))
     }
@@ -4336,7 +4323,7 @@ impl App {
     /// Saves the active file if it has unsaved changes, after any background
     /// save has finished; true once the file on disk has the text. For
     /// commands that read the file from disk, such as Run: `again` runs the
-    /// command again if the save waits for File changed on disk.
+    /// command again if the save waits for an answer.
     pub(super) fn save_if_dirty(&mut self, hwnd: Win, again: AfterSave) -> bool {
         self.finish_background_save(hwnd);
         !self.doc().is_dirty() || self.save_then(hwnd, again)
@@ -4392,17 +4379,58 @@ impl App {
             self.status = "This is a read-only hex preview; there is nothing to save".into();
             return false;
         }
-        let old_path = self.doc().path.clone();
-        let path = if let Some(path) = confirmed.clone() {
-            path
-        } else if save_as || self.doc().path.is_none() {
-            match self.dialog(hwnd, true) {
-                Some(path) => path,
-                None => return false,
-            }
-        } else {
-            self.doc().path.clone().unwrap()
+        let how = SaveHow {
+            save_as,
+            format,
+            background,
         };
+        if let Some(path) = confirmed {
+            return self.save_to(hwnd, path, true, how, after).is_ok();
+        }
+        match self.doc().path.clone() {
+            Some(path) if !save_as => self.save_to(hwnd, path, false, how, after).is_ok(),
+            path => {
+                let name = path.as_deref().and_then(Path::file_name);
+                let pick = Pick::Save {
+                    filters: TEXT_FILES,
+                    name: name.unwrap_or_default().to_string_lossy().into_owned(),
+                };
+                self.pick_one(hwnd, pick, move |app, hwnd, path| {
+                    // Found again by its document, in case it moved.
+                    let Some(index) = app.tabs.iter().position(|tab| tab.document.id() == doc_id)
+                    else {
+                        return;
+                    };
+                    if index != app.active {
+                        app.activate_tab(hwnd, index);
+                    }
+                    if let Ok(Some(after)) = app.save_to(hwnd, path, false, how, after) {
+                        after(app, hwnd);
+                    }
+                });
+                false
+            }
+        }
+    }
+
+    // Writes the active file to `path`; `confirmed` once Overwrite or Save
+    // Again was answered for it. Ok, giving `after` back, when it's written
+    // (or a background save started). Err when it isn't, or not yet: File
+    // changed on disk then keeps `after`.
+    fn save_to(
+        &mut self,
+        hwnd: Win,
+        path: PathBuf,
+        confirmed: bool,
+        how: SaveHow,
+        after: Option<AfterSave>,
+    ) -> Result<Option<AfterSave>, ()> {
+        let SaveHow {
+            save_as,
+            format,
+            background,
+        } = how;
+        let old_path = self.doc().path.clone();
         if self.tabs.iter().enumerate().any(|(index, tab)| {
             index != self.active
                 && tab
@@ -4412,15 +4440,15 @@ impl App {
                     .is_some_and(|other| Self::same_path(other, &path))
         }) {
             self.error(hwnd, &"That file is already open in another tab");
-            return false;
+            return Err(());
         }
         let same_file = old_path
             .as_deref()
             .is_some_and(|old| Self::same_path(old, &path));
         let overwrite = same_file && self.doc().changed_on_disk();
-        if overwrite && confirmed.is_none() {
+        if overwrite && !confirmed {
             let then = Then::SaveOverDisk {
-                doc: doc_id,
+                doc: self.doc().id(),
                 path: path.clone(),
                 save_as,
                 format,
@@ -4428,7 +4456,7 @@ impl App {
                 after,
             };
             self.ask_keep_own_version(hwnd, &path, then);
-            return false;
+            return Err(());
         }
         // The project's .editorconfig: trailing whitespace, final newline,
         // line endings (editor_config.rs).
@@ -4450,10 +4478,10 @@ impl App {
             };
             if let Err(error) = checked {
                 self.error(hwnd, &error);
-                return false;
+                return Err(());
             }
             self.start_background_save(hwnd, &path);
-            return true;
+            return Ok(after);
         }
         let written = if overwrite {
             self.doc_mut().save_over_disk_changes(&path)
@@ -4467,11 +4495,11 @@ impl App {
                     self.format_with_external_formatter(hwnd, true);
                 }
                 self.refresh(hwnd);
-                true
+                Ok(after)
             }
             Err(error) => {
                 self.error(hwnd, &error);
-                false
+                Err(())
             }
         }
     }
@@ -4726,7 +4754,12 @@ impl App {
     }
 
     pub(super) fn open(&mut self, hwnd: Win, path: Option<PathBuf>) {
-        let Some(path) = path.or_else(|| self.dialog(hwnd, false)) else {
+        let Some(path) = path else {
+            let pick = Pick::File {
+                filters: TEXT_FILES,
+                selected: 0,
+            };
+            self.pick_one(hwnd, pick, |app, hwnd, path| app.open(hwnd, Some(path)));
             return;
         };
         let path = std::fs::canonicalize(&path).unwrap_or(path);

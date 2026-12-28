@@ -1,4 +1,3 @@
-mod accessibility;
 mod ai_attach;
 mod ai_chat;
 mod ai_composer;
@@ -43,6 +42,7 @@ mod menu_bar;
 mod merge_conflict;
 mod more_menu;
 mod motion;
+mod mouse;
 mod platform;
 mod rename;
 mod replace_in_files;
@@ -54,10 +54,11 @@ use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::Frame;
 use keys::*;
 use platform::{
-    ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, GdiCanvas,
-    MenuItem, MenuPlace, Paint, Picture, SentPicture, Surface, Waker, Win, default_code_family,
-    family_installed, font_metrics, free_font, installed_families, make_font, measuring,
-    smooth_pill, smooth_radio, svg_fonts, usable, warm_font_fallback,
+    ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, MenuItem,
+    MenuPlace, Paint, Pick, Picture, Popup, SentPicture, Show, Shown, Surface, Waker, Win,
+    accessibility, default_code_family, drag_distance, family_installed, font_metrics, free_font,
+    installed_families, local_minutes, make_font, measuring, process_age_ms, smooth_pill,
+    smooth_radio, start_voice_typing, svg_fonts, system_animations, usable, warm_font_fallback,
 };
 mod debug_console;
 mod editor_config;
@@ -80,8 +81,8 @@ mod todo_highlight;
 mod updates;
 use debug_console::DebugConsole;
 use hot::{Hot, hover_fill};
-use inlay::{INLAY_TIMER, InlayHintAt, InlayRequest};
-use occurrences::{OCCURRENCE_TIMER, Occurrences};
+use inlay::{InlayHintAt, InlayRequest};
+use occurrences::Occurrences;
 use snippet::SnippetSession;
 mod minimap;
 mod multi_cursor;
@@ -89,7 +90,7 @@ mod problems;
 mod signature;
 use signature::{SignatureCard, SignatureRequest};
 mod symbols;
-use markdown_view::{MARKDOWN_TIMER, MarkdownPreview};
+use markdown_view::MarkdownPreview;
 use rename::{RenameBox, RenameRequest};
 use symbols::{FileSymbols, OutlineSymbols, SymbolsRequest, WorkspaceSearch};
 mod panels;
@@ -107,8 +108,7 @@ mod workspace;
 use app::{
     App, Closing, EditorView, ExplorerEntry, ExplorerInputState, ExplorerRow, Extension,
     ExtensionInstallKind, ExtensionsFilter, FileAction, GhostText, GitAction, SideView, Tab,
-    TerminalPane, TerminalTab, WATCHER_EVENT_MESSAGE, WORKER_EVENT_MESSAGE, WorkerMessage,
-    is_c_family_path, is_cpp_path,
+    TerminalPane, TerminalTab, WorkerMessage, is_c_family_path, is_cpp_path,
 };
 use auto_save::AutoSaveReason;
 use debug_panel::{DebugButton, DebugHot};
@@ -120,16 +120,17 @@ use more_menu::{DebugMenu, GitMenu, MoreMenu};
 use settings_panel::SettingsHot;
 use terminal::TerminalHot;
 mod debugger;
-use debugger::{DEBUG_EVENT_MESSAGE, DebugConfig};
+use debugger::DebugConfig;
 mod input;
 mod language;
-use ai_chat::{AI_EVENT_MESSAGE, AiChat, AiTask};
-use language::LSP_EVENT_MESSAGE;
-use terminal::TERMINAL_EVENT_MESSAGE;
+use ai_chat::{AiChat, AiTask};
+use events::{Timer, Wake};
 mod render;
 use render::{CaretFrame, WelcomeAction};
-mod window;
-pub use window::run;
+
+pub fn run() -> io::Result<()> {
+    platform::run()
+}
 
 mod color_theme_adapter;
 mod icons;
@@ -167,30 +168,9 @@ use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows_sys::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, CTRL_BREAK_EVENT, CTRL_C_EVENT, GetConsoleWindow,
-    SetConsoleCtrlHandler,
-};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Controls::Dialogs::*;
-use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-};
-// The keyboard and mouse services below are window services (Step 2.4);
-// key codes are LightLine's own (`keys.rs`).
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetKeyState, GetKeyboardLayout, GetKeyboardState, MAPVK_VK_TO_VSC,
-    MapVirtualKeyExW, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
-    ToUnicodeEx, TrackMouseEvent,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // Compact workbench proportions, as VS Code's (design/layout-smooth-design.html):
 // a 35 px title bar and tab strip, 22 px breadcrumbs and status bar, a 48 px
@@ -241,12 +221,6 @@ const ROW_ROUND: i32 = 8;
 const POPUP_ROUND: i32 = 16;
 const CARD_RADIUS: i32 = 0;
 const TRANSITION_MS: u128 = 150;
-// WM_TIMER id for the next session snapshot (see arm_recovery).
-const RECOVERY_TIMER: usize = 7;
-// WM_TIMER id for the debounced gutter diff (see schedule_gutter_diff).
-const GUTTER_DIFF_TIMER: usize = 8;
-// WM_TIMER id that repaints once a status message expires (see fresh_status).
-const STATUS_TIMER: usize = 9;
 // Rows the Quick Open list shows at once; longer lists scroll.
 const QUICK_ROWS: usize = 7;
 fn scaled(pixels: i32, dpi: u32, zoom: i32) -> i32 {

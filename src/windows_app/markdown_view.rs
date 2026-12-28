@@ -9,8 +9,6 @@ use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 
-// WM_TIMER id that repaints (and so re-parses) once typing pauses.
-pub(super) const MARKDOWN_TIMER: usize = 10;
 const REFRESH_DELAY: Duration = Duration::from_millis(150);
 // Images larger than this on disk are described, not loaded.
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -832,7 +830,7 @@ impl Layouter<'_> {
                 .unwrap_or_else(|error| error.into_inner())
                 .insert(url, outcome);
             downloads.generation.fetch_add(1, Ordering::Release);
-            waker.wake_timer(MARKDOWN_TIMER);
+            waker.wake_timer(Timer::Markdown);
         });
     }
 
@@ -1450,7 +1448,7 @@ impl App {
                         .is_some_and(|at| at.elapsed() < REFRESH_DELAY)
                 {
                     self.hwnd
-                        .set_timer(MARKDOWN_TIMER, REFRESH_DELAY.as_millis() as u32);
+                        .set_timer(Timer::Markdown, REFRESH_DELAY.as_millis() as u32);
                     return;
                 }
                 state.parsed = Some(key);

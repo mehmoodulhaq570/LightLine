@@ -3,14 +3,16 @@
 //! which system it runs on (docs/port/STEP3.md, rule 2). A name missing on
 //! one side doesn't compile there, and one that nothing calls is dead code.
 
+use std::path::PathBuf;
+
 #[cfg(windows)]
 #[path = "windows/mod.rs"]
-mod system;
+mod this_system;
 #[cfg(not(windows))]
 #[path = "portable/mod.rs"]
-mod system;
+mod this_system;
 
-pub(super) use system::*;
+pub(super) use this_system::*;
 
 /// The mouse pointer's shapes LightLine uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +71,46 @@ pub(super) enum MenuPlace {
 pub(super) type FileFilter = (&'static str, &'static str);
 
 pub(super) const ALL_FILES: FileFilter = ("All files", "*.*");
+
+/// One of the system's file dialogs.
+pub(super) enum Pick {
+    /// One existing file, with filter number `selected` (from 0) chosen.
+    File {
+        filters: &'static [FileFilter],
+        selected: usize,
+    },
+    /// One or more existing files.
+    Files(&'static [FileFilter]),
+    /// Where to save, with `name` filled in. It asks before replacing a file.
+    Save {
+        filters: &'static [FileFilter],
+        name: String,
+    },
+    /// A folder.
+    Folder { title: &'static str },
+}
+
+/// A popup menu, at `x`, `y` in the window.
+pub(super) struct Popup {
+    pub(super) items: Vec<MenuItem>,
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) place: MenuPlace,
+}
+
+/// What the system shows for LightLine, one at a time (ask.rs).
+pub(super) enum Show {
+    Pick(Pick),
+    Popup(Popup),
+}
+
+/// What came of a `Show`.
+pub(super) enum Shown {
+    /// The files or the folder picked, none when it was cancelled.
+    Picked(Vec<PathBuf>),
+    /// The id of the item chosen from a menu, if one was.
+    Chosen(Option<usize>),
+}
 
 /// What a font is for. Each system has its own idea of the first two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

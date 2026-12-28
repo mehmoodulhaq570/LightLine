@@ -19,7 +19,8 @@ The root `CLAUDE.md` covers commands, crate layout, UI structure, settings, debu
 - Icons are SVG glyphs (`DebugGlyph` in `icons.rs`) drawn through the shared atlas with `draw_glyph` / `glyph_in`. Never make an HICON per icon.
 - Animations (`motion.rs`) run 16 ms frames only while something moves and check `App::motion()`. Never animate typing. The bottom panel's on-screen height is `terminal_panel()`, not `terminal_height`.
 - Tabs and split panes are views of one shared document. Never copy text per view. Session restore is lazy (`Tab::unloaded`).
-- `WM_APP` message ids: +7 LSP, +8 terminal, +9 debugger, +10 AI, +11 workers, +12 file watcher.
+- `WM_APP` message ids: +7 LSP, +8 terminal, +9 debugger, +10 AI, +11 workers, +12 file watcher (`Wake` in `events.rs`), +13 screen reader, +14 a dialog's answer, +15 show a file dialog or menu. Timers are named in `events.rs` too (`Timer`).
+- Dialogs, file dialogs and popup menus answer later: `App::ask`, `App::pick` and `App::popup` take what to do then (`ask.rs`). Never wait for one.
 
 ## Extensions
 

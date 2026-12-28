@@ -14,8 +14,6 @@
 use super::*;
 use lightline::settings::AutoSave;
 
-pub(super) const AUTO_SAVE_TIMER: usize = 31;
-
 /// Command Palette id of "File: Toggle Auto Save".
 pub(super) const TOGGLE_AUTO_SAVE: u8 = 75;
 
@@ -34,12 +32,12 @@ impl App {
     pub(super) fn schedule_auto_save(&self) {
         if self.settings.auto_save == AutoSave::AfterDelay && self.doc().path.is_some() {
             self.hwnd
-                .set_timer(AUTO_SAVE_TIMER, self.settings.auto_save_delay);
+                .set_timer(Timer::AutoSave, self.settings.auto_save_delay);
         }
     }
 
     pub(super) fn auto_save_timer(&mut self, hwnd: Win) {
-        hwnd.kill_timer(AUTO_SAVE_TIMER);
+        hwnd.kill_timer(Timer::AutoSave);
         if self.settings.auto_save == AutoSave::AfterDelay {
             self.auto_save(hwnd, AutoSaveReason::Delay);
         }
@@ -75,14 +73,14 @@ impl App {
     /// turning "afterDelay" on saves what's unsaved after the delay, as if
     /// it had just been edited; turning it off cancels a pending save.
     pub(super) fn auto_save_mode_changed(&mut self, hwnd: Win) {
-        hwnd.kill_timer(AUTO_SAVE_TIMER);
+        hwnd.kill_timer(Timer::AutoSave);
         if self.settings.auto_save == AutoSave::AfterDelay
             && self
                 .tabs
                 .iter()
                 .any(|tab| auto_saveable(tab) && tab.document.is_dirty())
         {
-            hwnd.set_timer(AUTO_SAVE_TIMER, self.settings.auto_save_delay);
+            hwnd.set_timer(Timer::AutoSave, self.settings.auto_save_delay);
         }
     }
 

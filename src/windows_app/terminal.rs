@@ -1,7 +1,6 @@
 use super::*;
 
-// Posted from the terminal service wake callback; mirrors LSP_EVENT_MESSAGE.
-pub(super) const TERMINAL_EVENT_MESSAGE: u32 = WM_APP + 8;
+// Posted from the terminal service wake callback; mirrors Wake::Language.
 
 // Bottom panel geometry (logical pixels, scaled through App::scale). The
 // panel's height is user-resizable (App::terminal_height); this is only its
@@ -304,7 +303,7 @@ impl App {
         let request = self.terminal_launch_request(shell_kind, no_profile);
         let size = self.terminal_size_with(hwnd, self.terminals.len() + 1 >= 2);
         let waker = hwnd.waker();
-        let mut service = TerminalService::new(move || waker.wake(TERMINAL_EVENT_MESSAGE));
+        let mut service = TerminalService::new(move || waker.wake(Wake::Terminal));
         match service.start(SessionKind::Shell, request, size) {
             Ok(id) => {
                 self.terminal_counter += 1;

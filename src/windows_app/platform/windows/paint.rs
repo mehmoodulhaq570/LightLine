@@ -2,6 +2,8 @@
 //! paint: a device context with a bitmap, the update region, and
 //! BeginPaint to EndPaint.
 
+use super::canvas::GdiCanvas;
+use super::sys::*;
 use crate::windows_app::*;
 
 /// Pixels in memory: the backbuffer, and pictures of it for the crossfades.

@@ -1001,42 +1001,6 @@ impl App {
     }
 }
 
-/// Milliseconds since this process was created (for the "Started in" pill),
-/// or None if Windows doesn't say.
-pub(in crate::windows_app) fn process_age_ms() -> Option<u32> {
-    // The screenshot check compares two runs, which don't start equally fast.
-    #[cfg(debug_assertions)]
-    if crate::windows_app::screenshot::checking() {
-        return Some(100);
-    }
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let zero = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    let ok = unsafe {
-        GetProcessTimes(
-            GetCurrentProcess(),
-            &mut created,
-            &mut exited,
-            &mut kernel,
-            &mut user,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    // FILETIME counts 100 ns ticks since 1601; Unix time starts 11,644,473,600 s later.
-    let created = ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?;
-    let now = (now.as_secs() + 11_644_473_600) * 10_000_000 + u64::from(now.subsec_nanos() / 100);
-    u32::try_from(now.checked_sub(created)? / 10_000).ok()
-}
-
 fn recent_age(path: &std::path::Path) -> String {
     let Ok(modified) = std::fs::metadata(path).and_then(|metadata| metadata.modified()) else {
         return String::new();

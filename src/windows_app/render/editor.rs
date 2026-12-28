@@ -1,5 +1,5 @@
 use super::super::*;
-use super::{blend, process_age_ms};
+use super::blend;
 
 // The status bar names the language the way an editor does ("Rust", not "RS"),
 // falling back to the bare extension for types we have no display name for.
@@ -628,7 +628,7 @@ impl App {
         if fresh {
             self.backbuffer = Surface::new(paint.canvas(), window.right, window.bottom);
             self.transition = None;
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
         }
         // Rows a wheel scroll moved in the backbuffer since the last paint
         // (scroll_blit.rs), which go to the screen with this frame.
@@ -1551,7 +1551,7 @@ impl App {
                 );
             } else {
                 self.transition = None;
-                hwnd.kill_timer(3);
+                hwnd.kill_timer(Timer::Crossfade);
             }
         }
         c.use_font(self.ui_font);
@@ -1612,7 +1612,7 @@ pub(in crate::windows_app) struct StatusMiddle {
 /// Shortens `text` to fit `max` pixels in the canvas's current font,
 /// ending in "…" when something was cut, so a long name never runs under a
 /// button beside it.
-fn fit_with_ellipsis(c: GdiCanvas, text: &str, max: i32) -> String {
+fn fit_with_ellipsis(c: Dc, text: &str, max: i32) -> String {
     const ELLIPSIS: &str = "\u{2026}";
     if c.measure(None, text).0 <= max {
         return text.to_string();
@@ -1628,14 +1628,11 @@ mod fit_tests {
 
     #[test]
     fn a_long_name_is_cut_with_dots_and_a_short_one_is_not() {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            let c = GdiCanvas(hdc);
+        measuring(None, |c| {
             let long = fit_with_ellipsis(c, "ARCHITECTURE-of-the-whole-thing.md", 100);
             assert!(long.ends_with('\u{2026}'));
             assert!(c.measure(None, &long).0 <= 100);
             assert_eq!(fit_with_ellipsis(c, "a.md", 100), "a.md");
-            ReleaseDC(null_mut(), hdc);
-        }
+        });
     }
 }

@@ -13,10 +13,9 @@ use super::*;
 /// Debug builds: a live test's question about where things are (see
 /// `geometry_for_test`).
 #[cfg(debug_assertions)]
-pub(super) const GEOMETRY_TEST_MESSAGE: u32 = WM_APP + 96;
+pub(super) const GEOMETRY_TEST_MESSAGE: u32 = events::APP_MESSAGE + 96;
 
 /// Fires once typing has paused, to redraw the strips with the new text.
-pub(super) const MINIMAP_TIMER: usize = 23;
 const MINIMAP_DELAY_MS: u32 = 250;
 
 /// Its width in logical pixels.
@@ -180,7 +179,7 @@ impl App {
 
     /// Message-loop hook: redraws a strip whose lines or shading changed
     /// since it was drawn (scrolling, another file) at once. One whose text
-    /// or colors changed waits until typing pauses (MINIMAP_TIMER):
+    /// or colors changed waits until typing pauses (Timer::Minimap):
     /// rebuilding it after every keystroke cost about a third more work
     /// per key.
     pub(super) fn check_minimap(&self, hwnd: Win) {
@@ -209,7 +208,7 @@ impl App {
                 let waiting = self.minimap_waiting.get();
                 if waiting != Some(now.serial) {
                     self.minimap_waiting.set(Some(now.serial));
-                    hwnd.set_timer(MINIMAP_TIMER, MINIMAP_DELAY_MS);
+                    hwnd.set_timer(Timer::Minimap, MINIMAP_DELAY_MS);
                 }
             } else if let Some(rect) = self.minimap_rect(hwnd, pane) {
                 hwnd.invalidate_rect(&rect);
@@ -217,9 +216,9 @@ impl App {
         }
     }
 
-    /// MINIMAP_TIMER: typing paused, the strips are drawn anew.
+    /// Timer::Minimap: typing paused, the strips are drawn anew.
     pub(super) fn minimap_timer(&self, hwnd: Win) {
-        hwnd.kill_timer(MINIMAP_TIMER);
+        hwnd.kill_timer(Timer::Minimap);
         self.minimap_waiting.set(None);
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
@@ -403,9 +402,9 @@ impl App {
     /// byte; 5 the first line shown and the document's line count; 6 the
     /// minimap's pixels per line and how many lines it has room for.
     #[cfg(debug_assertions)]
-    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> LRESULT {
+    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> isize {
         let pane = self.focused_pane;
-        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as LRESULT;
+        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as isize;
         let cursor = self.view().cursor;
         match (what, self.minimap_rect(hwnd, pane)) {
             (0, Some(rect)) => pack(rect.left.into(), rect.top.into()),

@@ -1,6 +1,7 @@
 //! GDI fonts, by what they are for (`Face`).
 
 use super::super::{Face, FontMetrics};
+use super::sys::*;
 use crate::windows_app::*;
 
 /// A font made with `make_font`, to be ended with `free_font`.

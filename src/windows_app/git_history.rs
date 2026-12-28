@@ -9,7 +9,6 @@ use super::*;
 use lightline::workflow::{CommitDetails, CommitFile, HISTORY_MAX, HISTORY_PAGE};
 
 /// Shows the hover card when the mouse stays on a commit.
-pub(super) const GIT_CARD_TIMER: usize = 35;
 const CARD_DELAY_MS: u32 = 450;
 /// How many commits' files and details are kept.
 const CACHED_COMMITS: usize = 32;
@@ -395,9 +394,9 @@ impl App {
         if self.git_card.is_some() && self.git_card != oid {
             self.hide_git_card(hwnd);
         }
-        hwnd.kill_timer(GIT_CARD_TIMER);
+        hwnd.kill_timer(Timer::GitCard);
         if oid.is_some() && self.git_card.is_none() {
-            hwnd.set_timer(GIT_CARD_TIMER, CARD_DELAY_MS);
+            hwnd.set_timer(Timer::GitCard, CARD_DELAY_MS);
         }
     }
 
@@ -413,7 +412,7 @@ impl App {
     }
 
     pub(super) fn git_card_timer(&mut self, hwnd: Win) {
-        hwnd.kill_timer(GIT_CARD_TIMER);
+        hwnd.kill_timer(Timer::GitCard);
         if let Some(oid) = self.hot_commit() {
             self.request_commit_details(&oid);
             self.git_card = Some(oid);

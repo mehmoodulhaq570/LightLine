@@ -75,7 +75,9 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.0d | The last drawing that calls GDI itself | **merged** | #269 | Gradient, pixels, clip bounds and unit widths in `Canvas` |
 | 3.0e | Pictures and icons | **merged** | #269 | `Picture`, `IconPage`, `AppIcon` |
 | 3.0f | Surfaces and damage | **merged** | #268 | `Surface`, `Damage` and `Paint`: the same GDI calls in the same order, in one file |
-| 3.0g–3.0i | Events, later answers, starting and stopping | open |  | [STEP3.md](STEP3.md). Written so far: timers and wakes, then the mouse |
+| 3.0g | Events | **merged** | #270 | `Timer`, `Wake`, the mouse, keys, size, scale and closing reach `App` without window messages (`events.rs`, `mouse.rs`) |
+| 3.0h | Answers that come later | **merged** | #270 | `App::pick`, `App::popup` and `App::ask` share one queue; LightLine's dialog has no window of its own |
+| 3.0i | Starting, stopping and crashing | **merged** | #270 | All Win32 is in `platform/windows`. `Settings::settings_dir` knows each system's folder: on Linux `~/.config/lightline`, in small letters as is usual there (PLAN.md had capitals). Compiling the UI for Linux went from 2,114 errors to 12, all names of the still empty `platform/portable` |
 | 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux |
 | 3.2a–3.4 | The window, the app under Xvfb, the speed check | todo |  |  |
 | 4.1–4.3 | Terminal, processes, paths, tools | todo | | |

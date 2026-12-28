@@ -3,7 +3,6 @@ use super::*;
 use lightline::lsp::{Command as LspCommand, Position as LspPosition, Range as LspRange};
 
 pub(super) const LSP_MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
-pub(super) const LSP_EVENT_MESSAGE: u32 = WM_APP + 7;
 
 impl App {
     /// Errors and warnings reported for every open file, for the status bar.
@@ -51,7 +50,7 @@ impl App {
                 self.python_interpreter = workflow::detect_python_interpreter(Some(&root));
             }
             let waker = hwnd.waker();
-            let wake = Arc::new(move || waker.wake(LSP_EVENT_MESSAGE));
+            let wake = Arc::new(move || waker.wake(Wake::Language));
             let client = LspClient::start(
                 language,
                 root.clone(),
@@ -834,7 +833,7 @@ impl App {
         let waiting = self
             .asking
             .iter_mut()
-            .chain(self.asks.iter_mut().map(|ask| &mut ask.then))
+            .chain(self.asks.iter_mut().map(ask::Question::then))
             .find_map(|then| match then {
                 Then::Pyright(roots) => Some(roots),
                 _ => None,
@@ -899,26 +898,29 @@ impl App {
     }
 
     pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
-        let filters = [("Python executable", "python.exe;pythonw.exe"), ALL_FILES];
-        if let Some(interpreter) = hwnd.pick_file(&filters, 0) {
-            self.set_python_interpreter(hwnd, interpreter);
-        }
+        let pick = Pick::File {
+            filters: &[("Python executable", "python.exe;pythonw.exe"), ALL_FILES],
+            selected: 0,
+        };
+        self.pick_one(hwnd, pick, |app, hwnd, interpreter| {
+            app.set_python_interpreter(hwnd, interpreter)
+        });
     }
 
     pub(super) fn select_python_environment(&mut self, hwnd: Win) {
-        if let Some(root) = self.folder_dialog(hwnd) {
+        self.pick_one(hwnd, workspace::PICK_FOLDER, |app, hwnd, root| {
             let candidates = [
                 root.join("Scripts").join("python.exe"),
                 root.join("Scripts").join("pythonw.exe"),
                 root.join("bin").join("python"),
             ];
             if let Some(interpreter) = candidates.into_iter().find(|path| path.is_file()) {
-                self.set_python_interpreter(hwnd, interpreter);
+                app.set_python_interpreter(hwnd, interpreter);
             } else {
-                self.status = "Selected folder is not a Python virtual environment".into();
+                app.status = "Selected folder is not a Python virtual environment".into();
                 hwnd.invalidate();
             }
-        }
+        });
     }
 
     fn set_python_interpreter(&mut self, hwnd: Win, interpreter: PathBuf) {
@@ -935,7 +937,7 @@ impl App {
         self.hover_mouse = None;
         self.hover_target = None;
         self.hover_card = None;
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
     }
 
     pub(super) fn mouse_hover_move(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -1031,12 +1033,12 @@ impl App {
         if self.hover_card.take().is_some() {
             hwnd.invalidate();
         }
-        hwnd.kill_timer(6);
-        hwnd.set_timer(6, 500);
+        hwnd.kill_timer(Timer::Hover);
+        hwnd.set_timer(Timer::Hover, 500);
     }
 
     pub(super) fn begin_mouse_hover(&mut self, hwnd: Win) {
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
         let Some((x, y)) = self.hover_mouse.take() else {
             return;
         };
