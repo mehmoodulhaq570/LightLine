@@ -163,11 +163,10 @@ fn tool_path(path: &Path) -> std::path::PathBuf {
     }
 }
 
-/// A command for a tool on PATH, by full path so launchers npm installs as
-/// `.cmd` files are found. A missing tool keeps its bare name, whose
-/// spawn failure then reports `NotAvailable`.
+/// A command for a tool on PATH. A missing one fails to start, which then
+/// reports `NotAvailable`.
 fn tool_command(name: &str) -> Command {
-    Command::new(crate::workflow::resolve_command(name).unwrap_or_else(|| name.into()))
+    Command::new(crate::workflow::tool(name))
 }
 
 /// Runs the project's own Prettier (`node_modules/.bin`) if it has one,

@@ -19,12 +19,10 @@ pub mod image_cache;
 pub mod jobs;
 pub mod keybindings;
 pub mod local_history;
-// Pyright's own copy is set up on Windows only, until Step 4.3 of
-// docs/port/PLAN.md.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub mod lsp;
 pub mod markdown;
 pub mod markdown_syntax;
+pub mod paths;
 pub mod run_config;
 pub mod runner;
 pub mod settings;
@@ -36,5 +34,6 @@ pub mod terminal;
 pub mod text_search;
 pub mod tree_queries;
 pub mod updates;
+pub mod user_path;
 pub mod watcher;
 pub mod workflow;

@@ -360,7 +360,8 @@ fn compile(compiler: &Compiler, name: &str, src: &Path, out: &Path) -> Result<()
             command
         }
         Compiler::Gnu { c, cpp } => {
-            let mut command = Command::new(if cpp_scanner { cpp } else { c });
+            let compiler = if cpp_scanner { cpp } else { c };
+            let mut command = Command::new(crate::workflow::program_named(compiler));
             command.args(["-shared", "-O2", "-fPIC"]);
             command.arg("-I").arg(src);
             if cpp_scanner {
@@ -1033,9 +1034,7 @@ commit = "a2861e88a730287a60c11ea9299c033c7d076e30"
     fn cached_json_grammar() -> Option<PathBuf> {
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("USERPROFILE").map(|home| Path::new(&home).join(".cargo"))
-            })?;
+            .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))?;
         fs::read_dir(cargo_home.join("registry").join("src"))
             .ok()?
             .flatten()

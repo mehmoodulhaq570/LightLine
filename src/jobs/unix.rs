@@ -1,8 +1,16 @@
 //! Linux and macOS: process groups. A program started with `background` leads
 //! a group of its own, which what it starts belongs to.
+//!
+//! What must not outlive LightLine is told to a small shell script that waits
+//! at a pipe (`watch.sh`): the system closes the pipe when LightLine ends,
+//! however it does. Linux alone could end a program with its parent
+//! (PR_SET_PDEATHSIG), but only that one program, not what it started, and
+//! it counts the thread that started it as the parent.
 
+use std::io::Write;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 
 pub(super) fn background(command: &mut Command) {
     // A session of its own is a group of its own too. Without LightLine's
@@ -17,12 +25,118 @@ pub(super) fn background(command: &mut Command) {
             Ok(())
         })
     };
+    if let Some(path) = crate::user_path::for_programs() {
+        command.env("PATH", path);
+    }
 }
 
-/// Nothing yet: ending with LightLine however it exits comes with Step 4.2
-/// of docs/port/PLAN.md. Until then a program that LightLine doesn't end
-/// itself can outlive it.
-pub(super) fn adopt(_child: &Child) {}
+/// The watching script, and the sessions it knows of.
+struct Watch {
+    /// Started with the first program, never at launch.
+    script: Option<(Child, ChildStdin)>,
+    /// Programs that are running.
+    running: Vec<libc::pid_t>,
+    /// Programs that ended but left others in their group.
+    left: Vec<libc::pid_t>,
+}
+
+static WATCH: Mutex<Watch> = Mutex::new(Watch {
+    script: None,
+    running: Vec::new(),
+    left: Vec::new(),
+});
+
+fn script() -> Command {
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", include_str!("watch.sh"), "lightline-watch"])
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    background(&mut command);
+    command
+}
+
+impl Watch {
+    fn add(&mut self, session: libc::pid_t) {
+        // Before their numbers can mean another program.
+        for ended in std::mem::take(&mut self.left) {
+            if has_members(ended) {
+                self.left.push(ended);
+            } else {
+                self.tell('-', ended);
+            }
+        }
+        self.running.push(session);
+        if !self.tell('+', session) {
+            // Not started yet, or someone ended it.
+            self.script = start_script();
+            for session in self
+                .running
+                .iter()
+                .chain(&self.left)
+                .copied()
+                .collect::<Vec<_>>()
+            {
+                self.tell('+', session);
+            }
+        }
+    }
+
+    fn remove(&mut self, session: libc::pid_t) {
+        self.running.retain(|&other| other != session);
+        // The system keeps the number while anything is left in the group.
+        if has_members(session) {
+            self.left.push(session);
+        } else {
+            self.tell('-', session);
+        }
+    }
+
+    fn tell(&mut self, sign: char, session: libc::pid_t) -> bool {
+        self.script.as_mut().is_some_and(|(_, input)| {
+            input
+                .write_all(format!("{sign} {session}\n").as_bytes())
+                .is_ok()
+        })
+    }
+}
+
+fn start_script() -> Option<(Child, ChildStdin)> {
+    let mut child = script().spawn().ok()?;
+    let input = child.stdin.take()?;
+    Some((child, input))
+}
+
+fn has_members(group: libc::pid_t) -> bool {
+    unsafe { libc::killpg(group, 0) == 0 }
+}
+
+/// A program that ends with LightLine, until this is dropped: then it is
+/// taken to have ended.
+pub(super) struct Adopted(Option<libc::pid_t>);
+
+pub(super) fn adopt(child: &Child) -> Adopted {
+    let process = child.id() as libc::pid_t;
+    // One that wasn't started with `background` shares LightLine's group.
+    let leads_group = unsafe { libc::getpgid(process) } == process;
+    if leads_group {
+        WATCH.lock().unwrap_or_else(|e| e.into_inner()).add(process);
+    }
+    Adopted(leads_group.then_some(process))
+}
+
+impl Drop for Adopted {
+    fn drop(&mut self) {
+        if let Some(process) = self.0 {
+            WATCH
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(process);
+        }
+    }
+}
 
 /// The group `child` leads, or just `child` if it wasn't started with
 /// `background`: its group is then LightLine's own.
@@ -63,5 +177,74 @@ impl Drop for Tree {
         if self.leads_group {
             self.kill();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::time::{Duration, Instant};
+
+    fn running(process: libc::pid_t) -> bool {
+        // Whoever adopts orphans here may be slow to collect them.
+        let ended = std::fs::read_to_string(format!("/proc/{process}/stat"))
+            .is_ok_and(|stat| stat.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')));
+        unsafe { libc::kill(process, 0) == 0 && !ended }
+    }
+
+    #[test]
+    fn what_lightline_started_ends_when_its_pipe_closes() {
+        // Two that ignore what they are asked, the second in a group that
+        // only Linux finds, and one that LightLine took back.
+        let start = |script: &str| {
+            let mut child = background_shell(script);
+            let mut line = String::new();
+            let mut output = BufReader::new(child.stdout.take().unwrap());
+            output.read_line(&mut line).unwrap();
+            (child, line.trim().parse::<libc::pid_t>().unwrap())
+        };
+        let (mut stubborn, job) = start("trap '' TERM HUP; set -m; sleep 1000 & echo $!; wait");
+        let (mut ended, _) = start("echo 0; exec sleep 1000");
+        let mut child = script().spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let (first, second) = (stubborn.id(), ended.id());
+        write!(input, "+ {first}\n+ {second}\n- {second}\n").unwrap();
+        // As when LightLine ends.
+        drop(input);
+        child.wait().unwrap();
+        stubborn.wait().unwrap();
+        assert!(running(second as libc::pid_t));
+        ended.kill().unwrap();
+        ended.wait().unwrap();
+        if cfg!(target_os = "linux") {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while running(job) {
+                assert!(Instant::now() < deadline, "the job is still there");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        } else {
+            unsafe { libc::kill(job, libc::SIGKILL) };
+        }
+    }
+
+    fn background_shell(script: &str) -> Child {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]).stdout(Stdio::piped());
+        background(&mut command);
+        command.spawn().unwrap()
+    }
+
+    #[test]
+    fn the_watch_knows_what_runs_and_what_was_left() {
+        let mut child = background_shell("sleep 1000 & exit 0");
+        let process = child.id() as libc::pid_t;
+        let adopted = adopt(&child);
+        let watch = || WATCH.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(adopted.0.is_none() || watch().running.contains(&process));
+        child.wait().unwrap();
+        drop(adopted);
+        assert!(!watch().running.contains(&process));
+        unsafe { libc::killpg(process, libc::SIGKILL) };
     }
 }

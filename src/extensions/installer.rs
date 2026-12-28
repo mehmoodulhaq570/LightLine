@@ -153,6 +153,7 @@ pub(crate) fn install_in(
         return Err("Invalid extension folder".into());
     }
     let target = dir.join(id);
+    crate::user_path::complete();
     if !crate::workflow::command_available("git") {
         return Err(NO_GIT.into());
     }
@@ -172,6 +173,10 @@ pub(crate) fn install_in(
     // can recover the stable backup instead of losing it under an old PID.
     let _lock = lock_options
         .open(dir.join(format!(".update-{id}.lock")))
+        .map_err(|e| format!("Another update may be running: {e}"))?;
+    #[cfg(not(windows))]
+    _lock
+        .try_lock()
         .map_err(|e| format!("Another update may be running: {e}"))?;
     let staging = dir.join(format!(".staging-{id}"));
     let backup = dir.join(format!(".backup-{id}"));
@@ -233,7 +238,7 @@ pub const NO_GIT: &str = "needs Git. Get it from git-scm.com, then restart Light
 // private answers like one that needs a password, and the Windows
 // credential manager would open a GitHub sign-in window for it.
 fn git(args: &[&std::ffi::OsStr], git_url: &str) -> Result<(), String> {
-    let mut command = Command::new("git");
+    let mut command = Command::new(crate::workflow::program_named("git"));
     command
         .args(["-c", "credential.helper="])
         .args(args)

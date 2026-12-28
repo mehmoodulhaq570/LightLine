@@ -178,9 +178,9 @@ fn find_lldb_dap() -> Option<PathBuf> {
     } else {
         &["lldb-dap"]
     };
-    std::env::split_paths(&std::env::var_os("PATH")?)
+    std::env::split_paths(&crate::user_path::path()?)
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| crate::workflow::is_program(candidate))
 }
 
 /// True when `interpreter` can import debugpy, i.e. `-m debugpy.adapter`
@@ -338,6 +338,7 @@ fn run_adapter(
     events: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
+    crate::user_path::complete();
     let adapter_name = request.adapter.id();
     let mut process = match &request.adapter {
         Adapter::Lldb => {
@@ -377,12 +378,12 @@ fn run_adapter(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::jobs::background(&mut process);
-    let mut child = match process.spawn() {
+    let (mut child, _adopted) = match process.spawn() {
         Ok(child) => {
             // The program being debugged is started by the adapter later on,
             // so it ends with LightLine too.
-            crate::jobs::adopt(&child);
-            child
+            let adopted = crate::jobs::adopt(&child);
+            (child, adopted)
         }
         Err(error) => {
             emit(
@@ -1049,13 +1050,7 @@ mod tests {
     fn python_with_debugpy() -> Option<PathBuf> {
         let python = std::env::var_os("LIGHTLINE_TEST_PYTHON")
             .map(PathBuf::from)
-            .or_else(|| {
-                let output = ProcessCommand::new("where").arg("python").output().ok()?;
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .map(|line| PathBuf::from(line.trim()))
-                    .find(|path| path.is_file())
-            })?;
+            .or_else(|| crate::workflow::detect_python_interpreter(None))?;
         debugpy_available(&python).then_some(python)
     }
 

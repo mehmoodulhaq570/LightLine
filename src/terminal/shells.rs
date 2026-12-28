@@ -29,7 +29,7 @@ const NOT_INHERITED: [&str; 12] = [
 
 /// The user's own shell: `$SHELL`, else the one in the password database,
 /// else sh.
-fn user_shell() -> &'static Path {
+pub(crate) fn user_shell() -> &'static Path {
     static SHELL: OnceLock<PathBuf> = OnceLock::new();
     SHELL.get_or_init(|| {
         std::env::var_os("SHELL")
@@ -175,6 +175,9 @@ pub(super) fn prepare(request: &LaunchRequest) -> Result<LaunchSpec, String> {
             if *no_profile {
                 // What sh reads at its start.
                 spec.environment.push(("ENV".into(), None));
+            } else {
+                // It reads the user's files, and has their PATH from them.
+                return Ok(spec);
             }
         }
         LaunchRequest::Run { command, .. } => {
@@ -198,9 +201,13 @@ pub(super) fn prepare(request: &LaunchRequest) -> Result<LaunchSpec, String> {
             spec.arguments = vec!["-c".into(), command.into()];
             spec.environment.extend(python_environment(
                 &interpreter,
-                std::env::var_os("PATH").as_deref(),
+                crate::user_path::path().as_deref(),
             )?);
+            return Ok(spec);
         }
+    }
+    if let Some(path) = crate::user_path::for_programs() {
+        spec.environment.push(("PATH".into(), Some(path)));
     }
     Ok(spec)
 }

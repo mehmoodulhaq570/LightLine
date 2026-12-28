@@ -187,6 +187,26 @@ fn run_folder() -> std::io::Result<PathBuf> {
     Ok(folder)
 }
 
+/// Where Run puts the program built from the C or C++ file `source`: beside
+/// it on Windows. Elsewhere its name would have no extension, and could be
+/// that of a file or folder of the project.
+pub fn c_program(source: &Path) -> std::io::Result<PathBuf> {
+    if cfg!(windows) {
+        return Ok(source.with_extension("exe"));
+    }
+    Ok(build_output_dir(source)?.join(source.file_stem().unwrap_or_default()))
+}
+
+/// What else the C or C++ compiler needs to be told. On Linux the functions
+/// of math.h are in a library of their own.
+pub fn c_link_options() -> Vec<OsString> {
+    if cfg!(windows) {
+        Vec::new()
+    } else {
+        vec!["-lm".into()]
+    }
+}
+
 /// Where the program built from one source file goes: its own folder under
 /// the system temp directory, so running a file never adds files to the
 /// project beside it.

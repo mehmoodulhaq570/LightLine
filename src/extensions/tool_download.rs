@@ -166,6 +166,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 /// checked against its pinned hash before anything is unpacked; an npm
 /// package is installed from its pinned lockfile. Runs on a worker.
 pub fn download(release: &Release) -> Result<PathBuf, String> {
+    crate::user_path::complete();
     let folder = release
         .folder()
         .ok_or("could not find LightLine's folder")?;
