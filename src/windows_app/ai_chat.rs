@@ -196,7 +196,7 @@ fn diagnostic_at(diagnostics: &[LspDiagnostic], line: u32, column: u32) -> Optio
         })
 }
 
-struct AiContext {
+pub(super) struct AiContext {
     label: String,
     code: String,
     language: String,
@@ -1341,13 +1341,42 @@ impl App {
             _ => false,
         };
         // Asks first about a secrets file; "Don't Send" keeps the question.
-        let Some(files) = self.ai_files_for_question(hwnd) else {
-            if added {
-                self.ai.attachments.pop();
-            }
-            hwnd.invalidate();
+        if self.ai.attachments.iter().any(|attached| attached.secret) {
+            let then = Then::SendQuestion {
+                question,
+                context,
+                added,
+            };
+            self.ai_ask_about_secrets(hwnd, then);
             return;
-        };
+        }
+        self.ai_send_now(hwnd, question, context);
+    }
+
+    /// The secrets question was answered: Send sends the question;
+    /// Don't Send keeps it in the box, without the open file's chip if that
+    /// was added for it.
+    pub(super) fn ai_secrets_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        question: String,
+        context: Option<AiContext>,
+        added: bool,
+    ) {
+        if answer == dialog::DLG_YES {
+            self.ai_send_now(hwnd, question, context);
+            return;
+        }
+        if added {
+            self.ai.attachments.pop();
+        }
+        self.status = "Not sent. Remove the file's chip, or send it after all.".into();
+        hwnd.invalidate();
+    }
+
+    fn ai_send_now(&mut self, hwnd: Win, question: String, context: Option<AiContext>) {
+        let files = self.ai_files_for_question();
         self.ai.context_skipped = None;
         self.ai_clear_input();
         self.ai_ask(hwnd, question.clone(), question, context, files);

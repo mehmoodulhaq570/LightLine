@@ -51,6 +51,12 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// Send a secrets file? (AI Assistant): sends the question on Send.
+    SendQuestion {
+        question: String,
+        context: Option<super::ai_chat::AiContext>,
+        added: bool,
+    },
     /// Recover unsaved work, at startup: opens the session with or without
     /// it, then the file or folder LightLine was started with.
     Recover {
@@ -145,6 +151,11 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::SendQuestion {
+                question,
+                context,
+                added,
+            } => self.ai_secrets_answered(hwnd, answer, question, context, added),
             Then::Recover { session, arg } => self.recover_answered(hwnd, answer, *session, arg),
             Then::Uninstall(id) => self.uninstall_extension(hwnd, &id, answer == dialog::DLG_YES),
             Then::Pyright(roots) => self.pyright_answered(hwnd, answer, roots),

@@ -508,12 +508,9 @@ impl App {
         }
     }
 
-    /// The attached files, read and cut, ready to send; the attachments are
-    /// used up. None when the user chose not to send a secrets file.
-    pub(super) fn ai_files_for_question(&mut self, hwnd: Win) -> Option<Vec<SentFile>> {
-        if self.ai.attachments.is_empty() {
-            return Some(Vec::new());
-        }
+    /// Asks before a question goes with a secrets file attached (`.env`, a
+    /// key...); `then` (the send) runs once it's answered.
+    pub(super) fn ai_ask_about_secrets(&mut self, hwnd: Win, then: Then) {
         let secrets: Vec<&str> = self
             .ai
             .attachments
@@ -521,24 +518,24 @@ impl App {
             .filter(|attached| attached.secret)
             .map(|attached| attached.name.as_str())
             .collect();
-        if !secrets.is_empty() {
-            let endpoint = &self.settings.ai_endpoint;
-            let to = if ai::is_local(endpoint) {
-                "the model on this PC".to_string()
-            } else {
-                ai::host(endpoint)
-            };
-            let message = format!(
-                "{} may hold passwords or keys. Send {} to {to}?",
-                secrets.join(", "),
-                if secrets.len() == 1 { "it" } else { "them" }
-            );
-            let answer = dialog::show_dialog(
-                hwnd.0,
-                "Send a secrets file?",
-                &message,
-                dialog::DialogIcon::Question,
-                &[
+        let endpoint = &self.settings.ai_endpoint;
+        let to = if ai::is_local(endpoint) {
+            "the model on this PC".to_string()
+        } else {
+            ai::host(endpoint)
+        };
+        let message = format!(
+            "{} may hold passwords or keys. Send {} to {to}?",
+            secrets.join(", "),
+            if secrets.len() == 1 { "it" } else { "them" }
+        );
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Send a secrets file?".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Send",
                         id: dialog::DLG_YES,
@@ -552,11 +549,16 @@ impl App {
                         is_cancel: true,
                     },
                 ],
-            );
-            if answer != dialog::DLG_YES {
-                self.status = "Not sent. Remove the file's chip, or send it after all.".into();
-                return None;
-            }
+                then,
+            },
+        );
+    }
+
+    /// The attached files, read and cut, ready to send; the attachments are
+    /// used up.
+    pub(super) fn ai_files_for_question(&mut self) -> Vec<SentFile> {
+        if self.ai.attachments.is_empty() {
+            return Vec::new();
         }
         let mut budget = MAX_ATTACHED_BYTES;
         let attachments = std::mem::take(&mut self.ai.attachments);
@@ -577,7 +579,7 @@ impl App {
                 )
             })
             .collect();
-        Some(files)
+        files
     }
 
     // The text to send for `path`, and its line count when all of it was
