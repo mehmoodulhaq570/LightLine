@@ -222,24 +222,7 @@ impl App {
             let (x, y) = (x - nearest.rect.left, y - nearest.rect.top);
             nearest_piece(&pieces, x, y).map(|index| {
                 let piece = &pieces[index];
-<<<<<<< HEAD
                 let extents = hdc.unit_widths(Some(piece.font), &piece.text);
-=======
-                let mut extents = vec![0; piece.text.len()];
-                let mut size = Size::default();
-                hdc.use_font(piece.font);
-                unsafe {
-                    GetTextExtentExPointW(
-                        hdc.0,
-                        piece.text.as_ptr(),
-                        piece.text.len() as i32,
-                        0,
-                        null_mut(),
-                        extents.as_mut_ptr(),
-                        size.win32_mut(),
-                    )
-                };
->>>>>>> origin/main
                 ChatPoint {
                     entry: nearest.entry,
                     text: nearest.text,

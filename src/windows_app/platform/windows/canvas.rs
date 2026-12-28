@@ -3,13 +3,8 @@
 // same size as an HDC, and caches brushes so a fill costs no more GDI calls
 // than one made by hand.
 
-<<<<<<< HEAD:src/windows_app/platform/windows/canvas.rs
 use crate::windows_app::*;
 pub(in crate::windows_app) use lightline::canvas::Canvas;
-=======
-use super::*;
-pub(super) use lightline::canvas::Canvas;
->>>>>>> origin/main:src/windows_app/canvas.rs
 
 /// What drawing code is handed: the canvas of the platform being built.
 /// An alias rather than a generic, so it costs nothing and needs no type
@@ -184,15 +179,12 @@ impl Canvas for GdiCanvas {
         unsafe { RectVisible(self.0, rect.win32()) != 0 }
     }
 
-<<<<<<< HEAD:src/windows_app/platform/windows/canvas.rs
     fn clip_bounds(self) -> Rect {
         let mut bounds = Rect::default();
         unsafe { GetClipBox(self.0, bounds.win32_mut()) };
         bounds
     }
 
-=======
->>>>>>> origin/main:src/windows_app/canvas.rs
     fn blend(self, dest: Rect, source: Self, alpha: u8) {
         let (width, height) = (dest.right - dest.left, dest.bottom - dest.top);
         unsafe {
@@ -306,7 +298,6 @@ impl Canvas for GdiCanvas {
         }
     }
 
-<<<<<<< HEAD:src/windows_app/platform/windows/canvas.rs
     // GradientFill only paints rectangles, so the rounded corners come from
     // clipping to a round-rect region for the duration of the fill.
     fn gradient(self, rect: Rect, radius: i32, top: u32, bottom: u32) {
@@ -389,8 +380,6 @@ impl Canvas for GdiCanvas {
         }
     }
 
-=======
->>>>>>> origin/main:src/windows_app/canvas.rs
     fn text(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &str, clip: Rect) {
         let chars: Vec<u16> = text.encode_utf16().collect();
         self.text_wide(x, y, font, color, &chars, clip);
