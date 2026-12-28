@@ -33,15 +33,19 @@ fn is_python_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("py") || ext.eq_ignore_ascii_case("pyw"))
 }
 
-// The PowerShell line that starts what debugpy's runInTerminal request asks
-// for, typed into the Output session so the program's input() and prints use
-// the same panel as Run Python File.
+// The line that starts what debugpy's runInTerminal request asks for, typed
+// into the Output session so the program's input() and prints use the same
+// panel as Run Python File. In the language of `shell`: PowerShell's or sh's.
 pub(super) fn debug_terminal_command(
+    shell: ShellKind,
     args: &[String],
     cwd: Option<&Path>,
     env: &[(String, Option<String>)],
 ) -> Option<String> {
     let (program, rest) = args.split_first()?;
+    if shell != ShellKind::PowerShell {
+        return Some(debug_sh_command(args, cwd, env));
+    }
     let mut statements = Vec::new();
     if let Some(cwd) = cwd {
         statements.push(format!(
@@ -67,6 +71,34 @@ pub(super) fn debug_terminal_command(
     }
     statements.push(run);
     Some(statements.join("; "))
+}
+
+// `env` sets the variables for this program alone.
+fn debug_sh_command(
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &[(String, Option<String>)],
+) -> String {
+    use lightline::terminal::sh_literal;
+    let mut command = String::new();
+    if let Some(cwd) = cwd {
+        command = format!("cd {} && ", sh_literal(&display_path(cwd)));
+    }
+    command.push_str("env");
+    // Options come first.
+    for (name, _) in env.iter().filter(|(_, value)| value.is_none()) {
+        command.push_str(&format!(" -u {}", sh_literal(name)));
+    }
+    for (name, value) in env {
+        if let Some(value) = value {
+            command.push_str(&format!(" {}", sh_literal(&format!("{name}={value}"))));
+        }
+    }
+    for arg in args {
+        command.push(' ');
+        command.push_str(&sh_literal(arg));
+    }
+    command
 }
 
 impl App {
@@ -352,7 +384,8 @@ impl App {
                     self.debug_state.children.insert(reference, variables);
                 }
                 DebugEvent::RunInTerminal { args, cwd, env } => {
-                    match debug_terminal_command(&args, cwd.as_deref(), &env) {
+                    let shell = ShellKind::for_commands();
+                    match debug_terminal_command(shell, &args, cwd.as_deref(), &env) {
                         Some(command) => self.run_in_terminal(hwnd, &command),
                         None => self.status = "The debugger asked to run an empty command".into(),
                     }
@@ -623,7 +656,8 @@ mod tests {
             ("BAD; Remove-Item x".to_string(), Some("x".to_string())),
         ];
         let cwd = Path::new(r"C:\work dir");
-        let command = debug_terminal_command(&args, Some(cwd), &env).unwrap();
+        let command =
+            debug_terminal_command(ShellKind::PowerShell, &args, Some(cwd), &env).unwrap();
         assert_eq!(
             command,
             "Set-Location -LiteralPath 'C:\\work dir' -ErrorAction Stop; \
@@ -648,7 +682,24 @@ mod tests {
 
     #[test]
     fn run_in_terminal_command_needs_a_program() {
-        assert!(debug_terminal_command(&[], None, &[]).is_none());
+        for shell in [ShellKind::PowerShell, ShellKind::Sh] {
+            assert!(debug_terminal_command(shell, &[], None, &[]).is_none());
+        }
+    }
+
+    #[test]
+    fn run_in_terminal_command_for_sh() {
+        let args = ["/usr/bin/python3".to_string(), "it's a.py".to_string()];
+        let env = [
+            ("PYTHONUNBUFFERED".to_string(), Some("1 2".to_string())),
+            ("OLD_VAR".to_string(), None),
+        ];
+        let command =
+            debug_terminal_command(ShellKind::Sh, &args, Some(Path::new("/work dir")), &env);
+        assert_eq!(
+            command.unwrap(),
+            r"cd '/work dir' && env -u 'OLD_VAR' 'PYTHONUNBUFFERED=1 2' '/usr/bin/python3' 'it'\''s a.py'"
+        );
     }
 
     #[test]

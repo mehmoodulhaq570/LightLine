@@ -118,7 +118,7 @@ impl App {
                 }
             };
             config.apply(&root, &mut plan)?;
-            let command = plan.powershell_command_with_environment(&config.environment)?;
+            let command = plan.shell_command_with_environment(&config.environment)?;
             Ok(Some((plan.cwd, command, config.name.clone())))
         })();
         if waiting {

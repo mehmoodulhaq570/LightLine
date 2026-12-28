@@ -65,10 +65,21 @@ pub(super) const QUICK_COMMANDS: &[(&str, u8)] = &[
     ("New Terminal: Command Prompt", 26),
     ("New Terminal: Git Bash", 27),
     ("New Terminal: WSL", 28),
+    // The shells of Linux and macOS (terminal::command_offered).
+    ("New Terminal: Your Shell", 84),
+    ("New Terminal: bash", 85),
+    ("New Terminal: zsh", 86),
+    ("New Terminal: fish", 87),
+    ("New Terminal: sh", 88),
     ("Terminal: Set Default to PowerShell", 29),
     ("Terminal: Set Default to Command Prompt", 30),
     ("Terminal: Set Default to Git Bash", 31),
     ("Terminal: Set Default to WSL", 32),
+    ("Terminal: Set Default to Your Shell", 89),
+    ("Terminal: Set Default to bash", 90),
+    ("Terminal: Set Default to zsh", 91),
+    ("Terminal: Set Default to fish", 92),
+    ("Terminal: Set Default to sh", 93),
     ("Kill Active Terminal", 15),
     ("Restart Terminal", 10),
     ("Restart Terminal (No Profile)", 11),
@@ -197,6 +208,7 @@ impl App {
                 _ => (name, id),
             })
             .filter(|(name, _)| name.to_ascii_lowercase().contains(&query))
+            .filter(|&(_, id)| terminal::command_offered(id))
             .collect()
     }
 
@@ -430,14 +442,7 @@ impl App {
                 }
                 self.refresh(hwnd);
             }
-            25 => self.new_terminal_with_shell(hwnd, ShellKind::PowerShell, false),
-            26 => self.new_terminal_with_shell(hwnd, ShellKind::CommandPrompt, false),
-            27 => self.new_terminal_with_shell(hwnd, ShellKind::GitBash, false),
-            28 => self.new_terminal_with_shell(hwnd, ShellKind::Wsl, false),
-            29 => self.set_default_terminal_profile(hwnd, ShellKind::PowerShell),
-            30 => self.set_default_terminal_profile(hwnd, ShellKind::CommandPrompt),
-            31 => self.set_default_terminal_profile(hwnd, ShellKind::GitBash),
-            32 => self.set_default_terminal_profile(hwnd, ShellKind::Wsl),
+            25..=32 | 84..=93 => self.run_shell_command(hwnd, id),
             33 => self.start_debug_session(hwnd),
             // Opens the panel and drops the picker from its launch bar.
             34 => self.show_debug_config_menu(hwnd),
@@ -856,8 +861,8 @@ impl App {
             return;
         };
         let command = format!(
-            "& {} -m pip install debugpy",
-            terminal::powershell_quoted(Path::new(&display_path(&interpreter)))
+            "{} -m pip install debugpy",
+            terminal::program_command(&display_path(&interpreter))
         );
         self.run_in_terminal(hwnd, &command);
     }

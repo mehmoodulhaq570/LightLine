@@ -153,7 +153,7 @@ const STEPS: [(&str, &str, &str, DebugGlyph, Tint, WelcomeAction); 6] = [
     ),
     (
         "Terminal",
-        "PowerShell, Command Prompt, Git Bash or WSL",
+        lightline::terminal::SHELLS_SUMMARY,
         "Ctrl+`",
         DebugGlyph::Terminal,
         Tint::Green,
