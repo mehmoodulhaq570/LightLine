@@ -22,7 +22,12 @@ impl App {
     ) {
         let layout = self.extensions_layout(left, right, Some(hdc));
         // Hover repaints one row; rows outside the update region are skipped.
+<<<<<<< HEAD
         let update = hdc.clip_bounds();
+=======
+        let mut update = Rect::default();
+        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+>>>>>>> origin/main
         let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_extensions_icon_button(

@@ -474,8 +474,23 @@ impl Layouter<'_> {
     }
 
     fn measure(&self, font: Font, text: &str) -> i32 {
+<<<<<<< HEAD
         self.hdc.use_font(self.fonts.handle(font));
         self.hdc.measure(None, text).0
+=======
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let mut size = Size::default();
+        unsafe {
+            SelectObject(self.hdc.0, self.fonts.handle(font));
+            GetTextExtentPoint32W(
+                self.hdc.0,
+                utf16.as_ptr(),
+                utf16.len() as i32,
+                size.win32_mut(),
+            );
+        }
+        size.cx
+>>>>>>> origin/main
     }
 
     // The longest prefix of `text` (at least one character) that fits in

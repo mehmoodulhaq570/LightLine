@@ -27,7 +27,11 @@ impl Win {
 
     /// Paints `rect` at the next paint, without erasing it first.
     #[inline]
+<<<<<<< HEAD:src/windows_app/platform/windows/win.rs
     pub(in crate::windows_app) fn invalidate_rect(self, rect: &Rect) {
+=======
+    pub(super) fn invalidate_rect(self, rect: &Rect) {
+>>>>>>> origin/main:src/windows_app/window_handle.rs
         unsafe { InvalidateRect(self.0, rect.win32(), 0) };
     }
 
@@ -96,7 +100,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 impl Win {
     /// The area LightLine draws in, from 0,0, in pixels.
     #[inline]
+<<<<<<< HEAD:src/windows_app/platform/windows/win.rs
     pub(in crate::windows_app) fn client_rect(self) -> Rect {
+=======
+    pub(super) fn client_rect(self) -> Rect {
+>>>>>>> origin/main:src/windows_app/window_handle.rs
         let mut rect = Rect::default();
         unsafe { GetClientRect(self.0, rect.win32_mut()) };
         rect

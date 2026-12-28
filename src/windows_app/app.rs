@@ -1642,6 +1642,7 @@ impl App {
     }
 
     // Average width of a character in the (monospaced) editor font.
+<<<<<<< HEAD
     fn measured_char_width(font: FontHandle, dpi: u32, zoom: i32) -> i32 {
         let sample = "abcdefghijklmnopqrstuvwxyz";
         let (width, _) = measuring(Some(font), |c| c.measure(None, sample));
@@ -1658,6 +1659,25 @@ impl App {
         match font_metrics(font) {
             Some(metrics) => (metrics.height + metrics.leading).max(scaled(12, dpi, zoom)),
             None => scaled(21, dpi, zoom),
+=======
+    fn measured_char_width(font: HFONT, dpi: u32, zoom: i32) -> i32 {
+        unsafe {
+            let hdc = GetDC(null_mut());
+            if hdc.is_null() {
+                return scaled(8, dpi, zoom);
+            }
+            let old = SelectObject(hdc, font);
+            let sample: Vec<u16> = "abcdefghijklmnopqrstuvwxyz".encode_utf16().collect();
+            let mut size = Size::default();
+            let ok =
+                GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, size.win32_mut());
+            SelectObject(hdc, old);
+            ReleaseDC(null_mut(), hdc);
+            if ok == 0 {
+                return scaled(8, dpi, zoom);
+            }
+            (size.cx / sample.len() as i32).max(1)
+>>>>>>> origin/main
         }
     }
 

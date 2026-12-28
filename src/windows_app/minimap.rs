@@ -272,7 +272,12 @@ impl App {
         // Only the rows this paint reaches are copied out (a keystroke's
         // row redraw passes through the strip), with the lines on screen
         // shaded.
+<<<<<<< HEAD
         let clip = hdc.clip_bounds();
+=======
+        let mut clip = Rect::default();
+        unsafe { GetClipBox(hdc.0, clip.win32_mut()) };
+>>>>>>> origin/main
         let from = (clip.top - rect.top).clamp(0, height);
         let to = (clip.bottom - rect.top).clamp(from, height);
         if from == to {

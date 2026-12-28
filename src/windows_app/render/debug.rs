@@ -29,7 +29,12 @@ impl App {
     ) {
         let layout = self.debug_panel_layout(left, right);
         // Hover repaints one row; rows outside the update region are skipped.
+<<<<<<< HEAD
         let update = hdc.clip_bounds();
+=======
+        let mut update = Rect::default();
+        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+>>>>>>> origin/main
         let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         self.paint_debug_button(hdc, layout.more, DebugButton::More, DebugGlyph::More, None);
