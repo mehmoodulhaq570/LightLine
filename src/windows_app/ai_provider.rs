@@ -1374,7 +1374,7 @@ impl App {
         }
         if focused {
             let caret = (inner.left + self.text_width(hdc, text)).min(inner.right - s(2));
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: caret,

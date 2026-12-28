@@ -2,6 +2,7 @@
 //! window's own buffer, with a dialog or menu over it, and handed to the
 //! system.
 
+use super::composing::Composing;
 use super::damage::Damage;
 use super::overlay::Overlay;
 use super::win::{Win, host};
@@ -45,6 +46,7 @@ impl Screen {
         frame: Dc,
         (width, height): (i32, i32),
         changed: Damage,
+        composing: Option<&Composing>,
         overlay: Option<&Overlay>,
     ) -> Result<(), softbuffer::SoftBufferError> {
         let (Some(w), Some(h)) = (
@@ -80,6 +82,9 @@ impl Screen {
         }
         for rect in missing.rects() {
             frame.copy_to(*rect, &mut buffer, width as usize);
+            if let Some(composing) = composing {
+                composing.copy_to(*rect, &mut buffer, whole);
+            }
             if let Some(overlay) = overlay {
                 overlay.copy_to(*rect, &mut buffer, whole);
             }
@@ -160,7 +165,13 @@ impl Paint {
             let size = (host.width, host.height);
             let shown = host.screen.as_mut().is_some_and(|screen| {
                 screen
-                    .show(canvas, size, changed, host.overlay.as_ref())
+                    .show(
+                        canvas,
+                        size,
+                        changed,
+                        host.composing.as_ref(),
+                        host.overlay.as_ref(),
+                    )
                     .is_ok()
             });
             if shown {
