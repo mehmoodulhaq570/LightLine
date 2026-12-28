@@ -1,0 +1,40 @@
+name: Linux and macOS
+
+# The library (everything outside src/windows_app) on the systems it is being
+# ported to: docs/port/PLAN.md, Step 2.6. The app itself is still Windows only.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin as rust.yml and release.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+
+      - name: Check
+        run: cargo check --locked --all-targets
+      - name: Test the library
+        run: cargo test --locked --lib

@@ -2923,6 +2923,7 @@ fn strip_snippet(text: &str) -> String {
 /// Reverse of [`file_uri`]: turn a file:// URI back into a native path.
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut text = percent_decode(rest.as_bytes());
     // Drop the leading slash on /C:/... Windows paths.
     #[cfg(windows)]
