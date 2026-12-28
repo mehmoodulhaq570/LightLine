@@ -1,8 +1,8 @@
 name: Speed check
 
-# Compares this ref's exe with the latest release, in turns on one runner:
-#   gh workflow run perf.yml --ref <branch>
-# Shared runners are noisy: compare the two columns, not numbers from another run or PC.
+# Throwaway: profiles LightLine on Linux. This branch is never merged; it
+# borrows this file's name because only a workflow known on main can be
+# started by hand.
 on:
   workflow_dispatch:
 
@@ -10,37 +10,22 @@ permissions:
   contents: read
 
 jobs:
-  perf:
-    runs-on: windows-latest
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RUSTFLAGS: --cfg port_ui -C force-frame-pointers=yes -C symbol-mangling-version=v0
+      CARGO_PROFILE_RELEASE_DEBUG: "1"
+      CARGO_PROFILE_RELEASE_STRIP: "none"
     steps:
       - uses: actions/checkout@v7
-
-      # Same pin as rust.yml and release.yml.
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
         with:
           toolchain: 1.98.0
-          components: rust-analyzer
-
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: Download the latest release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download -p lightline.exe -p SHA256SUMS.txt -D "$RUNNER_TEMP/old"
-          cd "$RUNNER_TEMP/old"
-          grep ' \*\?lightline.exe$' SHA256SUMS.txt | sha256sum -c
-
-      - name: Compare
-        shell: bash
-        run: |
-          set -o pipefail
-          old="$(cygpath -m "$RUNNER_TEMP")/old/lightline.exe"
-          new="$(cygpath -m "$PWD/target/release/lightline.exe")"
-          python -I tools/perf_check.py 5 . "release=$old" "new=$new" | tee perf.txt
-          echo "== startup, 20 runs" | tee -a perf.txt
-          STARTONLY=1 python -I tools/perf_check.py 20 . "release=$old" "new=$new" | tee -a perf.txt
-          { echo '```'; cat perf.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - run: >
+          sudo apt-get update &&
+          sudo apt-get install -y xvfb xdotool fonts-dejavu-core fonts-noto-cjk libxkbcommon-x11-0
+          linux-tools-common linux-tools-$(uname -r)
+      - run: sudo sysctl kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+      - run: cargo build --locked --release
+      - run: python3 -I tools/linux_profile.py target/release/lightline
