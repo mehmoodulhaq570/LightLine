@@ -615,7 +615,7 @@ impl App {
         if focused {
             let x = inner.left + self.text_width(hdc, shown);
             let half = self.text_height(hdc) / 2;
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: x,

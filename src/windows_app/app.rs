@@ -1054,6 +1054,8 @@ pub(super) struct App {
     pub(super) status: String,
     pub(super) focused: bool,
     pub(super) caret_on: bool,
+    /// Where the caret was last drawn, in whichever box (`fill_caret`).
+    pub(super) typing_at: std::cell::Cell<Rect>,
     // The editor's themed right-click menu. This is painted in the same
     // backbuffer as the workbench so installed color themes reach it too.
     pub(super) editor_context: Option<EditorContextMenu>,
@@ -1767,6 +1769,7 @@ impl App {
             title_shown: RefCell::new(String::new()),
             focused: false,
             caret_on: true,
+            typing_at: std::cell::Cell::default(),
             editor_context: None,
             more_menu: None,
             menu_bar: None,

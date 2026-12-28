@@ -1218,7 +1218,7 @@ impl App {
                         let text_w = self.text_width(c, &input.buffer);
                         let caret_x = text_x + text_w;
                         if caret_x < input_rect.right - self.scale(4) {
-                            Self::fill(
+                            self.fill_caret(
                                 c,
                                 Rect {
                                     left: caret_x,
@@ -1377,7 +1377,7 @@ impl App {
                             let text_w = self.text_width(c, input_buf);
                             let caret_x = text_x + text_w;
                             if caret_x < text_clip.right {
-                                Self::fill(
+                                self.fill_caret(
                                     c,
                                     Rect {
                                         left: caret_x,

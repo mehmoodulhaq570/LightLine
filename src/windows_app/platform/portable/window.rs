@@ -2,6 +2,7 @@
 //! winit's events and says what happened to `App`, as window.rs does with
 //! Windows' messages.
 
+use super::composing::{Composing, Look};
 use super::fonts::{load_other_fonts, open_fonts, take_other_fonts};
 use super::keys::code_of;
 use super::overlay::{Did, Overlay};
@@ -12,7 +13,7 @@ use crate::windows_app::platform::{Show, Shown};
 use crate::windows_app::*;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
 use winit::keyboard::ModifiersState;
@@ -220,6 +221,50 @@ impl Running {
                 } else if let Some(again) = overlay.laid_out_again(window, dpi) {
                     *overlay = again;
                     host.redraw(window);
+                }
+            })
+        });
+    }
+
+    /// An input method has `text` so far, and its caret is before byte
+    /// `cursor`: shown at the caret, where its own list opens as well.
+    fn compose(&mut self, text: &str, cursor: Option<usize>) {
+        let text = if self.waiting() { "" } else { text };
+        let mut place = None;
+        self.handle(|app, _| {
+            let at = app.typing_at.get();
+            // As high as a line of code: it's typed there, or in a terminal.
+            let code = at.bottom - at.top >= app.line_height;
+            let look = Look {
+                font: if code { app.font } else { app.ui_font },
+                text: app.theme.text,
+                background: app.theme.active_bg,
+                line: app.scale(1).max(1),
+            };
+            place = Some((at, look));
+            After::Nothing
+        });
+        let Some((at, look)) = place else { return };
+        self.guarded(|| {
+            host(|host| {
+                let window = host.whole();
+                if let Some(before) = host.composing.take() {
+                    host.redraw(before.rect);
+                }
+                if text.is_empty() {
+                    return;
+                }
+                host.composing = Composing::new(text, cursor, at, window, look);
+                if let Some(composing) = &host.composing {
+                    let rect = composing.rect;
+                    host.redraw(rect);
+                    host.window.set_ime_cursor_area(
+                        PhysicalPosition::new(rect.left, rect.top),
+                        PhysicalSize::new(
+                            (rect.right - rect.left) as u32,
+                            (rect.bottom - rect.top) as u32,
+                        ),
+                    );
                 }
             })
         });
@@ -702,6 +747,7 @@ impl ApplicationHandler<Message> for Running {
             WindowEvent::Focused(focused) => {
                 if !focused {
                     (self.left, self.middle) = (false, false);
+                    self.compose("", None);
                 }
                 if !self.waiting() {
                     self.handle(|app, win| {
@@ -723,6 +769,10 @@ impl ApplicationHandler<Message> for Running {
                 is_synthetic: false,
                 ..
             } => self.key(event),
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.compose(&text, cursor.map(|(start, _)| start));
+            }
+            WindowEvent::Ime(Ime::Disabled) => self.compose("", None),
             WindowEvent::Ime(Ime::Commit(text)) if !self.waiting() => self.handle(|app, win| {
                 for unit in text.encode_utf16() {
                     app.typed(win, unit);

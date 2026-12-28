@@ -968,7 +968,7 @@ impl App {
                     );
                     if active && row == cursor_line {
                         let caret = x + self.text_width(hdc, &line[..field.cursor - start]);
-                        Self::fill(
+                        self.fill_caret(
                             hdc,
                             Rect {
                                 left: caret,

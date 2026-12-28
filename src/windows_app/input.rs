@@ -1144,6 +1144,22 @@ impl App {
         self.check_tag_pair(hwnd);
     }
 
+    /// Whether what is typed goes into the document: no box takes it first,
+    /// as `character` hands it out.
+    pub(super) fn editor_takes_text(&self) -> bool {
+        !self.find_mode
+            && !self.quick_open
+            && !self.search_input
+            && self.rename_box.is_none()
+            && self.run_config_panel.is_none()
+            && self.ai_provider.is_none()
+            && self.explorer_input.is_none()
+            && !self.ai_typing()
+            && !self.settings_typing()
+            && !(self.commit_focus && self.side_view == SideView::Review)
+            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
+    }
+
     pub(super) fn character(&mut self, hwnd: Win, unit: u16) {
         if self.menu_bar_char(hwnd, unit) {
             return;

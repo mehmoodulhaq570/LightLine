@@ -281,7 +281,7 @@ impl App {
             let x = content_left + i32::from(snapshot.cursor.column) * cell_width;
             let y = text_top + i32::from(snapshot.cursor.row) * cell_height;
             if y + cell_height <= bottom && x + cell_width <= content_right {
-                Self::fill(
+                self.fill_caret(
                     hdc,
                     Rect {
                         left: x,

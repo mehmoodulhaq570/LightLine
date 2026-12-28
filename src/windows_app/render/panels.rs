@@ -172,6 +172,22 @@ impl App {
                 )
             };
             let query_box = self.search_query_box(left, editor_left);
+            if self.search_input {
+                // Their carets are a "|" in the label.
+                let (text, top) = if typing_query {
+                    (&self.project_query, query_box.top)
+                } else {
+                    let replace_box = self.replace_box(left, editor_left);
+                    (&self.search_replacement, replace_box.top)
+                };
+                let x = left + self.scale(16) + self.text_width(hdc, text);
+                self.typing_at.set(Rect {
+                    left: x,
+                    top: top + self.scale(5),
+                    right: x + 1,
+                    bottom: top + self.scale(5) + self.text_height(hdc),
+                });
+            }
             Self::label(
                 hdc,
                 &query_label,
