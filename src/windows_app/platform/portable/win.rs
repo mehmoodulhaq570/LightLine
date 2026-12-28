@@ -345,6 +345,8 @@ impl Win {
     }
 
     /// Hands App a dialog's answer once the current event is handled.
+    /// Only the tests' fixed answers come this way: `overlay.rs` has its own.
+    #[cfg(debug_assertions)]
     pub(in crate::windows_app) fn answer_dialog(self, answer: isize) {
         host(|host| host.answer = Some(answer));
     }
