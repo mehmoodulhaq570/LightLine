@@ -5,8 +5,6 @@
 use super::*;
 use lightline::local_history::{self as history, Version};
 use std::fs;
-use windows_sys::Win32::Foundation::FILETIME;
-use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 
 /// A kept version shown beside the file.
 pub(super) struct HistoryCompare {
@@ -227,27 +225,6 @@ pub(super) fn when_saved(saved_ms: u64, now_ms: u64) -> String {
             format!("{day} {} {year} {time}", MONTHS[(month - 1) as usize])
         }
     }
-}
-
-// Minutes since 1970 in local time (Windows applies the time zone and
-// daylight saving).
-pub(super) fn local_minutes(ms: u64) -> i64 {
-    // FILETIME counts 100 ns steps from 1601.
-    let ticks = ms * 10_000 + 116_444_736_000_000_000;
-    let utc = FILETIME {
-        dwLowDateTime: ticks as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
-    };
-    let mut local = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let ticks = if unsafe { FileTimeToLocalFileTime(&utc, &mut local) } != 0 {
-        (u64::from(local.dwHighDateTime) << 32) | u64::from(local.dwLowDateTime)
-    } else {
-        ticks
-    };
-    (ticks.saturating_sub(116_444_736_000_000_000) / 600_000_000) as i64
 }
 
 // Days since 1970-01-01 to (year, month, day); Howard Hinnant's algorithm.

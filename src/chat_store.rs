@@ -145,11 +145,7 @@ pub fn workspace_dir(base: &Path, workspace: Option<&Path>) -> PathBuf {
 
 /// `%APPDATA%\LightLine\chats`.
 pub fn base_dir() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("chats"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("chats"))
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {

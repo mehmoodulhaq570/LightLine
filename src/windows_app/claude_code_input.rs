@@ -442,6 +442,15 @@ impl App {
         }
     }
 
+    /// Asks for files to attach.
+    fn ai_attach_picked(&mut self, hwnd: Win, filters: &'static [FileFilter]) {
+        self.pick(hwnd, Pick::Files(filters), |app, hwnd, paths| {
+            for path in paths {
+                app.ai_attach(hwnd, path);
+            }
+        });
+    }
+
     /// Does what a row says.
     pub(super) fn claude_activate(&mut self, hwnd: Win, item: ClaudeItem) {
         let mut close = true;
@@ -449,9 +458,7 @@ impl App {
             ClaudeItem::Header => close = false,
             ClaudeItem::AttachFiles => {
                 self.ai.claude_menu = None;
-                for path in hwnd.pick_files(&[ALL_FILES]) {
-                    self.ai_attach(hwnd, path);
-                }
+                self.ai_attach_picked(hwnd, &[ALL_FILES]);
             }
             ClaudeItem::Mention => {
                 self.ai.claude_menu = None;
@@ -460,10 +467,8 @@ impl App {
             }
             ClaudeItem::Image => {
                 self.ai.claude_menu = None;
-                let images = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
-                for path in hwnd.pick_files(&[images, ALL_FILES]) {
-                    self.ai_attach(hwnd, path);
-                }
+                const IMAGES: FileFilter = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
+                self.ai_attach_picked(hwnd, &[IMAGES, ALL_FILES]);
             }
             ClaudeItem::Problems => {
                 let problems: Vec<(u32, String)> = self
@@ -1319,38 +1324,6 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
         .and_then(|()| std::fs::write(&path, diff))
         .map_err(|error| format!("Could not keep the changes for the question: {error}"))?;
     Ok(path)
-}
-
-/// Starts Windows voice typing (the same as Win+H) for the focused box.
-fn start_voice_typing() {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN,
-    };
-    let key = |vk: u16, up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    let inputs = [
-        key(VK_LWIN, false),
-        key(0x48, false),
-        key(0x48, true),
-        key(VK_LWIN, true),
-    ];
-    unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            size_of::<INPUT>() as i32,
-        )
-    };
 }
 
 #[cfg(test)]

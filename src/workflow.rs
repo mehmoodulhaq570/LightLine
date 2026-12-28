@@ -25,11 +25,7 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_RESULTS: usize = 200;
 
 fn recent_path() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("recent-workspaces.txt"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("recent-workspaces.txt"))
 }
 
 /// Where locally-installed extensions live, e.g.
@@ -37,11 +33,7 @@ fn recent_path() -> Option<PathBuf> {
 /// extension a user has placed there. No installer/registry writes here yet —
 /// this is only ever read from.
 pub fn extensions_dir() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("extensions"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("extensions"))
 }
 
 /// How many recent folders are kept (the Welcome page and File > Open
@@ -165,11 +157,7 @@ pub struct Session {
 }
 
 fn session_path() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("session.json"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("session.json"))
 }
 
 fn session_view_from(value: &Value) -> SessionView {

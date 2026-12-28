@@ -721,23 +721,18 @@ impl App {
         areas: &[Rect],
         update: impl FnOnce(&mut Self),
     ) {
-        unsafe {
-            let pending = CreateRectRgn(0, 0, 0, 0);
-            if pending.is_null() {
-                // Without somewhere to keep what's waiting, don't narrow.
-                update(self);
-                return;
-            }
-            let had_pending = GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION;
+        let Some(waiting) = hwnd.waiting() else {
+            // Without somewhere to keep what's waiting, don't narrow.
             update(self);
-            ValidateRect(hwnd.0, null());
-            if had_pending {
-                InvalidateRgn(hwnd.0, pending, 0);
-            }
-            DeleteObject(pending);
-            for area in areas {
-                hwnd.invalidate_rect(area);
-            }
+            return;
+        };
+        update(self);
+        hwnd.forget_waiting();
+        if !waiting.is_empty() {
+            hwnd.invalidate_damage(&waiting);
+        }
+        for area in areas {
+            hwnd.invalidate_rect(area);
         }
     }
 
@@ -1030,14 +1025,12 @@ impl App {
         let dark = ui(16, 24, 38);
         hdc.rounded_fill(pill, s(3), dark);
         hdc.stroke_round_rect(pill, s(3), dark, 1);
-        let (width, height) = hdc.measure(Some(self.ui_font), style.badge);
-        hdc.text(
-            pill.left + (pill.right - pill.left - width) / 2,
-            pill.top + (pill.bottom - pill.top - height) / 2,
+        hdc.label(
+            pill,
             Some(self.ui_font),
             style.accent_color,
             style.badge,
-            pill,
+            true,
         );
     }
 }

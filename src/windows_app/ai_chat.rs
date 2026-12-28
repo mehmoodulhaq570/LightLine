@@ -16,9 +16,6 @@ use super::*;
 use lightline::ai::{self, Message, Role};
 use std::cell::Cell;
 
-pub(super) const AI_EVENT_MESSAGE: u32 = WM_APP + 10;
-pub(super) const AI_REPAINT_TIMER: usize = 30;
-
 pub(super) const ANSWER_FLUSH: Duration = Duration::from_millis(50);
 // Under an answer that stopped at the model's length limit.
 const CUT_OFF_NOTE: &str =
@@ -646,7 +643,7 @@ pub(super) struct AiChat {
     /// How long the panel's last paint took and when it ended: a long
     /// answer that is slow to lay out is repainted less often.
     pub(super) paint_cost: Cell<(Duration, Option<Instant>)>,
-    // A repaint waits on AI_REPAINT_TIMER.
+    // A repaint waits on Timer::AiRepaint.
     repaint_armed: bool,
     pub(super) tx: Sender<AiEvent>,
     rx: Receiver<AiEvent>,
@@ -989,7 +986,7 @@ impl App {
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Models(models));
-            waker.wake(AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
         hwnd.invalidate();
     }
@@ -1002,11 +999,11 @@ impl App {
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Provider(generation, models));
-            waker.wake(AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
     }
 
-    /// Takes in what the worker threads sent (AI_EVENT_MESSAGE).
+    /// Takes in what the worker threads sent (Wake::Ai).
     pub(super) fn poll_ai(&mut self, hwnd: Win) {
         let mut changed = false;
         // Only more text of the answer arrived: only the panel changes.
@@ -1139,14 +1136,14 @@ impl App {
         } else {
             let left = (wait - since).as_millis().max(1) as u32;
             self.ai.repaint_armed = true;
-            hwnd.set_timer(AI_REPAINT_TIMER, left);
+            hwnd.set_timer(Timer::AiRepaint, left);
         }
     }
 
-    /// AI_REPAINT_TIMER: the held-back repaint is due.
+    /// Timer::AiRepaint: the held-back repaint is due.
     pub(super) fn ai_repaint_done(&mut self, hwnd: Win) {
         if std::mem::take(&mut self.ai.repaint_armed) {
-            hwnd.kill_timer(AI_REPAINT_TIMER);
+            hwnd.kill_timer(Timer::AiRepaint);
             self.invalidate_ai_panel(hwnd);
         }
     }
@@ -1689,7 +1686,7 @@ impl App {
         let waker = hwnd.waker();
         std::thread::spawn(move || {
             use super::ai_project::{AiStep, Permission};
-            let wake = move || waker.wake(AI_EVENT_MESSAGE);
+            let wake = move || waker.wake(Wake::Ai);
             // A model that can't read pictures says so before anything is sent.
             if has_images && ai::model_reads_images(&server, &model) == Some(false) {
                 let _ = tx.send(AiEvent::Done(

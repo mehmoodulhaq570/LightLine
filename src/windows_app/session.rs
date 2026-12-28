@@ -2,9 +2,8 @@ use super::*;
 
 /// A document with more lines than this has its text copied for a session
 /// snapshot this many lines at a time, a slice per tick of
-/// RECOVERY_COPY_TIMER, so typing never waits for the whole copy.
+/// Timer::RecoveryCopy, so typing never waits for the whole copy.
 pub(super) const RECOVERY_COPY_LINES: usize = 50_000;
-pub(super) const RECOVERY_COPY_TIMER: usize = 33;
 
 type RecoveryTabKey = (Option<PathBuf>, u64, bool, bool, bool, [EditorView; 2]);
 
@@ -119,7 +118,7 @@ impl App {
     // timer at all.
     pub(super) fn arm_recovery(&self) {
         if !self.recovery_armed.replace(true) {
-            self.hwnd.set_timer(RECOVERY_TIMER, 5000);
+            self.hwnd.set_timer(Timer::Recovery, 5000);
         }
     }
 
@@ -152,7 +151,7 @@ impl App {
             .map(|tab| tab.document.id())
             .collect();
         if !self.recovery_copies.is_empty() {
-            self.hwnd.set_timer(RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM);
+            self.hwnd.set_timer(Timer::RecoveryCopy, timers::SOONEST_MS);
             return;
         }
         self.queue_recovery();
@@ -166,7 +165,7 @@ impl App {
         }
     }
 
-    /// RECOVERY_COPY_TIMER: copies the next slice of the first document in
+    /// Timer::RecoveryCopy: copies the next slice of the first document in
     /// `recovery_copies`; once none is left, queues the snapshot.
     pub(super) fn recovery_copy_timer(&mut self) {
         while let Some(&doc_id) = self.recovery_copies.first() {
@@ -188,7 +187,7 @@ impl App {
             self.recovery_copies.remove(0);
             return;
         }
-        self.hwnd.kill_timer(RECOVERY_COPY_TIMER);
+        self.hwnd.kill_timer(Timer::RecoveryCopy);
         self.queue_recovery();
     }
 

@@ -7,7 +7,6 @@
 use super::*;
 use lightline::lsp::{Command as LspCommand, Range as LspRange};
 
-pub(super) const OCCURRENCE_TIMER: usize = 22;
 const OCCURRENCE_DELAY_MS: u32 = 250;
 
 // What the highlights depend on: the file and its version, and the caret.
@@ -85,9 +84,9 @@ impl App {
                     .is_some_and(word)
         };
         if self.settings.occurrences_highlight && on_name && self.tab().lsp_opened {
-            hwnd.set_timer(OCCURRENCE_TIMER, OCCURRENCE_DELAY_MS);
+            hwnd.set_timer(Timer::Occurrences, OCCURRENCE_DELAY_MS);
         } else {
-            hwnd.kill_timer(OCCURRENCE_TIMER);
+            hwnd.kill_timer(Timer::Occurrences);
         }
     }
 

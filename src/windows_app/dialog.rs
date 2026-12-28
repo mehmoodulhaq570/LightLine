@@ -1,48 +1,8 @@
+//! LightLine's own dialogs: what one says, how it looks, and what the mouse
+//! and keys do in it. Showing it is the platform's part: a window of its own
+//! on Windows (`Win::show_dialog`). `App::ask` (ask.rs) is how to ask.
+
 use super::*;
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
-
-// WM_MOUSELEAVE is not re-exported by the enabled windows-sys feature set.
-const WM_MOUSE_LEAVE: u32 = 0x02A3;
-
-/// A dialog shown with `open_dialog` was answered: WPARAM is the button id.
-pub(super) const DIALOG_ANSWER_MESSAGE: u32 = WM_APP + 14;
-
-// ---------------------------------------------------------------------------
-// Native dialog dark mode
-// ---------------------------------------------------------------------------
-// The file/folder pickers (GetOpenFileNameW/GetSaveFileNameW/SHBrowseForFolderW)
-// are large common controls we cannot custom-draw. Opting the process into a
-// dark "preferred app mode" makes those native dialogs render with a dark title
-// bar and client area so they no longer clash with the dark workbench. The two
-// entry points are undocumented uxtheme ordinals (135/136); we resolve them at
-// runtime and ignore failure on systems where they are unavailable.
-pub(super) fn enable_native_dark_mode() {
-    const PREFERRED_MODE_FORCE_DARK: i32 = 2;
-    const SET_PREFERRED_APP_MODE: usize = 135;
-    const FLUSH_MENU_THEMES: usize = 136;
-    unsafe {
-        let module = LoadLibraryExW(wide("uxtheme.dll").as_ptr(), null_mut(), 0);
-        if module.is_null() {
-            return;
-        }
-        if let Some(address) = GetProcAddress(module, SET_PREFERRED_APP_MODE as *const u8) {
-            let set_preferred: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(address);
-            set_preferred(PREFERRED_MODE_FORCE_DARK);
-        }
-        if let Some(address) = GetProcAddress(module, FLUSH_MENU_THEMES as *const u8) {
-            let flush: unsafe extern "system" fn() -> i32 = std::mem::transmute(address);
-            flush();
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Custom LightLine-styled modal message box
-// ---------------------------------------------------------------------------
-// A small owner-drawn, borderless popup that mirrors the workbench palette and
-// typography. It runs its own nested message loop and returns the id of the
-// button the user chose, so callers keep the same synchronous shape as the old
-// MessageBoxW calls.
 
 // Button result codes (kept aligned with the classic MessageBox IDs).
 pub(super) const DLG_OK: isize = 1;
@@ -58,11 +18,8 @@ pub(super) enum DialogIcon {
 }
 
 impl DialogIcon {
-    // DialogIcon is a small standalone enum (modal dialogs are built before
-    // an App reference is threaded through their call chain), so it can't
-    // reach `self.theme` here the way render code can. Kept as the same
-    // fixed literal Theme::default_dark().blue currently holds rather than
-    // expanding this refactor into rewiring the dialog module's call chain.
+    // A dialog doesn't know App or its theme, so this is the fixed value of
+    // Theme::default_dark().blue.
     fn tint(self) -> u32 {
         match self {
             DialogIcon::Question | DialogIcon::Info => ui(56, 189, 248),
@@ -136,12 +93,7 @@ const DLG_BORDER: u32 = rgb(48, 68, 100);
 // Same tradeoff as DialogIcon::tint above: a module-level const can't read
 // `self.theme` at all, so this stays the fixed default value.
 const DLG_ACCENT: u32 = rgb(56, 189, 248);
-// paint_dialog() below is a standalone free function with no App/theme
-// reference reachable at all: modal dialogs run their own nested message
-// loop, architecturally outside the main window's paint pipeline (see the
-// module doc comment at the top of this file). Rewiring that to reach
-// self.theme is real scope beyond this foundation pass, so these stay fixed
-// at Theme::default_dark()'s text/muted values.
+// Likewise Theme::default_dark()'s text and muted colors.
 const DLG_TEXT: u32 = rgb(226, 234, 248);
 const DLG_MUTED: u32 = rgb(136, 156, 188);
 const DLG_BTN: u32 = rgb(31, 47, 74);
@@ -150,64 +102,350 @@ const DLG_BTN_PRESSED: u32 = rgb(24, 37, 60);
 const DLG_BTN_PRIMARY: u32 = rgb(52, 96, 168);
 const DLG_BTN_PRIMARY_HOVER: u32 = rgb(64, 116, 200);
 
-struct DialogButtonItem {
-    label: Vec<u16>,
+struct Item {
+    label: &'static str,
     id: isize,
-    is_default: bool,
-    is_cancel: bool,
-    width: i32,
     rect: Rect,
 }
 
-struct DialogState {
-    title: Vec<u16>,
-    message: Vec<u16>,
+/// What the mouse can be over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hit {
+    Button(usize),
+    /// The cross in the title.
+    Close,
+}
+
+/// One dialog, laid out from (0, 0).
+pub(super) struct Dialog {
+    title: String,
+    message: String,
     icon: DialogIcon,
-    buttons: Vec<DialogButtonItem>,
+    buttons: Vec<Item>,
     default_index: usize,
-    cancel_index: Option<usize>,
+    /// What closing it answers.
+    cancelled: isize,
     focus: usize,
-    hover: Option<usize>,
-    hover_close: bool,
-    pressed: Option<usize>,
-    pressed_close: bool,
-    // The answer so far: the cancel or first button until one is pressed.
-    result: isize,
-    // Gets the answer as DIALOG_ANSWER_MESSAGE when the window closes.
-    owner: HWND,
+    hover: Option<Hit>,
+    pressed: Option<Hit>,
     font: FontHandle,
     title_font: FontHandle,
     dpi: u32,
-    pad: i32,
     header_height: i32,
-    radius: i32,
+    width: i32,
+    height: i32,
     icon_rect: Rect,
     text_rect: Rect,
     close_rect: Rect,
 }
 
-impl DialogState {
+impl Dialog {
+    fn new(
+        dpi: u32,
+        title: &str,
+        message: &str,
+        icon: DialogIcon,
+        buttons: &[DialogButton],
+    ) -> Self {
+        let s = |pixels| scaled(pixels, dpi, 100);
+        let font = make_font(Face::Ui, s(14), 400, false);
+        let title_font = make_font(Face::UiSemibold, s(15), 600, false);
+
+        let pad = s(24);
+        let header_height = s(46);
+        let icon_size = s(38);
+        let icon_gap = s(16);
+        let button_height = s(34);
+        let button_gap = s(12);
+        let base_width = s(440);
+        let beside_text = pad * 2 + icon_size + icon_gap;
+
+        let (widths, width, message, text_height) = measuring(Some(font), |canvas| {
+            let widths: Vec<i32> = buttons
+                .iter()
+                .map(|button| canvas.measure(None, button.label).0 + s(20) * 2)
+                .collect();
+            let row_width = widths.iter().map(|width| width + button_gap).sum::<i32>() - button_gap;
+            let width = base_width
+                .max(canvas.measure(None, title).0 + beside_text)
+                .min(s(680))
+                .max(row_width + pad * 2);
+            let message = split_long_words(message, |text| {
+                canvas.fitting_prefix(None, text, width - beside_text)
+            });
+            // As tall as in a dialog of the usual width.
+            let usual_width = (base_width - beside_text).max(s(120));
+            let text_height = canvas.wrapped_height(None, &message, usual_width);
+            (widths, width, message, text_height.max(s(20)))
+        });
+
+        let content_top = header_height + pad;
+        let buttons_top = content_top + text_height.max(icon_size) + pad;
+        // The buttons, from the right edge.
+        let mut right = width - pad;
+        let mut items: Vec<Item> = buttons
+            .iter()
+            .zip(&widths)
+            .rev()
+            .map(|(button, width)| {
+                let rect = Rect {
+                    left: right - width,
+                    top: buttons_top,
+                    right,
+                    bottom: buttons_top + button_height,
+                };
+                right = rect.left - button_gap;
+                Item {
+                    label: button.label,
+                    id: button.id,
+                    rect,
+                }
+            })
+            .collect();
+        items.reverse();
+
+        let close_size = s(30);
+        let default_index = buttons.iter().position(|b| b.is_default).unwrap_or(0);
+        let cancel_index = buttons.iter().position(|b| b.is_cancel);
+        Self {
+            title: title.to_string(),
+            message,
+            icon,
+            cancelled: items[cancel_index.unwrap_or(default_index)].id,
+            buttons: items,
+            default_index,
+            focus: default_index,
+            hover: None,
+            pressed: None,
+            font,
+            title_font,
+            dpi,
+            header_height,
+            width,
+            height: buttons_top + button_height + pad,
+            icon_rect: Rect {
+                left: pad,
+                top: content_top,
+                right: pad + icon_size,
+                bottom: content_top + icon_size,
+            },
+            text_rect: Rect {
+                left: pad + icon_size + icon_gap,
+                top: content_top,
+                right: width - pad,
+                bottom: content_top + text_height,
+            },
+            close_rect: Rect {
+                left: width - pad - close_size,
+                top: (header_height - close_size) / 2,
+                right: width - pad,
+                bottom: (header_height + close_size) / 2,
+            },
+        }
+    }
+
+    /// Width and height.
+    pub(super) fn size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+
+    /// The answer when it's closed without a choice.
+    pub(super) fn cancelled(&self) -> isize {
+        self.cancelled
+    }
+
     fn scale(&self, pixels: i32) -> i32 {
         scaled(pixels, self.dpi, 100)
     }
-}
 
-fn utf16(text: &str) -> Vec<u16> {
-    text.encode_utf16().collect()
-}
-
-fn measure_width(hdc: Dc, text: &[u16]) -> i32 {
-    let mut size = Size::default();
-    unsafe {
-        GetTextExtentPoint32W(hdc.0, text.as_ptr(), text.len() as i32, size.win32_mut());
+    fn hit(&self, point: Point) -> Option<Hit> {
+        if in_rect(&self.close_rect, point) {
+            return Some(Hit::Close);
+        }
+        self.buttons
+            .iter()
+            .position(|button| in_rect(&button.rect, point))
+            .map(Hit::Button)
     }
-    size.cx
+
+    /// Whether `point` is where the dialog is dragged by.
+    pub(super) fn drags(&self, point: Point) -> bool {
+        point.y < self.header_height && !in_rect(&self.close_rect, point)
+    }
+
+    /// Which button has the focus, to know whether a key moved it.
+    pub(super) fn focus(&self) -> usize {
+        self.focus
+    }
+
+    /// The mouse is at `point`, or outside. Whether that shows.
+    pub(super) fn mouse_at(&mut self, point: Option<Point>) -> bool {
+        let hover = point.and_then(|point| self.hit(point));
+        std::mem::replace(&mut self.hover, hover) != hover
+    }
+
+    pub(super) fn press(&mut self, point: Point) {
+        self.pressed = self.hit(point);
+    }
+
+    /// The mouse button was let go: the answer, if that chose one.
+    pub(super) fn release(&mut self, point: Point) -> Option<isize> {
+        let pressed = self.pressed.take()?;
+        if self.hit(point) != Some(pressed) {
+            return None;
+        }
+        Some(match pressed {
+            Hit::Close => self.cancelled,
+            Hit::Button(index) => self.buttons[index].id,
+        })
+    }
+
+    /// A key was pressed: the answer, if that chose one. Otherwise another
+    /// button may have the focus now.
+    pub(super) fn key(&mut self, key: u32, shift: bool) -> Option<isize> {
+        let count = self.buttons.len();
+        match key as u16 {
+            VK_TAB if shift => self.focus = (self.focus + count - 1) % count,
+            VK_LEFT | VK_UP => self.focus = (self.focus + count - 1) % count,
+            VK_TAB | VK_RIGHT | VK_DOWN => self.focus = (self.focus + 1) % count,
+            VK_RETURN => return Some(self.buttons[self.default_index].id),
+            VK_ESCAPE => return Some(self.cancelled),
+            _ => {}
+        }
+        None
+    }
+
+    /// Draws all of it.
+    pub(super) fn paint(&self, c: Dc) {
+        let whole = Rect {
+            left: 0,
+            top: 0,
+            right: self.width,
+            bottom: self.height,
+        };
+        c.transparent_text();
+        c.fill(whole, themed(DLG_BG));
+        let header = Rect {
+            bottom: self.header_height,
+            ..whole
+        };
+        c.fill(header, themed(DLG_HEADER));
+        let accent = Rect {
+            bottom: self.scale(3).max(2),
+            ..whole
+        };
+        c.fill(accent, themed(DLG_ACCENT));
+        c.stroke_rect(whole, themed(DLG_BORDER), 1);
+
+        let text = themed(DLG_TEXT);
+        let title_rect = Rect {
+            left: self.icon_rect.left,
+            right: self.close_rect.left - self.scale(6),
+            ..header
+        };
+        c.label(title_rect, Some(self.title_font), text, &self.title, false);
+        let cross = if self.hover == Some(Hit::Close) {
+            text
+        } else {
+            themed(DLG_MUTED)
+        };
+        c.label(
+            self.close_rect,
+            Some(self.title_font),
+            cross,
+            "\u{2715}",
+            true,
+        );
+
+        c.ellipse(self.icon_rect, Some(self.icon.tint()), None);
+        let glyph = self.icon.glyph();
+        c.label(
+            self.icon_rect,
+            Some(self.title_font),
+            ui(10, 16, 28),
+            glyph,
+            true,
+        );
+
+        c.wrapped_text(self.text_rect, Some(self.font), text, &self.message);
+
+        for (index, button) in self.buttons.iter().enumerate() {
+            let is_primary = index == self.default_index;
+            let hovered = self.hover == Some(Hit::Button(index));
+            let color = if self.pressed == Some(Hit::Button(index)) {
+                themed(DLG_BTN_PRESSED)
+            } else if is_primary {
+                if hovered {
+                    themed(DLG_BTN_PRIMARY_HOVER)
+                } else {
+                    themed(DLG_BTN_PRIMARY)
+                }
+            } else if hovered {
+                themed(DLG_BTN_HOVER)
+            } else {
+                themed(DLG_BTN)
+            };
+            c.rounded_fill(button.rect, self.scale(8), color);
+            let text_color = if is_primary {
+                label_on(color, 240, 246, 255)
+            } else {
+                text
+            };
+            c.label(button.rect, Some(self.font), text_color, button.label, true);
+            if self.focus == index {
+                let inset = self.scale(2);
+                let ring = Rect {
+                    left: button.rect.left - inset,
+                    top: button.rect.top - inset,
+                    right: button.rect.right + inset,
+                    bottom: button.rect.bottom + inset,
+                };
+                c.stroke_rect(ring, themed(DLG_ACCENT), self.scale(1).max(1));
+            }
+        }
+    }
 }
 
-/// Shows a dialog without waiting for it: the answer (a button id) reaches
-/// `owner` later as DIALOG_ANSWER_MESSAGE, in WPARAM. The owner is disabled
-/// meanwhile, as a modal dialog's is. False when no window could be made;
-/// nothing is sent then, and the caller takes the answer `fallback(buttons)`.
+impl Drop for Dialog {
+    fn drop(&mut self) {
+        free_font(self.font);
+        free_font(self.title_font);
+    }
+}
+
+// Its edges count, right and bottom too.
+fn in_rect(rect: &Rect, point: Point) -> bool {
+    point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
+}
+
+/// `message` with words too wide for a line (a long path) cut into lines,
+/// since wrapping only breaks between words. `fits` answers how many bytes
+/// of a text fit on one. Chinese and Japanese need no cutting: a line can
+/// end after any of their characters.
+fn split_long_words(message: &str, fits: impl Fn(&str) -> usize) -> String {
+    let mut split = String::with_capacity(message.len());
+    for piece in message.split_inclusive(char::is_whitespace) {
+        let mut rest = piece;
+        if !piece.contains(|c| c >= '\u{2E80}') {
+            loop {
+                let word = rest.trim_end();
+                let end = fits(word);
+                if end == 0 || end >= word.len() {
+                    break;
+                }
+                split.push_str(&rest[..end]);
+                split.push('\n');
+                rest = &rest[end..];
+            }
+        }
+        split.push_str(rest);
+    }
+    split
+}
+
+/// Shows a dialog without waiting for it: the answer (a button id) comes to
+/// `App::answered`. The owner takes no input meanwhile. False when it can't
+/// be shown; nothing comes then, and the caller takes `fallback(buttons)`.
 pub(super) fn open_dialog(
     owner: Win,
     title: &str,
@@ -218,25 +456,18 @@ pub(super) fn open_dialog(
     if buttons.is_empty() {
         return false;
     }
-    let fallback = fallback(buttons);
     #[cfg(debug_assertions)]
-    if let Some(answer) = test_answer(title, message, buttons, fallback) {
-        owner
-            .waker()
-            .wake_with(DIALOG_ANSWER_MESSAGE, answer as usize);
+    if let Some(answer) = test_answer(title, message, buttons, fallback(buttons)) {
+        owner.answer_dialog(answer);
         return true;
     }
-    let hwnd = create_dialog(owner.0, title, message, icon, buttons, fallback);
-    unsafe {
-        if hwnd.is_null() {
-            return false;
-        }
-        EnableWindow(owner.0, 0);
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
-        SetFocus(hwnd);
-    }
-    true
+    owner.show_dialog(Dialog::new(
+        owner.dpi().max(96),
+        title,
+        message,
+        icon,
+        buttons,
+    ))
 }
 
 /// The answer a dialog gives when it's closed without a choice: its cancel
@@ -290,568 +521,83 @@ fn test_answer(
     None
 }
 
-// Builds the dialog's window, hidden.
-fn create_dialog(
-    owner: HWND,
-    title: &str,
-    message: &str,
-    icon: DialogIcon,
-    buttons: &[DialogButton],
-    fallback: isize,
-) -> HWND {
-    unsafe {
-        let instance = GetModuleHandleW(null());
-        let class = wide("LightLineDialog");
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_DROPSHADOW,
-            lpfnWndProc: Some(dialog_wnd_proc),
-            hInstance: instance,
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            lpszClassName: class.as_ptr(),
-            ..zeroed()
-        };
-        if RegisterClassExW(&wc) == 0 && GetLastError() != 1410 {
-            return null_mut();
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let dpi = {
-            let raw = if owner.is_null() {
-                96
-            } else {
-                Win(owner).dpi()
-            };
-            raw.max(96)
-        };
-        let body_font = make_font(Face::Ui, scaled(14, dpi, 100), 400, false);
-        let title_font = make_font(Face::UiSemibold, scaled(15, dpi, 100), 600, false);
-
-        // Layout metrics (logical pixels scaled by the owner's DPI).
-        let pad = scaled(24, dpi, 100);
-        let header_height = scaled(46, dpi, 100);
-        let icon_size = scaled(38, dpi, 100);
-        let icon_gap = scaled(16, dpi, 100);
-        let button_height = scaled(34, dpi, 100);
-        let button_gap = scaled(12, dpi, 100);
-        let button_pad_x = scaled(20, dpi, 100);
-        let radius = scaled(8, dpi, 100);
-        let base_width = scaled(440, dpi, 100);
-
-        let measure_dc = GetDC(null_mut());
-        let previous = SelectObject(measure_dc, body_font);
-        let mut items: Vec<DialogButtonItem> = Vec::with_capacity(buttons.len());
-        let mut row_width = 0;
-        for button in buttons {
-            let label = utf16(button.label);
-            let width = measure_width(GdiCanvas(measure_dc), &label) + button_pad_x * 2;
-            row_width += width + button_gap;
-            items.push(DialogButtonItem {
-                label,
-                id: button.id,
-                is_default: button.is_default,
-                is_cancel: button.is_cancel,
-                width,
-                rect: Rect::default(),
-            });
-        }
-        row_width -= button_gap;
-        let title_width = measure_width(GdiCanvas(measure_dc), &utf16(title));
-
-        let message_utf16 = utf16(message);
-        let mut calc = Rect {
-            left: 0,
-            top: 0,
-            right: (base_width - pad * 2 - icon_size - icon_gap).max(scaled(120, dpi, 100)),
-            bottom: 0,
-        };
-        DrawTextW(
-            measure_dc,
-            message_utf16.as_ptr(),
-            message_utf16.len() as i32,
-            calc.win32_mut(),
-            DT_WORDBREAK | DT_CALCRECT | DT_EDITCONTROL | DT_NOPREFIX,
-        );
-        let text_height = (calc.bottom - calc.top).max(scaled(20, dpi, 100));
-        SelectObject(measure_dc, previous);
-        ReleaseDC(null_mut(), measure_dc);
-
-        let mut width = base_width
-            .max(row_width + pad * 2)
-            .max(title_width + icon_size + icon_gap + pad * 2)
-            .min(scaled(680, dpi, 100));
-        width = width.max(row_width + pad * 2);
-
-        let content_top = header_height + pad;
-        let block = text_height.max(icon_size);
-        let buttons_top = content_top + block + pad;
-        let height = buttons_top + button_height + pad;
-
-        // Right-align the button row.
-        let mut cursor = width - pad;
-        for item in items.iter_mut().rev() {
-            item.rect = Rect {
-                left: cursor - item.width,
-                top: buttons_top,
-                right: cursor,
-                bottom: buttons_top + button_height,
-            };
-            cursor = item.rect.left - button_gap;
-        }
-
-        let text_rect = Rect {
-            left: pad + icon_size + icon_gap,
-            top: content_top,
-            right: width - pad,
-            bottom: content_top + text_height,
-        };
-        let icon_rect = Rect {
-            left: pad,
-            top: content_top,
-            right: pad + icon_size,
-            bottom: content_top + icon_size,
-        };
-        let close_size = scaled(30, dpi, 100);
-        let close_rect = Rect {
-            left: width - pad - close_size,
-            top: (header_height - close_size) / 2,
-            right: width - pad,
-            bottom: (header_height + close_size) / 2,
-        };
-
-        let default_index = items.iter().position(|b| b.is_default).unwrap_or(0);
-        let cancel_index = items.iter().position(|b| b.is_cancel);
-
-        let state = Box::new(DialogState {
-            title: utf16(title),
-            message: message_utf16,
-            icon,
-            buttons: items,
-            default_index,
-            cancel_index,
-            focus: default_index,
-            hover: None,
-            hover_close: false,
-            pressed: None,
-            pressed_close: false,
-            result: fallback,
-            owner,
-            font: body_font,
-            title_font,
+    fn save_changes(dpi: u32) -> Dialog {
+        let message = "Save changes to main.rs?";
+        Dialog::new(
             dpi,
-            pad,
-            header_height,
-            radius,
-            icon_rect,
-            text_rect,
-            close_rect,
-        });
-        let state_ptr = Box::into_raw(state);
-
-        let (x, y) = if owner.is_null() {
-            (CW_USEDEFAULT, CW_USEDEFAULT)
-        } else {
-            let mut frame = Rect::default();
-            GetWindowRect(owner, frame.win32_mut());
-            let owner_w = frame.right - frame.left;
-            let owner_h = frame.bottom - frame.top;
-            (
-                frame.left + (owner_w - width) / 2,
-                frame.top + (owner_h - height) / 2,
-            )
-        };
-        let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            class.as_ptr(),
-            wide("LightLine").as_ptr(),
-            WS_POPUP,
-            x,
-            y,
-            width,
-            height,
-            owner,
-            null_mut(),
-            instance,
-            null(),
-        );
-        if hwnd.is_null() {
-            drop(Box::from_raw(state_ptr));
-            free_font(body_font);
-            free_font(title_font);
-            return null_mut();
-        }
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
-        hwnd
+            "LightLine",
+            message,
+            DialogIcon::Question,
+            &YES_NO_CANCEL,
+        )
     }
-}
 
-fn state_from(hwnd: Win) -> *mut DialogState {
-    unsafe { GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *mut DialogState }
-}
-
-unsafe extern "system" fn dialog_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    // Windows calls this with its own handle; the code below takes a `Win`.
-    let hwnd = Win(hwnd);
-    if msg == WM_DESTROY {
-        let ptr = state_from(hwnd);
-        if !ptr.is_null() {
-            unsafe { SetWindowLongPtrW(hwnd.0, GWLP_USERDATA, 0) };
-            let state = unsafe { Box::from_raw(ptr) };
-            free_font(state.font);
-            free_font(state.title_font);
-            // The owner gets its input and focus back, then the answer.
-            unsafe {
-                EnableWindow(state.owner, 1);
-                SetForegroundWindow(state.owner);
-                SetFocus(state.owner);
-            }
-            Win(state.owner)
-                .waker()
-                .wake_with(DIALOG_ANSWER_MESSAGE, state.result as usize);
+    fn middle(rect: Rect) -> Point {
+        Point {
+            x: (rect.left + rect.right) / 2,
+            y: (rect.top + rect.bottom) / 2,
         }
-        return 0;
     }
-    let ptr = state_from(hwnd);
-    if ptr.is_null() {
-        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
+
+    #[test]
+    fn keys_move_between_the_buttons_and_answer() {
+        let mut dialog = save_changes(96);
+        assert_eq!(dialog.key(VK_RETURN as u32, false), Some(DLG_YES));
+        assert_eq!(dialog.key(VK_ESCAPE as u32, false), Some(DLG_CANCEL));
+        assert_eq!(dialog.key(VK_TAB as u32, false), None);
+        assert_eq!(dialog.focus, 1);
+        dialog.key(VK_TAB as u32, true);
+        dialog.key(VK_LEFT as u32, false);
+        assert_eq!(dialog.focus, 2, "round from the first to the last");
+        dialog.key(VK_RIGHT as u32, false);
+        assert_eq!(dialog.focus, 0);
     }
-    let state = unsafe { &mut *ptr };
-    #[cfg(debug_assertions)]
-    if msg == scroll_blit::SHOT_MESSAGE {
-        return shot_for_test(state, hwnd, wparam);
-    }
-    match msg {
-        WM_ERASEBKGND => 1,
-        WM_PAINT => {
-            paint_dialog(state, hwnd);
-            0
-        }
-        WM_NCHITTEST => {
-            let mut point = Point {
-                x: (lparam as i32 & 0xffff) as i16 as i32,
-                y: ((lparam as i32 >> 16) & 0xffff) as i16 as i32,
-            };
-            unsafe { ScreenToClient(hwnd.0, point.win32_mut()) };
-            let on_close = in_rect(&state.close_rect, point.x, point.y);
-            if point.y < state.header_height && !on_close {
-                HTCAPTION as LRESULT
-            } else {
-                HTCLIENT as LRESULT
-            }
-        }
-        WM_MOUSEMOVE => {
-            let x = (lparam as i32 & 0xffff) as i16 as i32;
-            let y = ((lparam as i32 >> 16) & 0xffff) as i16 as i32;
-            let hit = hit_button(state, x, y);
-            let hit_close = in_rect(&state.close_rect, x, y);
-            if hit != state.hover || hit_close != state.hover_close {
-                state.hover = hit;
-                state.hover_close = hit_close;
-                hwnd.invalidate();
-                let mut event = TRACKMOUSEEVENT {
-                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd.0,
-                    dwHoverTime: 0,
-                };
-                unsafe { TrackMouseEvent(&mut event) };
-            }
-            0
-        }
-        WM_MOUSE_LEAVE => {
-            if state.hover.is_some() || state.hover_close {
-                state.hover = None;
-                state.hover_close = false;
-                hwnd.invalidate();
-            }
-            0
-        }
-        WM_LBUTTONDOWN => {
-            let x = (lparam as i32 & 0xffff) as i16 as i32;
-            let y = ((lparam as i32 >> 16) & 0xffff) as i16 as i32;
-            unsafe { SetCapture(hwnd.0) };
-            if in_rect(&state.close_rect, x, y) {
-                state.pressed_close = true;
-                state.pressed = None;
-            } else {
-                state.pressed_close = false;
-                state.pressed = hit_button(state, x, y);
-            }
-            hwnd.invalidate();
-            0
-        }
-        WM_LBUTTONUP => {
-            let x = (lparam as i32 & 0xffff) as i16 as i32;
-            let y = ((lparam as i32 >> 16) & 0xffff) as i16 as i32;
-            unsafe { ReleaseCapture() };
-            let pressed_close = state.pressed_close;
-            let pressed = state.pressed;
-            state.pressed = None;
-            state.pressed_close = false;
-            hwnd.invalidate();
-            if pressed_close {
-                if in_rect(&state.close_rect, x, y) {
-                    activate_cancel(state, hwnd);
-                }
-            } else if let Some(index) = pressed
-                && in_rect(&state.buttons[index].rect, x, y)
-            {
-                activate(state, hwnd, index);
-            }
-            0
-        }
-        WM_KEYDOWN => {
-            let count = state.buttons.len();
-            match wparam as u16 {
-                VK_TAB if count > 1 => {
-                    let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
-                    state.focus = if shift {
-                        (state.focus + count - 1) % count
-                    } else {
-                        (state.focus + 1) % count
-                    };
-                    hwnd.invalidate();
-                }
-                VK_LEFT | VK_UP if count > 1 => {
-                    state.focus = (state.focus + count - 1) % count;
-                    hwnd.invalidate();
-                }
-                VK_RIGHT | VK_DOWN if count > 1 => {
-                    state.focus = (state.focus + 1) % count;
-                    hwnd.invalidate();
-                }
-                VK_RETURN => activate(state, hwnd, state.default_index),
-                VK_ESCAPE => activate_cancel(state, hwnd),
-                _ => {}
-            }
-            0
-        }
-        WM_CLOSE => {
-            activate_cancel(state, hwnd);
-            0
-        }
-        _ => unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) },
-    }
-}
 
-fn in_rect(rect: &Rect, x: i32, y: i32) -> bool {
-    x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-}
-
-fn hit_button(state: &DialogState, x: i32, y: i32) -> Option<usize> {
-    state
-        .buttons
-        .iter()
-        .position(|button| in_rect(&button.rect, x, y))
-}
-
-fn activate(state: &mut DialogState, hwnd: Win, index: usize) {
-    if let Some(button) = state.buttons.get(index) {
-        state.result = button.id;
-    }
-    unsafe { DestroyWindow(hwnd.0) };
-}
-
-fn activate_cancel(state: &mut DialogState, hwnd: Win) {
-    let index = state.cancel_index.unwrap_or(state.default_index);
-    activate(state, hwnd, index);
-}
-
-fn paint_dialog(state: &DialogState, hwnd: Win) {
-    unsafe {
-        let mut paint = PAINTSTRUCT::default();
-        let hdc = BeginPaint(hwnd.0, &mut paint);
-        let client = hwnd.client_rect();
-        draw_dialog(state, hdc, client);
-        EndPaint(hwnd.0, &paint);
-    }
-}
-
-/// Debug builds: draws the dialog as WM_PAINT does, into a bitmap, for the
-/// screenshot check. The dialog has no backbuffer to read, and nothing can be
-/// read back from the hidden desktop the check runs on.
-#[cfg(debug_assertions)]
-fn shot_for_test(state: &DialogState, hwnd: Win, number: WPARAM) -> LRESULT {
-    let client = hwnd.client_rect();
-    let surface = unsafe {
-        let window_dc = GetDC(hwnd.0);
-        let surface = Surface::new(window_dc, client.right, client.bottom);
-        ReleaseDC(hwnd.0, window_dc);
-        surface
-    };
-    let Some(surface) = surface else {
-        return -1;
-    };
-    draw_dialog(state, surface.dc, client);
-    screenshot::write_shot(surface.bitmap, surface.width, surface.height, number)
-}
-
-// Draws the whole dialog, `client`'s size, into `hdc`.
-fn draw_dialog(state: &DialogState, hdc: HDC, client: Rect) {
-    unsafe {
-        App::fill(GdiCanvas(hdc), client, themed(DLG_BG));
-        let header = Rect {
-            left: 0,
-            top: 0,
-            right: client.right,
-            bottom: state.header_height,
-        };
-        App::fill(GdiCanvas(hdc), header, themed(DLG_HEADER));
-        let accent = Rect {
-            left: 0,
-            top: 0,
-            right: client.right,
-            bottom: state.scale(3).max(2),
-        };
-        App::fill(GdiCanvas(hdc), accent, themed(DLG_ACCENT));
-        draw_border(GdiCanvas(hdc), client, themed(DLG_BORDER));
-
-        SetBkMode(hdc, TRANSPARENT as i32);
-
-        // Title.
-        SelectObject(hdc, state.title_font);
-        SetTextColor(hdc, themed(DLG_TEXT));
-        let mut title_rect = Rect {
-            left: state.pad,
-            top: 0,
-            right: state.close_rect.left - state.scale(6),
-            bottom: state.header_height,
-        };
-        DrawTextW(
-            hdc,
-            state.title.as_ptr(),
-            state.title.len() as i32,
-            title_rect.win32_mut(),
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-        );
-        // Close glyph.
-        SetTextColor(
-            hdc,
-            if state.hover_close {
-                themed(DLG_TEXT)
-            } else {
-                themed(DLG_MUTED)
-            },
-        );
-        let mut close_rect = state.close_rect;
-        let close_glyph = utf16("\u{2715}");
-        DrawTextW(
-            hdc,
-            close_glyph.as_ptr(),
-            close_glyph.len() as i32,
-            close_rect.win32_mut(),
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-
-        draw_icon(GdiCanvas(hdc), state);
-
-        // Message body.
-        SelectObject(hdc, state.font);
-        SetTextColor(hdc, themed(DLG_TEXT));
-        let mut text_rect = state.text_rect;
-        DrawTextW(
-            hdc,
-            state.message.as_ptr(),
-            state.message.len() as i32,
-            text_rect.win32_mut(),
-            DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX,
-        );
-
-        // Buttons.
-        for (index, button) in state.buttons.iter().enumerate() {
-            let is_primary = button.is_default;
-            let hovered = state.hover == Some(index);
-            let pressed = state.pressed == Some(index);
-            let color = if pressed {
-                themed(DLG_BTN_PRESSED)
-            } else if is_primary {
-                if hovered {
-                    themed(DLG_BTN_PRIMARY_HOVER)
-                } else {
-                    themed(DLG_BTN_PRIMARY)
-                }
-            } else if hovered {
-                themed(DLG_BTN_HOVER)
-            } else {
-                themed(DLG_BTN)
-            };
-            App::rounded_fill(GdiCanvas(hdc), button.rect, state.radius, color);
-            let text_color = if is_primary {
-                label_on(color, 240, 246, 255)
-            } else {
-                themed(DLG_TEXT)
-            };
-            SetTextColor(hdc, text_color);
-            let mut rect = button.rect;
-            DrawTextW(
-                hdc,
-                button.label.as_ptr(),
-                button.label.len() as i32,
-                rect.win32_mut(),
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    #[test]
+    fn a_click_counts_where_it_began() {
+        for dpi in [96, 144, 192] {
+            let mut dialog = save_changes(dpi);
+            let (no, cancel) = (
+                middle(dialog.buttons[1].rect),
+                middle(dialog.buttons[2].rect),
             );
-            if state.focus == index {
-                let pen = CreatePen(PS_SOLID, state.scale(1).max(1), themed(DLG_ACCENT));
-                let previous_pen = SelectObject(hdc, pen);
-                let previous_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-                let inset = state.scale(2);
-                Rectangle(
-                    hdc,
-                    button.rect.left - inset,
-                    button.rect.top - inset,
-                    button.rect.right + inset,
-                    button.rect.bottom + inset,
-                );
-                SelectObject(hdc, previous_brush);
-                SelectObject(hdc, previous_pen);
-                DeleteObject(pen);
-            }
+            let close = middle(dialog.close_rect);
+            dialog.press(no);
+            assert_eq!(dialog.release(no), Some(DLG_NO));
+            dialog.press(no);
+            assert_eq!(dialog.release(cancel), None, "let go over another button");
+            assert_eq!(dialog.release(cancel), None, "nothing was pressed");
+            dialog.press(close);
+            assert_eq!(dialog.release(close), Some(DLG_CANCEL));
+            assert!(!dialog.drags(close));
+            assert!(dialog.drags(Point { x: 5, y: 5 }));
+            assert!(dialog.mouse_at(Some(no)));
+            assert!(!dialog.mouse_at(Some(no)));
+            assert!(dialog.mouse_at(None));
+            let (width, height) = dialog.size();
+            let last = dialog.buttons[2].rect;
+            assert!(last.right < width && last.bottom < height);
+            assert!(dialog.buttons[0].rect.right < dialog.buttons[1].rect.left);
         }
     }
-}
 
-fn draw_border(hdc: Dc, rect: Rect, color: u32) {
-    unsafe {
-        let pen = CreatePen(PS_SOLID, 1, color);
-        let previous_pen = SelectObject(hdc.0, pen);
-        let previous_brush = SelectObject(hdc.0, GetStockObject(NULL_BRUSH));
-        Rectangle(hdc.0, 0, 0, rect.right, rect.bottom);
-        SelectObject(hdc.0, previous_brush);
-        SelectObject(hdc.0, previous_pen);
-        DeleteObject(pen);
-    }
-}
-
-fn draw_icon(hdc: Dc, state: &DialogState) {
-    unsafe {
-        let brush = CreateSolidBrush(state.icon.tint());
-        let previous_brush = SelectObject(hdc.0, brush);
-        let previous_pen = SelectObject(hdc.0, GetStockObject(NULL_PEN));
-        Ellipse(
-            hdc.0,
-            state.icon_rect.left,
-            state.icon_rect.top,
-            state.icon_rect.right,
-            state.icon_rect.bottom,
+    #[test]
+    fn a_word_wider_than_a_line_is_cut() {
+        // Ten characters fit on a line.
+        let split = |text| split_long_words(text, |word: &str| word.len().min(10));
+        assert_eq!(split("Save it here?\nYes"), "Save it here?\nYes");
+        assert_eq!(
+            split("Open C:\\projects\\light now"),
+            "Open C:\\project\ns\\light now"
         );
-        SelectObject(hdc.0, previous_brush);
-        SelectObject(hdc.0, previous_pen);
-        DeleteObject(brush);
-
-        SelectObject(hdc.0, state.title_font);
-        SetTextColor(hdc.0, ui(10, 16, 28));
-        let mut rect = state.icon_rect;
-        let glyph = utf16(state.icon.glyph());
-        DrawTextW(
-            hdc.0,
-            glyph.as_ptr(),
-            glyph.len() as i32,
-            rect.win32_mut(),
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        assert_eq!(split("0123456789 "), "0123456789 ");
+        assert_eq!(
+            split("\u{65e5}\u{672c}\u{8a9e}\u{65e5}"),
+            "\u{65e5}\u{672c}\u{8a9e}\u{65e5}"
         );
     }
 }

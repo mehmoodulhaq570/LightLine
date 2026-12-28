@@ -12,6 +12,10 @@
 //! queue until the dialog closes. Its wake is noted and sent again after
 //! the answer (`missed_wake`), and a timer that comes due waits for it too
 //! (timers.rs). Dialogs asked meanwhile wait their turn.
+//!
+//! The system's file dialogs and popup menus take the same turns: `App::pick`
+//! and `App::popup` queue one with what to do then, and the window shows it
+//! once App is free (`Win::show_asked`).
 
 use super::*;
 use dialog::{DialogButton, DialogIcon};
@@ -29,11 +33,37 @@ pub(super) struct Ask {
     pub(super) then: Then,
 }
 
+/// What a file dialog's answer does.
+type AfterPick = Box<dyn FnOnce(&mut App, Win, Vec<PathBuf>)>;
+/// What a popup menu's does.
+type AfterChoice = Box<dyn FnOnce(&mut App, Win, usize)>;
+
+/// What waits its turn to be shown.
+pub(super) enum Question {
+    /// One of LightLine's own dialogs.
+    Dialog(Ask),
+    /// A file dialog or menu of the system's.
+    System(Show, Then),
+}
+
+impl Question {
+    pub(super) fn then(&mut self) -> &mut Then {
+        match self {
+            Self::Dialog(ask) => &mut ask.then,
+            Self::System(_, then) => then,
+        }
+    }
+}
+
 /// What happens once a dialog is answered. Each is what the code that
 /// asked used to do after the old blocking dialog returned.
 pub(super) enum Then {
     /// A notice: nothing more.
     Nothing,
+    /// A file dialog: runs with the files or folder picked, never none.
+    Picked(AfterPick),
+    /// A popup menu: runs with the id chosen, if one was.
+    Chosen(AfterChoice),
     /// A notice after which the window is refreshed (`App::error`).
     Refresh,
     /// Delete File or Folder: deletes it on Delete.
@@ -103,10 +133,52 @@ pub(super) enum Then {
 impl App {
     /// Shows `ask` now, or after the dialogs already waiting.
     pub(super) fn ask(&mut self, hwnd: Win, ask: Ask) {
-        self.asks.push_back(ask);
+        self.question(hwnd, Question::Dialog(ask));
+    }
+
+    fn question(&mut self, hwnd: Win, question: Question) {
+        self.asks.push_back(question);
         if self.asking.is_none() {
             self.ask_next(hwnd);
         }
+    }
+
+    /// Shows a file dialog, now or after what already waits. `then` runs with
+    /// what was picked, and not when it was cancelled.
+    pub(super) fn pick(
+        &mut self,
+        hwnd: Win,
+        pick: Pick,
+        then: impl FnOnce(&mut App, Win, Vec<PathBuf>) + 'static,
+    ) {
+        let then = Then::Picked(Box::new(then));
+        self.question(hwnd, Question::System(Show::Pick(pick), then));
+    }
+
+    /// `pick` for a dialog that answers with one path.
+    pub(super) fn pick_one(
+        &mut self,
+        hwnd: Win,
+        pick: Pick,
+        then: impl FnOnce(&mut App, Win, PathBuf) + 'static,
+    ) {
+        self.pick(hwnd, pick, |app, hwnd, mut paths| {
+            if let Some(path) = paths.pop() {
+                then(app, hwnd, path);
+            }
+        });
+    }
+
+    /// Shows a popup menu. `then` runs with the chosen item's id, and not
+    /// when the menu was closed without one.
+    pub(super) fn popup(
+        &mut self,
+        hwnd: Win,
+        popup: Popup,
+        then: impl FnOnce(&mut App, Win, usize) + 'static,
+    ) {
+        let then = Then::Chosen(Box::new(then));
+        self.question(hwnd, Question::System(Show::Popup(popup), then));
     }
 
     /// Whether a dialog is up; the window then waits for its answer.
@@ -115,7 +187,17 @@ impl App {
     }
 
     fn ask_next(&mut self, hwnd: Win) {
-        while let Some(ask) = self.asks.pop_front() {
+        while let Some(question) = self.asks.pop_front() {
+            let ask = match question {
+                Question::Dialog(ask) => ask,
+                Question::System(show, then) => {
+                    self.close_confirmed = false;
+                    self.asking = Some(then);
+                    self.to_show = Some(show);
+                    hwnd.show_asked();
+                    return;
+                }
+            };
             if dialog::open_dialog(hwnd, &ask.title, &ask.message, ask.icon, ask.buttons) {
                 // A confirmed close that hasn't happened yet waits for no
                 // dialog: closing again asks again.
@@ -129,18 +211,45 @@ impl App {
         }
     }
 
+    /// The file dialog or menu to show now, given once.
+    pub(super) fn take_show(&mut self) -> Option<Show> {
+        self.to_show.take()
+    }
+
+    /// The file dialog or menu that was up is done.
+    pub(super) fn shown(&mut self, hwnd: Win, shown: Shown) {
+        match (self.asking.take(), shown) {
+            (Some(Then::Picked(then)), Shown::Picked(paths)) if !paths.is_empty() => {
+                then(self, hwnd, paths);
+                hwnd.invalidate();
+            }
+            (Some(Then::Chosen(then)), Shown::Chosen(Some(id))) => {
+                then(self, hwnd, id);
+                hwnd.invalidate();
+            }
+            _ => {}
+        }
+        self.after_answer(hwnd);
+    }
+
     /// The dialog that was up has been answered with button id `answer`.
     pub(super) fn answered(&mut self, hwnd: Win, answer: isize) {
         if let Some(then) = self.asking.take() {
             self.then(hwnd, then, answer);
         }
+        self.after_answer(hwnd);
+    }
+
+    // Shows what waits next or, with nothing left, catches up with what came
+    // meanwhile.
+    fn after_answer(&mut self, hwnd: Win) {
         if self.asking.is_none() {
             self.ask_next(hwnd);
         }
         if self.asking.is_none() {
             let waker = hwnd.waker();
-            for message in std::mem::take(&mut self.missed_wakes) {
-                waker.wake(message);
+            for wake in std::mem::take(&mut self.missed_wakes) {
+                waker.wake(wake);
             }
             // The window's focus messages went unhandled meanwhile too, so
             // `focused` can be out of date either way.
@@ -158,7 +267,7 @@ impl App {
         accessibility::focus_changed(true);
         self.focused = true;
         self.caret_on = true;
-        hwnd.set_timer(1, 530);
+        hwnd.set_timer(Timer::Caret, 530);
         // Focus shows in more than the caret, so all of it is redrawn.
         hwnd.invalidate();
 
@@ -177,20 +286,21 @@ impl App {
         self.dismiss_editor_context(hwnd);
         self.dismiss_more_menu(hwnd);
         self.menu_bar_focus_lost(hwnd);
-        hwnd.kill_timer(1);
+        hwnd.kill_timer(Timer::Caret);
         hwnd.invalidate();
     }
 
-    /// Background wake `message` arrived while a dialog was up.
-    pub(super) fn missed_wake(&mut self, message: u32) {
-        if !self.missed_wakes.contains(&message) {
-            self.missed_wakes.push(message);
+    /// `wake` arrived while a dialog was up.
+    pub(super) fn missed_wake(&mut self, wake: Wake) {
+        if !self.missed_wakes.contains(&wake) {
+            self.missed_wakes.push(wake);
         }
     }
 
     fn then(&mut self, hwnd: Win, then: Then, answer: isize) {
         match then {
-            Then::Nothing => {}
+            // Files and menu items come to `shown` instead.
+            Then::Nothing | Then::Picked(_) | Then::Chosen(_) => {}
             Then::Refresh => self.refresh(hwnd),
             Then::DeleteEntry { path, is_dir } => {
                 if answer == dialog::DLG_OK {

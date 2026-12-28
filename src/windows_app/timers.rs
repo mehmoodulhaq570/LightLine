@@ -7,9 +7,12 @@
 
 use super::*;
 
+/// The soonest a timer comes due (`USER_TIMER_MINIMUM` on Windows).
+pub(super) const SOONEST_MS: u32 = 10;
+
 #[derive(Debug, PartialEq, Eq)]
-struct Timer {
-    id: usize,
+struct Running {
+    id: Timer,
     /// None: not a running timer but its work, asked for once from another
     /// thread (`Waker::wake_timer`).
     ms: Option<u32>,
@@ -17,28 +20,28 @@ struct Timer {
 }
 
 #[derive(Debug)]
-struct Timers(Vec<Timer>);
+struct Timers(Vec<Running>);
 
 impl Timers {
     /// Timer `id` was started, or restarted, every `ms` milliseconds.
-    fn started(&mut self, id: usize, ms: u32) {
+    fn started(&mut self, id: Timer, ms: u32) {
         self.stopped(id);
-        self.0.push(Timer {
+        self.0.push(Running {
             id,
             ms: Some(ms),
             waiting: false,
         });
     }
 
-    fn stopped(&mut self, id: usize) {
+    fn stopped(&mut self, id: Timer) {
         self.0.retain(|timer| timer.id != id);
     }
 
     /// Timer `id` came due while a dialog is up: it waits for the answer.
-    fn wait(&mut self, id: usize) {
+    fn wait(&mut self, id: Timer) {
         match self.0.iter_mut().find(|timer| timer.id == id) {
             Some(timer) => timer.waiting = true,
-            None => self.0.push(Timer {
+            None => self.0.push(Running {
                 id,
                 ms: None,
                 waiting: true,
@@ -47,7 +50,7 @@ impl Timers {
     }
 
     /// The timers that waited, which wait no more.
-    fn take_waiting(&mut self) -> Vec<(usize, Option<u32>)> {
+    fn take_waiting(&mut self) -> Vec<(Timer, Option<u32>)> {
         let waiting = self
             .0
             .iter()
@@ -68,19 +71,19 @@ impl Win {
     /// Starts (or restarts) timer `id`, due every `ms` milliseconds until
     /// `kill_timer`. Only for something that is moving or waiting: LightLine
     /// never keeps a timer running while idle.
-    pub(super) fn set_timer(self, id: usize, ms: u32) {
+    pub(super) fn set_timer(self, id: Timer, ms: u32) {
         TIMERS.with_borrow_mut(|timers| timers.started(id, ms));
         self.start_timer(id, ms);
     }
 
-    pub(super) fn kill_timer(self, id: usize) {
+    pub(super) fn kill_timer(self, id: Timer) {
         TIMERS.with_borrow_mut(|timers| timers.stopped(id));
         self.stop_timer(id);
     }
 
     /// Timer `id` came due while a dialog is up: it stops until
     /// `resume_timers`.
-    pub(super) fn pause_timer(self, id: usize) {
+    pub(super) fn pause_timer(self, id: Timer) {
         TIMERS.with_borrow_mut(|timers| timers.wait(id));
         self.stop_timer(id);
     }
@@ -103,33 +106,33 @@ mod tests {
     #[test]
     fn a_timer_due_during_a_dialog_goes_on_after_it() {
         let mut timers = Timers(Vec::new());
-        timers.started(1, 530);
-        timers.started(5, 16);
-        timers.wait(5);
-        timers.wait(5);
-        assert_eq!(timers.take_waiting(), vec![(5, Some(16))]);
+        timers.started(Timer::Caret, 530);
+        timers.started(Timer::Sidebar, 16);
+        timers.wait(Timer::Sidebar);
+        timers.wait(Timer::Sidebar);
+        assert_eq!(timers.take_waiting(), vec![(Timer::Sidebar, Some(16))]);
         assert_eq!(timers.take_waiting(), vec![]);
     }
 
     #[test]
     fn a_timer_stopped_or_restarted_meanwhile_does_not_wait() {
         let mut timers = Timers(Vec::new());
-        timers.started(5, 16);
-        timers.wait(5);
-        timers.stopped(5);
+        timers.started(Timer::Sidebar, 16);
+        timers.wait(Timer::Sidebar);
+        timers.stopped(Timer::Sidebar);
         assert_eq!(timers.take_waiting(), vec![]);
-        timers.started(6, 500);
-        timers.wait(6);
-        timers.started(6, 200);
+        timers.started(Timer::Hover, 500);
+        timers.wait(Timer::Hover);
+        timers.started(Timer::Hover, 200);
         assert_eq!(timers.take_waiting(), vec![]);
     }
 
     #[test]
     fn work_asked_for_once_from_a_thread_is_kept_once() {
         let mut timers = Timers(Vec::new());
-        timers.wait(9);
-        timers.wait(9);
-        assert_eq!(timers.take_waiting(), vec![(9, None)]);
+        timers.wait(Timer::Status);
+        timers.wait(Timer::Status);
+        assert_eq!(timers.take_waiting(), vec![(Timer::Status, None)]);
         assert_eq!(timers.take_waiting(), vec![]);
     }
 }

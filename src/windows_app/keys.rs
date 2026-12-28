@@ -47,7 +47,7 @@ pub(super) const VK_SUBTRACT: u16 = 109;
 pub(super) const VK_TAB: u16 = 9;
 pub(super) const VK_UP: u16 = 38;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse as wk;

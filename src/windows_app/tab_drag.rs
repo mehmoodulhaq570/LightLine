@@ -41,7 +41,7 @@ impl App {
             return;
         };
         if !drag.moved {
-            let threshold = unsafe { GetSystemMetrics(SM_CXDRAG) }.max(1);
+            let threshold = drag_distance();
             if (x - drag.start_x).abs() < threshold {
                 return;
             }

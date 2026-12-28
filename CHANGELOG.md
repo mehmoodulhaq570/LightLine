@@ -40,6 +40,7 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Quiet while a question is open.** A timer that came due while one of LightLine's questions was open kept firing until you answered. It now waits for your answer. Images in a Markdown preview that finish loading meanwhile now appear once you answer; before, they could stay blank until the preview was drawn again.
 - **New files from the AI Assistant keep their capitals.** A new file it proposed as `README.md` or `Cargo.toml` was created as `readme.md` or `cargo.toml`.
 - **Install debugpy from the Debug panel.** When Python debugging needs debugpy, the panel now shows its Install link. It never appeared before, only the command in the Command Palette.
+- **The window keeps drawing behind Open, Save and folder dialogs.** Moving one of them, or a right-click menu in the Explorer, no longer leaves blank areas in LightLine's window until it closes.
 - **The caret after a question asked while you were in another program.** When LightLine asked something while another program was in front, the caret could stay hidden after you answered, until you switched away and back. It now shows right away.
 
 ## [v0.22.0] - 2026-12-27

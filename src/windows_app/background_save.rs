@@ -25,13 +25,8 @@ use std::thread::JoinHandle;
 /// and 10 M at 40 MB, its copy running in slices afterwards.
 pub(super) const BACKGROUND_SAVE_BYTES: usize = 1024 * 1024;
 
-/// Lines copied each tick of SAVE_COPY_TIMER.
+/// Lines copied each tick of Timer::SaveCopy.
 const SAVE_COPY_LINES: usize = 50_000;
-
-/// Copies the text of a large file being saved, a slice per tick. Timer
-/// messages come only once input and paint are handled, so typing and
-/// scrolling go first.
-pub(super) const SAVE_COPY_TIMER: usize = 32;
 
 pub(super) struct BackgroundSave {
     // Matches the worker's WorkerMessage::Saved.
@@ -46,7 +41,7 @@ pub(super) struct BackgroundSave {
 
 impl App {
     /// Starts saving the active document to `path`: its text is copied a
-    /// slice at a time on SAVE_COPY_TIMER, then written on a worker.
+    /// slice at a time on Timer::SaveCopy, then written on a worker.
     pub(super) fn start_background_save(&mut self, hwnd: Win, path: &Path) {
         debug_assert!(self.background_save.is_none());
         self.doc_mut().start_save_copy(path);
@@ -58,7 +53,7 @@ impl App {
             path: path.to_owned(),
             worker: None,
         });
-        hwnd.set_timer(SAVE_COPY_TIMER, USER_TIMER_MINIMUM);
+        hwnd.set_timer(Timer::SaveCopy, timers::SOONEST_MS);
         self.status = format!(
             "Saving {}...",
             path.file_name().unwrap_or_default().to_string_lossy()
@@ -72,7 +67,7 @@ impl App {
         self.tabs.iter().position(|tab| tab.document.id() == doc_id)
     }
 
-    /// SAVE_COPY_TIMER: copies the next slice, and once it's all copied
+    /// Timer::SaveCopy: copies the next slice, and once it's all copied
     /// starts the worker that writes it.
     pub(super) fn save_copy_timer(&mut self, hwnd: Win) {
         let copying = self
@@ -81,12 +76,12 @@ impl App {
             .filter(|save| save.worker.is_none())
             .map(|save| (save.doc_id, save.id));
         let Some((doc_id, id)) = copying else {
-            hwnd.kill_timer(SAVE_COPY_TIMER);
+            hwnd.kill_timer(Timer::SaveCopy);
             return;
         };
         let Some(index) = self.background_save_tab(doc_id) else {
             // Its document is gone, and with it the copy: nothing to write.
-            hwnd.kill_timer(SAVE_COPY_TIMER);
+            hwnd.kill_timer(Timer::SaveCopy);
             self.background_save = None;
             return;
         };
@@ -94,7 +89,7 @@ impl App {
         if !document.continue_save_copy(SAVE_COPY_LINES) {
             return;
         }
-        hwnd.kill_timer(SAVE_COPY_TIMER);
+        hwnd.kill_timer(Timer::SaveCopy);
         let Some(snapshot) = document.take_save_copy() else {
             self.background_save = None;
             return;
@@ -136,7 +131,7 @@ impl App {
         if save.revision == self.doc().revision() && self.doc().id() == doc_id {
             return true;
         }
-        hwnd.kill_timer(SAVE_COPY_TIMER);
+        hwnd.kill_timer(Timer::SaveCopy);
         self.background_save = None;
         if let Some(index) = self.background_save_tab(doc_id) {
             self.tabs[index].document.cancel_save_copy();
@@ -176,7 +171,7 @@ impl App {
             }),
             // Still copying: the rest is copied and written here.
             None => {
-                hwnd.kill_timer(SAVE_COPY_TIMER);
+                hwnd.kill_timer(Timer::SaveCopy);
                 let index = self.background_save_tab(save.doc_id)?;
                 let snapshot = self.tabs[index].document.take_save_copy()?;
                 snapshot.write()

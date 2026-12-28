@@ -1,6 +1,5 @@
-//! The system's file dialogs: `Win::pick_file`, `pick_files`, `save_file` and
-//! `pick_folder`. Each waits for the user and answers None (or nothing) when
-//! it's cancelled.
+//! The system's file dialogs. `Win::pick` waits for the user, and answers with
+//! nothing when it's cancelled.
 //!
 //! The folder picker is the modern one (`IFileOpenDialog`), through minimal
 //! hand-rolled bindings.
@@ -16,6 +15,7 @@
 //! Unlike the legacy `SHBrowseForFolder` dialog, this one automatically
 //! follows the OS light/dark setting, so no manual theming is needed.
 
+use super::sys::*;
 use crate::windows_app::*;
 use std::ffi::c_void;
 use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
@@ -153,55 +153,40 @@ fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
 }
 
 impl Win {
-    /// The Open dialog for one existing file, with filter number `selected`
-    /// (from 0) chosen.
-    pub(in crate::windows_app) fn pick_file(
-        self,
-        filters: &[FileFilter],
-        selected: usize,
-    ) -> Option<PathBuf> {
-        let mut buffer = vec![0u16; 32768];
-        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-        let shown = run_dialog(
-            self,
-            filters,
-            selected,
-            &mut buffer,
-            flags,
-            GetOpenFileNameW,
-        );
-        shown.then(|| first_path(&buffer))?
-    }
-
-    /// The Open dialog for one or more existing files.
-    pub(in crate::windows_app) fn pick_files(self, filters: &[FileFilter]) -> Vec<PathBuf> {
-        let mut buffer = vec![0u16; 65536];
-        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
-        if !run_dialog(self, filters, 0, &mut buffer, flags, GetOpenFileNameW) {
-            return Vec::new();
+    /// Shows a file dialog until the user is done with it.
+    pub(super) fn pick(self, pick: &Pick) -> Vec<PathBuf> {
+        const OPEN: OPEN_FILENAME_FLAGS = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+        const SAVE: OPEN_FILENAME_FLAGS = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
+        let one = |filters: &[FileFilter],
+                   selected,
+                   name: &str,
+                   flags,
+                   show: unsafe extern "system" fn(*mut OPENFILENAMEW) -> i32| {
+            let mut buffer = vec![0u16; 32768];
+            for (unit, slot) in name.encode_utf16().zip(&mut buffer) {
+                *slot = unit;
+            }
+            run_dialog(self, filters, selected, &mut buffer, flags, show)
+                .then(|| first_path(&buffer))
+                .flatten()
+        };
+        match pick {
+            Pick::File { filters, selected } => {
+                Vec::from_iter(one(filters, *selected, "", OPEN, GetOpenFileNameW))
+            }
+            Pick::Files(filters) => {
+                let mut buffer = vec![0u16; 65536];
+                let flags = OPEN | OFN_ALLOWMULTISELECT;
+                if !run_dialog(self, filters, 0, &mut buffer, flags, GetOpenFileNameW) {
+                    return Vec::new();
+                }
+                picked_files(&buffer)
+            }
+            Pick::Save { filters, name } => {
+                Vec::from_iter(one(filters, 0, name, SAVE, GetSaveFileNameW))
+            }
+            Pick::Folder { title } => Vec::from_iter(pick_folder(self.0, title)),
         }
-        picked_files(&buffer)
-    }
-
-    /// The Save As dialog, with `name` filled in. It asks before replacing
-    /// a file.
-    pub(in crate::windows_app) fn save_file(
-        self,
-        filters: &[FileFilter],
-        name: &str,
-    ) -> Option<PathBuf> {
-        let mut buffer = vec![0u16; 32768];
-        for (unit, slot) in name.encode_utf16().zip(&mut buffer) {
-            *slot = unit;
-        }
-        let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
-        let shown = run_dialog(self, filters, 0, &mut buffer, flags, GetSaveFileNameW);
-        shown.then(|| first_path(&buffer))?
-    }
-
-    /// The folder picker.
-    pub(in crate::windows_app) fn pick_folder(self, title: &str) -> Option<PathBuf> {
-        pick_folder(self.0, title)
     }
 }
 

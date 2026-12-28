@@ -3,6 +3,7 @@
 //! jagged. GDI+ decodes once per open and draws only the few radios and
 //! switches on screen, never the repaints of the editor.
 
+use super::sys::*;
 use crate::windows_app::*;
 use std::sync::Arc;
 // Named, since GDI+ has a Rect of its own.
