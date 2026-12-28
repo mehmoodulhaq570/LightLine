@@ -480,12 +480,13 @@ def check(run):
 
     # Asleep when idle and not focused.
     run.hide()
-    time.sleep(3)
+    # Past the one save that comes five seconds after the last change.
+    time.sleep(7)
     ticks, switches = run.cpu_ticks(), run.switches()
     time.sleep(5)
     used, woken = run.cpu_ticks() - ticks, run.switches() - switches
     print("idle for 5 s: %d ticks of CPU, woken %d times" % (used, woken), flush=True)
-    if used > 2 or woken > 15:
+    if used > 1 or woken > 1:
         raise Failed("LightLine doesn't sleep when idle")
 
     # Whatever was over the window is gone again: X11 keeps nothing of it.
