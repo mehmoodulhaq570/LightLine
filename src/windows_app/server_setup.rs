@@ -290,7 +290,15 @@ impl App {
     /// Before an extension's files go: the programs LightLine downloaded
     /// for its servers, if the user agrees to delete them too. Asked only
     /// when there are some.
-    pub(super) fn ask_to_remove_servers(&self, hwnd: Win, name: &str, servers: &[String]) -> bool {
+    /// Asks whether to delete them, and answers with whether it asked:
+    /// `Then::Uninstall` then removes the extension.
+    pub(super) fn ask_to_remove_servers(
+        &mut self,
+        hwnd: Win,
+        id: &str,
+        name: &str,
+        servers: &[String],
+    ) -> bool {
         let (releases, megabytes) = tool_download::downloaded(servers);
         if releases.is_empty() {
             return false;
@@ -300,28 +308,33 @@ impl App {
             .map(|release| release.command.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        dialog::show_dialog(
-            hwnd.0,
-            &format!("Remove {name}"),
-            &format!(
-                "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\nDelete it \
-                 too? Keep it if you use it elsewhere; it stays in LightLine's tools folder."
-            ),
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Delete",
-                    id: dialog::DLG_YES,
-                    is_default: true,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Keep",
-                    id: dialog::DLG_NO,
-                    is_default: false,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: format!("Remove {name}"),
+                message: format!(
+                    "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\n\
+                     Delete it too? Keep it if you use it elsewhere; it stays in LightLine's \
+                     tools folder."
+                ),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Delete",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Keep",
+                        id: dialog::DLG_NO,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::Uninstall(id.to_string()),
+            },
+        );
+        true
     }
 }

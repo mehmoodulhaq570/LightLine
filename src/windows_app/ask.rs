@@ -51,6 +51,9 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// Removing an extension whose servers LightLine downloaded programs
+    /// for: removes it, and those programs too on Delete.
+    Uninstall(String),
     /// A language server or checker download: starts it on Download.
     Download {
         release: lightline::extensions::tool_download::Release,
@@ -136,6 +139,7 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::Uninstall(id) => self.uninstall_extension(hwnd, &id, answer == dialog::DLG_YES),
             Then::Pyright(roots) => self.pyright_answered(hwnd, answer, roots),
             Then::Download {
                 release,
