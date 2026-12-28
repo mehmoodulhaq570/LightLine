@@ -214,7 +214,7 @@ impl App {
             let mut areas = self.caret_changes(hwnd, &before);
             areas.extend(self.rows_showing(hwnd, pane, &lines));
             for area in areas {
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         } else {
             self.refresh(hwnd);
@@ -349,7 +349,7 @@ impl App {
         } else {
             "Column selection mode is off".into()
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

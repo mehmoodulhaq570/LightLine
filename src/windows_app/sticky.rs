@@ -237,7 +237,7 @@ impl App {
         view.first_line = first;
         view.first_row = 0;
         self.move_cursor(Pos { line, byte }, false);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -264,7 +264,7 @@ impl App {
                     right: self.pane_right(hwnd, pane),
                     bottom: self.editor_top() + rows * self.line_height + self.scale(1).max(1),
                 };
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         }
     }

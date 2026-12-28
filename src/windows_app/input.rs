@@ -83,19 +83,19 @@ impl App {
                 || self.terminal_tab != TerminalTab::Terminal
             {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             } else {
                 match key {
                     x if x == VK_ESCAPE as u32 => {
                         self.terminal_rename_input = None;
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                         return true;
                     }
                     x if x == VK_BACK as u32 => {
                         if let Some((_, name)) = &mut self.terminal_rename_input {
                             name.pop();
                         }
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                         return true;
                     }
                     x if x == VK_RETURN as u32 => {
@@ -132,7 +132,7 @@ impl App {
             self.terminal_profile_menu_open = false;
             self.terminal_profile_defaults_open = false;
             self.terminal_profile_availability.clear();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if self.terminal_focus
@@ -214,7 +214,7 @@ impl App {
                     if let Some(input) = &mut self.explorer_input {
                         input.buffer.pop();
                     }
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 x if x == VK_RETURN as u32 => {
                     let buf = input.buffer.trim().to_string();
@@ -287,7 +287,7 @@ impl App {
                 _ if !ctrl => return false,
                 _ => return true,
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if self.search_input {
@@ -330,7 +330,7 @@ impl App {
                 || key == VK_BACK as u32
                 || key == VK_TAB as u32
             {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return true;
             }
         }
@@ -358,7 +358,7 @@ impl App {
                 _ => {}
             }
             if key == VK_ESCAPE as u32 || key == VK_RETURN as u32 || key == VK_BACK as u32 {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return true;
             }
         }
@@ -390,7 +390,7 @@ impl App {
                 _ => {}
             }
             if key == VK_ESCAPE as u32 || key == VK_RETURN as u32 || key == VK_BACK as u32 {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return true;
             }
         }
@@ -415,12 +415,12 @@ impl App {
                     // which is what opening a row was for.
                     self.panel_focus = false;
                     self.git_activate_row(hwnd, index);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return true;
                 }
                 x if x == VK_SPACE as u32 => {
                     self.git_toggle_row(hwnd, index);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return true;
                 }
                 _ => {}
@@ -442,7 +442,7 @@ impl App {
                         self.close_diff();
                         self.keep_cursor_visible(hwnd);
                     } else {
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                     }
                     return true;
                 }
@@ -486,7 +486,7 @@ impl App {
                 if self.panel_selected >= self.panel_first + visible {
                     self.panel_first = self.panel_selected + 1 - visible;
                 }
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return true;
             }
             // Keep editor navigation and deletion away from the hidden caret,
@@ -547,7 +547,7 @@ impl App {
                 }
                 _ => return true,
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if self.find_mode {
@@ -564,7 +564,7 @@ impl App {
                 }
                 x if x == VK_TAB as u32 && self.replace_mode => {
                     self.replace_field = 1 - self.replace_field;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return true;
                 }
                 // Paste into the find box, not the document: its first line.
@@ -1103,7 +1103,7 @@ impl App {
             // Measured after refresh, which can scroll to the caret.
             self.repaint_only(hwnd, &[], |app| app.refresh(hwnd));
             for area in self.caret_changes(hwnd, before) {
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         } else {
             self.refresh(hwnd);
@@ -1145,7 +1145,7 @@ impl App {
                 || self.terminal_tab != TerminalTab::Terminal
             {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             } else {
                 if let Some(ch) = decode_utf16_input(&mut self.pending_high_surrogate, unit)
                     && let Some((_, name)) = &mut self.terminal_rename_input
@@ -1153,7 +1153,7 @@ impl App {
                     && name.chars().count() < 48
                 {
                     name.push(ch);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 return;
             }
@@ -1204,7 +1204,7 @@ impl App {
                 && !['/', '\\', ':', '*', '?', '"', '<', '>', '|'].contains(&ch)
             {
                 input.buffer.push(ch);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1215,7 +1215,7 @@ impl App {
                 && let Some(ch) = char::from_u32(unit as u32)
             {
                 self.commit_message.push(ch);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1255,7 +1255,7 @@ impl App {
                         self.ensure_zed_registry_loaded();
                     }
                 }
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1550,7 +1550,7 @@ impl App {
                     lightline::workflow::forget_workspace(&path);
                     // The targets after it moved up a row.
                     self.hot = None;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
             }
             WelcomeAction::StartTime => {}
@@ -1602,7 +1602,7 @@ impl App {
             if x >= menu.left && x < menu.right && y >= menu.top && y < menu.bottom {
                 self.rename_terminal(hwnd, session_id);
             } else {
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1612,7 +1612,7 @@ impl App {
                 field.is_some_and(|f| x >= f.left && x < f.right && y >= f.top && y < f.bottom);
             if !inside {
                 self.terminal_rename_input = None;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
         if self.terminal_profile_menu_open {
@@ -1634,17 +1634,17 @@ impl App {
                 }
                 TerminalProfileMenuHit::Settings => {
                     self.terminal_profile_defaults_open = true;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 TerminalProfileMenuHit::Back => {
                     self.terminal_profile_defaults_open = false;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 TerminalProfileMenuHit::None => {
                     self.terminal_profile_menu_open = false;
                     self.terminal_profile_defaults_open = false;
                     self.terminal_profile_availability.clear();
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
             }
             return;
@@ -1672,7 +1672,7 @@ impl App {
             } else if !inside(self.quick_input_rect(hwnd)) {
                 // The title bar's box is where Quick Open's text is typed.
                 self.quick_open = false;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1717,7 +1717,7 @@ impl App {
         if self.on_ai_edge(hwnd, x) {
             self.ai_dragging = true;
             unsafe { SetCapture(hwnd.0) };
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if self.ai_assistant_visible {
@@ -1790,7 +1790,7 @@ impl App {
                     {
                         self.commit_focus = false;
                         self.git_button_pressed(hwnd, button, &layout);
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                         return;
                     }
                 }
@@ -1868,7 +1868,7 @@ impl App {
                     GitHit::CommitBox => {
                         self.commit_focus = true;
                         self.panel_focus = true;
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                     }
                     hit => {
                         // Anywhere else takes the keyboard away from the box.
@@ -1895,7 +1895,7 @@ impl App {
                             }
                             _ => {}
                         }
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                     }
                 }
                 return;
@@ -2330,7 +2330,7 @@ impl App {
         self.ai.focused = false;
         self.terminal_focus = false;
         self.panel_focus = false;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
 
         let selected = self.selection_range().is_some();
         let problem = self
@@ -2344,7 +2344,7 @@ impl App {
                 .with_attach(self.doc().path.is_some())
                 .with_claude_code(self.claude_code_on()),
         );
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -2369,7 +2369,7 @@ impl App {
                     let menu_rect = self.terminal_context_menu_rect(x, y, left, right, bottom);
                     self.terminal_context_menu = Some((pane.id, menu_rect));
                 }
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             if x >= left && x < right && y >= top && y < top + self.scale(TERMINAL_HEADER) {
@@ -2383,7 +2383,7 @@ impl App {
                                 self.terminal_context_menu_rect(x, y, left, right, bottom);
                             self.terminal_context_menu = Some((pane.id, menu_rect));
                         }
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                         return;
                     }
                     TerminalHeaderHit::New | TerminalHeaderHit::ShellPicker => {
@@ -2559,13 +2559,13 @@ impl App {
                 CMD_COPY_PATH => {
                     let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
                     self.status = "Path copied to clipboard".into();
-                    InvalidateRect(hwnd.0, null(), 0);
+                    hwnd.invalidate();
                 }
                 CMD_COPY_REL_PATH => {
                     let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
                     let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
                     self.status = "Relative path copied to clipboard".into();
-                    InvalidateRect(hwnd.0, null(), 0);
+                    hwnd.invalidate();
                 }
                 CMD_RENAME => {
                     let old_name = clicked_path

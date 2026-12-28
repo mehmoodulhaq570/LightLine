@@ -44,7 +44,7 @@ impl App {
             Some(path) if !self.tab().is_placeholder() && !self.tab().read_only() => path,
             _ => {
                 self.status = "Open a saved file to see its history".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         };
@@ -58,12 +58,12 @@ impl App {
             } else {
                 "Local History is off: turn on \"localHistory\" in Settings".into()
             };
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.show_quick_open(hwnd);
         self.history_pick = Some(versions);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The picker's rows that match what's typed: label and version index.
@@ -108,7 +108,7 @@ impl App {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
             Err(error) => {
                 self.status = format!("Could not read that version: {error}");
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         };
@@ -124,7 +124,7 @@ impl App {
                 .into()
         };
         self.history_compare = Some(HistoryCompare { version, text });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Replaces the file's text in the editor with the compared version, as
@@ -173,7 +173,7 @@ impl App {
             .min(self.doc().line_count().saturating_sub(1));
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The diff header's two labels while a version is compared.

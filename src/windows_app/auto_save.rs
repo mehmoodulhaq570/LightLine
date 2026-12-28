@@ -33,19 +33,13 @@ impl App {
     /// After an edit to the active document: (re)starts the "afterDelay" wait.
     pub(super) fn schedule_auto_save(&self) {
         if self.settings.auto_save == AutoSave::AfterDelay && self.doc().path.is_some() {
-            unsafe {
-                SetTimer(
-                    self.hwnd.0,
-                    AUTO_SAVE_TIMER,
-                    self.settings.auto_save_delay,
-                    None,
-                )
-            };
+            self.hwnd
+                .set_timer(AUTO_SAVE_TIMER, self.settings.auto_save_delay);
         }
     }
 
     pub(super) fn auto_save_timer(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, AUTO_SAVE_TIMER) };
+        hwnd.kill_timer(AUTO_SAVE_TIMER);
         if self.settings.auto_save == AutoSave::AfterDelay {
             self.auto_save(hwnd, AutoSaveReason::Delay);
         }
@@ -74,21 +68,21 @@ impl App {
         if let Err(error) = self.settings.save() {
             self.status = error;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// After `autoSave` changed (toggle, Settings panel, settings.json):
     /// turning "afterDelay" on saves what's unsaved after the delay, as if
     /// it had just been edited; turning it off cancels a pending save.
     pub(super) fn auto_save_mode_changed(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, AUTO_SAVE_TIMER) };
+        hwnd.kill_timer(AUTO_SAVE_TIMER);
         if self.settings.auto_save == AutoSave::AfterDelay
             && self
                 .tabs
                 .iter()
                 .any(|tab| auto_saveable(tab) && tab.document.is_dirty())
         {
-            unsafe { SetTimer(hwnd.0, AUTO_SAVE_TIMER, self.settings.auto_save_delay, None) };
+            hwnd.set_timer(AUTO_SAVE_TIMER, self.settings.auto_save_delay);
         }
     }
 
@@ -152,7 +146,7 @@ impl App {
         }
         if saved || noted {
             self.update_title(hwnd);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 

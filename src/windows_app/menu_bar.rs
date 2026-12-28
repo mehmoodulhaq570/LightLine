@@ -942,7 +942,7 @@ impl App {
         let before = self.menu_damage(hwnd);
         change(self);
         for area in before.into_iter().chain(self.menu_damage(hwnd)) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
     }
 
@@ -1140,7 +1140,7 @@ impl App {
             }
             Action::Open(_) => {}
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A click: on a title it opens (or closes) that menu; in an open menu

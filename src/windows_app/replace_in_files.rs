@@ -101,7 +101,7 @@ impl App {
                 tx.send(WorkerMessage::ReplaceTargets(cancel, targets));
             });
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The worker's files for the current Replace All: asks, then replaces.
@@ -143,7 +143,7 @@ impl App {
         }
         if files.is_empty() {
             self.status = format!("No \u{201c}{}\u{201d} in the workspace", request.query);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let message = format!(
@@ -163,7 +163,7 @@ impl App {
         );
         if answer != DLG_OK {
             self.status = "Replace All cancelled".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let edits = files
@@ -198,6 +198,6 @@ impl App {
         self.search_results.clear();
         self.panel_selected = 0;
         self.panel_first = 0;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }

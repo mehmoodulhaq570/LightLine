@@ -155,7 +155,7 @@ impl App {
         self.quick_first = 0;
         self.quick_loading = false;
         self.load_quick_files();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Reads the workspace's file list on a worker, for Quick Open and the
@@ -307,7 +307,7 @@ impl App {
         self.quick_first = 0;
         self.ensure_symbols(hwnd);
         self.ensure_workspace_symbols();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn quick_count(&self) -> usize {
@@ -351,7 +351,7 @@ impl App {
             // Keep the selection on screen so Enter never runs a hidden row.
             let last = first + QUICK_ROWS - 1;
             self.quick_selected = self.quick_selected.clamp(first, last);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -523,7 +523,7 @@ impl App {
                 self.open(hwnd, Some(path));
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn open_settings(&mut self, hwnd: Win) {
@@ -587,7 +587,7 @@ impl App {
     pub(super) fn open_project_search(&mut self, hwnd: Win) {
         if self.workspace_root.is_none() {
             self.status = "Open a workspace to search files".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.welcome = false;
@@ -601,7 +601,7 @@ impl App {
         self.panel_first = 0;
         self.panel_selected = 0;
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn quick_matches(&self) -> Vec<PathBuf> {
@@ -699,7 +699,7 @@ impl App {
             }
         } else {
             self.status = "Run supports Python, C, C++, JavaScript, TypeScript, Go and Rust: pick this file's language in the status bar".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -724,14 +724,14 @@ impl App {
             });
         let Some(root) = root else {
             self.status = "Open a Rust workspace to run tests".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let Some(cargo) = workflow::resolve_command("cargo") else {
             self.status =
                 "Cargo was not found on PATH. Install Rust (rustup.rs) and restart LightLine."
                     .into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         self.run_language_plan(
@@ -750,17 +750,17 @@ impl App {
         let language = self.run_language();
         if !matches!(language, Some(RunLanguage::C | RunLanguage::Cpp)) {
             self.status = "Open a C/C++ file to run it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if !self.save_if_dirty(hwnd) {
             self.status = "Save the file before running it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let Some(file) = self.doc().path.clone() else {
             self.status = "Save the file before running it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let is_cpp = language == Some(RunLanguage::Cpp);
@@ -803,17 +803,17 @@ impl App {
     pub(super) fn run_python_file(&mut self, hwnd: Win) {
         if self.run_language() != Some(RunLanguage::Python) {
             self.status = "Open a Python file to run it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if !self.save_if_dirty(hwnd) {
             self.status = "Save the Python file before running it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let Some(file) = self.doc().path.clone() else {
             self.status = "Save the Python file before running it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let root = workflow::python_project_root(&file, self.workspace_root.as_deref());
@@ -895,7 +895,7 @@ impl App {
     pub(super) fn show_review(&mut self, hwnd: Win) {
         if self.workspace_root.is_none() {
             self.status = "Open a Git workspace to review changes".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.welcome = false;
@@ -909,7 +909,7 @@ impl App {
         self.panel_selected = 0;
         self.panel_first = 0;
         self.refresh_git();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn show_diff(&mut self, hwnd: Win, path: PathBuf, staged: bool) {
@@ -932,7 +932,7 @@ impl App {
             let result = workflow::git_diff(&root, &path, scope);
             tx.send(WorkerMessage::Diff(root, path, result));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn poll_workers(&mut self, hwnd: Win) {
@@ -1101,7 +1101,7 @@ impl App {
                     {
                         ext.installed = found && enabled;
                     }
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 WorkerMessage::ExtensionsScanned(scanned) => {
                     self.apply_extension_scan(hwnd, scanned);
@@ -1144,7 +1144,7 @@ impl App {
                         }
                     }
                     self.report_extension_updates();
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 WorkerMessage::UpdateChecked(result) => self.update_checked(hwnd, result),
                 WorkerMessage::UpdateDownloaded(result) => self.update_downloaded(hwnd, result),
@@ -1200,7 +1200,7 @@ impl App {
                             );
                             self.reload_extension_languages();
                             self.refresh(hwnd);
-                            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                            hwnd.invalidate();
                             // Its server isn't on this PC: asked once, now,
                             // while the user is setting the language up.
                             if let (Some(release), Some(name)) = (setup, names.first()) {
@@ -1359,9 +1359,9 @@ impl App {
         }
         if received && only_gutter {
             let panes = self.editor_area(hwnd, false);
-            unsafe { InvalidateRect(hwnd.0, &panes, 0) };
+            hwnd.invalidate_rect(&panes);
         } else if received {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         if let Some((cancel, targets)) = replace {
             self.finish_replace_all(hwnd, cancel, targets);

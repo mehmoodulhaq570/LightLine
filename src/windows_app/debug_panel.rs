@@ -640,7 +640,7 @@ impl App {
             DebugHit::Header(section) => self.toggle_debug_section(hwnd, section.index()),
             DebugHit::CollapseVariables => {
                 self.debug_state.expanded.clear();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             DebugHit::RemoveBreakpoints => self.remove_all_breakpoints(hwnd),
             DebugHit::Variable(reference) => self.toggle_debug_variable(hwnd, reference),
@@ -662,7 +662,7 @@ impl App {
                     tab.document.toggle_breakpoint(line);
                 }
                 self.forget_debug_hot_row(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             DebugHit::Nothing => {}
         }
@@ -709,7 +709,7 @@ impl App {
                 None => {}
             },
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The configuration picker, dropped from the launch bar (opens the
@@ -717,7 +717,7 @@ impl App {
     pub(super) fn show_debug_config_menu(&mut self, hwnd: Win) {
         if self.debug_session_shown() {
             self.status = "Stop the debug session to change its configuration".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if !(self.side_view == SideView::Debug && self.explorer_visible) {
@@ -751,7 +751,7 @@ impl App {
             count => format!("Removed {count} breakpoints"),
         };
         self.forget_debug_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Show `path` at zero-based `line` in the editor, keeping Run & Debug
@@ -776,6 +776,6 @@ impl App {
         let line = line.min(self.doc().line_count().saturating_sub(1));
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }

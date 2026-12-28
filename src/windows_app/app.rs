@@ -2172,7 +2172,7 @@ impl App {
     #[allow(dead_code)]
     pub(super) fn set_theme(&mut self, hwnd: Win, theme: Theme) {
         self.theme = theme;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn has_extension(&self, id: &str) -> bool {
@@ -2523,7 +2523,7 @@ impl App {
         } else {
             if self.editor_right(hwnd) - self.editor_left() < self.scale(430) {
                 self.status = "Widen the window to split the editor".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             self.tabs[self.active].views[1] = self.tabs[self.active].views[0].clone();
@@ -2592,7 +2592,7 @@ impl App {
         let minimum = self.scale(150).min(width / 2);
         let offset = (x - self.editor_left()).clamp(minimum, width - minimum);
         self.split_ratio = offset as f64 / width as f64;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Dragging the AI Assistant panel's left edge to `x`.
@@ -2605,7 +2605,7 @@ impl App {
             .unscale((right - x).max(0))
             .clamp(AI_MIN_WIDTH, half.max(AI_MIN_WIDTH));
         self.ai_user_width = Some(width);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Whether `x` is on the AI Assistant panel's left edge, where it's
@@ -2623,10 +2623,8 @@ impl App {
         self.sidebar_from = width;
         self.sidebar_target = width;
         self.sidebar_started = None;
-        unsafe {
-            KillTimer(hwnd.0, 5);
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        hwnd.kill_timer(5);
+        hwnd.invalidate();
     }
 
     pub(super) fn resize_terminal_panel(&mut self, hwnd: Win, y: i32) {
@@ -2638,7 +2636,7 @@ impl App {
             .clamp(80, max_height.saturating_sub(80).max(80));
         self.terminal_height = height;
         self.resize_terminal_to_fit(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
     pub(super) fn pane_left(&self, hwnd: Win, pane: usize) -> i32 {
         if self.split_visible && pane == 1 {
@@ -2796,14 +2794,14 @@ impl App {
             self.sidebar_width = target;
             self.sidebar_target = target;
             self.sidebar_started = None;
-            unsafe { KillTimer(hwnd.0, 5) };
+            hwnd.kill_timer(5);
         } else {
             self.sidebar_from = self.sidebar_width;
             self.sidebar_target = target;
             self.sidebar_started = Some(Instant::now());
-            unsafe { SetTimer(hwnd.0, 5, 16, None) };
+            hwnd.set_timer(5, 16);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Shows or hides the side panel (Ctrl+B, the rail's ☰), keeping the
@@ -2864,9 +2862,9 @@ impl App {
         if elapsed >= 1.0 {
             self.sidebar_width = self.sidebar_target;
             self.sidebar_started = None;
-            unsafe { KillTimer(hwnd.0, 5) };
+            hwnd.kill_timer(5);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn toggle_ai_assistant(&mut self, hwnd: Win) {
@@ -2890,7 +2888,7 @@ impl App {
         // editor's state alone (show_active_tab would close them).
         self.clear_hover(hwnd);
         self.keep_active_tab_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn code_left(&self, hwnd: Win) -> i32 {
@@ -2906,7 +2904,7 @@ impl App {
         self.terminal_focus = false;
         self.find_mode = false;
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn new_file(&mut self, hwnd: Win) {
@@ -2965,13 +2963,12 @@ impl App {
             .map_or(lightline::syntax::Recolored::Nothing, |syntax| {
                 syntax.take_recolored()
             });
-        unsafe {
-            if pending {
-                SetTimer(hwnd.0, 2, 16, None);
-            } else {
-                KillTimer(hwnd.0, 2);
-            }
+        if pending {
+            hwnd.set_timer(2, 16);
+        } else {
+            hwnd.kill_timer(2);
         }
+
         // Only lines whose colors changed are redrawn: while a parse was
         // pending, every 16 ms poll redrew the whole editor.
         if recolored != lightline::syntax::Recolored::Nothing {
@@ -2990,7 +2987,7 @@ impl App {
             if recolored != lightline::syntax::Recolored::Nothing
                 && let Some(strip) = self.minimap_rect(hwnd, pane)
             {
-                unsafe { InvalidateRect(hwnd.0, &strip, 0) };
+                hwnd.invalidate_rect(&strip);
             }
             let areas = match recolored {
                 lightline::syntax::Recolored::Nothing => Vec::new(),
@@ -3000,7 +2997,7 @@ impl App {
                 lightline::syntax::Recolored::Unknown => vec![self.editor_area(hwnd, false)],
             };
             for area in areas {
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         }
     }
@@ -3062,9 +3059,7 @@ impl App {
         self.advance_syntax(hwnd);
         self.ensure_lsp(hwnd);
         self.refresh_active_git_diff();
-        unsafe {
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        hwnd.invalidate();
     }
 
     pub(super) fn activate_tab(&mut self, hwnd: Win, index: usize) {
@@ -3211,14 +3206,14 @@ impl App {
         }
         self.set_metrics(self.dpi, zoom);
         self.transition = None;
-        unsafe { KillTimer(hwnd.0, 3) };
+        hwnd.kill_timer(3);
         let count = self.visible_tab_count(hwnd);
         if self.active >= self.tab_first + count {
             self.tab_first = self.active + 1 - count;
         }
         self.status = format!("Zoom: {}%", self.zoom);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn set_metrics(&mut self, dpi: u32, zoom: i32) {
@@ -3302,7 +3297,7 @@ impl App {
                 top,
                 SRCCOPY,
             );
-            SetTimer(hwnd.0, 3, 16, None);
+            hwnd.set_timer(3, 16);
         }
         self.transition = Some(Transition {
             previous_frame: snapshot,
@@ -3314,8 +3309,8 @@ impl App {
 
     pub(super) fn cancel_transition(&mut self, hwnd: Win) {
         if self.transition.take().is_some() {
-            unsafe { KillTimer(hwnd.0, 3) };
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.kill_timer(3);
+            hwnd.invalidate();
         }
     }
 
@@ -3390,7 +3385,7 @@ impl App {
 
     pub(super) fn invalidate_scrollbar(&self, hwnd: Win, pane: usize) {
         if let Some((track, _)) = self.scrollbar(hwnd, pane) {
-            unsafe { InvalidateRect(hwnd.0, &track, 0) };
+            hwnd.invalidate_rect(&track);
         }
     }
 
@@ -3466,7 +3461,7 @@ impl App {
             right: self.pane_right(hwnd, pane),
             ..self.editor_area(hwnd, false)
         };
-        unsafe { InvalidateRect(hwnd.0, &area, 0) };
+        hwnd.invalidate_rect(&area);
     }
 
     pub(super) fn keep_cursor_visible(&mut self, hwnd: Win) {
@@ -3503,9 +3498,7 @@ impl App {
         // And sideways, when a line is wider than the pane (hscroll.rs).
         self.reveal_caret_x(hwnd, pane);
         self.caret_on = true;
-        unsafe {
-            InvalidateRect(hwnd.0, null(), 0);
-        }
+        hwnd.invalidate();
     }
 
     pub(super) fn update_title(&self, hwnd: Win) {
@@ -3745,7 +3738,7 @@ impl App {
         }
         self.update_find_position();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn replace_next(&mut self, hwnd: Win) {
@@ -3795,7 +3788,7 @@ impl App {
         self.status = format!("Replaced {} occurrence(s) of '{}'", count, self.find_query);
         self.update_find_count();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Replaces tab `index`'s text with its file's, dropping unsaved edits
@@ -3929,7 +3922,7 @@ impl App {
         }
         if needs_refresh {
             self.backbuffer = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         // Something outside LightLine's own Git actions (which refresh when
         // they finish) staged, committed or checked out -- e.g. in the
@@ -4017,21 +4010,15 @@ impl App {
             *seen = (self.status.clone(), Instant::now());
             if !self.status.is_empty() {
                 // Repaint once it expires so the message goes away on time.
-                unsafe {
-                    SetTimer(
-                        self.hwnd.0,
-                        STATUS_TIMER,
-                        VISIBLE.as_millis() as u32 + 50,
-                        None,
-                    )
-                };
+                self.hwnd
+                    .set_timer(STATUS_TIMER, VISIBLE.as_millis() as u32 + 50);
             }
         }
         (!self.status.is_empty() && seen.1.elapsed() < VISIBLE).then_some(self.status.as_str())
     }
 
     pub(super) fn schedule_gutter_diff(&mut self) {
-        unsafe { SetTimer(self.hwnd.0, GUTTER_DIFF_TIMER, 120, None) };
+        self.hwnd.set_timer(GUTTER_DIFF_TIMER, 120);
     }
 
     /// Moves the active buffer's gutter marks with an edit that replaced
@@ -4061,7 +4048,7 @@ impl App {
         const LIVE_GUTTER_LINE_LIMIT: usize = 50_000;
         // Differing lines compared on the UI thread; a few microseconds.
         const INLINE_GUTTER_LINES: usize = 64;
-        unsafe { KillTimer(self.hwnd.0, GUTTER_DIFF_TIMER) };
+        self.hwnd.kill_timer(GUTTER_DIFF_TIMER);
         let Some(path) = self.doc().path.clone() else {
             return;
         };
@@ -4098,7 +4085,7 @@ impl App {
         } else {
             self.git_diff_cache.remove(&path);
         }
-        unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
+        self.hwnd.invalidate();
     }
 
     pub(super) fn gutter_diff_computed(
@@ -4217,7 +4204,7 @@ impl App {
         self.view_mut().selection_anchor = None;
         self.start_gutter_diff();
         self.status = format!("Discarded hunk at line {}", hunk.buffer_start + 1);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn review_cursor_file_diff(&mut self, hwnd: Win) {
@@ -4235,7 +4222,7 @@ impl App {
             self.status = "Inline completion needs a model server; Claude Code works in the \
                            AI Assistant panel"
                 .into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let tab = self.active;
@@ -4249,7 +4236,7 @@ impl App {
         let server = lightline::ai::server(&self.settings.ai_endpoint);
         let Some(model) = self.settings.ai_model.clone() else {
             self.status = "No AI model selected in AI Assistant".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
 
@@ -4282,7 +4269,7 @@ impl App {
 
         let tx = self.worker_tx.clone();
         self.status = "AI completing inline...".into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
 
         std::thread::spawn(move || {
             let res = lightline::ai::complete_inline(
@@ -4307,7 +4294,7 @@ impl App {
             self.view_mut().selection_anchor = None;
             self.start_gutter_diff();
             self.status = "Accepted inline completion".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         false
@@ -4317,7 +4304,7 @@ impl App {
         if self.ghost_text.is_some() {
             self.ghost_text = None;
             self.ghost_cancel.store(true, Ordering::Relaxed);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         false

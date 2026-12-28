@@ -135,7 +135,7 @@ impl App {
             release.command, release.version, release.megabytes
         );
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
             let result = tool_download::download(&release);
@@ -178,7 +178,7 @@ impl App {
         }
         self.scan_installed_extensions();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Shows or clears why setting up `server` failed, on the rows of the

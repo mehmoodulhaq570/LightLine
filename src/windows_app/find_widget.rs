@@ -155,14 +155,14 @@ impl App {
             .selection_range()
             .map_or(self.view().cursor, |(start, _)| start);
         self.update_find_count();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn close_find(&mut self, hwnd: Win) {
         self.find_mode = false;
         self.replace_mode = false;
         self.find_index = None;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Types `text` into the focused field of the find box; `None` is
@@ -175,7 +175,7 @@ impl App {
                     self.replace_query.pop();
                 }
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if std::mem::take(&mut self.find_text_selected) {
@@ -222,7 +222,7 @@ impl App {
         }
         self.start_find_count(seek);
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn update_find_count(&mut self) {
@@ -328,12 +328,10 @@ impl App {
         } else {
             self.find_counting = Some(counting);
         }
-        unsafe {
-            if done {
-                KillTimer(self.hwnd.0, FIND_COUNT_TIMER);
-            } else {
-                SetTimer(self.hwnd.0, FIND_COUNT_TIMER, 1, None);
-            }
+        if done {
+            self.hwnd.kill_timer(FIND_COUNT_TIMER);
+        } else {
+            self.hwnd.set_timer(FIND_COUNT_TIMER, 1);
         }
     }
 
@@ -341,7 +339,7 @@ impl App {
     /// switch to another file or a closed box starts it over or ends it.
     pub(super) fn find_count_timer(&mut self, hwnd: Win) {
         let Some(mut counting) = self.find_counting.take() else {
-            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
+            hwnd.kill_timer(FIND_COUNT_TIMER);
             return;
         };
         let doc = &self.tabs[self.active].document;
@@ -349,7 +347,7 @@ impl App {
             || doc.id() != counting.document
             || doc.change_serial() != counting.serial
         {
-            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
+            hwnd.kill_timer(FIND_COUNT_TIMER);
             if self.find_mode {
                 self.update_find_count();
                 self.invalidate_find_count(hwnd);
@@ -360,11 +358,11 @@ impl App {
         let done = counting.done(doc);
         if self.select_found(&mut counting, done) {
             self.refresh(hwnd);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         self.find_count = counting.counted;
         if done {
-            unsafe { KillTimer(hwnd.0, FIND_COUNT_TIMER) };
+            hwnd.kill_timer(FIND_COUNT_TIMER);
             self.find_index = Some(counting.into_index());
         } else {
             self.find_counting = Some(counting);
@@ -404,7 +402,7 @@ impl App {
     /// Redraws the find box's count only.
     fn invalidate_find_count(&self, hwnd: Win) {
         if let Some(layout) = self.find_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &layout.count, 0) };
+            hwnd.invalidate_rect(&layout.count);
         }
     }
 
@@ -489,7 +487,7 @@ impl App {
         self.panel_focus = false;
         self.terminal_focus = false;
         self.search_input = false;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 

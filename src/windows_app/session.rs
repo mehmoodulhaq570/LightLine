@@ -119,7 +119,7 @@ impl App {
     // timer at all.
     pub(super) fn arm_recovery(&self) {
         if !self.recovery_armed.replace(true) {
-            unsafe { SetTimer(self.hwnd.0, RECOVERY_TIMER, 5000, None) };
+            self.hwnd.set_timer(RECOVERY_TIMER, 5000);
         }
     }
 
@@ -137,7 +137,7 @@ impl App {
         if let Some(error) = workflow::take_session_error() {
             self.status = format!("Session recovery failed: {error}");
             *self.recovery_key.borrow_mut() = None;
-            unsafe { InvalidateRect(self.hwnd.0, null(), 0) };
+            self.hwnd.invalidate();
         }
         // Still copying the last tick's texts.
         if !self.recovery_copies.is_empty() {
@@ -152,7 +152,7 @@ impl App {
             .map(|tab| tab.document.id())
             .collect();
         if !self.recovery_copies.is_empty() {
-            unsafe { SetTimer(self.hwnd.0, RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+            self.hwnd.set_timer(RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM);
             return;
         }
         self.queue_recovery();
@@ -188,7 +188,7 @@ impl App {
             self.recovery_copies.remove(0);
             return;
         }
-        unsafe { KillTimer(self.hwnd.0, RECOVERY_COPY_TIMER) };
+        self.hwnd.kill_timer(RECOVERY_COPY_TIMER);
         self.queue_recovery();
     }
 
@@ -334,6 +334,6 @@ impl App {
             "Restored previous session".into()
         };
         self.restoring = false;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }

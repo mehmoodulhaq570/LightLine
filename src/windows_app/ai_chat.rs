@@ -965,7 +965,7 @@ impl App {
                 " {variable} is still set, so that key is used instead."
             ));
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn focus_ai_input(&mut self) {
@@ -991,7 +991,7 @@ impl App {
             let _ = tx.send(AiEvent::Models(models));
             unsafe { PostMessageW(hwnd_value as HWND, AI_EVENT_MESSAGE, 0, 0) };
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The provider card's check: asks `server` for its models on a worker
@@ -1120,7 +1120,7 @@ impl App {
             self.repaint_answer(hwnd);
         } else if changed {
             self.ai_repaint_done(hwnd);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -1139,14 +1139,14 @@ impl App {
         } else {
             let left = (wait - since).as_millis().max(1) as u32;
             self.ai.repaint_armed = true;
-            unsafe { SetTimer(hwnd.0, AI_REPAINT_TIMER, left, None) };
+            hwnd.set_timer(AI_REPAINT_TIMER, left);
         }
     }
 
     /// AI_REPAINT_TIMER: the held-back repaint is due.
     pub(super) fn ai_repaint_done(&mut self, hwnd: Win) {
         if std::mem::take(&mut self.ai.repaint_armed) {
-            unsafe { KillTimer(hwnd.0, AI_REPAINT_TIMER) };
+            hwnd.kill_timer(AI_REPAINT_TIMER);
             self.invalidate_ai_panel(hwnd);
         }
     }
@@ -1155,7 +1155,7 @@ impl App {
         let mut rect = RECT::default();
         unsafe { GetClientRect(hwnd.0, &mut rect) };
         rect.left = self.editor_right(hwnd);
-        unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+        hwnd.invalidate_rect(&rect);
     }
 
     pub(super) fn ai_current(&self, id: u64) -> bool {
@@ -1345,7 +1345,7 @@ impl App {
             if added {
                 self.ai.attachments.pop();
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         self.ai.context_skipped = None;
@@ -1371,7 +1371,7 @@ impl App {
             self.ai_assistant_visible = true;
             self.keep_active_tab_visible(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         if !self.ai_ready() {
             self.status = "Connect a model in the AI Assistant first".into();
             return;
@@ -1571,7 +1571,7 @@ impl App {
         question.chips = files.into_iter().map(|file| file.chip).collect();
         if queue {
             self.ai.claude_queued.push_back(question);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         } else {
             self.ai_start(hwnd, model, question);
         }
@@ -1799,7 +1799,7 @@ impl App {
             let _ = tx.send(AiEvent::Done(id, result));
             wake();
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Stops the answer being received; what arrived so far stays.
@@ -1819,7 +1819,7 @@ impl App {
             self.claude_idle_arm(hwnd);
             self.claude_unqueue();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn ai_new_chat(&mut self, hwnd: Win) {
@@ -1839,7 +1839,7 @@ impl App {
         self.ai.scroll.set(0);
         self.ai.follow.set(true);
         self.focus_ai_input();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Whether Insert can put code at the editor's cursor.
@@ -1913,7 +1913,7 @@ impl App {
         if self.ai.model_menu_open {
             take_keyboard(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A click inside the panel.
@@ -1952,18 +1952,18 @@ impl App {
             if hits.model_search.as_ref().is_some_and(inside) {
                 self.ai.focused = false;
                 take_keyboard(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             if let Some((_, model)) = hits.model_rows.iter().find(|(rect, _)| inside(rect)) {
                 self.ai.model_menu_open = false;
                 self.set_ai_model(Some(model.clone()));
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             if hits.model_refresh.as_ref().is_some_and(inside) {
                 self.ai_connect(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             if hits.model_provider.as_ref().is_some_and(inside) {
@@ -1976,7 +1976,7 @@ impl App {
                 self.ai_stop(hwnd);
                 self.ai.focused = false;
                 self.set_ai_model(None);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             let inside_menu = hits.model_menu.as_ref().is_some_and(inside);
@@ -1988,7 +1988,7 @@ impl App {
             }
             if !inside_chip {
                 self.ai.model_menu_open = false;
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
         }
@@ -2091,7 +2091,7 @@ impl App {
         } else if hits.conversation.as_ref().is_some_and(inside) {
             self.ai_chat_press(hwnd, (x, y), extend, picked);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The mouse wheel over the conversation.
@@ -2111,7 +2111,7 @@ impl App {
             } else if delta < 0 {
                 self.ai.model_menu_first = (self.ai.model_menu_first + 1).min(max_first);
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let step = self.scale(48) * delta / 120;
@@ -2122,7 +2122,7 @@ impl App {
         if delta > 0 {
             self.ai.follow.set(false);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A key while the message box has focus. Keys that would edit the
@@ -2142,13 +2142,13 @@ impl App {
             return match key {
                 k if k == VK_ESCAPE as u32 => {
                     self.ai.model_menu_open = false;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     true
                 }
                 k if k == VK_BACK as u32 => {
                     self.ai.model_query.pop();
                     self.ai.model_menu_first = 0;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     true
                 }
                 0x56 if ctrl => {
@@ -2157,7 +2157,7 @@ impl App {
                             self.ai.model_query.push(ch);
                         }
                         self.ai.model_menu_first = 0;
-                        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                        hwnd.invalidate();
                     }
                     true
                 }
@@ -2190,7 +2190,7 @@ impl App {
                     self.ai_stop(hwnd);
                 } else {
                     self.ai.focused = false;
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 true
             }
@@ -2243,7 +2243,7 @@ impl App {
                     self.ai.model_query.push(ch);
                     self.ai.model_menu_first = 0;
                 }
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             } else {
                 self.ai_type(hwnd, ch.encode_utf8(&mut [0; 4]));
             }
@@ -2256,7 +2256,7 @@ impl App {
             self.ai_clear_picked();
         }
         self.ai_insert(text);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

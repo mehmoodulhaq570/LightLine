@@ -771,7 +771,7 @@ impl App {
             }
             ExtensionsHit::Nothing => {}
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn extensions_button_pressed(&mut self, hwnd: Win, button: ExtensionsButton) {
@@ -811,7 +811,7 @@ impl App {
             }
         }
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Check for Updates (and the header's refresh): downloads Zed's
@@ -955,7 +955,7 @@ impl App {
         self.status = status;
         self.scan_installed_extensions();
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 
@@ -1008,7 +1008,7 @@ impl App {
             _ => [true, false, false, false],
         };
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn open_extensions_folder(&mut self) {
@@ -1090,7 +1090,7 @@ impl App {
         self.extension_scan_pending = false;
         self.report_extension_updates();
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Reads in the extension list built into LightLine, once, the first
@@ -1141,7 +1141,7 @@ impl App {
         };
         merge_extension_list(&mut self.extensions, entries);
         self.forget_extensions_hot_row(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

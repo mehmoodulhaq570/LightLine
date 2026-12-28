@@ -215,7 +215,7 @@ impl App {
         }
         let rows = self.git_rows().len();
         self.panel_first = self.panel_first.min(rows.saturating_sub(1));
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn request_commit_files(&mut self, oid: &str) {
@@ -268,7 +268,7 @@ impl App {
             .asked
             .retain(|key| *key != format!("files {oid}"));
         remember(&mut self.git_commits.files, oid, result);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn commit_details_arrived(
@@ -308,7 +308,7 @@ impl App {
             let result = workflow::commit_diff(&root, &oid, &path);
             tx.send(WorkerMessage::CommitDiff(root, oid, path, result));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The diff header's labels while a commit's change is shown.
@@ -349,7 +349,7 @@ impl App {
                 }
                 _ => {
                     self.status = "Open a file to see its history".into();
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     return;
                 }
             }
@@ -358,7 +358,7 @@ impl App {
         self.git_open_commit = None;
         self.panel_first = 0;
         self.refresh_git();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Another tab came to the front: a file's history follows it.
@@ -395,9 +395,9 @@ impl App {
         if self.git_card.is_some() && self.git_card != oid {
             self.hide_git_card(hwnd);
         }
-        unsafe { KillTimer(hwnd.0, GIT_CARD_TIMER) };
+        hwnd.kill_timer(GIT_CARD_TIMER);
         if oid.is_some() && self.git_card.is_none() {
-            unsafe { SetTimer(hwnd.0, GIT_CARD_TIMER, CARD_DELAY_MS, None) };
+            hwnd.set_timer(GIT_CARD_TIMER, CARD_DELAY_MS);
         }
     }
 
@@ -413,7 +413,7 @@ impl App {
     }
 
     pub(super) fn git_card_timer(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, GIT_CARD_TIMER) };
+        hwnd.kill_timer(GIT_CARD_TIMER);
         if let Some(oid) = self.hot_commit() {
             self.request_commit_details(&oid);
             self.git_card = Some(oid);
@@ -427,13 +427,13 @@ impl App {
             self.invalidate_git_card(hwnd);
             self.git_card = None;
             // The editor under it.
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
     fn invalidate_git_card(&self, hwnd: Win) {
         if let Some(card) = self.git_card_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &card.rect, 0) };
+            hwnd.invalidate_rect(&card.rect);
         }
     }
 
@@ -568,7 +568,7 @@ impl App {
             Ok(()) => format!("Copied {oid}"),
             Err(error) => format!("Could not copy: {error}"),
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

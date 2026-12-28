@@ -391,7 +391,7 @@ impl App {
         self.ai.claude_scroll.set(0);
         self.ai.claude_reveal.set(true);
         self.ai.focused = true;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The wheel over an open menu scrolls its list; true when it did.
@@ -404,7 +404,7 @@ impl App {
         let scroll = (self.ai.claude_scroll.get() - step).clamp(0, max.max(0));
         if scroll != self.ai.claude_scroll.get() {
             self.ai.claude_scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         true
     }
@@ -426,7 +426,7 @@ impl App {
         drop(hits);
         if scroll != self.ai.claude_scroll.get() {
             self.ai.claude_scroll.set(scroll);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -535,7 +535,7 @@ impl App {
             self.ai.claude_menu = None;
         }
         self.ai.focused = true;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// A / command for a provider other than Claude Code: LightLine's own
@@ -571,7 +571,7 @@ impl App {
         std::thread::spawn(move || {
             tx.send(WorkerMessage::AiChanges(changes_file(&root), review));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The worker's answer to `ai_attach_changes`.
@@ -597,7 +597,7 @@ impl App {
                 }
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Keys for the question box's controls; None when they don't take it.
@@ -615,14 +615,14 @@ impl App {
                     let next = next_access(self.settings.ai_project_access);
                     self.ai_set_access(next);
                     self.status = format!("AI Assistant: {}", access_label(next));
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     Some(true)
                 }
                 k if k == VK_TAB as u32 && shift && !ctrl => {
                     let next = next_mode(&self.settings.claude_code_mode);
                     self.ai_set_claude_mode(next);
                     self.status = format!("Claude Code: {}", mode_label(next));
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                     Some(true)
                 }
                 // Ctrl+Shift+A: the + menu.
@@ -705,7 +705,7 @@ impl App {
                 };
             }
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         Some(handled)
     }
 
@@ -726,7 +726,7 @@ impl App {
                 let scroll = (self.ai.claude_scroll.get() + step).clamp(0, hits.claude_scroll_max);
                 self.ai.claude_scroll.set(scroll);
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if let Some((_, item)) = hits.claude_rows.iter().find(|(rect, _)| inside(rect)) {
@@ -755,11 +755,11 @@ impl App {
             self.ai.claude_menu = None;
             self.focus_ai_input();
             start_voice_typing();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if self.ai.claude_menu.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         false
     }

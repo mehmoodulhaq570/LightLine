@@ -49,7 +49,7 @@ impl App {
         for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
             preview.relayout();
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Switches to the installed variant `name` (None: LightLine's own

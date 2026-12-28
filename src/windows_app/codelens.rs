@@ -411,7 +411,7 @@ impl App {
                 .collect();
             if !changed.is_empty() {
                 for area in self.rows_showing(hwnd, pane, &changed) {
-                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                    hwnd.invalidate_rect(&area);
                 }
             }
         }

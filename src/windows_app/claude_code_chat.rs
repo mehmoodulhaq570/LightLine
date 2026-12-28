@@ -657,7 +657,7 @@ impl App {
         answer.error = Some(error);
         self.ai.entries.push(answer);
         self.ai.follow.set(true);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Starts the program for `model` in `folder`, resuming the conversation
@@ -748,7 +748,7 @@ impl App {
             self.claude_not_sent(hwnd, question, error);
             return;
         }
-        unsafe { KillTimer(hwnd.0, CLAUDE_IDLE_TIMER) };
+        hwnd.kill_timer(CLAUDE_IDLE_TIMER);
         let prompt = question.prompt.clone();
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
@@ -777,7 +777,7 @@ impl App {
             ));
             unsafe { PostMessageW(hwnd.0, AI_EVENT_MESSAGE, 0, 0) };
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Whether a question asked now can wait for the answer being
@@ -823,14 +823,14 @@ impl App {
     /// CLAUDE_IDLE_MS (one-shot; a question in between disarms it).
     pub(super) fn claude_idle_arm(&self, hwnd: Win) {
         if self.ai.claude.is_some() {
-            unsafe { SetTimer(hwnd.0, CLAUDE_IDLE_TIMER, idle_ms(), None) };
+            hwnd.set_timer(CLAUDE_IDLE_TIMER, idle_ms());
         }
     }
 
     /// CLAUDE_IDLE_TIMER: ends the idle program, keeping the conversation:
     /// the next question starts it again with `--resume`.
     pub(super) fn claude_idle_done(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, CLAUDE_IDLE_TIMER) };
+        hwnd.kill_timer(CLAUDE_IDLE_TIMER);
         if self.ai.request.is_none() && self.ai.claude_ask.is_none() {
             self.ai.claude = None;
         }

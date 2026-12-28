@@ -472,12 +472,12 @@ impl App {
         };
         if ctrl || shift {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return false;
         }
         if key == VK_ESCAPE as u32 {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         let actions = menu.enabled_actions();
@@ -495,7 +495,7 @@ impl App {
             if let Some(menu) = &mut self.editor_context {
                 menu.highlighted = actions.get(next).copied();
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return true;
         }
         if key == VK_RETURN as u32 {
@@ -507,7 +507,7 @@ impl App {
             return true;
         }
         self.editor_context = None;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         false
     }
 
@@ -517,7 +517,7 @@ impl App {
         };
         if !in_rect(layout.menu, x, y) {
             self.editor_context = None;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return false;
         }
         if let Some((action, true)) = layout.hit(x, y) {
@@ -542,14 +542,14 @@ impl App {
             if let Some(menu) = &mut self.editor_context {
                 menu.highlighted = next;
             }
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
         true
     }
 
     pub(super) fn dismiss_editor_context(&mut self, hwnd: Win) -> bool {
         if self.editor_context.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             true
         } else {
             false
@@ -604,7 +604,7 @@ impl App {
             }
         }
         self.refresh(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn paint_editor_context_menu(&self, hdc: Dc, hwnd: Win) {

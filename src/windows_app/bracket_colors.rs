@@ -436,7 +436,7 @@ impl App {
                     line = doc.next_visible_line(line);
                 }
                 for area in self.rows_showing(hwnd, pane, &changed) {
-                    unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                    hwnd.invalidate_rect(&area);
                 }
             }
             if before.guide != now.guide {
@@ -456,7 +456,7 @@ impl App {
                     right: x + 2,
                     ..area
                 };
-                unsafe { InvalidateRect(hwnd.0, &column, 0) };
+                hwnd.invalidate_rect(&column);
             }
         }
     }

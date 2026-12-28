@@ -138,7 +138,7 @@ impl App {
         if !self.status.starts_with("Invalid") {
             self.status = describe(self.search_options);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

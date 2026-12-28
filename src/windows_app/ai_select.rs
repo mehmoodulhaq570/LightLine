@@ -307,7 +307,7 @@ impl App {
             && at != head
         {
             self.ai.picked = Some((anchor, at));
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -330,26 +330,26 @@ impl App {
                         offset: usize::MAX,
                     },
                 ));
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 Some(true)
             }
             0x43 if ctrl => {
                 let text = self.ai_picked_text(hwnd);
                 if !text.is_empty() {
                     self.ai_copy(hwnd, &text);
-                    unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                    hwnd.invalidate();
                 }
                 Some(true)
             }
             k if k == VK_CONTROL as u32 || k == VK_SHIFT as u32 || k == VK_MENU as u32 => None,
             k if k == VK_ESCAPE as u32 => {
                 self.ai_clear_picked();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 Some(true)
             }
             _ => {
                 self.ai_clear_picked();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 None
             }
         }

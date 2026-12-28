@@ -43,13 +43,13 @@ impl App {
         }
         if self.tab().lsp_language().is_none() {
             self.status = "Rename needs a language server, and this file type has none".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let cursor = self.doc().clamp(self.view().cursor);
         let Some((from, to)) = name_at(self.doc().line(cursor.line), cursor.byte) else {
             self.status = "Put the caret on a name to rename it".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         if !self.tab().lsp_opened {
@@ -57,7 +57,7 @@ impl App {
         }
         if !self.tab().lsp_opened {
             self.say(self.no_server_reason());
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.dismiss_completion(hwnd);
@@ -77,7 +77,7 @@ impl App {
             selected: true,
         });
         self.status = "Type the new name: Enter renames, Esc cancels".into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The box and its input field, under the name or above it at the
@@ -190,12 +190,12 @@ impl App {
             return;
         }
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
         self.rename_box = None;
         self.status.clear();
         let status = self.status_area(hwnd);
-        unsafe { InvalidateRect(hwnd.0, &status, 0) };
+        hwnd.invalidate_rect(&status);
     }
 
     // Changes the box's text with `edit`, and redraws the box.
@@ -204,7 +204,7 @@ impl App {
             edit(rename);
         }
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
     }
 
@@ -287,7 +287,7 @@ impl App {
     // Enter: asks the language server for the edits.
     fn commit_rename(&mut self, hwnd: Win) {
         if let Some(area) = self.rename_area(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
         let Some(rename) = self.rename_box.take() else {
             return;
@@ -337,7 +337,7 @@ impl App {
             self.no_server_reason()
         };
         let status = self.status_area(hwnd);
-        unsafe { InvalidateRect(hwnd.0, &status, 0) };
+        hwnd.invalidate_rect(&status);
     }
 
     /// The language server's answer to the request `commit_rename` sent.

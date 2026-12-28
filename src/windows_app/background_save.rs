@@ -58,13 +58,13 @@ impl App {
             path: path.to_owned(),
             worker: None,
         });
-        unsafe { SetTimer(hwnd.0, SAVE_COPY_TIMER, USER_TIMER_MINIMUM, None) };
+        hwnd.set_timer(SAVE_COPY_TIMER, USER_TIMER_MINIMUM);
         self.status = format!(
             "Saving {}...",
             path.file_name().unwrap_or_default().to_string_lossy()
         );
         self.update_title(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // The tab holding the document being saved.
@@ -81,12 +81,12 @@ impl App {
             .filter(|save| save.worker.is_none())
             .map(|save| (save.doc_id, save.id));
         let Some((doc_id, id)) = copying else {
-            unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
+            hwnd.kill_timer(SAVE_COPY_TIMER);
             return;
         };
         let Some(index) = self.background_save_tab(doc_id) else {
             // Its document is gone, and with it the copy: nothing to write.
-            unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
+            hwnd.kill_timer(SAVE_COPY_TIMER);
             self.background_save = None;
             return;
         };
@@ -94,7 +94,7 @@ impl App {
         if !document.continue_save_copy(SAVE_COPY_LINES) {
             return;
         }
-        unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
+        hwnd.kill_timer(SAVE_COPY_TIMER);
         let Some(snapshot) = document.take_save_copy() else {
             self.background_save = None;
             return;
@@ -136,7 +136,7 @@ impl App {
         if save.revision == self.doc().revision() && self.doc().id() == doc_id {
             return true;
         }
-        unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
+        hwnd.kill_timer(SAVE_COPY_TIMER);
         self.background_save = None;
         if let Some(index) = self.background_save_tab(doc_id) {
             self.tabs[index].document.cancel_save_copy();
@@ -176,7 +176,7 @@ impl App {
             }),
             // Still copying: the rest is copied and written here.
             None => {
-                unsafe { KillTimer(hwnd.0, SAVE_COPY_TIMER) };
+                hwnd.kill_timer(SAVE_COPY_TIMER);
                 let index = self.background_save_tab(save.doc_id)?;
                 let snapshot = self.tabs[index].document.take_save_copy()?;
                 snapshot.write()
@@ -197,7 +197,7 @@ impl App {
                     .finish_save(&save.path, stamp, save.revision);
                 self.after_save(hwnd, index, Some(&save.path), &save.path);
                 self.update_title(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 Some(save.doc_id)
             }
             // Written, but its tab was closed or now holds another file:
@@ -207,7 +207,7 @@ impl App {
                     "Saved {}",
                     save.path.file_name().unwrap_or_default().to_string_lossy()
                 );
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 None
             }
             (Err(error), _) => {

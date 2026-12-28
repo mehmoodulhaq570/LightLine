@@ -198,7 +198,7 @@ impl App {
         }
         let Some(style) = self.comment_style() else {
             self.status = "This file's language has no comments LightLine knows".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         self.drop_extra_carets();
@@ -257,7 +257,7 @@ impl App {
         view.cursor = moved(cursor);
         view.selection_anchor = anchor.map(moved);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// The character typing `ch` closes it with, in an extension language

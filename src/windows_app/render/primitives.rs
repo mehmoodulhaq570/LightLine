@@ -520,9 +520,7 @@ impl App {
 
     pub(in crate::windows_app) fn invalidate_caret(&self, hwnd: Win) {
         let rect = self.caret_rect(hwnd);
-        unsafe {
-            InvalidateRect(hwnd.0, &rect, 0);
-        }
+        hwnd.invalidate_rect(&rect);
     }
 
     /// The code panes, and with `with_tabs` the tab strip and breadcrumbs
@@ -824,7 +822,7 @@ impl App {
             }
             DeleteObject(pending);
             for area in areas {
-                InvalidateRect(hwnd.0, area, 0);
+                hwnd.invalidate_rect(area);
             }
         }
     }
@@ -842,12 +840,12 @@ impl App {
         // search has its own field. Only that box is redrawn.
         if self.quick_open {
             let rect = self.quick_input_rect(hwnd);
-            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+            hwnd.invalidate_rect(&rect);
             return;
         }
         if self.settings_typing() {
             let rect = self.settings_field_in_window();
-            unsafe { InvalidateRect(hwnd.0, &rect, 0) };
+            hwnd.invalidate_rect(&rect);
             return;
         }
         let editor_only = !self.welcome
@@ -860,7 +858,7 @@ impl App {
         if editor_only {
             self.invalidate_caret(hwnd);
         } else {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 

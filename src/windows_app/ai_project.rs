@@ -363,7 +363,7 @@ impl App {
         for entry in &mut self.ai.entries {
             entry.asking = false;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Clicking a "Read" line: the file, at the line it was read from.
@@ -376,7 +376,7 @@ impl App {
         self.doc_mut().unfold_to_reveal(line);
         self.move_cursor(Pos { line, byte: 0 }, false);
         self.keep_cursor_visible(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

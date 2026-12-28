@@ -116,7 +116,7 @@ impl App {
             ..Default::default()
         };
         self.status = message.into();
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Play button / F5: start the selected configuration, or continue when a
@@ -186,7 +186,7 @@ impl App {
                 breakpoints,
             },
         );
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {
@@ -243,7 +243,7 @@ impl App {
             let result = build_debug_binary(&cargo, &root);
             tx.send(WorkerMessage::DebugBuild(result));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn debug_build_finished(&mut self, hwnd: Win, result: Result<PathBuf, String>) {
@@ -280,7 +280,7 @@ impl App {
                 self.status = format!("Debug build failed: {error}");
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn poll_debug(&mut self, hwnd: Win) {
@@ -394,10 +394,10 @@ impl App {
         if only_output {
             self.invalidate_debug_console(hwnd);
             let status = self.status_area(hwnd);
-            unsafe { InvalidateRect(hwnd.0, &status, 0) };
+            hwnd.invalidate_rect(&status);
             return;
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Stopped at a breakpoint, step or exception, as opposed to still starting
@@ -411,7 +411,7 @@ impl App {
     pub(super) fn debug_continue(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Continue);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         } else {
             self.start_debug_session(hwnd);
         }
@@ -420,28 +420,28 @@ impl App {
     pub(super) fn debug_pause(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Pause);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
     pub(super) fn debug_step_over(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::Next);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
     pub(super) fn debug_step_in(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::StepIn);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
     pub(super) fn debug_step_out(&mut self, hwnd: Win) {
         if let Some(client) = &self.debug {
             client.send(DebugCommand::StepOut);
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -485,13 +485,13 @@ impl App {
             Some(config) => format!("Debug configuration: {}", config.label()),
             None => "Debug configuration: Automatic".into(),
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn toggle_debug_section(&mut self, hwnd: Win, section: usize) {
         if let Some(expanded) = self.debug_sections_expanded.get_mut(section) {
             *expanded = !*expanded;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -511,7 +511,7 @@ impl App {
                 client.send(DebugCommand::Variables(reference));
             }
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn debug_stop(&mut self, hwnd: Win) {
@@ -526,7 +526,7 @@ impl App {
             config: self.debug_state.config,
             ..Default::default()
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 }
 

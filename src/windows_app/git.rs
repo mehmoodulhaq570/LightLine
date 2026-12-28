@@ -872,7 +872,7 @@ impl App {
             .collect();
         if unstaged.is_empty() {
             self.status = "No changes to discard".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         let new_files = unstaged.iter().filter(|change| change.untracked).count();
@@ -929,7 +929,7 @@ impl App {
             self.panel_selected = index;
         }
         self.git_scroll_into_view(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     /// Move the selection to the next row Up/Down can act on.
@@ -954,7 +954,7 @@ impl App {
         }
         self.panel_selected = index;
         self.git_scroll_into_view(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     fn git_scroll_into_view(&mut self, hwnd: Win) {
@@ -1170,7 +1170,7 @@ impl App {
             }
             Err(error) => self.error(hwnd, &error),
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn git_discard_row(&mut self, hwnd: Win, index: usize) {
@@ -1208,7 +1208,7 @@ impl App {
         // Git answers "nothing to save" as a success.
         if self.changes.is_empty() {
             self.status = "No changes to stash".into();
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         self.git_write(hwnd, GitAction::Stash);
@@ -1256,7 +1256,7 @@ impl App {
         if self.commit_message.trim().is_empty() {
             self.status = "Type a commit message first".into();
             self.commit_focus = true;
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         }
         if !self.changes.iter().any(|change| change.staged) {
@@ -1278,7 +1278,7 @@ impl App {
 
     fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str) -> bool {
         self.panel_focus = true;
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         dialog::show_dialog(
             hwnd.0,
             title,
@@ -1340,7 +1340,7 @@ impl App {
             };
             tx.send(WorkerMessage::GitWrite(action, result));
         });
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         true
     }
 

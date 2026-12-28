@@ -816,7 +816,7 @@ impl App {
         }
         self.track_caret(hwnd);
         if repaint_all {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         } else if diagnostics_changed {
             // Underlines on the lines whose problems changed,
             // and the counts in the status bar.
@@ -831,7 +831,7 @@ impl App {
                 }
             }
             for area in areas {
-                unsafe { InvalidateRect(hwnd.0, &area, 0) };
+                hwnd.invalidate_rect(&area);
             }
         }
     }
@@ -898,7 +898,7 @@ impl App {
                 self.set_python_interpreter(hwnd, interpreter);
             } else {
                 self.status = "Selected folder is not a Python virtual environment".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
         }
     }
@@ -910,14 +910,14 @@ impl App {
             .retain(|(language, _), _| *language != LspLanguage::Python);
         self.status = format!("Python interpreter: {}", interpreter.to_string_lossy());
         self.ensure_lsp(hwnd);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn clear_hover(&mut self, hwnd: Win) {
         self.hover_mouse = None;
         self.hover_target = None;
         self.hover_card = None;
-        unsafe { KillTimer(hwnd.0, 6) };
+        hwnd.kill_timer(6);
     }
 
     pub(super) fn mouse_hover_move(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -942,7 +942,7 @@ impl App {
             if over_problem_scrollbar != self.problem_scrollbar_hover {
                 self.problem_scrollbar_hover = over_problem_scrollbar;
                 if let Some((track, _)) = self.problems_scrollbar(hwnd) {
-                    unsafe { InvalidateRect(hwnd.0, &track, 0) };
+                    hwnd.invalidate_rect(&track);
                 }
             }
             if over_problem_scrollbar {
@@ -957,7 +957,7 @@ impl App {
             // No hover card for the code under the scrollbar.
             if self.hover_mouse.is_some() || self.hover_card.is_some() {
                 self.clear_hover(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -988,7 +988,7 @@ impl App {
             };
             if self.status != hint {
                 self.status = hint.into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1002,7 +1002,7 @@ impl App {
         {
             if self.hover_mouse.is_some() || self.hover_card.is_some() {
                 self.clear_hover(hwnd);
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
             }
             return;
         }
@@ -1012,16 +1012,14 @@ impl App {
         self.hover_mouse = Some((x, y));
         self.hover_target = None;
         if self.hover_card.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
-        unsafe {
-            KillTimer(hwnd.0, 6);
-            SetTimer(hwnd.0, 6, 500, None);
-        }
+        hwnd.kill_timer(6);
+        hwnd.set_timer(6, 500);
     }
 
     pub(super) fn begin_mouse_hover(&mut self, hwnd: Win) {
-        unsafe { KillTimer(hwnd.0, 6) };
+        hwnd.kill_timer(6);
         let Some((x, y)) = self.hover_mouse.take() else {
             return;
         };
@@ -1154,7 +1152,7 @@ impl App {
         self.welcome = false;
         self.side_view = SideView::Search;
         self.set_sidebar_visible(hwnd, true);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn find_references(&mut self, hwnd: Win) {
@@ -1511,7 +1509,7 @@ impl App {
         } else {
             (popup.selected + delta as usize).min(count - 1)
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn accept_completion(&mut self, hwnd: Win) {
@@ -1586,7 +1584,7 @@ impl App {
         if folder_chosen {
             self.suggest_paths(hwnd);
         }
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     // Makes `edits` (last first, all before the caret's edit) in the active
@@ -1678,13 +1676,13 @@ impl App {
             return;
         }
         self.apply_edits_to_tab(index, resolved);
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
     }
 
     pub(super) fn dismiss_completion(&mut self, hwnd: Win) {
         let had = self.completion.take().is_some() || self.completion_request.take().is_some();
         if had {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 }

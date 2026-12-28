@@ -73,7 +73,7 @@ impl App {
             if self.tab().lsp_language().is_none() {
                 self.status =
                     "Code actions need a language server, and this file type has none".into();
-                unsafe { InvalidateRect(hwnd.0, null(), 0) };
+                hwnd.invalidate();
                 return;
             }
             if !self.tab().lsp_opened {
@@ -87,7 +87,7 @@ impl App {
             tool.is_some() || tab.lsp_opened,
         ) else {
             self.say(self.no_server_reason());
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
             return;
         };
         let doc = &tab.document;
@@ -173,7 +173,7 @@ impl App {
         } else {
             self.say(self.no_server_reason());
         }
-        unsafe { InvalidateRect(hwnd.0, &self.status_area(hwnd), 0) };
+        hwnd.invalidate_rect(&self.status_area(hwnd));
     }
 
     /// The language server's answer to `request_code_actions`.
@@ -267,7 +267,7 @@ impl App {
     pub(super) fn dismiss_code_actions(&mut self, hwnd: Win) {
         self.code_action_request = None;
         if self.code_actions.take().is_some() {
-            unsafe { InvalidateRect(hwnd.0, null(), 0) };
+            hwnd.invalidate();
         }
     }
 
@@ -385,7 +385,7 @@ impl App {
             menu.first = selected + 1 - ROWS;
         }
         if let Some(area) = self.code_action_layout(hwnd) {
-            unsafe { InvalidateRect(hwnd.0, &area, 0) };
+            hwnd.invalidate_rect(&area);
         }
         true
     }
@@ -415,7 +415,7 @@ impl App {
         let Some(menu) = self.code_actions.take() else {
             return;
         };
-        unsafe { InvalidateRect(hwnd.0, null(), 0) };
+        hwnd.invalidate();
         if let Some(action) = menu.actions.into_iter().nth(index) {
             self.run_code_action(menu.language, action);
         }
