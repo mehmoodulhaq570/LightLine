@@ -203,8 +203,12 @@ unsafe extern "system" fn dialog_wnd_proc(
         }
         WM_KEYDOWN => {
             let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
-            hwnd.invalidate();
-            dialog.key(wparam as u32, shift)
+            let focus = dialog.focus();
+            let answer = dialog.key(wparam as u32, shift);
+            if dialog.focus() != focus {
+                hwnd.invalidate();
+            }
+            answer
         }
         WM_CLOSE => Some(dialog.cancelled()),
         _ => return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) },
