@@ -1,6 +1,60 @@
 # LightLine session notes
 
-Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2026-12-28 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+
+## Linux/macOS port (start here)
+
+The plan is `docs/port/PLAN.md`; the maintainer said "go" with permissions P1–P8. Progress is tracked in `docs/port/PROGRESS.md`. Nothing is released.
+
+Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
+- CI is green;
+- screenshots are identical;
+- stale pixels after scrolling are no more than on the base;
+- `perf.yml` shows no slowdown;
+- the perf-guard review is clean;
+- the exe size is within ±1%.
+
+**Done and merged:**
+- Step 0: the experiments and the screenshot check.
+- Step 1: Canvas (#228–#238).
+- Step 2.1: input (#239–#241).
+- Step 2.2a–c: the window, redraw, timers and `Waker` (#242–#244). The last merge is db4523a, and `main` is green.
+
+**Open: #245** (Step 2.2d, branch `claude/port-paint-entry`).
+- What it does: `paint` keeps the Win32 shell, `draw_frame` draws a `Frame` (`frame.rs`), and the crossfade is `Canvas::blend`.
+- Checks: CI is green, 0 pixels changed, 0 stale pixels after scrolling, the perf-guard review is clean, and the exe is 597 B smaller.
+- Speed: Rust typing is 5.91 vs the release's 5.76 Mcycles per keystroke (+2.5%, ranges overlap). Markdown is 2.84 vs 3.18.
+- A second `perf.yml` run (id 52218089909) was started to confirm. Read it, merge #245 if there is no slowdown, then mark 2.2 merged in PROGRESS.md.
+
+**Pushed, no PR yet: `claude/port-dialog-confirm`.**
+- It sits on top of #245; rebase it onto `main` after #245 merges.
+- It builds clean locally (check, check --tests, fmt) but hasn't run in CI.
+- It can go up as one PR or two (2.3a, then 2.3b).
+- 2.3a (42ad93a):
+  - `App::ask(hwnd, Ask { .., then: Then })` in `ask.rs`.
+  - `dialog::open_dialog` shows a dialog without its own message loop. When it is answered it posts DIALOG_ANSWER_MESSAGE (WM_APP+14).
+  - While a dialog is up, window.rs handles only that answer and WM_PAINT.
+  - A blocking `show_dialog` opened meanwhile goes first (`OPEN_DIALOG`).
+  - Moved to `ask`: `App::error`, About, and the three update notices.
+- 2.3b (2b895fe): Delete File/Folder, Replace All, Delete All Chats, the server's Restart, and Update Available.
+
+**Next, the rest of 2.3:** the dialogs whose answer goes back up a call chain.
+- `confirm_git` (4 callers) and `server_setup::ask_to_download` (4 callers).
+- The Pyright download in `language.rs`, Remove tools, and session restore.
+- `ai_attach`'s send-secrets prompt (returns `Option`).
+- The save prompts: `can_discard`, `keep_own_version`, `close_tab`, `can_close_window`, WM_CLOSE.
+- When none is left, remove `show_dialog`'s loop.
+
+**After that:**
+- 2.4: window services.
+- 2.5: library platform code (windows_sys in `document.rs`, `terminal/launch.rs` and `watcher.rs`).
+- 2.6: a Linux/macOS `cargo check` job.
+
+**Local checks:** the Bash hook blocks any command whose text contains a cargo build, test or clippy command, even inside a heredoc, so write files with Write or Edit. Run:
+- `CARGO_INCREMENTAL=0 cargo check -q --target x86_64-pc-windows-gnu`, and again with `--tests`;
+- `cargo fmt --check`.
+
+Clippy runs only in CI.
 
 ## Where things stand
 
