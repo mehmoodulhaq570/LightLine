@@ -190,6 +190,16 @@ pub(super) struct GhostText {
     pub(super) text: String,
 }
 
+/// The servers an installed extension declares, read from its files.
+fn extension_servers_of(registry_id: &str) -> Vec<String> {
+    lightline::workflow::extensions_dir()
+        .map(|dir| dir.join(registry_id))
+        .as_deref()
+        .and_then(super::server_setup::extension_servers)
+        .map(|(_, servers, _)| servers)
+        .unwrap_or_default()
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum GitAction {
     Stage(Vec<PathBuf>),
@@ -2239,81 +2249,13 @@ impl App {
                 // A real uninstall (deletes the local files), not just a
                 // preference flip -- IconSet already handles "no theme
                 // loaded" gracefully, so this is a safe, meaningful action.
+                // A program LightLine downloaded for one of its servers goes
+                // too, if the user agrees: asked first, when there is one.
                 let name = self.extensions[idx].name.clone();
-                // Its languages, and the servers it declares: a program
-                // LightLine downloaded for one goes too, if the user agrees.
-                let folder =
-                    lightline::workflow::extensions_dir().map(|dir| dir.join(&registry_id));
-                let languages: Vec<String> = folder
-                    .as_deref()
-                    .map(lightline::extensions::language::language_configs)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(_, config)| config.name)
-                    .collect();
-                let servers = folder
-                    .as_deref()
-                    .and_then(super::server_setup::extension_servers)
-                    .map(|(_, servers, _)| servers)
-                    .unwrap_or_default();
-                let remove_servers = self.ask_to_remove_servers(hwnd, &name, &servers);
-                let removed = lightline::extensions::installer::uninstall(&registry_id);
-                // A failed removal (a file in use) can leave the extension
-                // whole, or with its manifest already gone, which is no
-                // longer usable and counts as removed.
-                if let Err(error) = &removed
-                    && lightline::extensions::installer::is_installed(&registry_id)
-                {
-                    let reason = if super::extensions_panel::held_by_windows(error) {
-                        "some of its files are in use. Restart LightLine, then uninstall it"
-                            .to_string()
-                    } else {
-                        error.clone()
-                    };
-                    self.status = format!("Could not remove {name}: {reason}");
-                    self.extensions[idx].failed = Some(reason);
-                    self.refresh(hwnd);
-                    return;
+                let servers = extension_servers_of(&registry_id);
+                if !self.ask_to_remove_servers(hwnd, &registry_id, &name, &servers) {
+                    self.uninstall_extension(hwnd, &registry_id, false);
                 }
-                self.extensions[idx].installed = false;
-                self.extensions[idx].failed = None;
-                self.extensions[idx].installed_version.clear();
-                self.extensions[idx].icon = None;
-                self.extensions[idx].missing_server = None;
-                if registry_id == "material-icon-theme" {
-                    self.icons = IconSet::new(self.dpi, self.zoom);
-                }
-                if self.active_color_theme.as_deref() == Some(registry_id.as_str()) {
-                    self.set_color_theme(hwnd, None);
-                }
-                // Its languages' servers stop.
-                let running: Vec<LspLanguage> = self
-                    .lsp
-                    .iter()
-                    .map(|client| client.language())
-                    .filter(|language| {
-                        matches!(language, LspLanguage::Extension(_))
-                            && languages.iter().any(|name| name == language.name())
-                    })
-                    .collect();
-                for language in running {
-                    self.reset_language_client(language, None);
-                }
-                self.reload_extension_languages();
-                self.forget_snippets();
-                self.restart_tools();
-                if remove_servers {
-                    // Its server is stopping; the program is deleted once
-                    // it has.
-                    std::thread::spawn(move || {
-                        lightline::extensions::tool_download::remove(&servers)
-                    });
-                }
-                self.status = match removed {
-                    Ok(()) => format!("{name} removed"),
-                    Err(error) => format!("{name} removed, but some files remain: {error}"),
-                };
-                self.refresh(hwnd);
                 return;
             }
             self.start_extension_install(hwnd, idx);
@@ -2321,6 +2263,89 @@ impl App {
         }
         // Prettier: unrelated to the Zed registry, detected via PATH probing.
         self.toggle_prettier(hwnd, idx);
+    }
+
+    /// Uninstalls the extension `registry_id`; with `remove_servers`, also
+    /// deletes the programs LightLine downloaded for its servers.
+    pub(super) fn uninstall_extension(
+        &mut self,
+        hwnd: Win,
+        registry_id: &str,
+        remove_servers: bool,
+    ) {
+        let Some(idx) = self
+            .extensions
+            .iter()
+            .position(|e| e.id == registry_id && e.installed)
+        else {
+            return;
+        };
+        let registry_id = registry_id.to_string();
+        let name = self.extensions[idx].name.clone();
+        // Its languages, and the servers it declares.
+        let folder = lightline::workflow::extensions_dir().map(|dir| dir.join(&registry_id));
+        let languages: Vec<String> = folder
+            .as_deref()
+            .map(lightline::extensions::language::language_configs)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, config)| config.name)
+            .collect();
+        let servers = extension_servers_of(&registry_id);
+        let removed = lightline::extensions::installer::uninstall(&registry_id);
+        // A failed removal (a file in use) can leave the extension
+        // whole, or with its manifest already gone, which is no
+        // longer usable and counts as removed.
+        if let Err(error) = &removed
+            && lightline::extensions::installer::is_installed(&registry_id)
+        {
+            let reason = if super::extensions_panel::held_by_windows(error) {
+                "some of its files are in use. Restart LightLine, then uninstall it".to_string()
+            } else {
+                error.clone()
+            };
+            self.status = format!("Could not remove {name}: {reason}");
+            self.extensions[idx].failed = Some(reason);
+            self.refresh(hwnd);
+            return;
+        }
+        self.extensions[idx].installed = false;
+        self.extensions[idx].failed = None;
+        self.extensions[idx].installed_version.clear();
+        self.extensions[idx].icon = None;
+        self.extensions[idx].missing_server = None;
+        if registry_id == "material-icon-theme" {
+            self.icons = IconSet::new(self.dpi, self.zoom);
+        }
+        if self.active_color_theme.as_deref() == Some(registry_id.as_str()) {
+            self.set_color_theme(hwnd, None);
+        }
+        // Its languages' servers stop.
+        let running: Vec<LspLanguage> = self
+            .lsp
+            .iter()
+            .map(|client| client.language())
+            .filter(|language| {
+                matches!(language, LspLanguage::Extension(_))
+                    && languages.iter().any(|name| name == language.name())
+            })
+            .collect();
+        for language in running {
+            self.reset_language_client(language, None);
+        }
+        self.reload_extension_languages();
+        self.forget_snippets();
+        self.restart_tools();
+        if remove_servers {
+            // Its server is stopping; the program is deleted once
+            // it has.
+            std::thread::spawn(move || lightline::extensions::tool_download::remove(&servers));
+        }
+        self.status = match removed {
+            Ok(()) => format!("{name} removed"),
+            Err(error) => format!("{name} removed, but some files remain: {error}"),
+        };
+        self.refresh(hwnd);
     }
 
     /// Installs the extension at `idx`, or updates it when it's installed:
