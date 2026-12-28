@@ -4,7 +4,8 @@ usage: python -I tools/perf_check.py RUNS REPO name=exe ...
    eg: python -I tools/perf_check.py 5 . v0.19.0=C:/old/lightline.exe v0.20.0=C:/new/lightline.exe
 
 Set STARTONLY=1 and use
-20 runs for startup times: 5 runs are too noisy. The rust scenario needs rust-analyzer.
+20 runs for startup times: 5 runs are too noisy. TYPEONLY=1 measures only typing, for many runs;
+SCENARIOS=rust or markdown picks one. Give the same exe twice to see the noise. The rust scenario needs rust-analyzer.
 Measures CPU cycles and startup, not key-to-screen time, and takes no screenshots.
 """
 import ctypes as C, json, os, shutil, statistics, subprocess, sys, tempfile, time
@@ -146,6 +147,8 @@ def run(exe, scenario, repo):
             time.sleep(0.03)
         time.sleep(1)
         per_key = (cycles(k.QueryThreadCycleTime, thread) - before) / 200
+        if os.environ.get("TYPEONLY"):
+            return {"Mcycles/key": per_key / 1e6}
         u.PostMessageW(hwnd, 0x8, 0, 0)  # WM_KILLFOCUS
         time.sleep(15)
         before = cycles(k.QueryProcessCycleTime, pi.process)
@@ -173,7 +176,7 @@ def run(exe, scenario, repo):
 runs, repo = int(sys.argv[1]), sys.argv[2]
 exes = [a.split("=", 1) for a in sys.argv[3:]]
 results = {}
-for scenario in ("rust", "markdown"):
+for scenario in os.environ.get("SCENARIOS", "rust,markdown").split(","):
     for i in range(runs):
         for name, exe in exes if i % 2 == 0 else exes[::-1]:
             r = run(exe, scenario, repo)

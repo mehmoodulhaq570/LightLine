@@ -11,9 +11,14 @@ permissions:
 
 jobs:
   perf:
+    strategy:
+      matrix:
+        machine: [1, 2]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # Same pin as rust.yml and release.yml.
       - name: Install Rust toolchain
@@ -22,25 +27,17 @@ jobs:
           toolchain: 1.98.0
           components: rust-analyzer
 
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: Download the latest release
+      # A one-off: step 2.4f against the build just before it.
+      - name: Build both
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download -p lightline.exe -p SHA256SUMS.txt -D "$RUNNER_TEMP/old"
-          cd "$RUNNER_TEMP/old"
-          grep ' \*\?lightline.exe$' SHA256SUMS.txt | sha256sum -c
-
-      - name: Compare
+          git worktree add ../before 1019cba5b24d255f2e350f9b44eee9c08b3d0ac5
+          (cd ../before && cargo build --release --locked --target-dir ../t-before)
+          cargo build --release --locked --target-dir ../t-after
+      - name: Compare typing
         shell: bash
         run: |
           set -o pipefail
-          old="$(cygpath -m "$RUNNER_TEMP")/old/lightline.exe"
-          new="$(cygpath -m "$PWD/target/release/lightline.exe")"
-          python -I tools/perf_check.py 5 . "release=$old" "new=$new" | tee perf.txt
-          echo "== startup, 20 runs" | tee -a perf.txt
-          STARTONLY=1 python -I tools/perf_check.py 20 . "release=$old" "new=$new" | tee -a perf.txt
+          up="$(cygpath -m "$PWD/..")"
+          TYPEONLY=1 SCENARIOS=rust python -I tools/perf_check.py 16 . "before=$up/t-before/release/lightline.exe" "same-before=$up/t-before/release/lightline.exe" "after=$up/t-after/release/lightline.exe" | tee perf.txt
           { echo '```'; cat perf.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
