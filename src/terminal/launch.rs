@@ -136,6 +136,8 @@ pub enum LaunchRequest {
         shell_kind: ShellKind,
         no_profile: bool,
     },
+    /// Only for a live test, so far: Run uses `Run`.
+    #[cfg(windows)]
     Python {
         interpreter: PathBuf,
         script: PathBuf,
@@ -167,6 +169,7 @@ impl LaunchRequest {
         }
     }
 
+    #[cfg(windows)]
     pub fn python(interpreter: PathBuf, script: PathBuf, cwd: PathBuf) -> Self {
         Self::Python {
             interpreter,
@@ -178,7 +181,9 @@ impl LaunchRequest {
 
     pub fn without_profile(mut self) -> Self {
         match &mut self {
-            Self::Shell { no_profile, .. } | Self::Python { no_profile, .. } => *no_profile = true,
+            Self::Shell { no_profile, .. } => *no_profile = true,
+            #[cfg(windows)]
+            Self::Python { no_profile, .. } => *no_profile = true,
             Self::Run { .. } => {}
         }
         self
@@ -626,9 +631,11 @@ pub fn python_command(interpreter: &Path, script: &Path, cwd: &Path) -> Result<S
 }
 
 /// The folder of a virtual environment that holds its programs.
+#[cfg(any(windows, test))]
 const VENV_PROGRAMS: &str = if cfg!(windows) { "Scripts" } else { "bin" };
 
-pub(super) fn python_environment(
+#[cfg(any(windows, test))]
+fn python_environment(
     interpreter: &Path,
     inherited_path: Option<&OsStr>,
 ) -> Result<Vec<(OsString, Option<OsString>)>, String> {

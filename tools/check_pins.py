@@ -5,7 +5,9 @@ GitHub itself shows for that file, which nobody can change afterwards.
     GITHUB_TOKEN=... python3 -I tools/check_pins.py
 
 Reads registry/servers.toml and src/debug_tools.rs. Fails on a difference; a
-file from before GitHub kept digests (June 2025) is only listed."""
+file from before GitHub kept digests (June 2025) is only listed. GitHub's
+files alone: debugpy comes from PyPI, which shows its hash on the file's page,
+and what npm installs is pinned in registry/npm by npm's own hashes."""
 
 import json
 import os

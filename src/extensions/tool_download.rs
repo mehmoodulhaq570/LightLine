@@ -404,6 +404,17 @@ fn unpack(
     program: &str,
 ) -> Result<(), String> {
     if url.contains(".tar.") {
+        // macOS' tar needs no help with it.
+        if cfg!(target_os = "linux")
+            && url.ends_with(".xz")
+            && crate::workflow::resolve_command("xz").is_none()
+        {
+            return Err(
+                "unpacking it needs the program xz: install it with your package manager \
+                 (xz-utils, or xz), then try again"
+                    .into(),
+            );
+        }
         let archive = staging.join("download.tar");
         std::fs::write(&archive, bytes).map_err(|error| error.to_string())?;
         untar(&archive, into)
@@ -589,6 +600,17 @@ mod tests {
         }
     }
 
+    // Whether `tool` is here to test with. On GitHub's runners it must be: a
+    // test that skips itself there would never be missed.
+    fn have(tool: &str) -> bool {
+        let found = crate::workflow::command_available(tool);
+        assert!(
+            found || std::env::var_os("CI").is_none(),
+            "{tool} isn't on this runner"
+        );
+        found
+    }
+
     // What a demo is downloaded as: Windows' tar makes a zip, any other a
     // .tar.gz.
     const DEMO_URL: &str = if cfg!(windows) {
@@ -621,7 +643,7 @@ mod tests {
 
     #[test]
     fn a_zip_is_unpacked_and_only_the_program_kept() {
-        if !crate::workflow::command_available("tar") {
+        if !have("tar") {
             return;
         }
         let dir = temp_dir("tool-download");
@@ -648,7 +670,7 @@ mod tests {
 
     #[test]
     fn a_whole_zip_keeps_the_files_beside_its_program() {
-        if !crate::workflow::command_available("tar") {
+        if !have("tar") {
             return;
         }
         let dir = temp_dir("tool-download-whole");
@@ -749,7 +771,7 @@ mod tests {
     #[test]
     #[ignore = "hits npm's registry and needs Node.js; run explicitly with --ignored"]
     fn every_npm_server_installs_from_its_lockfile() {
-        if !node_available() {
+        if !(have("node") && have("npm")) {
             return;
         }
         let dir = temp_dir("npm-install");

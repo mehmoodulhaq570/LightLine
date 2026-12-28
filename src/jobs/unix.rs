@@ -36,7 +36,11 @@ struct Watch {
     script: Option<(Child, ChildStdin)>,
     /// Programs that are running.
     running: Vec<libc::pid_t>,
-    /// Programs that ended but left others in their group.
+    /// Programs that ended but left others in their group. The group keeps
+    /// the number until it is empty; then it can come to mean another's.
+    /// Looked through whenever a program starts or ends here, so what remains
+    /// is a group that emptied since, and whose number went to a new group
+    /// that its own first program has left as well.
     left: Vec<libc::pid_t>,
 }
 
@@ -59,36 +63,39 @@ fn script() -> Command {
 }
 
 impl Watch {
-    fn add(&mut self, session: libc::pid_t) {
-        // Before their numbers can mean another program.
+    /// Forgets the groups that are empty, or another's by now.
+    fn forget_empty(&mut self) {
         for ended in std::mem::take(&mut self.left) {
-            if has_members(ended) {
+            if was_left(ended) {
                 self.left.push(ended);
             } else {
                 self.tell('-', ended);
             }
         }
+    }
+
+    fn add(&mut self, session: libc::pid_t) {
+        self.forget_empty();
         self.running.push(session);
         if !self.tell('+', session) {
             // Not started yet, or someone ended it.
             self.script = start_script();
-            for session in self
-                .running
-                .iter()
-                .chain(&self.left)
-                .copied()
-                .collect::<Vec<_>>()
-            {
+            for session in self.running.clone() {
                 self.tell('+', session);
+            }
+            for session in self.left.clone() {
+                self.tell('+', session);
+                self.tell('=', session);
             }
         }
     }
 
     fn remove(&mut self, session: libc::pid_t) {
         self.running.retain(|&other| other != session);
-        // The system keeps the number while anything is left in the group.
-        if has_members(session) {
+        self.forget_empty();
+        if was_left(session) {
             self.left.push(session);
+            self.tell('=', session);
         } else {
             self.tell('-', session);
         }
@@ -109,8 +116,13 @@ fn start_script() -> Option<(Child, ChildStdin)> {
     Some((child, input))
 }
 
-fn has_members(group: libc::pid_t) -> bool {
-    unsafe { libc::killpg(group, 0) == 0 }
+/// Whether anything is left in the group of the program `session`, which has
+/// ended. While there is, the system gives the number to no new program: one
+/// that has it leads another group.
+fn was_left(session: libc::pid_t) -> bool {
+    let there = unsafe { libc::kill(session, 0) } == 0
+        || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+    !there && unsafe { libc::killpg(session, 0) } == 0
 }
 
 /// A program that ends with LightLine, until this is dropped: then it is
@@ -219,11 +231,18 @@ mod tests {
         let mut input = child.stdin.take().unwrap();
         let (first, second) = (stubborn.id(), ended.id());
         write!(input, "+ {first}\n+ {second}\n- {second}\n").unwrap();
+        // One whose group was left behind, and whose number a program has: it
+        // is another's.
+        let (mut other, _) = start("echo 0; exec sleep 1000");
+        write!(input, "+ {0}\n= {0}\n", other.id()).unwrap();
         // As when LightLine ends.
         drop(input);
         child.wait().unwrap();
         stubborn.wait().unwrap();
         assert!(running(second as libc::pid_t));
+        assert!(running(other.id() as libc::pid_t));
+        other.kill().unwrap();
+        other.wait().unwrap();
         ended.kill().unwrap();
         ended.wait().unwrap();
         if cfg!(target_os = "linux") {
@@ -246,14 +265,32 @@ mod tests {
 
     #[test]
     fn the_watch_knows_what_runs_and_what_was_left() {
-        let mut child = background_shell("sleep 1000 & exit 0");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 1000 & read line; exit 0"])
+            .stdin(Stdio::piped());
+        background(&mut command);
+        let mut child = command.spawn().unwrap();
         let process = child.id() as libc::pid_t;
         let adopted = adopt(&child);
+        assert_eq!(adopted.0, Some(process));
         let watch = || WATCH.lock().unwrap_or_else(|e| e.into_inner());
-        assert!(adopted.0.is_none() || watch().running.contains(&process));
+        assert!(watch().running.contains(&process));
+        // It ends, and leaves what it started.
+        drop(child.stdin.take());
         child.wait().unwrap();
         drop(adopted);
         assert!(!watch().running.contains(&process));
+        assert!(watch().left.contains(&process));
+        // A program that has the number shows that it is another's now.
+        assert!(!was_left(unsafe { libc::getpid() }));
         unsafe { libc::killpg(process, libc::SIGKILL) };
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while was_left(process) {
+            assert!(Instant::now() < deadline, "the group is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        watch().forget_empty();
+        assert!(!watch().left.contains(&process));
     }
 }

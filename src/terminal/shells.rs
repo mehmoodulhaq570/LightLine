@@ -1,6 +1,6 @@
 //! Linux and macOS: which shells there are, and how a session starts one.
 
-use super::launch::{absolute_existing, python_environment, reject_nul, sh_quoted};
+use super::launch::{absolute_existing, reject_nul};
 use super::{LaunchRequest, LaunchSpec, ShellKind};
 use std::ffi::{CStr, OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
@@ -142,9 +142,7 @@ pub(super) fn offered() -> &'static [ShellKind] {
 }
 
 pub(super) fn prepare(request: &LaunchRequest) -> Result<LaunchSpec, String> {
-    let (LaunchRequest::Shell { cwd, .. }
-    | LaunchRequest::Python { cwd, .. }
-    | LaunchRequest::Run { cwd, .. }) = request;
+    let (LaunchRequest::Shell { cwd, .. } | LaunchRequest::Run { cwd, .. }) = request;
     let cwd = absolute_existing(cwd, true)?;
     let mut spec = LaunchSpec {
         executable: SH.into(),
@@ -183,27 +181,6 @@ pub(super) fn prepare(request: &LaunchRequest) -> Result<LaunchSpec, String> {
         LaunchRequest::Run { command, .. } => {
             reject_nul(OsStr::new(command))?;
             spec.arguments = vec!["-c".into(), command.into()];
-        }
-        LaunchRequest::Python {
-            interpreter,
-            script,
-            ..
-        } => {
-            let interpreter = absolute_existing(interpreter, false)?;
-            let script = absolute_existing(script, false)?;
-            // The user's shell stays open after the program.
-            let command = format!(
-                "{} -u {}; exec {}",
-                sh_quoted(interpreter.as_os_str())?,
-                sh_quoted(script.as_os_str())?,
-                sh_quoted(user_shell().as_os_str())?
-            );
-            spec.arguments = vec!["-c".into(), command.into()];
-            spec.environment.extend(python_environment(
-                &interpreter,
-                crate::user_path::path().as_deref(),
-            )?);
-            return Ok(spec);
         }
     }
     if let Some(path) = crate::user_path::for_programs() {
