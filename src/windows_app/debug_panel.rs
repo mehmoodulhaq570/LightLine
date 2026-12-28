@@ -265,10 +265,10 @@ impl App {
                 Some("Show Details"),
             );
         }
-        if state.status.contains("debugpy is not installed") {
+        if state.status.contains(lightline::debug::DEBUGPY_MISSING) {
             return status(
                 DebugTone::Failed,
-                "debugpy is not installed",
+                lightline::debug::DEBUGPY_MISSING,
                 "",
                 Some("Install"),
             );
