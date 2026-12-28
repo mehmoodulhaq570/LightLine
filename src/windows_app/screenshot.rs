@@ -71,18 +71,17 @@ pub(super) fn test_dpi() -> Option<u32> {
     std::env::var("LIGHTLINE_SHOT_DPI").ok()?.parse().ok()
 }
 
-/// Writes `bitmap` to `$LIGHTLINE_SHOT_PATH.<number>.raw`: width and height
+/// Writes `surface` to `$LIGHTLINE_SHOT_PATH.<number>.raw`: width and height
 /// as two little-endian u32, then BGRX pixels. Answers width << 16 | height,
 /// or -1.
-pub(super) fn write_shot(bitmap: HBITMAP, width: i32, height: i32, number: WPARAM) -> LRESULT {
+pub(super) fn write_shot(surface: &Surface, number: WPARAM) -> LRESULT {
     let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
         return -1;
     };
-    let mut bits = vec![0u32; (width * height) as usize];
-    let size = (bits.len() * 4) as i32;
-    if unsafe { GetBitmapBits(bitmap, size, bits.as_mut_ptr().cast()) } != size {
+    let Some(bits) = surface.pixels() else {
         return -1;
-    }
+    };
+    let (width, height) = (surface.width(), surface.height());
     let mut file = Vec::with_capacity(8 + bits.len() * 4);
     file.extend_from_slice(&(width as u32).to_le_bytes());
     file.extend_from_slice(&(height as u32).to_le_bytes());

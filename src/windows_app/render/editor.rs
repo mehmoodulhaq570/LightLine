@@ -243,7 +243,7 @@ impl App {
         hdc: Dc,
         dirty: Rect,
         window: Rect,
-        update: UpdateArea,
+        update: Option<&Damage>,
     ) -> bool {
         let pane = self.focused_pane;
         let editor_bottom = (window.bottom - self.scale(STATUS)).max(0);
@@ -265,23 +265,23 @@ impl App {
         let status = self.status_area(hwnd);
         // The rows a keystroke changed and the status bar have a bounding
         // box that takes in the side panel, so the region itself is checked.
-        let inside = if !update.is_known() {
-            dirty.right > dirty.left
-                && dirty.left >= self.code_left(hwnd)
-                && dirty.top >= bounds.top
-                && dirty.right <= code.right
-                && dirty.bottom <= bounds.bottom
-        } else {
+        let inside = if let Some(update) = update {
             // Not the gap below the card, which the code pane leaves alone.
             let pane = Rect {
                 bottom: bounds.bottom - self.chrome_gap(),
                 ..bounds
             };
             update.within(&[pane, status])
+        } else {
+            dirty.right > dirty.left
+                && dirty.left >= self.code_left(hwnd)
+                && dirty.top >= bounds.top
+                && dirty.right <= code.right
+                && dirty.bottom <= bounds.bottom
         };
         // Past the code's own area, the card's body, border and the divider
         // are drawn too, in the full frame's order.
-        let edges = update.is_known() && !update.within(&[code, status]);
+        let edges = update.is_some_and(|update| !update.within(&[code, status]));
         // A crossfade or a diff view draws over this area differently.
         if !inside
             || self.run_choice.is_some()
@@ -614,134 +614,43 @@ impl App {
         self.arm_recovery();
         self.sync_terminal_motion(hwnd);
         self.sync_popup_fade(hwnd);
-        unsafe {
-            // The update region itself, read before BeginPaint validates it.
-            let update = CreateRectRgn(0, 0, 0, 0);
-            let region = if update.is_null() {
-                ERROR
-            } else {
-                GetUpdateRgn(hwnd.0, update, 0)
-            };
-            let has_update = region == SIMPLEREGION || region == COMPLEXREGION;
-            let mut ps = PAINTSTRUCT::default();
-            let window_dc = BeginPaint(hwnd.0, &mut ps);
-            // Nothing to redraw (an empty update region): the whole frame's
-            // logic would run only to be clipped away.
-            if region == NULLREGION {
-                DeleteObject(update);
-                EndPaint(hwnd.0, &ps);
-                return;
-            }
-            let rect = hwnd.client_rect();
-            // Only the invalid area is drawn and copied to the screen: a caret
-            // blink used to redraw the whole window twice a second. The rest
-            // of the backbuffer still holds the last frame. A new backbuffer
-            // is blank, so it is drawn in full.
-            let mut dirty = Rect::from(ps.rcPaint);
-            let mut fresh = false;
-            if self
-                .backbuffer
-                .as_ref()
-                .is_none_or(|buffer| buffer.width != rect.right || buffer.height != rect.bottom)
-            {
-                self.backbuffer = Surface::new(window_dc, rect.right, rect.bottom);
-                self.transition = None;
-                hwnd.kill_timer(3);
-                dirty = rect;
-                fresh = true;
-            }
-            // Rows a wheel scroll moved in the backbuffer since the last
-            // paint (scroll_blit.rs), which go to the screen with this frame.
-            let moved = self.blitted.take().filter(|_| !fresh);
-            let hdc = self
-                .backbuffer
-                .as_ref()
-                .map_or(window_dc, |buffer| buffer.dc);
-            // The backbuffer's DC outlives this paint, so its clip is undone
-            // before the frame is copied out. It's the update region itself,
-            // not its bounding box: typing redraws the editor and the status
-            // bar, whose box would cover nearly the whole window. The sections
-            // it misses are skipped below (`shows`).
-            let c = GdiCanvas(hdc);
-            let clip_state = SaveDC(hdc);
-            if has_update && !fresh {
-                SelectClipRgn(hdc, update);
-            } else {
-                IntersectClipRect(hdc, dirty.left, dirty.top, dirty.right, dirty.bottom);
-            }
-            // Kept for the fast path's check, then freed.
-            let fast_region = UpdateArea(if has_update && !fresh {
-                update
-            } else {
-                null_mut()
-            });
-            let free_update = || {
-                if !update.is_null() {
-                    DeleteObject(update);
-                }
-            };
-            let present = |hdc: HDC| {
-                RestoreDC(hdc, clip_state);
-                if hdc != window_dc {
-                    match moved {
-                        // BeginPaint's DC draws only inside the update region,
-                        // which leaves out most of the moved rows. A window DC
-                        // copies them and what was drawn in one go: copying
-                        // each separately sent most of the pane twice.
-                        Some(moved) => {
-                            let both = Rect {
-                                left: dirty.left.min(moved.left),
-                                top: dirty.top.min(moved.top),
-                                right: dirty.right.max(moved.right),
-                                bottom: dirty.bottom.max(moved.bottom),
-                            };
-                            let screen = GetDC(hwnd.0);
-                            BitBlt(
-                                screen,
-                                both.left,
-                                both.top,
-                                both.right - both.left,
-                                both.bottom - both.top,
-                                hdc,
-                                both.left,
-                                both.top,
-                                SRCCOPY,
-                            );
-                            ReleaseDC(hwnd.0, screen);
-                        }
-                        None => {
-                            BitBlt(
-                                window_dc,
-                                dirty.left,
-                                dirty.top,
-                                dirty.right - dirty.left,
-                                dirty.bottom - dirty.top,
-                                hdc,
-                                dirty.left,
-                                dirty.top,
-                                SRCCOPY,
-                            );
-                        }
-                    }
-                }
-            };
-            let old_font = SelectObject(hdc, self.font);
-            SelectObject(hdc, self.ui_font);
-            SetBkMode(hdc, TRANSPARENT as i32);
-            self.draw_frame(
-                hwnd,
-                &Frame {
-                    c,
-                    window: rect,
-                    dirty,
-                    update: fast_region,
-                },
-            );
-            SelectObject(hdc, old_font);
-            present(hdc);
-            EndPaint(hwnd.0, &ps);
-            free_update();
+        let Some(mut paint) = Paint::begin(hwnd) else {
+            return;
+        };
+        let window = hwnd.client_rect();
+        // Only the invalid area is drawn and copied to the screen: a caret
+        // blink used to redraw the whole window twice a second. The rest of
+        // the backbuffer still holds the last frame. A new backbuffer is
+        // blank, so it is drawn in full.
+        let fresh = self.backbuffer.as_ref().is_none_or(|buffer| {
+            buffer.width() != window.right || buffer.height() != window.bottom
+        });
+        if fresh {
+            self.backbuffer = Surface::new(paint.canvas(), window.right, window.bottom);
+            self.transition = None;
+            hwnd.kill_timer(3);
         }
+        // Rows a wheel scroll moved in the backbuffer since the last paint
+        // (scroll_blit.rs), which go to the screen with this frame.
+        let moved = self.blitted.take().filter(|_| !fresh);
+        let c = self
+            .backbuffer
+            .as_ref()
+            .map_or(paint.canvas(), Surface::canvas);
+        // The sections the clip misses are skipped below (`shows`).
+        let dirty = paint.clip(c, fresh.then_some(window));
+        let old_font = c.swap_font(self.ui_font);
+        self.draw_frame(
+            hwnd,
+            &Frame {
+                c,
+                window,
+                dirty,
+                update: paint.update(),
+            },
+        );
+        c.use_font(old_font);
+        paint.finish(c, dirty, moved);
     }
 
     /// Draws one frame into `frame.c`, clipped to what is being redrawn:
@@ -1623,8 +1532,8 @@ impl App {
             if elapsed < TRANSITION_MS
                 && transition.left == editor_left
                 && transition.top == self.editor_top()
-                && transition.previous_frame.width == rect.right - editor_left
-                && transition.previous_frame.height == editor_bottom - self.editor_top()
+                && transition.previous_frame.width() == rect.right - editor_left
+                && transition.previous_frame.height() == editor_bottom - self.editor_top()
             {
                 let left = editor_left;
                 let top = self.editor_top();
@@ -1637,7 +1546,7 @@ impl App {
                         right: left + width,
                         bottom: top + height,
                     },
-                    GdiCanvas(transition.previous_frame.dc),
+                    transition.previous_frame.canvas(),
                     ((TRANSITION_MS - elapsed) * 255 / TRANSITION_MS) as u8,
                 );
             } else {

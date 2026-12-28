@@ -677,17 +677,12 @@ fn paint_dialog(state: &DialogState, hwnd: Win) {
 #[cfg(debug_assertions)]
 fn shot_for_test(state: &DialogState, hwnd: Win, number: WPARAM) -> LRESULT {
     let client = hwnd.client_rect();
-    let surface = unsafe {
-        let window_dc = GetDC(hwnd.0);
-        let surface = Surface::new(window_dc, client.right, client.bottom);
-        ReleaseDC(hwnd.0, window_dc);
-        surface
-    };
+    let surface = hwnd.measuring(None, |like| Surface::new(like, client.right, client.bottom));
     let Some(surface) = surface else {
         return -1;
     };
-    draw_dialog(state, surface.dc, client);
-    screenshot::write_shot(surface.bitmap, surface.width, surface.height, number)
+    draw_dialog(state, surface.canvas().0, client);
+    screenshot::write_shot(&surface, number)
 }
 
 // Draws the whole dialog, `client`'s size, into `hdc`.

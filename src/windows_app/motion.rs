@@ -107,24 +107,13 @@ impl App {
             return;
         };
         let client = self.hwnd.client_rect();
-        let (width, height) = (client.right, client.bottom);
-        let under = Surface::new(hdc.0, width, height);
+        let under = Surface::new(hdc, client.right, client.bottom);
         if let Some(under) = &under {
-            unsafe { BitBlt(under.dc, 0, 0, width, height, hdc.0, 0, 0, SRCCOPY) };
+            under.copy_from(hdc, client, (0, 0));
         }
         draw();
         if let Some(under) = &under {
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: veil,
-                AlphaFormat: 0,
-            };
-            unsafe {
-                AlphaBlend(
-                    hdc.0, 0, 0, width, height, under.dc, 0, 0, width, height, blend,
-                )
-            };
+            hdc.blend(client, under.canvas(), veil);
         }
     }
 
