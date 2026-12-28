@@ -3,6 +3,7 @@
 // same size as an HDC, and caches brushes so a fill costs no more GDI calls
 // than one made by hand.
 
+use super::sys::*;
 use crate::windows_app::*;
 pub(in crate::windows_app) use lightline::canvas::Canvas;
 

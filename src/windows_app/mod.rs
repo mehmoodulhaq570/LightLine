@@ -1,4 +1,3 @@
-mod accessibility;
 mod ai_attach;
 mod ai_chat;
 mod ai_composer;
@@ -55,11 +54,11 @@ use code_actions::{CodeActionMenu, CodeActionRequest};
 use frame::Frame;
 use keys::*;
 use platform::{
-    ALL_FILES, AppIcon, Canvas, Cursor, DIALOG_ANSWER_MESSAGE, Damage, Dc, Face, FileFilter,
-    FontHandle, GdiCanvas, MenuItem, MenuPlace, Paint, Pick, Picture, Popup, SHOW_ASKED_MESSAGE,
-    SentPicture, Show, Shown, Surface, Waker, Win, default_code_family, enable_native_dark_mode,
-    family_installed, font_metrics, free_font, installed_families, make_font, measuring,
-    smooth_pill, smooth_radio, svg_fonts, usable, warm_font_fallback,
+    ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, MenuItem,
+    MenuPlace, Paint, Pick, Picture, Popup, SentPicture, Show, Shown, Surface, Waker, Win,
+    accessibility, default_code_family, drag_distance, family_installed, font_metrics, free_font,
+    installed_families, local_minutes, make_font, measuring, process_age_ms, smooth_pill,
+    smooth_radio, start_voice_typing, svg_fonts, system_animations, usable, warm_font_fallback,
 };
 mod debug_console;
 mod editor_config;
@@ -128,8 +127,10 @@ use ai_chat::{AiChat, AiTask};
 use events::{Timer, Wake};
 mod render;
 use render::{CaretFrame, WelcomeAction};
-mod window;
-pub use window::run;
+
+pub fn run() -> io::Result<()> {
+    platform::run()
+}
 
 mod color_theme_adapter;
 mod icons;
@@ -167,29 +168,9 @@ use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows_sys::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, CTRL_BREAK_EVENT, CTRL_C_EVENT, GetConsoleWindow,
-    SetConsoleCtrlHandler,
-};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Controls::Dialogs::*;
-use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-};
-// The keyboard and mouse services below are window services (Step 2.4);
-// key codes are LightLine's own (`keys.rs`).
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetKeyState, GetKeyboardLayout, GetKeyboardState, MAPVK_VK_TO_VSC,
-    MapVirtualKeyExW, SetFocus, ToUnicodeEx,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // Compact workbench proportions, as VS Code's (design/layout-smooth-design.html):
 // a 35 px title bar and tab strip, 22 px breadcrumbs and status bar, a 48 px

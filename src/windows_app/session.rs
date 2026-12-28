@@ -151,7 +151,7 @@ impl App {
             .map(|tab| tab.document.id())
             .collect();
         if !self.recovery_copies.is_empty() {
-            self.hwnd.set_timer(Timer::RecoveryCopy, USER_TIMER_MINIMUM);
+            self.hwnd.set_timer(Timer::RecoveryCopy, timers::SOONEST_MS);
             return;
         }
         self.queue_recovery();

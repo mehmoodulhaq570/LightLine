@@ -13,7 +13,7 @@ use super::*;
 /// Debug builds: a live test's mouse move to (LOWORD, HIWORD of lParam);
 /// see `App::hover_for_test`.
 #[cfg(debug_assertions)]
-pub(super) const HOVER_TEST_MESSAGE: u32 = WM_APP + 98;
+pub(super) const HOVER_TEST_MESSAGE: u32 = events::APP_MESSAGE + 98;
 
 /// The fill behind a button under the mouse, in the active theme.
 pub(super) fn hover_fill() -> u32 {

@@ -53,7 +53,7 @@ impl App {
             path: path.to_owned(),
             worker: None,
         });
-        hwnd.set_timer(Timer::SaveCopy, USER_TIMER_MINIMUM);
+        hwnd.set_timer(Timer::SaveCopy, timers::SOONEST_MS);
         self.status = format!(
             "Saving {}...",
             path.file_name().unwrap_or_default().to_string_lossy()

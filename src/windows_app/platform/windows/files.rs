@@ -15,6 +15,7 @@
 //! Unlike the legacy `SHBrowseForFolder` dialog, this one automatically
 //! follows the OS light/dark setting, so no manual theming is needed.
 
+use super::sys::*;
 use crate::windows_app::*;
 use std::ffi::c_void;
 use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};

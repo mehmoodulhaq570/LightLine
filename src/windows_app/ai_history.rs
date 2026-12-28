@@ -16,8 +16,8 @@ pub(super) const HISTORY_ROWS: usize = 10;
 /// the clock ("14:02"), yesterday's and this week's by the day ("Mon"),
 /// older ones by the date ("18 Nov").
 pub(super) fn chat_when(updated: u64, now: u64) -> (&'static str, String) {
-    let minutes = super::local_history::local_minutes(updated);
-    let today = super::local_history::local_minutes(now).div_euclid(1440);
+    let minutes = local_minutes(updated);
+    let today = local_minutes(now).div_euclid(1440);
     let day = minutes.div_euclid(1440);
     let time = format!(
         "{:02}:{:02}",

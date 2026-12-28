@@ -29,20 +29,6 @@ fn popup_veil(ms: f32) -> u8 {
     ((1.0 - ease_out(ms / POPUP_MS)) * 0.6 * 255.0) as u8
 }
 
-/// Windows' "Show animations in Windows" (Accessibility > Visual effects).
-pub(super) fn system_animations() -> bool {
-    let mut on: i32 = 1;
-    let read = unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            (&mut on as *mut i32).cast(),
-            0,
-        )
-    };
-    read == 0 || on != 0
-}
-
 impl App {
     /// Whether anything may animate.
     pub(super) fn motion(&self) -> bool {

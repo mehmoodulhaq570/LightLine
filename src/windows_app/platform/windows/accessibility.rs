@@ -13,7 +13,8 @@
 //! UIA send a nested `WM_GETOBJECT`; the reply is finished after every borrow
 //! here is released.
 
-use super::*;
+use super::sys::*;
+use crate::windows_app::*;
 use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role, TreeId, TreeInfo,
     TreeUpdate,
@@ -23,7 +24,7 @@ use accesskit_windows::Adapter;
 const WINDOW: NodeId = NodeId(0);
 
 /// Posted to start the adapter outside `WM_GETOBJECT`.
-pub(super) const ACCESSIBILITY_START_MESSAGE: u32 = WM_APP + 13;
+pub(in crate::windows_app) const ACCESSIBILITY_START_MESSAGE: u32 = WM_APP + 13;
 
 /// `WM_GETOBJECT`'s object id for a UIA request (`UiaRootObjectId`).
 const UIA_ROOT_OBJECT_ID: i32 = -25;
@@ -62,7 +63,7 @@ fn full_tree() -> TreeUpdate {
 }
 
 /// Whether Windows' screen reader flag is on (Narrator, NVDA and JAWS set it).
-pub(super) fn screen_reader_on() -> bool {
+pub(in crate::windows_app) fn screen_reader_on() -> bool {
     let mut on: i32 = 0;
     let read =
         unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, (&mut on as *mut i32).cast(), 0) };
@@ -72,7 +73,7 @@ pub(super) fn screen_reader_on() -> bool {
 /// Starts the adapter if it isn't running. AccessKit must not be set up
 /// inside `WM_GETOBJECT` itself: callers are the window's creation,
 /// `WM_SETTINGCHANGE` and `ACCESSIBILITY_START_MESSAGE`.
-pub(super) fn start(hwnd: Win, focused: bool) {
+pub(in crate::windows_app) fn start(hwnd: Win, focused: bool) {
     ADAPTER.with(|slot| {
         let Ok(mut slot) = slot.try_borrow_mut() else {
             return;
@@ -88,7 +89,11 @@ pub(super) fn start(hwnd: Win, focused: bool) {
 }
 
 /// Answers `WM_GETOBJECT`, or `None` to let `DefWindowProc` answer.
-pub(super) fn get_object(hwnd: Win, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+pub(in crate::windows_app) fn get_object(
+    hwnd: Win,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> Option<LRESULT> {
     let reply = ADAPTER.with(|slot| {
         let mut slot = slot.try_borrow_mut().ok()?;
         let Some(adapter) = slot.as_mut() else {
@@ -109,7 +114,7 @@ pub(super) fn get_object(hwnd: Win, wparam: WPARAM, lparam: LPARAM) -> Option<LR
 }
 
 /// Keeps the reader's idea of whether the window has focus current.
-pub(super) fn focus_changed(focused: bool) {
+pub(in crate::windows_app) fn focus_changed(focused: bool) {
     let events = ADAPTER.with(|slot| {
         let mut slot = slot.try_borrow_mut().ok()?;
         slot.as_mut()?.update_window_focus_state(focused)

@@ -1,4 +1,9 @@
-use super::*;
+use super::accessibility;
+use super::dialog::{DIALOG_ANSWER_MESSAGE, enable_native_dark_mode};
+use super::sys::*;
+use super::win::SHOW_ASKED_MESSAGE;
+use crate::windows_app::*;
+use std::sync::atomic::AtomicIsize;
 
 static EDITOR_WINDOW: AtomicIsize = AtomicIsize::new(0);
 // Whether the last WM_SYSKEYDOWN was consumed by LightLine (see WM_SYSCHAR).
@@ -35,9 +40,27 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     // Windows calls this with its own handle; the code below takes a `Win`.
     let hwnd = Win(hwnd);
-    crash::guard(hwnd, msg, wparam, lparam, || {
-        handle_message(hwnd, msg, wparam, lparam)
-    })
+    if crash::crashed() {
+        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
+    }
+    match crash::guard(|| handle_message(hwnd, msg, wparam, lparam)) {
+        Some(result) => result,
+        None => close_after_crash(hwnd),
+    }
+}
+
+fn close_after_crash(hwnd: Win) -> ! {
+    let app = unsafe { (GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *const RefCell<App>).as_ref() };
+    let message = crash::last_words(app);
+    unsafe {
+        MessageBoxW(
+            hwnd.0,
+            wide(&message).as_ptr(),
+            wide("LightLine").as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+    std::process::exit(1);
 }
 
 // Keyboard, mouse button and wheel messages: what can reach a handler that
@@ -65,9 +88,9 @@ fn is_input_message(msg: u32) -> bool {
     )
 }
 
-fn held_modifiers() -> super::events::Modifiers {
+fn held_modifiers() -> events::Modifiers {
     let down = |vk: u16| unsafe { GetKeyState(vk as i32) } < 0;
-    super::events::Modifiers {
+    events::Modifiers {
         ctrl: down(VK_CONTROL),
         shift: down(VK_SHIFT),
         alt: down(VK_MENU),
@@ -311,7 +334,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_SETTINGCHANGE if wparam == SPI_SETCLIENTAREAANIMATION as usize => {
-            app.system_animations = motion::system_animations();
+            app.system_animations = system_animations();
             0
         }
         DIALOG_ANSWER_MESSAGE => {
@@ -445,7 +468,7 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     }
 }
 
-pub fn run() -> io::Result<()> {
+pub(in crate::windows_app) fn run() -> io::Result<()> {
     crash::install_hook();
     std::thread::spawn(warm_font_fallback);
     unsafe {
@@ -527,17 +550,7 @@ pub fn run() -> io::Result<()> {
         // Until it's open (or, with unsaved work to recover, until that's
         // answered), gaining focus (SetFocus above) and other early events
         // can't snapshot the still-empty editor over the saved session.
-        app.borrow_mut()
-            .start_session(win, std::env::args_os().nth(1).map(PathBuf::from));
-        // No shell starts here: launching PowerShell (and its profile) on every
-        // start cost startup time, hid the Welcome screen and took keyboard
-        // focus from the editor. Ctrl+` starts the first terminal on demand.
-        // Reported only now: opening the startup file or session sets its own
-        // status, which would otherwise replace this straight away.
-        if let Err(error) = lightline::settings::Settings::try_load() {
-            app.borrow_mut().status = error;
-        }
-        app.borrow_mut().load_keybindings_at_start();
+        app.borrow_mut().start(win);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);

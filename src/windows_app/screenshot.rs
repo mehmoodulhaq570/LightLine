@@ -15,27 +15,27 @@ use lightline::terminal::TerminalModel;
 use std::sync::atomic::AtomicUsize;
 
 /// WPARAM is what to do, one of the constants below.
-pub(super) const SETUP_MESSAGE: u32 = WM_APP + 94;
+pub(super) const SETUP_MESSAGE: u32 = events::APP_MESSAGE + 94;
 
 /// Answers `HOOKS`.
-const ASK_HOOKS: WPARAM = 0;
+const ASK_HOOKS: usize = 0;
 /// Shows the fixed terminals.
-const SHOW_TERMINALS: WPARAM = 1;
+const SHOW_TERMINALS: usize = 1;
 /// Drops the status bar's message, which would go by itself after 5 s, and
 /// answers 1 while something that will change what's drawn is running, else 0.
-const SETTLE: WPARAM = 2;
+const SETTLE: usize = 2;
 /// Shows a status bar message.
-const SHOW_MESSAGE: WPARAM = 3;
+const SHOW_MESSAGE: usize = 3;
 /// Posted after other messages: counts itself once it's handled, so they are.
-const MARK: WPARAM = 4;
+const MARK: usize = 4;
 /// Answers how many `MARK`s were handled.
-const ASK_MARKS: WPARAM = 5;
+const ASK_MARKS: usize = 5;
 
 /// 1: everything in this file, and SHOT_MESSAGE to a dialog.
-const HOOKS: LRESULT = 1;
+const HOOKS: isize = 1;
 
 /// Handles SETUP_MESSAGE.
-pub(super) fn setup(app: &mut App, hwnd: Win, what: WPARAM) -> LRESULT {
+pub(super) fn setup(app: &mut App, hwnd: Win, what: usize) -> isize {
     static MARKS: AtomicUsize = AtomicUsize::new(0);
     match what {
         ASK_HOOKS => HOOKS,
@@ -45,7 +45,7 @@ pub(super) fn setup(app: &mut App, hwnd: Win, what: WPARAM) -> LRESULT {
         }
         SETTLE => {
             app.status.clear();
-            LRESULT::from(app.still_changing())
+            isize::from(app.still_changing())
         }
         SHOW_MESSAGE => {
             app.say("Could not save notes.txt: the disk is full");
@@ -55,7 +55,7 @@ pub(super) fn setup(app: &mut App, hwnd: Win, what: WPARAM) -> LRESULT {
             MARKS.fetch_add(1, Ordering::Relaxed);
             1
         }
-        ASK_MARKS => MARKS.load(Ordering::Relaxed) as LRESULT,
+        ASK_MARKS => MARKS.load(Ordering::Relaxed) as isize,
         _ => 0,
     }
 }
@@ -74,7 +74,7 @@ pub(super) fn test_dpi() -> Option<u32> {
 /// Writes `surface` to `$LIGHTLINE_SHOT_PATH.<number>.raw`: width and height
 /// as two little-endian u32, then BGRX pixels. Answers width << 16 | height,
 /// or -1.
-pub(super) fn write_shot(surface: &Surface, number: WPARAM) -> LRESULT {
+pub(super) fn write_shot(surface: &Surface, number: usize) -> isize {
     let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
         return -1;
     };
@@ -90,7 +90,7 @@ pub(super) fn write_shot(surface: &Surface, number: WPARAM) -> LRESULT {
     if std::fs::write(target, file).is_err() {
         return -1;
     }
-    ((width as LRESULT) << 16) | height as LRESULT
+    ((width as isize) << 16) | height as isize
 }
 
 /// What the first fixed shell shows: the 16 colors, the 256-color ramp, true

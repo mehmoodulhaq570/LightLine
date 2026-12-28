@@ -1326,38 +1326,6 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Starts Windows voice typing (the same as Win+H) for the focused box.
-fn start_voice_typing() {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN,
-    };
-    let key = |vk: u16, up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    let inputs = [
-        key(VK_LWIN, false),
-        key(0x48, false),
-        key(0x48, true),
-        key(VK_LWIN, true),
-    ];
-    unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            size_of::<INPUT>() as i32,
-        )
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

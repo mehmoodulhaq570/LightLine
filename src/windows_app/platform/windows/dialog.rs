@@ -1,6 +1,8 @@
 //! The window LightLine's own dialogs are shown in (dialog.rs): borderless,
 //! owned by the main window, which is disabled meanwhile.
 
+use super::canvas::GdiCanvas;
+use super::sys::*;
 use crate::windows_app::dialog::Dialog;
 use crate::windows_app::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};

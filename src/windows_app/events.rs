@@ -124,6 +124,9 @@ impl Timer {
     }
 }
 
+/// Where the numbers of LightLine's own window messages begin (`WM_APP`).
+pub(super) const APP_MESSAGE: u32 = 0x8000;
+
 /// Why another thread woke the window. The numbers are the messages'
 /// (`WM_APP` + n) on Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +158,7 @@ impl Wake {
 
     /// The window message it arrives as.
     pub(super) fn message(self) -> u32 {
-        WM_APP + self as u32
+        APP_MESSAGE + self as u32
     }
 
     pub(super) fn from_message(message: u32) -> Option<Self> {
@@ -164,6 +167,21 @@ impl Wake {
 }
 
 impl App {
+    /// The window is shown: opens the last session, or what LightLine was
+    /// started with.
+    pub(super) fn start(&mut self, hwnd: Win) {
+        self.start_session(hwnd, std::env::args_os().nth(1).map(PathBuf::from));
+        // No shell starts here: launching PowerShell (and its profile) on every
+        // start cost startup time, hid the Welcome screen and took keyboard
+        // focus from the editor. Ctrl+` starts the first terminal on demand.
+        // Reported only now: opening the startup file or session sets its own
+        // status, which would otherwise replace this straight away.
+        if let Err(error) = lightline::settings::Settings::try_load() {
+            self.status = error;
+        }
+        self.load_keybindings_at_start();
+    }
+
     /// `timer` is due. While a dialog is up it goes on after it.
     pub(super) fn timer_due(&mut self, hwnd: Win, timer: Timer) {
         if self.awaiting_answer() {
@@ -422,6 +440,6 @@ mod tests {
             assert_eq!(Wake::from_message(wake.message()), Some(wake));
         }
         assert_eq!(Timer::from_id(0), None);
-        assert_eq!(Wake::from_message(WM_TIMER), None);
+        assert_eq!(Wake::from_message(APP_MESSAGE), None);
     }
 }

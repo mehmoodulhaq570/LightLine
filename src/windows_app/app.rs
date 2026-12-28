@@ -1813,7 +1813,7 @@ impl App {
             popups_shown: 0,
             popup_fade: None,
             scroll_glide: None,
-            system_animations: super::motion::system_animations(),
+            system_animations: system_animations(),
             sidebar_dragging: false,
             ai_user_width: None,
             ai_dragging: false,
@@ -2355,8 +2355,6 @@ impl App {
                 .clone()
                 .or_else(|| self.workspace_root.as_ref().map(|root| root.join("_")));
             std::thread::spawn(move || {
-                #[cfg(windows)]
-                use std::os::windows::process::CommandExt;
                 let prettier = near
                     .as_deref()
                     .and_then(lightline::formatter::prettier_for)
@@ -2367,8 +2365,7 @@ impl App {
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null());
-                    #[cfg(windows)]
-                    cmd.creation_flags(0x08000000);
+                    lightline::jobs::background(&mut cmd);
                     cmd.status().is_ok_and(|status| status.success())
                 });
                 tx.send(WorkerMessage::ExtensionInstalled("prettier".into(), found));

@@ -13,7 +13,7 @@ use super::*;
 /// Debug builds: a live test's question about where things are (see
 /// `geometry_for_test`).
 #[cfg(debug_assertions)]
-pub(super) const GEOMETRY_TEST_MESSAGE: u32 = WM_APP + 96;
+pub(super) const GEOMETRY_TEST_MESSAGE: u32 = events::APP_MESSAGE + 96;
 
 /// Fires once typing has paused, to redraw the strips with the new text.
 const MINIMAP_DELAY_MS: u32 = 250;
@@ -402,9 +402,9 @@ impl App {
     /// byte; 5 the first line shown and the document's line count; 6 the
     /// minimap's pixels per line and how many lines it has room for.
     #[cfg(debug_assertions)]
-    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> LRESULT {
+    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> isize {
         let pane = self.focused_pane;
-        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as LRESULT;
+        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as isize;
         let cursor = self.view().cursor;
         match (what, self.minimap_rect(hwnd, pane)) {
             (0, Some(rect)) => pack(rect.left.into(), rect.top.into()),

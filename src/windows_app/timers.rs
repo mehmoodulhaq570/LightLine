@@ -7,6 +7,9 @@
 
 use super::*;
 
+/// The soonest a timer comes due (`USER_TIMER_MINIMUM` on Windows).
+pub(super) const SOONEST_MS: u32 = 10;
+
 #[derive(Debug, PartialEq, Eq)]
 struct Running {
     id: Timer,
