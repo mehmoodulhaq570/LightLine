@@ -70,10 +70,10 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.0-check | The screenshot check sees 39 views | **merged** | #264 | Proven in #265 (one pixel: 1 changed in all 39 views) and #266 (stale pixels: 81,636 found), both closed. Two views that look the same fail it, since a step then did nothing. Not covered: the drawings used when file icons fail to load |
 | 3.0-present | What showing a frame costs | open |  | Linux: 12 µs for a keystroke, 0.4 ms for a whole 1400×940 window. macOS waits for a runner |
 | 3.0a | `Rect`, `Point`, `Size` and the `Canvas` trait in the library | **merged** | #263 | `src/geometry.rs` and `src/canvas.rs`; on Windows they are laid out as `RECT`, `POINT` and `SIZE`, so nothing is copied |
-| 3.0b | `platform/windows` and `platform/portable` | open |  |  |
-| 3.0c | Fonts by role | open |  |  |
-| 3.0d | The last drawing that calls GDI itself | open |  |  |
-| 3.0e | Pictures and icons | open |  |  |
+| 3.0b | `platform/windows` and `platform/portable` | **merged** | #269 | The UI asks `platform` for what differs between systems; each system's folder has the same names |
+| 3.0c | Fonts by role | **merged** | #269 | `Face::Ui`, `UiSemibold`, `Code`, and `FontHandle`. One less slow look at Windows' font list at the start |
+| 3.0d | The last drawing that calls GDI itself | **merged** | #269 | Gradient, pixels, clip bounds and unit widths in `Canvas` |
+| 3.0e | Pictures and icons | **merged** | #269 | `Picture`, `IconPage`, `AppIcon` |
 | 3.0f | Surfaces and damage | open | #268 | Until then the draft checks 3.0b to 3.0f together |
 | 3.0g–3.0i | Events, later answers, starting and stopping | open |  | [STEP3.md](STEP3.md). Written so far: timers and wakes, then the mouse |
 | 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux |
