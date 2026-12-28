@@ -183,6 +183,10 @@ fn find_lldb_dap() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// How the message starts when the interpreter has no debugpy; the Debug panel
+/// offers to install it then.
+pub const DEBUGPY_MISSING: &str = "debugpy isn't installed";
+
 /// True when `interpreter` can import debugpy, i.e. `-m debugpy.adapter`
 /// will start instead of exiting with "No module named debugpy".
 pub fn debugpy_available(interpreter: &std::path::Path) -> bool {
@@ -358,7 +362,7 @@ fn run_adapter(
                 emit(
                     Event::Failed {
                         message: format!(
-                            "debugpy isn't installed for {}. Run Python: Install debugpy from the Command Palette, then press F5 again.",
+                            "{DEBUGPY_MISSING} for {}. Run Python: Install debugpy from the Command Palette, then press F5 again.",
                             interpreter.display()
                         ),
                     },
