@@ -11,4 +11,9 @@ pub(super) struct Modifiers {
     pub(super) ctrl: bool,
     pub(super) shift: bool,
     pub(super) alt: bool,
+    /// For a key press with Ctrl and Alt held: whether the keyboard layout
+    /// types a character for it. Windows reports AltGr as Ctrl+Alt, so on
+    /// German, French or Polish layouts AltGr+Q is `@`, text rather than a
+    /// Ctrl+Alt shortcut. False for anything else.
+    pub(super) altgr_text: bool,
 }
