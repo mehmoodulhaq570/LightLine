@@ -8,7 +8,7 @@
 use super::composing::Composing;
 use super::damage::Damage;
 use super::overlay::Overlay;
-use super::present::Screen;
+use super::screen::Screen;
 use crate::windows_app::dialog::Dialog;
 use crate::windows_app::events::{Timer, Wake};
 use crate::windows_app::platform::{Cursor, Show, TitleBar};

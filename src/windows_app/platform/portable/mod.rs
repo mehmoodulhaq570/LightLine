@@ -18,6 +18,8 @@ mod mac_keys;
 mod overlay;
 mod pictures;
 mod present;
+#[cfg_attr(target_os = "macos", path = "mac_screen.rs")]
+mod screen;
 mod signals;
 mod surface;
 mod system;

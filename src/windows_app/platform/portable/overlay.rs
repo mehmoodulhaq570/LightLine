@@ -101,8 +101,8 @@ impl Overlay {
 
     /// Copies what of it lies in `area` of the window into `target`, the
     /// pixels of all of `window`.
-    pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], window: Rect) {
-        copy_over(&self.pixels, self.rect, area, target, window);
+    pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], stride: usize, window: Rect) {
+        copy_over(&self.pixels, self.rect, area, (target, stride), window);
     }
 
     fn redrawn(&self) -> Did {
@@ -217,12 +217,12 @@ impl Overlay {
 }
 
 /// Copies what of `pixels`, shown at `rect`, lies in `area` of the window
-/// into `target`, the pixels of all of `window`.
+/// into `target`, the pixels of all of `window`, in rows `stride` long.
 pub(super) fn copy_over(
     pixels: &Surface,
     rect: Rect,
     area: Rect,
-    target: &mut [u32],
+    (target, stride): (&mut [u32], usize),
     window: Rect,
 ) {
     let left = area.left.max(rect.left).max(0);
@@ -240,7 +240,7 @@ pub(super) fn copy_over(
     };
     pixels
         .canvas()
-        .copy_part_to(part, target, window.right as usize, (left, top));
+        .copy_part_to(part, target, stride, (left, top));
 }
 
 /// Where something `size` long begins in the middle of `room`. What doesn't
