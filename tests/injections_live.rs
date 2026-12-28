@@ -7,8 +7,10 @@
 //! cargo test --test injections_live -- --ignored
 //! ```
 
+mod common;
+
 use lightline::document::{Document, Pos};
-use lightline::extensions::{installer, language, zed_registry};
+use lightline::extensions::{installer, language};
 use lightline::syntax::{Color, Syntax};
 use std::path::Path;
 
@@ -45,7 +47,7 @@ fn the_html_extension_colors_its_script_as_javascript() {
         // Where LightLine keeps its files on Linux.
         std::env::set_var("XDG_CONFIG_HOME", &appdata);
     }
-    let resolved = zed_registry::resolve("html").expect("html is in the registry");
+    let resolved = common::resolve("html");
     installer::install(
         "html",
         &resolved.git_url,

@@ -144,7 +144,7 @@ impl App {
         }
         if focused && self.caret_on {
             let x = (text_left + self.text_width(hdc, query)).min(limit.right);
-            Self::fill(
+            self.fill_caret(
                 hdc,
                 Rect {
                     left: x,

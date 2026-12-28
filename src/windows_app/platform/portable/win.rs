@@ -5,6 +5,7 @@
 //! which is never held while `App` runs. winit's event loop (window.rs) does
 //! what is asked here once the event it's handling is over.
 
+use super::composing::Composing;
 use super::damage::Damage;
 use super::overlay::Overlay;
 use super::present::Screen;
@@ -67,6 +68,8 @@ pub(super) struct Host {
     pub(super) redraw_asked: bool,
     /// How many frames in a row could not be shown.
     pub(super) not_shown: u32,
+    /// What an input method has so far, shown at the caret.
+    pub(super) composing: Option<Composing>,
     /// A dialog or menu over the window.
     pub(super) overlay: Option<Overlay>,
     /// A dialog's answer, for the event loop to hand over.
@@ -158,6 +161,7 @@ impl Win {
             damage: Damage::default(),
             redraw_asked: false,
             not_shown: 0,
+            composing: None,
             overlay: None,
             answer: None,
             show_asked: false,
@@ -335,28 +339,16 @@ impl Win {
 
     /// The clipboard's text. `None` when it holds something else.
     pub(in crate::windows_app) fn paste_text(self) -> io::Result<Option<String>> {
-        // Opened here first: closing the last one gives up what was copied.
-        with_clipboard(|_| Ok(()))?;
-        // On Linux the text comes from the program it was copied in, which
-        // may hang. So it's asked on another thread, and not for ever.
-        let (sender, answer) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let text = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text());
-            let _ = sender.send(text);
-        });
-        match answer.recv_timeout(PASTE_WAIT) {
-            Ok(Ok(text)) => Ok(Some(text)),
-            Ok(Err(arboard::Error::ContentNotAvailable)) => Ok(None),
-            Ok(Err(error)) => Err(io::Error::other(error)),
-            Err(_) => Err(io::Error::other(
-                "the program it was copied in doesn't answer",
-            )),
-        }
+        ask_clipboard(PASTE_WAIT, |clipboard| clipboard.get_text())
     }
 
-    /// Pictures aren't read from the clipboard yet (Step 5).
+    /// The clipboard's picture as PNG, if it holds one.
     pub(in crate::windows_app) fn paste_image(self) -> io::Result<Option<Vec<u8>>> {
-        Ok(None)
+        // A screenshot takes a while to be handed over, and to be packed.
+        let png = ask_clipboard(PASTE_WAIT * 3, |clipboard| {
+            clipboard.get_image().map(|picture| as_png(&picture))
+        })?;
+        Ok(png.flatten())
     }
 
     /// When the event being handled came, in milliseconds, to compare with
@@ -455,6 +447,44 @@ fn with_clipboard<T>(
     })
 }
 
+/// Reads the clipboard, `None` when it holds something else. On Linux that
+/// comes from the program it was copied in, which may hang. So it's asked on
+/// another thread, and for `wait` at most.
+fn ask_clipboard<T: Send + 'static>(
+    wait: Duration,
+    read: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error> + Send + 'static,
+) -> io::Result<Option<T>> {
+    // Opened here first: closing the last one gives up what was copied.
+    with_clipboard(|_| Ok(()))?;
+    let (sender, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ =
+            sender.send(arboard::Clipboard::new().and_then(|mut clipboard| read(&mut clipboard)));
+    });
+    match answer.recv_timeout(wait) {
+        Ok(Ok(found)) => Ok(Some(found)),
+        Ok(Err(arboard::Error::ContentNotAvailable)) => Ok(None),
+        Ok(Err(error)) => Err(io::Error::other(error)),
+        Err(_) => Err(io::Error::other(
+            "the program it was copied in doesn't answer",
+        )),
+    }
+}
+
+fn as_png(picture: &arboard::ImageData) -> Option<Vec<u8>> {
+    use image::ImageEncoder;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            &picture.bytes,
+            picture.width as u32,
+            picture.height as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .ok()?;
+    Some(png)
+}
+
 /// Wakes the window from any thread.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::windows_app) struct Waker;
@@ -472,5 +502,23 @@ impl Waker {
     /// Runs `timer`'s work now, on the window's thread.
     pub(in crate::windows_app) fn wake_timer(self, timer: Timer) {
         send(Message::Timer(timer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copied_picture_becomes_a_png() {
+        let picture = arboard::ImageData {
+            width: 2,
+            height: 1,
+            bytes: vec![255, 0, 0, 255, 0, 0, 255, 128].into(),
+        };
+        let png = as_png(&picture).unwrap();
+        let read = image::load_from_memory(&png).unwrap().into_rgba8();
+        assert_eq!(read.dimensions(), (2, 1));
+        assert_eq!(read.get_pixel(1, 0).0, [0, 0, 255, 128]);
     }
 }

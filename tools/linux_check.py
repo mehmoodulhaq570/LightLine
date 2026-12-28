@@ -216,39 +216,89 @@ class Run:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-class WaylandMouse:
-    """A mouse plugged into sway, as a Wayland client of its own: no tool
-    offers one that stays (wlr-virtual-pointer-unstable-v1)."""
+class WaylandClient:
+    """A program of its own on the Wayland desktop, for what no tool offers.
+    Binds the interfaces in `wanted` as objects 4, 5 and so on."""
 
-    def __init__(self, path, width, height):
-        self.size = width, height
+    def __init__(self, path, *wanted):
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.connect(path)
         self.socket.settimeout(5)
+        self.data = b""
         self.send(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
         self.send(1, 0, struct.pack("=I", 3))  # wl_display.sync
-        found, data = {}, b""
+        found = {}
+        for target, event, body in self.events():
+            if (target, event) == (2, 0):  # wl_registry.global
+                name, length = struct.unpack_from("=II", body)
+                found[body[8:8 + length - 1].decode()] = name
+            elif target == 3:  # that was all of them
+                break
+        for number, interface in enumerate(wanted, 4):
+            if interface not in found:
+                raise Failed("this desktop has no %s" % interface)
+            self.send(2, 0, struct.pack("=I", found[interface]) + self.string(interface)
+                      + struct.pack("=II", 1, number))
+
+    def events(self):
         while True:
-            data += self.socket.recv(65536)
-            while len(data) >= 8 and len(data) >= struct.unpack_from("=IHH", data)[2]:
-                target, event, size = struct.unpack_from("=IHH", data)
-                body, data = data[8:size], data[size:]
-                if (target, event) == (2, 0):  # wl_registry.global
-                    name, length = struct.unpack_from("=II", body)
-                    found[body[8:8 + length - 1].decode()] = name
-                elif target == 3:  # that was all of them
-                    manager = found.get("zwlr_virtual_pointer_manager_v1")
-                    if manager is None:
-                        raise Failed("this desktop takes no virtual mouse")
-                    interface = b"zwlr_virtual_pointer_manager_v1\0"
-                    interface += b"\0" * (-len(interface) % 4)
-                    self.send(2, 0, struct.pack("=II", manager, len("zwlr_virtual_pointer_manager_v1") + 1)
-                              + interface + struct.pack("=II", 1, 4))
-                    self.send(4, 0, struct.pack("=II", 0, 5))  # create_virtual_pointer
-                    return
+            while len(self.data) >= 8 and len(self.data) >= struct.unpack_from("=IHH", self.data)[2]:
+                target, event, size = struct.unpack_from("=IHH", self.data)
+                body, self.data = self.data[8:size], self.data[size:]
+                yield target, event, body
+            self.data += self.socket.recv(65536)
+
+    @staticmethod
+    def string(text):
+        text = text.encode() + b"\0"
+        return struct.pack("=I", len(text)) + text + b"\0" * (-len(text) % 4)
 
     def send(self, target, request, body=b""):
         self.socket.sendall(struct.pack("=IHH", target, request, 8 + len(body)) + body)
+
+
+class WaylandInput(WaylandClient):
+    """An input method, as for Japanese (input-method-unstable-v2)."""
+
+    def __init__(self, path):
+        super().__init__(path, "wl_seat", "zwp_input_method_manager_v2")
+        self.send(5, 0, struct.pack("=II", 4, 6))  # get_input_method
+        self.done = 0
+
+    def state(self, *requests):
+        """Sends `requests` as one change, once the desktop is waited for."""
+        self.socket.settimeout(0.5)
+        try:
+            for target, event, _ in self.events():
+                if (target, event) == (6, 5):  # done
+                    self.done += 1
+                elif (target, event) == (6, 6):  # unavailable
+                    raise Failed("this desktop has another input method")
+        except socket.timeout:
+            pass
+        if not self.done:
+            raise Failed("LightLine takes no input method")
+        for request, body in requests:
+            self.send(6, request, body)
+        self.send(6, 3, struct.pack("=I", self.done))  # commit
+        time.sleep(0.4)
+
+    def compose(self, text):
+        end = len(text.encode())
+        self.state((1, self.string(text) + struct.pack("=ii", end, end)))
+
+    def type(self, text):
+        self.state((0, self.string(text)))
+
+
+class WaylandMouse(WaylandClient):
+    """A mouse plugged into sway: no tool offers one that stays
+    (wlr-virtual-pointer-unstable-v1)."""
+
+    def __init__(self, path, width, height):
+        super().__init__(path, "zwlr_virtual_pointer_manager_v1")
+        self.size = width, height
+        self.send(4, 0, struct.pack("=II", 0, 5))  # create_virtual_pointer
 
     def now(self):
         return int(time.monotonic() * 1000) & 0xFFFFFFFF
@@ -294,6 +344,7 @@ class WaylandRun(Run):
                 # and a pause before each, are more like a real one.
                 self.keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=self.env)
                 self.pointer = WaylandMouse(displays[0], 1400, 1000)
+                self.input = WaylandInput(displays[0])
                 return
             time.sleep(0.1)
         raise Failed("sway doesn't start")
@@ -429,13 +480,14 @@ def check(run):
 
     # Asleep when idle and not focused.
     run.hide()
-    # Past the one save that comes five seconds after the last change.
-    time.sleep(7)
+    # Past the save five seconds after the last change, and the look five
+    # seconds later at whether there is more to save.
+    time.sleep(12)
     ticks, switches = run.cpu_ticks(), run.switches()
     time.sleep(5)
     used, woken = run.cpu_ticks() - ticks, run.switches() - switches
     print("idle for 5 s: %d ticks of CPU, woken %d times" % (used, woken), flush=True)
-    if used > 1 or woken > 1:
+    if used > 1 or woken > 0:
         raise Failed("LightLine doesn't sleep when idle")
 
     # Whatever was over the window is gone again: X11 keeps nothing of it.
@@ -465,8 +517,22 @@ def check(run):
     with open(run.file, encoding="utf-8") as f:
         expect("unsaved work comes back", wanted, f.readline().rstrip("\n"))
 
-    # The desktop goes away under it. On X11 that ends a program at once.
     if run.SYSTEM == "wayland":
+        # Japanese, as an input method types it: shown while it's composed.
+        run.keys("ctrl+Home")
+        run.shot("before-composing")
+        run.input.compose("\u306b\u307b\u3093\u3054\u306e\u3076\u3093\u3057\u3087\u3046")
+        run.shot("composing")
+        run.changed("before-composing", "composing")
+        typed = "\u65e5\u672c\u8a9e"
+        run.input.type(typed)
+        wanted = typed + wanted
+        run.keys("ctrl+s")
+        time.sleep(0.5)
+        with open(run.file, encoding="utf-8") as f:
+            expect("an input method types", wanted, f.readline().rstrip("\n"))
+
+        # The desktop goes away. On X11 that ends a program at once.
         run.keys("ctrl+Home")
         run.type("kept")
         run.server.terminate()

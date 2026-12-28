@@ -102,22 +102,7 @@ impl Overlay {
     /// Copies what of it lies in `area` of the window into `target`, the
     /// pixels of all of `window`.
     pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], window: Rect) {
-        let left = area.left.max(self.rect.left).max(0);
-        let right = area.right.min(self.rect.right).min(window.right);
-        let top = area.top.max(self.rect.top).max(0);
-        let bottom = area.bottom.min(self.rect.bottom).min(window.bottom);
-        if left >= right || top >= bottom {
-            return;
-        }
-        let part = Rect {
-            left: left - self.rect.left,
-            top: top - self.rect.top,
-            right: right - self.rect.left,
-            bottom: bottom - self.rect.top,
-        };
-        self.pixels
-            .canvas()
-            .copy_part_to(part, target, window.right as usize, (left, top));
+        copy_over(&self.pixels, self.rect, area, target, window);
     }
 
     fn redrawn(&self) -> Did {
@@ -229,6 +214,33 @@ impl Overlay {
             Kind::Menu(_) => 0,
         }
     }
+}
+
+/// Copies what of `pixels`, shown at `rect`, lies in `area` of the window
+/// into `target`, the pixels of all of `window`.
+pub(super) fn copy_over(
+    pixels: &Surface,
+    rect: Rect,
+    area: Rect,
+    target: &mut [u32],
+    window: Rect,
+) {
+    let left = area.left.max(rect.left).max(0);
+    let right = area.right.min(rect.right).min(window.right);
+    let top = area.top.max(rect.top).max(0);
+    let bottom = area.bottom.min(rect.bottom).min(window.bottom);
+    if left >= right || top >= bottom {
+        return;
+    }
+    let part = Rect {
+        left: left - rect.left,
+        top: top - rect.top,
+        right: right - rect.left,
+        bottom: bottom - rect.top,
+    };
+    pixels
+        .canvas()
+        .copy_part_to(part, target, window.right as usize, (left, top));
 }
 
 /// Where something `size` long begins in the middle of `room`. What doesn't
