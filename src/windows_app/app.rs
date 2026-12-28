@@ -3263,26 +3263,19 @@ impl App {
         };
         let left = self.editor_left();
         let top = self.editor_top();
-        let width = backbuffer.width - left;
-        let height = backbuffer.height - self.scale(STATUS) - top;
-        let dc = unsafe { GetDC(hwnd.0) };
-        let snapshot = Surface::new(dc, width, height);
-        unsafe { ReleaseDC(hwnd.0, dc) };
-        let Some(snapshot) = snapshot else { return };
-        unsafe {
-            BitBlt(
-                snapshot.dc,
-                0,
-                0,
-                snapshot.width,
-                snapshot.height,
-                backbuffer.dc,
-                left,
-                top,
-                SRCCOPY,
-            );
-            hwnd.set_timer(3, 16);
-        }
+        let width = backbuffer.width() - left;
+        let height = backbuffer.height() - self.scale(STATUS) - top;
+        let Some(snapshot) = Surface::new(backbuffer.canvas(), width, height) else {
+            return;
+        };
+        let shown = Rect {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        snapshot.copy_from(backbuffer.canvas(), shown, (0, 0));
+        hwnd.set_timer(3, 16);
         self.transition = Some(Transition {
             previous_frame: snapshot,
             started: Instant::now(),

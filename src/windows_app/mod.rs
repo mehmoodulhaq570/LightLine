@@ -51,13 +51,13 @@ mod workspace_edit;
 mod wrap;
 use ask::{AfterSave, Ask, Then};
 use code_actions::{CodeActionMenu, CodeActionRequest};
-use frame::{Frame, UpdateArea};
+use frame::Frame;
 use keys::*;
 use platform::{
-    ALL_FILES, AppIcon, Canvas, Cursor, Dc, Face, FileFilter, FontHandle, GdiCanvas, MenuItem,
-    MenuPlace, Picture, SentPicture, Waker, Win, default_code_family, family_installed,
-    font_metrics, free_font, installed_families, make_font, measuring, smooth_pill, smooth_radio,
-    svg_fonts, usable, warm_font_fallback,
+    ALL_FILES, AppIcon, Canvas, Cursor, Damage, Dc, Face, FileFilter, FontHandle, GdiCanvas,
+    MenuItem, MenuPlace, Paint, Picture, SentPicture, Surface, Waker, Win, default_code_family,
+    family_installed, font_metrics, free_font, installed_families, make_font, measuring,
+    smooth_pill, smooth_radio, svg_fonts, usable, warm_font_fallback,
 };
 mod debug_console;
 mod editor_config;
@@ -282,51 +282,6 @@ fn repo_relative(path: &Path, root: &Path) -> Option<PathBuf> {
 const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | ((g as u32) << 8) | ((b as u32) << 16)
 }
-struct Surface {
-    dc: HDC,
-    bitmap: HBITMAP,
-    previous: HGDIOBJ,
-    width: i32,
-    height: i32,
-}
-
-impl Surface {
-    fn new(reference: HDC, width: i32, height: i32) -> Option<Self> {
-        if width <= 0 || height <= 0 {
-            return None;
-        }
-        unsafe {
-            let dc = CreateCompatibleDC(reference);
-            if dc.is_null() {
-                return None;
-            }
-            let bitmap = CreateCompatibleBitmap(reference, width, height);
-            if bitmap.is_null() {
-                DeleteDC(dc);
-                return None;
-            }
-            let previous = SelectObject(dc, bitmap);
-            Some(Self {
-                dc,
-                bitmap,
-                previous,
-                width,
-                height,
-            })
-        }
-    }
-}
-
-impl Drop for Surface {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.previous);
-            DeleteObject(self.bitmap);
-            DeleteDC(self.dc);
-        }
-    }
-}
-
 struct Transition {
     previous_frame: Surface,
     started: Instant,

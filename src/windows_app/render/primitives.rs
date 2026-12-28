@@ -721,23 +721,18 @@ impl App {
         areas: &[Rect],
         update: impl FnOnce(&mut Self),
     ) {
-        unsafe {
-            let pending = CreateRectRgn(0, 0, 0, 0);
-            if pending.is_null() {
-                // Without somewhere to keep what's waiting, don't narrow.
-                update(self);
-                return;
-            }
-            let had_pending = GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION;
+        let Some(waiting) = hwnd.waiting() else {
+            // Without somewhere to keep what's waiting, don't narrow.
             update(self);
-            ValidateRect(hwnd.0, null());
-            if had_pending {
-                InvalidateRgn(hwnd.0, pending, 0);
-            }
-            DeleteObject(pending);
-            for area in areas {
-                hwnd.invalidate_rect(area);
-            }
+            return;
+        };
+        update(self);
+        hwnd.forget_waiting();
+        if !waiting.is_empty() {
+            hwnd.invalidate_damage(&waiting);
+        }
+        for area in areas {
+            hwnd.invalidate_rect(area);
         }
     }
 
