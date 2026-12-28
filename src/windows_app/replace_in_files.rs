@@ -3,7 +3,7 @@
 //! found on a worker; after a confirmation, open files change as one undo step
 //! each (saved if they had no unsaved work) and the rest are written to disk.
 
-use super::dialog::{self, BTN_CANCEL, DLG_OK, DialogButton, DialogIcon};
+use super::dialog::{BTN_CANCEL, DLG_OK, DialogButton, DialogIcon};
 use super::workspace_edit::{Edits, count};
 use super::*;
 
@@ -154,13 +154,26 @@ impl App {
             request.with,
             count(files.len(), "file"),
         );
-        let answer = dialog::show_dialog(
-            hwnd.0,
-            "Replace All",
-            &message,
-            DialogIcon::Question,
-            &[BTN_REPLACE, BTN_CANCEL],
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Replace All".into(),
+                message,
+                icon: DialogIcon::Question,
+                buttons: &[BTN_REPLACE, BTN_CANCEL],
+                then: Then::ReplaceAll { request, files },
+            },
         );
+    }
+
+    /// Replace All's answer: `files` are the ones it found for `request`.
+    pub(super) fn replace_all_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        request: ReplaceRequest,
+        files: Vec<String>,
+    ) {
         if answer != DLG_OK {
             self.status = "Replace All cancelled".into();
             hwnd.invalidate();

@@ -29,6 +29,19 @@ pub(super) enum Then {
     Nothing,
     /// A notice after which the window is refreshed (`App::error`).
     Refresh,
+    /// Delete File or Folder: deletes it on Delete.
+    DeleteEntry { path: PathBuf, is_dir: bool },
+    /// Replace All: replaces in `files` on Replace.
+    ReplaceAll {
+        request: super::replace_in_files::ReplaceRequest,
+        files: Vec<String>,
+    },
+    /// AI: Delete All Chats: deletes them under this folder on Delete All.
+    DeleteAllChats(PathBuf),
+    /// The language server's status: restarts it on Restart.
+    RestartServer,
+    /// Update Available: downloads it, or opens its page.
+    Update(lightline::updates::Release),
 }
 
 impl App {
@@ -67,10 +80,29 @@ impl App {
         }
     }
 
-    fn then(&mut self, hwnd: Win, then: Then, _answer: isize) {
+    fn then(&mut self, hwnd: Win, then: Then, answer: isize) {
         match then {
             Then::Nothing => {}
             Then::Refresh => self.refresh(hwnd),
+            Then::DeleteEntry { path, is_dir } => {
+                if answer == dialog::DLG_OK {
+                    self.delete_entry_confirmed(hwnd, &path, is_dir);
+                }
+            }
+            Then::ReplaceAll { request, files } => {
+                self.replace_all_answered(hwnd, answer, request, files)
+            }
+            Then::DeleteAllChats(base) => {
+                if answer == dialog::DLG_YES {
+                    self.ai_delete_all_chats_confirmed(hwnd, &base);
+                }
+            }
+            Then::RestartServer => {
+                if answer == dialog::DLG_YES {
+                    self.restart_language_server(hwnd);
+                }
+            }
+            Then::Update(release) => self.update_answered(hwnd, answer, release),
         }
     }
 }

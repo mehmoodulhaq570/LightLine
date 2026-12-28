@@ -175,7 +175,7 @@ impl App {
             "LightLine {} is available. You have {current}.",
             release.version
         );
-        let (how, buttons): (String, &[DialogButton]) = match kind {
+        let (how, buttons): (String, &'static [DialogButton]) = match kind {
             InstallKind::Installer => (
                 format!(
                     "Download and Install gets {} from the release, checks it against \
@@ -198,13 +198,20 @@ impl App {
                 &[WHATS_NEW, OK],
             ),
         };
-        let choice = dialog::show_dialog(
-            hwnd.0,
-            "Update Available",
-            &format!("{headline}\n\n{how}"),
-            DialogIcon::Info,
-            buttons,
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Update Available".into(),
+                message: format!("{headline}\n\n{how}"),
+                icon: DialogIcon::Info,
+                buttons,
+                then: Then::Update(release),
+            },
         );
+    }
+
+    /// Update Available's answer.
+    pub(super) fn update_answered(&mut self, hwnd: Win, choice: isize, release: Release) {
         if choice == dialog::DLG_YES {
             self.download_update(hwnd, release);
         } else if choice == DLG_OK {
