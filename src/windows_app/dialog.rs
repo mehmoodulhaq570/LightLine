@@ -343,33 +343,29 @@ impl Dialog {
             right: self.close_rect.left - self.scale(6),
             ..header
         };
-        let room = title_rect.right - title_rect.left;
-        let (width, height) = c.measure(Some(self.title_font), &self.title);
-        let title = if width <= room {
-            self.title.clone()
-        } else {
-            let dots = c.measure(Some(self.title_font), "...").0;
-            let end = c.fitting_prefix(Some(self.title_font), &self.title, room - dots);
-            format!("{}...", &self.title[..end])
-        };
-        c.text(
-            title_rect.left,
-            (self.header_height - height) / 2,
-            Some(self.title_font),
-            text,
-            &title,
-            title_rect,
-        );
+        c.label(title_rect, Some(self.title_font), text, &self.title, false);
         let cross = if self.hover == Some(Hit::Close) {
             text
         } else {
             themed(DLG_MUTED)
         };
-        centered(c, self.close_rect, self.title_font, cross, "\u{2715}");
+        c.label(
+            self.close_rect,
+            Some(self.title_font),
+            cross,
+            "\u{2715}",
+            true,
+        );
 
         c.ellipse(self.icon_rect, Some(self.icon.tint()), None);
         let glyph = self.icon.glyph();
-        centered(c, self.icon_rect, self.title_font, ui(10, 16, 28), glyph);
+        c.label(
+            self.icon_rect,
+            Some(self.title_font),
+            ui(10, 16, 28),
+            glyph,
+            true,
+        );
 
         c.wrapped_text(self.text_rect, Some(self.font), text, &self.message);
 
@@ -395,7 +391,7 @@ impl Dialog {
             } else {
                 text
             };
-            centered(c, button.rect, self.font, text_color, button.label);
+            c.label(button.rect, Some(self.font), text_color, button.label, true);
             if self.focus == index {
                 let inset = self.scale(2);
                 let ring = Rect {
@@ -420,19 +416,6 @@ impl Drop for Dialog {
 // Its edges count, right and bottom too.
 fn in_rect(rect: &Rect, point: Point) -> bool {
     point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom
-}
-
-/// Draws one line of `text` in the middle of `rect`.
-fn centered(c: Dc, rect: Rect, font: FontHandle, color: u32, text: &str) {
-    let (width, height) = c.measure(Some(font), text);
-    c.text(
-        rect.left + (rect.right - rect.left - width) / 2,
-        rect.top + (rect.bottom - rect.top - height) / 2,
-        Some(font),
-        color,
-        text,
-        rect,
-    );
 }
 
 /// `message` with words too wide for a line (a long path) cut into lines,

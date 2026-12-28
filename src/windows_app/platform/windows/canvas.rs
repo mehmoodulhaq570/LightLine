@@ -257,6 +257,27 @@ impl Canvas for GdiCanvas {
         rect.bottom
     }
 
+    // DrawTextW, unlike ExtTextOutW, moves pairs such as "Ye" closer together.
+    fn label(self, rect: Rect, font: Option<HFONT>, color: u32, text: &str, centered: bool) {
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = rect;
+        let place = if centered {
+            DT_CENTER
+        } else {
+            DT_LEFT | DT_END_ELLIPSIS
+        };
+        self.with_font(font, || unsafe {
+            SetTextColor(self.0, color);
+            DrawTextW(
+                self.0,
+                chars.as_ptr(),
+                chars.len() as i32,
+                rect.win32_mut(),
+                place | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+        });
+    }
+
     fn wrapped_text(self, rect: Rect, font: Option<HFONT>, color: u32, text: &str) {
         let chars: Vec<u16> = text.encode_utf16().collect();
         let mut rect = rect;
