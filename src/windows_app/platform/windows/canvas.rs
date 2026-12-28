@@ -3,23 +3,27 @@
 // same size as an HDC, and caches brushes so a fill costs no more GDI calls
 // than one made by hand.
 
-use super::*;
-pub(super) use lightline::canvas::Canvas;
+use crate::windows_app::*;
+pub(in crate::windows_app) use lightline::canvas::Canvas;
 
 /// What drawing code is handed: the canvas of the platform being built.
 /// An alias rather than a generic, so it costs nothing and needs no type
 /// parameters through the UI.
-pub(super) type Dc = GdiCanvas;
+pub(in crate::windows_app) type Dc = GdiCanvas;
 
 /// Runs `f` with a canvas to measure with outside a paint, `font` (if any)
 /// being the one `None` measures with. Nothing drawn on it is shown.
-pub(super) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+pub(in crate::windows_app) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
     measuring_for(null_mut(), font, f)
 }
 
 impl Win {
     /// `measuring`, for the screen this window is on.
-    pub(super) fn measuring<T>(self, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    pub(in crate::windows_app) fn measuring<T>(
+        self,
+        font: Option<HFONT>,
+        f: impl FnOnce(Dc) -> T,
+    ) -> T {
         measuring_for(self.0, font, f)
     }
 }
@@ -37,7 +41,7 @@ fn measuring_for<T>(window: HWND, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) 
 
 /// The Windows canvas: GDI on a device context, usually the backbuffer's.
 #[derive(Clone, Copy)]
-pub(super) struct GdiCanvas(pub(super) HDC);
+pub(in crate::windows_app) struct GdiCanvas(pub(in crate::windows_app) HDC);
 
 /// Up to this many solid brushes stay alive for reuse. A theme uses a few
 /// dozen colors; blends and hover tints add more, so the oldest go first.

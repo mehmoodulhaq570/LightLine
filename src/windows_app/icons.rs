@@ -1,5 +1,5 @@
 use super::builtin_icons::BuiltinIcon;
-use super::canvas::Dc;
+use super::platform::Dc;
 use lightline::icon_theme::IconTheme;
 use resvg::{tiny_skia, usvg};
 use std::cell::RefCell;
@@ -868,7 +868,7 @@ impl Drop for IconSet {
 
 #[cfg(test)]
 mod icon_tests {
-    use super::super::canvas::GdiCanvas;
+    use super::super::platform::GdiCanvas;
     use super::*;
 
     // Each of LightLine's own extension tiles draws, at 100%, 125% and 200%,
