@@ -3142,10 +3142,40 @@ impl App {
         // was never read has nothing to save, and isn't read just to close.
         if !self.tabs.get(index).is_some_and(|tab| tab.unloaded) {
             self.activate_tab(hwnd, index);
-            if !self.can_discard(hwnd) {
+            let doc = self.doc().id();
+            if self.ask_to_save(hwnd, Then::CloseTab { index, doc }) {
                 return;
             }
         }
+        self.remove_tab(hwnd, index);
+    }
+
+    /// Save changes? was answered for closing the tab at `index`, showing
+    /// document `doc`: Yes saves, then closes it if the save went through;
+    /// No closes it; Cancel keeps it.
+    pub(super) fn close_tab_answered(&mut self, hwnd: Win, answer: isize, index: usize, doc: u64) {
+        // Found again by its document, in case an earlier answer moved it.
+        let Some(index) = (self
+            .tabs
+            .get(index)
+            .is_some_and(|tab| tab.document.id() == doc))
+        .then_some(index)
+        .or_else(|| self.tabs.iter().position(|tab| tab.document.id() == doc)) else {
+            return;
+        };
+        if answer == dialog::DLG_YES {
+            self.activate_tab(hwnd, index);
+            if !self.save(hwnd, false) {
+                return;
+            }
+        } else if answer != dialog::DLG_NO {
+            return;
+        }
+        self.remove_tab(hwnd, index);
+    }
+
+    // Closes the tab at `index` without asking.
+    fn remove_tab(&mut self, hwnd: Win, index: usize) {
         if let Some(path) = self.tabs.get(index).and_then(|t| t.document.path.clone())
             && let Some(watcher) = &self.watcher
         {
@@ -4653,6 +4683,30 @@ impl App {
             self.refresh(hwnd);
         }
         answer == OVERWRITE
+    }
+
+    /// Asks Save changes? when the active tab is unsaved, and answers whether
+    /// it asked; `then` runs with the answer.
+    pub(super) fn ask_to_save(&mut self, hwnd: Win, then: Then) -> bool {
+        // Whether it's unsaved is known once its background save is done.
+        if self.saving_in_background(self.doc().id()) {
+            self.finish_background_save(hwnd);
+        }
+        if !self.doc().is_dirty() {
+            return false;
+        }
+        let message = format!("Save changes to {}?", self.tab_label(self.active));
+        self.ask(
+            hwnd,
+            Ask {
+                title: "LightLine".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &dialog::YES_NO_CANCEL,
+                then,
+            },
+        );
+        true
     }
 
     pub(super) fn can_discard(&mut self, hwnd: Win) -> bool {

@@ -112,27 +112,30 @@ pub(super) const BTN_DELETE: DialogButton = DialogButton {
     is_cancel: false,
 };
 
+/// Yes, No and Cancel, for "Save changes?".
+pub(super) const YES_NO_CANCEL: [DialogButton; 3] = [
+    DialogButton {
+        label: "Yes",
+        id: DLG_YES,
+        is_default: true,
+        is_cancel: false,
+    },
+    DialogButton {
+        label: "No",
+        id: DLG_NO,
+        is_default: false,
+        is_cancel: false,
+    },
+    DialogButton {
+        label: "Cancel",
+        id: DLG_CANCEL,
+        is_default: false,
+        is_cancel: true,
+    },
+];
+
 pub(super) fn yes_no_cancel() -> [DialogButton; 3] {
-    [
-        DialogButton {
-            label: "Yes",
-            id: DLG_YES,
-            is_default: true,
-            is_cancel: false,
-        },
-        DialogButton {
-            label: "No",
-            id: DLG_NO,
-            is_default: false,
-            is_cancel: false,
-        },
-        DialogButton {
-            label: "Cancel",
-            id: DLG_CANCEL,
-            is_default: false,
-            is_cancel: true,
-        },
-    ]
+    YES_NO_CANCEL
 }
 
 // Dialog surface colors, tuned for the dark workbench.

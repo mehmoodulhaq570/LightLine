@@ -51,6 +51,9 @@ pub(super) enum Then {
     /// Set up Python support, for these workspaces: downloads Pyright on
     /// Download, or turns Python support off in them.
     Pyright(Vec<PathBuf>),
+    /// Save changes? before closing the tab at `index`, which shows the
+    /// document with this id.
+    CloseTab { index: usize, doc: u64 },
     /// Send a secrets file? (AI Assistant): sends the question on Send.
     SendQuestion {
         question: String,
@@ -151,6 +154,7 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::CloseTab { index, doc } => self.close_tab_answered(hwnd, answer, index, doc),
             Then::SendQuestion {
                 question,
                 context,
