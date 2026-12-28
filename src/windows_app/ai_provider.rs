@@ -1022,7 +1022,7 @@ impl App {
             let middle = (row.top + row.bottom) / 2;
             // Fractional sizes keep the circle round at 125% and 150%.
             let unit = s(100) as f32 / 100.0;
-            super::image_view::smooth_radio(
+            smooth_radio(
                 hdc,
                 (row.left + s(19)) as f32,
                 middle as f32,

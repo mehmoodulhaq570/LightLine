@@ -1048,38 +1048,6 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
     }
 }
 
-// The first character drawn that Segoe UI lacks (the split icon's │, the
-// branch ⑂, ✓, ▾...) makes Windows find and load a fallback font, which
-// took 14 ms of the first paint. Drawn here first, on another thread, that
-// happens while the window is being created and activated instead.
-fn warm_font_fallback() {
-    unsafe {
-        let dc = CreateCompatibleDC(null_mut());
-        if dc.is_null() {
-            return;
-        }
-        let face = wide("Segoe UI");
-        let font = CreateFontW(-14, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-        let old = SelectObject(dc, font);
-        let text: Vec<u16> = "\u{2502}\u{2442}\u{2713}\u{25be}\u{2601}"
-            .encode_utf16()
-            .collect();
-        ExtTextOutW(
-            dc,
-            0,
-            0,
-            0,
-            null(),
-            text.as_ptr(),
-            text.len() as u32,
-            null(),
-        );
-        SelectObject(dc, old);
-        DeleteObject(font);
-        DeleteDC(dc);
-    }
-}
-
 pub fn run() -> io::Result<()> {
     crash::install_hook();
     std::thread::spawn(warm_font_fallback);
@@ -1100,8 +1068,8 @@ pub fn run() -> io::Result<()> {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(wnd_proc),
             hInstance: instance,
-            hIcon: app_icons.large,
-            hIconSm: app_icons.small,
+            hIcon: app_icons.large.handle(),
+            hIconSm: app_icons.small.handle(),
             hCursor: LoadCursorW(null_mut(), IDC_IBEAM),
             lpszClassName: class.as_ptr(),
             ..zeroed()
@@ -1135,13 +1103,13 @@ pub fn run() -> io::Result<()> {
             hwnd,
             WM_SETICON,
             ICON_SMALL as WPARAM,
-            app_icons.small as LPARAM,
+            app_icons.small.handle() as LPARAM,
         );
         SendMessageW(
             hwnd,
             WM_SETICON,
             ICON_BIG as WPARAM,
-            app_icons.large as LPARAM,
+            app_icons.large.handle() as LPARAM,
         );
         win.set_dark_frame(true);
         let mut app = Box::new(RefCell::new(App::new(win, app_icons.hero)));
@@ -1207,10 +1175,10 @@ pub fn run() -> io::Result<()> {
                 app.check_status(win);
             }
         }
-        DeleteObject(app.borrow().font);
-        DeleteObject(app.borrow().ui_font);
-        DeleteObject(app.borrow().small_font);
-        DeleteObject(app.borrow().brand_font);
+        free_font(app.borrow().font);
+        free_font(app.borrow().ui_font);
+        free_font(app.borrow().small_font);
+        free_font(app.borrow().brand_font);
         if com_initialized {
             CoUninitialize();
         }

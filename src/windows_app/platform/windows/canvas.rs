@@ -3,23 +3,27 @@
 // same size as an HDC, and caches brushes so a fill costs no more GDI calls
 // than one made by hand.
 
-use super::*;
-pub(super) use lightline::canvas::Canvas;
+use crate::windows_app::*;
+pub(in crate::windows_app) use lightline::canvas::Canvas;
 
 /// What drawing code is handed: the canvas of the platform being built.
 /// An alias rather than a generic, so it costs nothing and needs no type
 /// parameters through the UI.
-pub(super) type Dc = GdiCanvas;
+pub(in crate::windows_app) type Dc = GdiCanvas;
 
 /// Runs `f` with a canvas to measure with outside a paint, `font` (if any)
 /// being the one `None` measures with. Nothing drawn on it is shown.
-pub(super) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+pub(in crate::windows_app) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
     measuring_for(null_mut(), font, f)
 }
 
 impl Win {
     /// `measuring`, for the screen this window is on.
-    pub(super) fn measuring<T>(self, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    pub(in crate::windows_app) fn measuring<T>(
+        self,
+        font: Option<HFONT>,
+        f: impl FnOnce(Dc) -> T,
+    ) -> T {
         measuring_for(self.0, font, f)
     }
 }
@@ -37,7 +41,7 @@ fn measuring_for<T>(window: HWND, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) 
 
 /// The Windows canvas: GDI on a device context, usually the backbuffer's.
 #[derive(Clone, Copy)]
-pub(super) struct GdiCanvas(pub(super) HDC);
+pub(in crate::windows_app) struct GdiCanvas(pub(in crate::windows_app) HDC);
 
 /// Up to this many solid brushes stay alive for reuse. A theme uses a few
 /// dozen colors; blends and hover tints add more, so the oldest go first.
@@ -175,6 +179,12 @@ impl Canvas for GdiCanvas {
         unsafe { RectVisible(self.0, rect.win32()) != 0 }
     }
 
+    fn clip_bounds(self) -> Rect {
+        let mut bounds = Rect::default();
+        unsafe { GetClipBox(self.0, bounds.win32_mut()) };
+        bounds
+    }
+
     fn blend(self, dest: Rect, source: Self, alpha: u8) {
         let (width, height) = (dest.right - dest.left, dest.bottom - dest.top);
         unsafe {
@@ -285,6 +295,88 @@ impl Canvas for GdiCanvas {
             );
             SelectObject(self.0, old_pen);
             SelectObject(self.0, old_brush);
+        }
+    }
+
+    // GradientFill only paints rectangles, so the rounded corners come from
+    // clipping to a round-rect region for the duration of the fill.
+    fn gradient(self, rect: Rect, radius: i32, top: u32, bottom: u32) {
+        // Colors pack as 0x00BBGGRR; TRIVERTEX wants 16-bit channels.
+        let vertex = |x, y, color: u32| TRIVERTEX {
+            x,
+            y,
+            Red: (color & 0xff) as u16 * 257,
+            Green: ((color >> 8) & 0xff) as u16 * 257,
+            Blue: ((color >> 16) & 0xff) as u16 * 257,
+            Alpha: 0,
+        };
+        let vertices = [
+            vertex(rect.left, rect.top, top),
+            vertex(rect.right, rect.bottom, bottom),
+        ];
+        let mesh = GRADIENT_RECT {
+            UpperLeft: 0,
+            LowerRight: 1,
+        };
+        unsafe {
+            let region = CreateRoundRectRgn(
+                rect.left,
+                rect.top,
+                rect.right + 1,
+                rect.bottom + 1,
+                radius,
+                radius,
+            );
+            if region.is_null() {
+                self.fill(rect, top);
+                return;
+            }
+            // Within whatever clip is already set (the part of the window
+            // being repainted, an enclosing card), and put back afterwards:
+            // replacing the clip, then clearing it, left the rest of the
+            // frame unclipped.
+            let saved = SaveDC(self.0);
+            ExtSelectClipRgn(self.0, region, RGN_AND);
+            GradientFill(
+                self.0,
+                vertices.as_ptr(),
+                vertices.len() as u32,
+                std::ptr::from_ref(&mesh).cast(),
+                1,
+                GRADIENT_FILL_RECT_V,
+            );
+            RestoreDC(self.0, saved);
+            DeleteObject(region);
+        }
+    }
+
+    fn pixels(self, x: i32, y: i32, width: i32, pixels: &[u32]) {
+        if width <= 0 {
+            return;
+        }
+        let rows = pixels.len() as i32 / width;
+        unsafe {
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = width;
+            info.bmiHeader.biHeight = -rows;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            SetDIBitsToDevice(
+                self.0,
+                x,
+                y,
+                width as u32,
+                rows as u32,
+                0,
+                0,
+                0,
+                rows as u32,
+                pixels.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+            );
         }
     }
 
@@ -447,6 +539,23 @@ impl Canvas for GdiCanvas {
             GetTextExtentPoint32W(self.0, text.as_ptr(), text.len() as i32, size.win32_mut());
         });
         (size.cx, size.cy)
+    }
+
+    fn unit_widths(self, font: Option<HFONT>, text: &[u16]) -> Vec<i32> {
+        let mut widths = vec![0; text.len()];
+        let mut size = Size::default();
+        self.with_font(font, || unsafe {
+            GetTextExtentExPointW(
+                self.0,
+                text.as_ptr(),
+                text.len() as i32,
+                0,
+                null_mut(),
+                widths.as_mut_ptr(),
+                size.win32_mut(),
+            );
+        });
+        widths
     }
 
     fn prefix_widths(self, font: Option<HFONT>, text: &str, tab: usize) -> Vec<i32> {

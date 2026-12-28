@@ -552,7 +552,7 @@ pub(super) struct AiChat {
     pub(super) composer_first: Cell<usize>,
     /// Picture chips' thumbnails by file, decoded on a worker the first
     /// time a chip is painted; None while it's read, or when it can't be.
-    pub(super) thumbnails: RefCell<HashMap<PathBuf, Option<super::image_view::ImageAsset>>>,
+    pub(super) thumbnails: RefCell<HashMap<PathBuf, Option<Picture>>>,
     /// Text just copied with a Copy icon, which shows a tick meanwhile.
     pub(super) copied: Option<String>,
     /// Files to send with the next question (ai_attach.rs).

@@ -272,8 +272,7 @@ impl App {
         // Only the rows this paint reaches are copied out (a keystroke's
         // row redraw passes through the strip), with the lines on screen
         // shaded.
-        let mut clip = Rect::default();
-        unsafe { GetClipBox(hdc.0, clip.win32_mut()) };
+        let clip = hdc.clip_bounds();
         let from = (clip.top - rect.top).clamp(0, height);
         let to = (clip.bottom - rect.top).clamp(from, height);
         if from == to {
@@ -289,30 +288,7 @@ impl App {
         {
             *value = mix(*value, shade, 22);
         }
-        let rows = to - from;
-        unsafe {
-            let mut info: BITMAPINFO = zeroed();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = width;
-            info.bmiHeader.biHeight = -rows;
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = 32;
-            info.bmiHeader.biCompression = BI_RGB;
-            SetDIBitsToDevice(
-                hdc.0,
-                rect.left,
-                rect.top + from,
-                width as u32,
-                rows as u32,
-                0,
-                0,
-                0,
-                rows as u32,
-                pixels.as_ptr().cast(),
-                &info,
-                DIB_RGB_COLORS,
-            );
-        }
+        hdc.pixels(rect.left, rect.top + from, width, &pixels);
         // Only a strip drawn whole is up to date; a part drawn with a row of
         // text is redrawn whole by check_minimap if it changed.
         if fully {

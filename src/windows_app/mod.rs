@@ -15,7 +15,6 @@ mod binary_view;
 mod blame;
 mod bracket_colors;
 mod builtin_icons;
-mod canvas;
 mod claude_code_ask;
 mod claude_code_chat;
 mod claude_code_input;
@@ -29,7 +28,6 @@ mod dialog;
 mod editor_context;
 mod events;
 mod extensions_panel;
-mod file_dialog;
 mod find_widget;
 mod frame;
 mod git;
@@ -45,21 +43,22 @@ mod menu_bar;
 mod merge_conflict;
 mod more_menu;
 mod motion;
-mod popup_menu;
+mod platform;
 mod rename;
 mod replace_in_files;
 mod timers;
-mod window_handle;
 mod workspace_edit;
 mod wrap;
 use ask::{AfterSave, Ask, Then};
-use canvas::{Canvas, Dc, GdiCanvas, measuring};
 use code_actions::{CodeActionMenu, CodeActionRequest};
-use file_dialog::{ALL_FILES, FileFilter};
 use frame::{Frame, UpdateArea};
 use keys::*;
-use popup_menu::{MenuItem, MenuPlace};
-use window_handle::{Cursor, Waker, Win};
+use platform::{
+    ALL_FILES, AppIcon, Canvas, Cursor, Dc, Face, FileFilter, FontHandle, GdiCanvas, MenuItem,
+    MenuPlace, Picture, SentPicture, Waker, Win, default_code_family, family_installed,
+    font_metrics, free_font, installed_families, make_font, measuring, smooth_pill, smooth_radio,
+    svg_fonts, usable, warm_font_fallback,
+};
 mod debug_console;
 mod editor_config;
 mod hot;

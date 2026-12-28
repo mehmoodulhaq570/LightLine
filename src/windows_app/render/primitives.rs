@@ -51,43 +51,41 @@ impl App {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         let title_left = rect.left + s(22);
-        unsafe {
-            let old = SelectObject(hdc.0, self.heading_font);
-            // About 0.05em between letters, as small capitals want.
-            let spacing = s(5) / 6;
-            let previous = SetTextCharacterExtra(hdc.0, spacing);
-            self.label_mid(
-                hdc,
-                title,
-                title_left,
-                middle,
-                super::blend(self.theme.muted, self.theme.text, 0.5),
-                clip,
-            );
-            let title_width = self.text_width(hdc, title);
-            SetTextCharacterExtra(hdc.0, previous);
-            let count_text = count.to_string();
-            let count_width = self.text_width(hdc, &count_text);
-            let height = s(16);
-            let pill_left = title_left + title_width + s(6);
-            let pill = Rect {
-                left: pill_left,
-                top: middle - height / 2,
-                right: pill_left + (count_width + s(10)).max(height),
-                bottom: middle - height / 2 + height,
-            };
-            Self::rounded_fill(hdc, pill, height, self.theme.edge);
-            self.label_mid(
-                hdc,
-                &count_text,
-                (pill.left + pill.right - count_width) / 2,
-                middle,
-                super::blend(self.theme.text, self.theme.muted, 0.15),
-                pill,
-            );
-            SelectObject(hdc.0, old);
-            pill.right
-        }
+        let old = hdc.swap_font(self.heading_font);
+        // About 0.05em between letters, as small capitals want.
+        let spacing = s(5) / 6;
+        hdc.letter_spacing(spacing);
+        self.label_mid(
+            hdc,
+            title,
+            title_left,
+            middle,
+            super::blend(self.theme.muted, self.theme.text, 0.5),
+            clip,
+        );
+        let title_width = self.text_width(hdc, title);
+        hdc.letter_spacing(0);
+        let count_text = count.to_string();
+        let count_width = self.text_width(hdc, &count_text);
+        let height = s(16);
+        let pill_left = title_left + title_width + s(6);
+        let pill = Rect {
+            left: pill_left,
+            top: middle - height / 2,
+            right: pill_left + (count_width + s(10)).max(height),
+            bottom: middle - height / 2 + height,
+        };
+        Self::rounded_fill(hdc, pill, height, self.theme.edge);
+        self.label_mid(
+            hdc,
+            &count_text,
+            (pill.left + pill.right - count_width) / 2,
+            middle,
+            super::blend(self.theme.text, self.theme.muted, 0.15),
+            pill,
+        );
+        hdc.use_font(old);
+        pill.right
     }
 
     // Draws `text` vertically centered on `center_y` rather than top-aligned.
@@ -104,9 +102,7 @@ impl App {
         Self::label(hdc, text, x, top, color, clip);
     }
 
-    // A rounded card with a vertical two-stop gradient. GradientFill only
-    // paints rectangles, so the rounded corners come from clipping to a
-    // round-rect region for the duration of the fill.
+    // A rounded card with a vertical two-stop gradient.
     pub(in crate::windows_app) fn gradient_card(
         &self,
         hdc: Dc,
@@ -115,62 +111,8 @@ impl App {
         top_color: u32,
         bottom_color: u32,
     ) {
-        if rect.right <= rect.left || rect.bottom <= rect.top {
-            return;
-        }
-        // COLORREF packs as 0x00BBGGRR; TRIVERTEX wants 16-bit channels.
-        let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as u16 * 257;
-        let vertices = [
-            TRIVERTEX {
-                x: rect.left,
-                y: rect.top,
-                Red: channel(top_color, 0),
-                Green: channel(top_color, 8),
-                Blue: channel(top_color, 16),
-                Alpha: 0,
-            },
-            TRIVERTEX {
-                x: rect.right,
-                y: rect.bottom,
-                Red: channel(bottom_color, 0),
-                Green: channel(bottom_color, 8),
-                Blue: channel(bottom_color, 16),
-                Alpha: 0,
-            },
-        ];
-        let mesh = GRADIENT_RECT {
-            UpperLeft: 0,
-            LowerRight: 1,
-        };
-        unsafe {
-            let region = CreateRoundRectRgn(
-                rect.left,
-                rect.top,
-                rect.right + 1,
-                rect.bottom + 1,
-                radius,
-                radius,
-            );
-            if region.is_null() {
-                Self::fill(hdc, rect, top_color);
-                return;
-            }
-            // Within whatever clip is already set (the part of the window
-            // being repainted, an enclosing card), and put back afterwards:
-            // replacing the clip, then clearing it, left the rest of the
-            // frame unclipped.
-            let saved = SaveDC(hdc.0);
-            ExtSelectClipRgn(hdc.0, region, RGN_AND);
-            GradientFill(
-                hdc.0,
-                vertices.as_ptr(),
-                vertices.len() as u32,
-                std::ptr::from_ref(&mesh).cast(),
-                1,
-                GRADIENT_FILL_RECT_V,
-            );
-            RestoreDC(hdc.0, saved);
-            DeleteObject(region);
+        if rect.right > rect.left && rect.bottom > rect.top {
+            hdc.gradient(rect, radius, top_color, bottom_color);
         }
     }
 
@@ -183,26 +125,7 @@ impl App {
         radius: i32,
         color: u32,
     ) {
-        unsafe {
-            let pen = CreatePen(PS_SOLID, self.scale(1).max(1), color);
-            if pen.is_null() {
-                return;
-            }
-            let previous_pen = SelectObject(hdc.0, pen);
-            let previous_brush = SelectObject(hdc.0, GetStockObject(NULL_BRUSH));
-            RoundRect(
-                hdc.0,
-                rect.left,
-                rect.top,
-                rect.right,
-                rect.bottom,
-                radius,
-                radius,
-            );
-            SelectObject(hdc.0, previous_brush);
-            SelectObject(hdc.0, previous_pen);
-            DeleteObject(pen);
-        }
+        hdc.stroke_round_rect(rect, radius, color, self.scale(1).max(1));
     }
 
     /// The body of a popup (menus, Quick Open, code actions): a step
@@ -252,7 +175,7 @@ impl App {
         let middle = height / 2;
         let mark = self.icons.draw_brand(hdc, s(12), middle, s(22));
         let name_left = s(12) + mark + s(8);
-        unsafe { SelectObject(hdc.0, self.brand_font) };
+        hdc.use_font(self.brand_font);
         let name_width = self.text_width(hdc, "LightLine");
         self.label_mid(
             hdc,
@@ -274,7 +197,7 @@ impl App {
             (s(18), s(5), s(4)),
             ui(63, 47, 150),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// Minimize, maximize (restore while maximized) and close, at the title
@@ -336,7 +259,7 @@ impl App {
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         self.label_mid(
             hdc,
             "Search files, symbols, commands...",
@@ -356,7 +279,7 @@ impl App {
             bottom: rect.bottom - s(4),
         };
         Self::rounded_fill(hdc, key, s(4), ui(25, 43, 76));
-        unsafe { SelectObject(hdc.0, self.small_font) };
+        hdc.use_font(self.small_font);
         let width = self.text_width(hdc, "Ctrl P");
         self.label_mid(
             hdc,
@@ -366,7 +289,7 @@ impl App {
             self.theme.text,
             key,
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// While Quick Open is open, the command center is where its text is
@@ -376,8 +299,8 @@ impl App {
         let middle = (rect.top + rect.bottom) / 2;
         // Square at the bottom, where the list joins it: the card runs on
         // below and is clipped.
-        let state = unsafe { SaveDC(hdc.0) };
-        unsafe { IntersectClipRect(hdc.0, rect.left, rect.top, rect.right, rect.bottom) };
+        let state = hdc.save();
+        hdc.clip(rect);
         self.panel_card(
             hdc,
             Rect {
@@ -388,7 +311,7 @@ impl App {
             self.theme.blue,
             ui(12, 25, 48),
         );
-        unsafe { RestoreDC(hdc.0, state) };
+        hdc.restore(state);
         self.glyph_in(
             hdc,
             DebugGlyph::Search,
@@ -400,7 +323,7 @@ impl App {
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         let text_left = rect.left + s(30);
         let clip = Rect {
             left: text_left,
@@ -455,25 +378,23 @@ impl App {
     pub(in crate::windows_app) fn paint_ide_badge(
         &self,
         hdc: Dc,
-        font: HFONT,
+        font: FontHandle,
         (left, middle): (i32, i32),
         (height, pad, radius): (i32, i32, i32),
         color: u32,
     ) -> i32 {
-        unsafe {
-            let previous = SelectObject(hdc.0, font);
-            let right = left + self.text_width(hdc, "IDE") + pad * 2;
-            let badge = Rect {
-                left,
-                top: middle - height / 2,
-                right,
-                bottom: middle - height / 2 + height,
-            };
-            Self::rounded_fill(hdc, badge, radius, color);
-            self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
-            SelectObject(hdc.0, previous);
-            right
-        }
+        let previous = hdc.swap_font(font);
+        let right = left + self.text_width(hdc, "IDE") + pad * 2;
+        let badge = Rect {
+            left,
+            top: middle - height / 2,
+            right,
+            bottom: middle - height / 2 + height,
+        };
+        Self::rounded_fill(hdc, badge, radius, color);
+        self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
+        hdc.use_font(previous);
+        right
     }
 
     pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> Rect {
@@ -1027,114 +948,45 @@ impl App {
         size: i32,
         expanded: bool,
     ) {
-        unsafe {
-            let s = |v: i32| (v * size) / 16;
-            let folder_tab_color = ui(235, 175, 65); // warm amber gold tab
-            let folder_body_color = ui(215, 155, 45); // deeper gold body
-            let folder_flap_color = ui(248, 192, 75); // bright front flap when open
-
-            let brush_tab = CreateSolidBrush(folder_tab_color);
-            let brush_body = CreateSolidBrush(folder_body_color);
-            let pen_border = CreatePen(PS_SOLID, 1, ui(170, 115, 25));
-
-            let prev_brush = SelectObject(hdc.0, brush_tab);
-            let prev_pen = SelectObject(hdc.0, pen_border);
-
-            if !expanded {
-                // Closed folder:
-                // 1. Back/tab
-                let tab_pts = [
-                    Point {
-                        x: x + s(1),
-                        y: y + s(2),
-                    },
-                    Point {
-                        x: x + s(6),
-                        y: y + s(2),
-                    },
-                    Point {
-                        x: x + s(8),
-                        y: y + s(4),
-                    },
-                    Point {
-                        x: x + s(14),
-                        y: y + s(4),
-                    },
-                    Point {
-                        x: x + s(14),
-                        y: y + s(13),
-                    },
-                    Point {
-                        x: x + s(1),
-                        y: y + s(13),
-                    },
-                ];
-                Polygon(hdc.0, tab_pts.as_ptr().cast(), tab_pts.len() as i32);
-
-                // 2. Front body
-                SelectObject(hdc.0, brush_body);
-                Rectangle(hdc.0, x + s(1), y + s(5), x + s(15), y + s(14));
-            } else {
-                // Open folder:
-                // 1. Back folder sheet
-                let back_pts = [
-                    Point {
-                        x: x + s(1),
-                        y: y + s(2),
-                    },
-                    Point {
-                        x: x + s(6),
-                        y: y + s(2),
-                    },
-                    Point {
-                        x: x + s(8),
-                        y: y + s(4),
-                    },
-                    Point {
-                        x: x + s(14),
-                        y: y + s(4),
-                    },
-                    Point {
-                        x: x + s(14),
-                        y: y + s(13),
-                    },
-                    Point {
-                        x: x + s(1),
-                        y: y + s(13),
-                    },
-                ];
-                Polygon(hdc.0, back_pts.as_ptr().cast(), back_pts.len() as i32);
-
-                // 2. Front perspective flap open
-                let brush_flap = CreateSolidBrush(folder_flap_color);
-                SelectObject(hdc.0, brush_flap);
-                let flap_pts = [
-                    Point {
-                        x: x + s(1),
-                        y: y + s(7),
-                    },
-                    Point {
-                        x: x + s(13),
-                        y: y + s(7),
-                    },
-                    Point {
-                        x: x + s(15),
-                        y: y + s(14),
-                    },
-                    Point {
-                        x: x + s(3),
-                        y: y + s(14),
-                    },
-                ];
-                Polygon(hdc.0, flap_pts.as_ptr().cast(), flap_pts.len() as i32);
-                DeleteObject(brush_flap);
-            }
-
-            SelectObject(hdc.0, prev_brush);
-            SelectObject(hdc.0, prev_pen);
-            DeleteObject(brush_tab);
-            DeleteObject(brush_body);
-            DeleteObject(pen_border);
+        let at = |px: i32, py: i32| Point {
+            x: x + (px * size) / 16,
+            y: y + (py * size) / 16,
+        };
+        let tab_color = ui(235, 175, 65); // warm amber gold tab
+        let edge = Some((ui(170, 115, 25), 1));
+        // The back of the folder, with its tab.
+        let back = [
+            at(1, 2),
+            at(6, 2),
+            at(8, 4),
+            at(14, 4),
+            at(14, 13),
+            at(1, 13),
+        ];
+        hdc.shape(&back, Some(tab_color), edge);
+        if expanded {
+            // The front, tilted open and brighter.
+            let flap = [at(1, 7), at(13, 7), at(15, 14), at(3, 14)];
+            hdc.shape(&flap, Some(ui(248, 192, 75)), edge);
+        } else {
+            let (top_left, end) = (at(1, 5), at(15, 14));
+            let (right, bottom) = (end.x - 1, end.y - 1);
+            let front = [
+                top_left,
+                Point {
+                    x: right,
+                    y: top_left.y,
+                },
+                Point {
+                    x: right,
+                    y: bottom,
+                },
+                Point {
+                    x: top_left.x,
+                    y: bottom,
+                },
+            ];
+            hdc.shape(&front, Some(ui(215, 155, 45)), edge);
         }
     }
 
@@ -1146,117 +998,47 @@ impl App {
         y: i32,
         size: i32,
     ) {
-        unsafe {
-            let s = |v: i32| (v * size) / 16;
-            let style = file_type_style(path);
-
-            let brush_body = CreateSolidBrush(style.body_color);
-            let pen_body = CreatePen(PS_SOLID, 1, style.body_color);
-            let prev_brush = SelectObject(hdc.0, brush_body);
-            let prev_pen = SelectObject(hdc.0, pen_body);
-
-            // Document sheet with top-right dog-ear fold
-            let doc_pts = [
-                Point {
-                    x: x + s(2),
-                    y: y + s(1),
-                },
-                Point {
-                    x: x + s(10),
-                    y: y + s(1),
-                },
-                Point {
-                    x: x + s(14),
-                    y: y + s(5),
-                },
-                Point {
-                    x: x + s(14),
-                    y: y + s(15),
-                },
-                Point {
-                    x: x + s(2),
-                    y: y + s(15),
-                },
-            ];
-            Polygon(hdc.0, doc_pts.as_ptr().cast(), doc_pts.len() as i32);
-
-            // Dog-ear corner fold triangle (accent color)
-            let brush_fold = CreateSolidBrush(style.accent_color);
-            let pen_fold = CreatePen(PS_SOLID, 1, style.accent_color);
-            SelectObject(hdc.0, brush_fold);
-            SelectObject(hdc.0, pen_fold);
-            let fold_pts = [
-                Point {
-                    x: x + s(10),
-                    y: y + s(1),
-                },
-                Point {
-                    x: x + s(14),
-                    y: y + s(5),
-                },
-                Point {
-                    x: x + s(10),
-                    y: y + s(5),
-                },
-            ];
-            Polygon(hdc.0, fold_pts.as_ptr().cast(), fold_pts.len() as i32);
-
-            // Inner lines or badge
-            if !style.badge.is_empty() {
-                // Subtle badge pill inside the file
-                let badge_pill = Rect {
-                    left: x + s(3),
-                    top: y + s(7),
-                    right: x + s(13),
-                    bottom: y + s(14),
-                };
-                let badge_brush = CreateSolidBrush(ui(16, 24, 38)); // dark contrast pill
-                let badge_pen = CreatePen(PS_SOLID, 1, ui(16, 24, 38));
-                SelectObject(hdc.0, badge_brush);
-                SelectObject(hdc.0, badge_pen);
-                RoundRect(
-                    hdc.0,
-                    badge_pill.left,
-                    badge_pill.top,
-                    badge_pill.right,
-                    badge_pill.bottom,
-                    s(3),
-                    s(3),
-                );
-                DeleteObject(badge_brush);
-                DeleteObject(badge_pen);
-
-                // Badge text in accent color
-                SelectObject(hdc.0, self.ui_font);
-                SetTextColor(hdc.0, style.accent_color);
-                SetBkMode(hdc.0, TRANSPARENT as i32);
-                let utf16: Vec<u16> = style.badge.encode_utf16().collect();
-                let mut text_rect = badge_pill;
-                DrawTextW(
-                    hdc.0,
-                    utf16.as_ptr(),
-                    utf16.len() as i32,
-                    text_rect.win32_mut(),
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                );
-            } else {
-                // Default clean document horizontal lines
-                let line_pen = CreatePen(PS_SOLID, 1, style.accent_color);
-                SelectObject(hdc.0, line_pen);
-                MoveToEx(hdc.0, x + s(4), y + s(8), null_mut());
-                LineTo(hdc.0, x + s(11), y + s(8));
-                MoveToEx(hdc.0, x + s(4), y + s(11), null_mut());
-                LineTo(hdc.0, x + s(9), y + s(11));
-                DeleteObject(line_pen);
+        let s = |v: i32| (v * size) / 16;
+        let at = |px: i32, py: i32| Point {
+            x: x + s(px),
+            y: y + s(py),
+        };
+        let style = file_type_style(path);
+        // A sheet with its top right corner folded over.
+        let sheet = [at(2, 1), at(10, 1), at(14, 5), at(14, 15), at(2, 15)];
+        hdc.shape(&sheet, Some(style.body_color), Some((style.body_color, 1)));
+        let fold = [at(10, 1), at(14, 5), at(10, 5)];
+        hdc.shape(
+            &fold,
+            Some(style.accent_color),
+            Some((style.accent_color, 1)),
+        );
+        if style.badge.is_empty() {
+            // Two lines of writing.
+            for (row, end) in [(8, 11), (11, 9)] {
+                let (from, to) = (at(4, row), at(end, row));
+                hdc.line((from.x, from.y), (to.x, to.y), style.accent_color, 1);
             }
-
-            SelectObject(hdc.0, prev_brush);
-            SelectObject(hdc.0, prev_pen);
-            DeleteObject(brush_body);
-            DeleteObject(pen_body);
-            DeleteObject(brush_fold);
-            DeleteObject(pen_fold);
+            return;
         }
+        let pill = Rect {
+            left: x + s(3),
+            top: y + s(7),
+            right: x + s(13),
+            bottom: y + s(14),
+        };
+        let dark = ui(16, 24, 38);
+        hdc.rounded_fill(pill, s(3), dark);
+        hdc.stroke_round_rect(pill, s(3), dark, 1);
+        let (width, height) = hdc.measure(Some(self.ui_font), style.badge);
+        hdc.text(
+            pill.left + (pill.right - pill.left - width) / 2,
+            pill.top + (pill.bottom - pill.top - height) / 2,
+            Some(self.ui_font),
+            style.accent_color,
+            style.badge,
+            pill,
+        );
     }
 }
 

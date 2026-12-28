@@ -293,9 +293,7 @@ impl App {
                 );
             }
         }
-        unsafe {
-            SelectObject(hdc.0, old_font);
-        }
+        hdc.use_font(old_font);
         if let Some((_, menu)) = self.terminal_context_menu {
             Self::rounded_fill(hdc, menu, s(4), self.theme.card_edge);
             Self::fill(

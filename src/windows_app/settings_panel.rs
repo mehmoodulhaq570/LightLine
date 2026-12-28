@@ -1165,9 +1165,9 @@ impl App {
             (switch.bottom - switch.top) as f32,
         );
         if on {
-            super::image_view::smooth_pill(hdc, x, y, w, h, self.theme.sky, None);
+            smooth_pill(hdc, x, y, w, h, self.theme.sky, None);
         } else {
-            super::image_view::smooth_pill(
+            smooth_pill(
                 hdc,
                 x,
                 y,
@@ -1193,7 +1193,7 @@ impl App {
         } else {
             self.theme.muted
         };
-        super::image_view::smooth_radio(hdc, cx, y + h / 2.0, radius, 0.0, knob, knob, None);
+        smooth_radio(hdc, cx, y + h / 2.0, radius, 0.0, knob, knob, None);
     }
 
     // − value + in one box.

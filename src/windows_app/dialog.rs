@@ -175,8 +175,8 @@ struct DialogState {
     result: isize,
     // Gets the answer as DIALOG_ANSWER_MESSAGE when the window closes.
     owner: HWND,
-    font: HFONT,
-    title_font: HFONT,
+    font: FontHandle,
+    title_font: FontHandle,
     dpi: u32,
     pad: i32,
     header_height: i32,
@@ -323,8 +323,8 @@ fn create_dialog(
             };
             raw.max(96)
         };
-        let body_font = create_font("Segoe UI", 14, 400, dpi);
-        let title_font = create_font("Segoe UI Semibold", 15, 600, dpi);
+        let body_font = make_font(Face::Ui, scaled(14, dpi, 100), 400, false);
+        let title_font = make_font(Face::UiSemibold, scaled(15, dpi, 100), 600, false);
 
         // Layout metrics (logical pixels scaled by the owner's DPI).
         let pad = scaled(24, dpi, 100);
@@ -475,33 +475,12 @@ fn create_dialog(
         );
         if hwnd.is_null() {
             drop(Box::from_raw(state_ptr));
-            DeleteObject(body_font);
-            DeleteObject(title_font);
+            free_font(body_font);
+            free_font(title_font);
             return null_mut();
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
         hwnd
-    }
-}
-
-fn create_font(name: &str, size: i32, weight: i32, dpi: u32) -> HFONT {
-    unsafe {
-        CreateFontW(
-            -scaled(size, dpi, 100),
-            0,
-            0,
-            0,
-            weight,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            CLEARTYPE_QUALITY as u32,
-            0,
-            wide(name).as_ptr(),
-        )
     }
 }
 
@@ -522,10 +501,8 @@ unsafe extern "system" fn dialog_wnd_proc(
         if !ptr.is_null() {
             unsafe { SetWindowLongPtrW(hwnd.0, GWLP_USERDATA, 0) };
             let state = unsafe { Box::from_raw(ptr) };
-            unsafe {
-                DeleteObject(state.font);
-                DeleteObject(state.title_font);
-            }
+            free_font(state.font);
+            free_font(state.title_font);
             // The owner gets its input and focus back, then the answer.
             unsafe {
                 EnableWindow(state.owner, 1);

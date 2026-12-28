@@ -745,7 +745,7 @@ impl App {
 
     /// Runs `f` with a screen DC holding `font`, to measure text outside a
     /// paint.
-    pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(Dc) -> T) -> T {
+    pub(super) fn with_font_dc<T>(&self, font: FontHandle, f: impl FnOnce(Dc) -> T) -> T {
         measuring(Some(font), f)
     }
 
@@ -1739,7 +1739,7 @@ impl App {
     /// `terminalSymbolFont` setting, else the first installed font whose name
     /// has "Nerd Font" (a "Mono" one preferred, as it fits one cell). None
     /// when there's none; the symbols then draw as the font has them.
-    pub(super) fn terminal_symbol_font(&mut self) -> Option<HFONT> {
+    pub(super) fn terminal_symbol_font(&mut self) -> Option<FontHandle> {
         if self.terminal_symbol_font.is_some() || self.terminal_symbol_font_tried {
             return self.terminal_symbol_font;
         }
@@ -1749,32 +1749,17 @@ impl App {
             .terminal_symbol_font
             .clone()
             .or_else(installed_nerd_font)?;
-        let mut logfont: LOGFONTW = unsafe { std::mem::zeroed() };
-        let read = unsafe {
-            GetObjectW(
-                self.font,
-                size_of::<LOGFONTW>() as i32,
-                (&mut logfont as *mut LOGFONTW).cast(),
-            )
-        };
-        if read == 0 {
-            return None;
-        }
-        let name: Vec<u16> = family.encode_utf16().take(31).collect();
-        logfont.lfFaceName = [0; 32];
-        logfont.lfFaceName[..name.len()].copy_from_slice(&name);
-        let font = unsafe { CreateFontIndirectW(&logfont) };
-        (!font.is_null()).then(|| {
-            self.terminal_symbol_font = Some(font);
-            font
-        })
+        let pixels = scaled(self.settings.font_size, self.dpi, self.zoom);
+        let font = make_font(Face::Code(&family), pixels, 400, false);
+        self.terminal_symbol_font = usable(font).then_some(font);
+        self.terminal_symbol_font
     }
 
     /// Drops the symbol font, to be made again (the terminal font or the
     /// setting changed).
     pub(super) fn reset_terminal_symbol_font(&mut self) {
         if let Some(font) = self.terminal_symbol_font.take() {
-            unsafe { DeleteObject(font) };
+            free_font(font);
         }
         self.terminal_symbol_font_tried = false;
     }
@@ -1783,35 +1768,8 @@ impl App {
 /// The first installed font family with "Nerd Font" in its name, a "Mono"
 /// one first.
 fn installed_nerd_font() -> Option<String> {
-    unsafe extern "system" fn collect(
-        logfont: *const LOGFONTW,
-        _: *const TEXTMETRICW,
-        _: u32,
-        names: LPARAM,
-    ) -> i32 {
-        let names = unsafe { &mut *(names as *mut Vec<String>) };
-        let face = unsafe { &(*logfont).lfFaceName };
-        let len = face.iter().position(|&c| c == 0).unwrap_or(face.len());
-        let name = String::from_utf16_lossy(&face[..len]);
-        if name.contains("Nerd Font") && !name.starts_with('@') && !names.contains(&name) {
-            names.push(name);
-        }
-        1
-    }
-    let mut names: Vec<String> = Vec::new();
-    unsafe {
-        let hdc = GetDC(null_mut());
-        let mut wanted: LOGFONTW = std::mem::zeroed();
-        wanted.lfCharSet = DEFAULT_CHARSET;
-        EnumFontFamiliesExW(
-            hdc,
-            &wanted,
-            Some(collect),
-            &mut names as *mut Vec<String> as LPARAM,
-            0,
-        );
-        ReleaseDC(null_mut(), hdc);
-    }
+    let mut names = installed_families();
+    names.retain(|name| name.contains("Nerd Font") && !name.starts_with('@'));
     names.sort();
     names
         .iter()

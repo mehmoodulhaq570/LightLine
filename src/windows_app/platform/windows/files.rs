@@ -16,7 +16,7 @@
 //! Unlike the legacy `SHBrowseForFolder` dialog, this one automatically
 //! follows the OS light/dark setting, so no manual theming is needed.
 
-use super::*;
+use crate::windows_app::*;
 use std::ffi::c_void;
 use windows_sys::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows_sys::Win32::UI::Shell::{
@@ -152,15 +152,14 @@ fn pick_folder(owner: HWND, title: &str) -> Option<PathBuf> {
     }
 }
 
-/// A name for a kind of file, and its patterns with `;` between them.
-pub(super) type FileFilter = (&'static str, &'static str);
-
-pub(super) const ALL_FILES: FileFilter = ("All files", "*.*");
-
 impl Win {
     /// The Open dialog for one existing file, with filter number `selected`
     /// (from 0) chosen.
-    pub(super) fn pick_file(self, filters: &[FileFilter], selected: usize) -> Option<PathBuf> {
+    pub(in crate::windows_app) fn pick_file(
+        self,
+        filters: &[FileFilter],
+        selected: usize,
+    ) -> Option<PathBuf> {
         let mut buffer = vec![0u16; 32768];
         let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
         let shown = run_dialog(
@@ -175,7 +174,7 @@ impl Win {
     }
 
     /// The Open dialog for one or more existing files.
-    pub(super) fn pick_files(self, filters: &[FileFilter]) -> Vec<PathBuf> {
+    pub(in crate::windows_app) fn pick_files(self, filters: &[FileFilter]) -> Vec<PathBuf> {
         let mut buffer = vec![0u16; 65536];
         let flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
         if !run_dialog(self, filters, 0, &mut buffer, flags, GetOpenFileNameW) {
@@ -186,7 +185,11 @@ impl Win {
 
     /// The Save As dialog, with `name` filled in. It asks before replacing
     /// a file.
-    pub(super) fn save_file(self, filters: &[FileFilter], name: &str) -> Option<PathBuf> {
+    pub(in crate::windows_app) fn save_file(
+        self,
+        filters: &[FileFilter],
+        name: &str,
+    ) -> Option<PathBuf> {
         let mut buffer = vec![0u16; 32768];
         for (unit, slot) in name.encode_utf16().zip(&mut buffer) {
             *slot = unit;
@@ -197,7 +200,7 @@ impl Win {
     }
 
     /// The folder picker.
-    pub(super) fn pick_folder(self, title: &str) -> Option<PathBuf> {
+    pub(in crate::windows_app) fn pick_folder(self, title: &str) -> Option<PathBuf> {
         pick_folder(self.0, title)
     }
 }

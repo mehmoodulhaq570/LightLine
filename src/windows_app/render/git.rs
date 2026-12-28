@@ -37,8 +37,7 @@ impl App {
         let layout = self.git_layout(left, right);
         // Hovering a row repaints only that row, so rows outside what's
         // being painted are skipped instead of drawn and clipped away.
-        let mut update = Rect::default();
-        unsafe { GetClipBox(hdc.0, update.win32_mut()) };
+        let update = hdc.clip_bounds();
         let shows = |rect: &Rect| rect.bottom > update.top && rect.top < update.bottom;
 
         for (button, glyph) in [
