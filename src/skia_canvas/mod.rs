@@ -10,9 +10,13 @@
 //! - `surface.rs`: pixels, clips and mixing;
 //! - `shapes.rs`: lines, boxes and curves;
 //! - `text.rs`: shaping, glyphs and measuring;
-//! - `fonts.rs`: which font files are opened, and when.
+//! - `runs.rs`: which parts of a text are shaped together, and where lines end;
+//! - `fonts.rs`: which font files are opened, and when;
+//! - `installed.rs`: every installed font, and the characters they have.
 
 mod fonts;
+mod installed;
+mod runs;
 mod shapes;
 mod surface;
 #[cfg(test)]

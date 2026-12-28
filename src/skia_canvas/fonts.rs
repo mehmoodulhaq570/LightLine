@@ -3,10 +3,12 @@
 //! Reading every installed font takes 70 to 600 ms, so it never happens
 //! before the first paint. The code and UI fonts are opened by path: from
 //! the paths an earlier run remembered, or else from the lists here. The
-//! rest load on a worker (`load_rest`), which also finds the fonts the
+//! rest are read on a worker (`load_rest`), which also finds the fonts the
 //! desktop is set to, for the next start.
 
+use super::installed::Installed;
 use cosmic_text::fontdb::{Database, FaceInfo, Family, Source, Stretch, Style};
+use cosmic_text::skrifa::{FontRef, MetadataProvider};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -25,13 +27,13 @@ pub struct FontPaths {
 
 /// A font as systems install it: folders it may be in, and its files, the
 /// upright one first.
-type Installed = (&'static [&'static str], &'static [&'static str]);
+type Packaged = (&'static [&'static str], &'static [&'static str]);
 
 #[cfg(target_os = "macos")]
-const CODE: &[Installed] = &[(&["/System/Library/Fonts"], &["Menlo.ttc"])];
+const CODE: &[Packaged] = &[(&["/System/Library/Fonts"], &["Menlo.ttc"])];
 
 #[cfg(target_os = "macos")]
-const UI: &[Installed] = &[
+const UI: &[Packaged] = &[
     // The system's own, one file for all weights.
     (&["/System/Library/Fonts"], &["SFNS.ttf", "SFNSItalic.ttf"]),
     (&["/System/Library/Fonts"], &["HelveticaNeue.ttc"]),
@@ -40,7 +42,7 @@ const UI: &[Installed] = &[
 // Debian and Ubuntu, Fedora, Arch, openSUSE and Alpine each have their own
 // folders.
 #[cfg(not(target_os = "macos"))]
-const CODE: &[Installed] = &[
+const CODE: &[Packaged] = &[
     (
         &[
             "/usr/share/fonts/truetype/cascadia-code",
@@ -114,7 +116,7 @@ const CODE: &[Installed] = &[
 ];
 
 #[cfg(not(target_os = "macos"))]
-const UI: &[Installed] = &[
+const UI: &[Packaged] = &[
     (
         &[
             "/usr/share/fonts/adwaita-sans-fonts",
@@ -192,7 +194,7 @@ impl FontPaths {
     }
 }
 
-fn first_installed(fonts: &[Installed]) -> Vec<PathBuf> {
+fn first_installed(fonts: &[Packaged]) -> Vec<PathBuf> {
     for (folders, files) in fonts {
         for folder in *folders {
             let folder = Path::new(folder);
@@ -208,15 +210,36 @@ fn first_installed(fonts: &[Installed]) -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// The fonts "monospace" and "sans-serif" stand for in LightLine, and where
+/// they are from.
+#[derive(Clone, Default)]
+pub(super) struct InUse {
+    /// `None` if nothing of `paths` could be opened for it: then the other
+    /// one stands in, until the rest are loaded.
+    pub(super) code: Option<String>,
+    pub(super) ui: Option<String>,
+    paths: FontPaths,
+}
+
 /// Opens the files of `paths`, and names its fonts "monospace" and
 /// "sans-serif".
-pub(super) fn open(paths: &FontPaths) -> Database {
+pub(super) fn open(paths: &FontPaths) -> (Database, InUse) {
     let mut fonts = Database::new();
     let code = open_family(&mut fonts, &paths.code);
     let ui = open_family(&mut fonts, &paths.ui);
     open_family(&mut fonts, &paths.others);
-    name_generics(&mut fonts, code, ui);
-    fonts
+    if let Some(name) = code.as_ref().or(ui.as_ref()) {
+        fonts.set_monospace_family(name.clone());
+    }
+    if let Some(name) = ui.as_ref().or(code.as_ref()) {
+        fonts.set_sans_serif_family(name.clone());
+    }
+    let in_use = InUse {
+        code,
+        ui,
+        paths: paths.clone(),
+    };
+    (fonts, in_use)
 }
 
 /// Opens `files` and returns the family of the first.
@@ -235,68 +258,59 @@ fn first_family(face: &FaceInfo) -> Option<String> {
     face.families.first().map(|(name, _)| name.clone())
 }
 
-fn path_of(face: &FaceInfo) -> Option<&Path> {
+pub(super) fn path_of(face: &FaceInfo) -> Option<&Path> {
     match &face.source {
         Source::File(path) | Source::SharedFile(path, _) => Some(path),
         Source::Binary(_) => None,
     }
 }
 
-/// Makes `code` and `ui` the fonts "monospace" and "sans-serif" stand for,
-/// or the best there is where one is missing.
-fn name_generics(fonts: &mut Database, code: Option<String>, ui: Option<String>) {
-    let any = |monospaced: bool| {
-        fonts
-            .faces()
-            .filter(|face| face.monospaced == monospaced)
-            .find(|face| face.style == Style::Normal && !face.post_script_name.contains("Emoji"))
-            .and_then(first_family)
-    };
-    let code = code.or_else(|| any(true));
-    let ui = ui.or_else(|| any(false));
-    if let Some(name) = code.as_ref().or(ui.as_ref()) {
-        fonts.set_monospace_family(name.clone());
-    }
-    if let Some(name) = ui.as_ref().or(code.as_ref()) {
-        fonts.set_sans_serif_family(name.clone());
-    }
+/// `family` as the open `fonts` spell it, "monospace" and "sans-serif" being
+/// the ones named so. `None` if it isn't there.
+pub(super) fn family_named(fonts: &Database, family: &str) -> Option<String> {
+    spelled(
+        fonts,
+        match family {
+            "monospace" => fonts.family_name(&Family::Monospace),
+            "sans-serif" => fonts.family_name(&Family::SansSerif),
+            _ => family,
+        },
+    )
 }
 
-/// `family` as the fonts spell it, "monospace" and "sans-serif" being the
-/// fonts named so. `None` if it isn't there.
-pub(super) fn family_named(fonts: &Database, family: &str) -> Option<String> {
-    let wanted = match family {
-        "monospace" => fonts.family_name(&Family::Monospace),
-        "sans-serif" => fonts.family_name(&Family::SansSerif),
-        _ => family,
-    };
+/// `family` as `fonts` spell it. `None` if it isn't there.
+pub(super) fn spelled(fonts: &Database, family: &str) -> Option<String> {
     fonts
         .faces()
         .flat_map(|face| &face.families)
-        .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        .find(|(name, _)| name.eq_ignore_ascii_case(family))
         .map(|(name, _)| name.clone())
 }
 
-/// The files `family` is in that LightLine draws with: the normal width, in
-/// the weights its text uses, the upright regular one first.
-pub(super) fn files_of(fonts: &Database, family: &str) -> Vec<PathBuf> {
-    let Some(family) = family_named(fonts, family) else {
-        return Vec::new();
-    };
+/// The faces of `family`, spelled as `fonts` do, that LightLine draws with:
+/// the normal width, in the weights its text uses, the upright regular one
+/// first. Where it has none of those, what there is.
+pub(super) fn faces_of<'a>(fonts: &'a Database, family: &str) -> Vec<&'a FaceInfo> {
     let mut faces: Vec<&FaceInfo> = fonts
         .faces()
-        .filter(|face| {
-            face.stretch == Stretch::Normal && face.families.iter().any(|(name, _)| *name == family)
-        })
+        .filter(|face| face.families.iter().any(|(name, _)| name == family))
         .collect();
-    // One file with every weight is listed under any of them.
+    let normal = |face: &&FaceInfo| face.stretch == Stretch::Normal;
+    if faces.iter().any(normal) {
+        faces.retain(normal);
+    }
     let used = |face: &&FaceInfo| matches!(face.weight.0, 400 | 600 | 700);
     if faces.iter().any(used) {
         faces.retain(used);
     }
     faces.sort_by_key(|face| (face.style != Style::Normal, face.weight.0));
+    faces
+}
+
+/// The files `faces_of` are in.
+pub(super) fn files_of(fonts: &Database, family: &str) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for path in faces.into_iter().filter_map(path_of) {
+    for path in faces_of(fonts, family).into_iter().filter_map(path_of) {
         if !files.iter().any(|file| file == path) {
             files.push(path.to_path_buf());
         }
@@ -304,51 +318,109 @@ pub(super) fn files_of(fonts: &Database, family: &str) -> Vec<PathBuf> {
     files
 }
 
+/// Fonts to take, by name, where none was in the usual folders.
+const CODE_NAMES: &[&str] = &[
+    "Cascadia Code",
+    "Adwaita Mono",
+    "Ubuntu Sans Mono",
+    "Ubuntu Mono",
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Menlo",
+];
+const UI_NAMES: &[&str] = &[
+    "Adwaita Sans",
+    "Ubuntu Sans",
+    "Ubuntu",
+    "Cantarell",
+    "Noto Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Helvetica Neue",
+];
+
+/// The first of `names` that is installed, else any font for text that is
+/// `monospaced` or not.
+fn best_installed(fonts: &Database, names: &[&str], monospaced: bool) -> Option<String> {
+    let named = names.iter().find_map(|name| spelled(fonts, name));
+    named.or_else(|| {
+        fonts
+            .faces()
+            .filter(|face| face.monospaced == monospaced && face.style == Style::Normal)
+            .filter(|face| face.weight.0 == 400 && face.stretch == Stretch::Normal)
+            .find(|face| has_letters(fonts, face))
+            .and_then(first_family)
+    })
+}
+
+/// Whether `face` is for text, not an emoji or symbol font.
+fn has_letters(fonts: &Database, face: &FaceInfo) -> bool {
+    let found = fonts.with_face_data(face.id, |data, index| {
+        let font = FontRef::from_index(data, index).ok()?;
+        let letters = font.charmap();
+        Some("aZ09.".chars().all(|ch| letters.map(ch).is_some()))
+    });
+    found.flatten().unwrap_or(false)
+}
+
+/// The code and UI families a desktop is set to.
+pub(super) type Families = (Option<String>, Option<String>);
+
 /// What the worker brings back.
 pub(super) struct Loaded {
-    pub(super) fonts: Database,
-    /// The desktop's fonts, or the ones in use where it names none.
+    pub(super) installed: Installed,
+    /// What "monospace" and "sans-serif" stand for from now on: the fonts in
+    /// use, or found where there was none.
+    pub(super) code: Option<String>,
+    pub(super) ui: Option<String>,
+    /// The desktop's fonts, or those two where it names none.
     pub(super) paths: FontPaths,
 }
 
-/// Adds every installed font to `fonts`. Those already open keep their ids,
-/// so glyphs drawn with them stay valid.
-pub(super) fn load_rest(mut fonts: Database) -> Loaded {
-    let nothing_open = fonts.is_empty();
-    let code = fonts.family_name(&Family::Monospace).to_owned();
-    let ui = fonts.family_name(&Family::SansSerif).to_owned();
-    // On Linux this follows fontconfig's settings, and names its "monospace"
-    // and "sans-serif".
+/// Reads every installed font into `fonts`, a copy of the open ones.
+/// `desktop` looks up what the desktop is set to.
+pub(super) fn load_rest(
+    mut fonts: Database,
+    in_use: &InUse,
+    desktop: impl FnOnce(&Database) -> Families,
+) -> Loaded {
+    // On Linux this also sets what fontdb calls "monospace" and
+    // "sans-serif", to the last of fontconfig's rules and not the one that
+    // counts, so those names aren't used after it.
     fonts.load_system_fonts();
     remove_repeated(&mut fonts);
+    let (desktop_code, desktop_ui) = desktop(&fonts);
 
-    let (desktop_code, desktop_ui) = desktop_families(&fonts);
-    let code_files = desktop_code
-        .iter()
-        .map(|family| files_of(&fonts, family))
-        .chain([files_of(&fonts, "monospace"), files_of(&fonts, &code)])
-        .find(|files| !files.is_empty());
-    let ui_files = desktop_ui
-        .iter()
-        .map(|family| files_of(&fonts, family))
-        .chain([files_of(&fonts, "sans-serif"), files_of(&fonts, &ui)])
-        .find(|files| !files.is_empty());
-    if nothing_open {
-        let code = desktop_code.or_else(|| family_named(&fonts, "monospace"));
-        let ui = desktop_ui.or_else(|| family_named(&fonts, "sans-serif"));
-        name_generics(&mut fonts, code, ui);
-    } else {
-        // The text on screen keeps its font until the next start.
-        fonts.set_monospace_family(code);
-        fonts.set_sans_serif_family(ui);
-    }
+    // The text on screen keeps its fonts until the next start, each for
+    // itself: one that is missing is taken from here.
+    let code = in_use.code.clone().or_else(|| desktop_code.clone());
+    let code = code.or_else(|| best_installed(&fonts, CODE_NAMES, true));
+    let ui = in_use.ui.clone().or_else(|| desktop_ui.clone());
+    let ui = ui.or_else(|| best_installed(&fonts, UI_NAMES, false));
+
+    let files = |desktop: &Option<String>, used: &Option<String>, opened: Option<&[PathBuf]>| match (
+        desktop, opened, used,
+    ) {
+        (Some(family), _, _) | (None, None, Some(family)) => files_of(&fonts, family),
+        (None, Some(opened), _) => opened.to_vec(),
+        (None, None, None) => Vec::new(),
+    };
+    let opened = &in_use.paths;
+    let paths = FontPaths {
+        code: files(
+            &desktop_code,
+            &code,
+            in_use.code.as_ref().map(|_| &*opened.code),
+        ),
+        ui: files(&desktop_ui, &ui, in_use.ui.as_ref().map(|_| &*opened.ui)),
+        others: opened.others.clone(),
+    };
     Loaded {
-        fonts,
-        paths: FontPaths {
-            code: code_files.unwrap_or_default(),
-            ui: ui_files.unwrap_or_default(),
-            others: Vec::new(),
-        },
+        installed: Installed::new(fonts, &locale()),
+        code,
+        ui,
+        paths,
     }
 }
 
@@ -368,7 +440,7 @@ fn remove_repeated(fonts: &mut Database) {
 /// The code and UI fonts chosen in KDE's or GTK's settings files. GNOME
 /// keeps its choice in a database of its own, which isn't read.
 #[cfg(not(target_os = "macos"))]
-fn desktop_families(fonts: &Database) -> (Option<String>, Option<String>) {
+pub(super) fn desktop_families(fonts: &Database) -> Families {
     let folder = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -383,20 +455,20 @@ fn desktop_families(fonts: &Database) -> (Option<String>, Option<String>) {
         let family = |key: &str| {
             // "Noto Sans,10,-1,5,50,0,0,0,0,0"
             let value = setting(&settings, "General", key)?;
-            family_named(fonts, value.split(',').next()?.trim())
+            spelled(fonts, value.split(',').next()?.trim())
         };
         (family("fixed"), family("font"))
     } else {
         let settings = read("gtk-3.0/settings.ini");
         let ui = setting(&settings, "Settings", "gtk-font-name")
-            .and_then(|value| gtk_family(value, |name| family_named(fonts, name)));
+            .and_then(|value| gtk_family(value, |name| spelled(fonts, name)));
         (None, ui)
     }
 }
 
 /// macOS has no setting for either.
 #[cfg(target_os = "macos")]
-fn desktop_families(_fonts: &Database) -> (Option<String>, Option<String>) {
+pub(super) fn desktop_families(_fonts: &Database) -> Families {
     (None, None)
 }
 

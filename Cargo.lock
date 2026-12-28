@@ -811,6 +811,7 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "unicode-script",
  "unicode-segmentation",
  "unicode-width",
  "ureq",

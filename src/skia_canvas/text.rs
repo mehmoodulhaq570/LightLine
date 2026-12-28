@@ -8,11 +8,16 @@
 //!
 //! Most text (`is_plain`) is therefore only its characters side by side.
 //! Each character is shaped once per font and kept, and drawing or measuring
-//! a row of them allocates nothing. Scripts whose letters change with their
-//! neighbours (Arabic, Hindi, Thai, combining marks, joined emoji) are
-//! shaped a row at a time, and the rows kept.
+//! a row of them allocates nothing. What changes with its neighbours
+//! (Arabic, Hindi, Thai, combining marks, joined emoji) is shaped together
+//! with them, no more of the text than that (`runs.rs`), and kept.
+//!
+//! Text is laid out from left to right, whatever it starts with, as GDI's
+//! ExtTextOut does unless told otherwise.
 
-use super::fonts::{self, FontPaths, Loaded, family_named};
+use super::fonts::{self, FontPaths, InUse, Loaded, family_named};
+use super::installed::Installed;
+use super::runs::{is_gap, is_invisible, is_plain, is_right_to_left, split, unbreakable};
 use super::surface::{Pixels, around, intersection, is_empty, mix};
 use crate::geometry::Rect;
 use cosmic_text::fontdb::{Family, ID, Query, Stretch, Style, Weight};
@@ -26,14 +31,24 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 /// Glyph images kept, in bytes: some 20,000 letters at 200%. Past it all of
 /// them are dropped, and made again as they are drawn.
 const IMAGE_LIMIT: usize = 8 << 20;
 
-/// Characters and glyphs in the shaped rows kept: several screens of them.
-const ROW_LIMIT: usize = 64 << 10;
+/// Characters and glyphs in the shaped texts kept: several screens of them,
+/// even at two panes of 100 rows of 250.
+const ROW_LIMIT: usize = 256 << 10;
+
+/// A shaped text larger than this is kept on its own, only the last one, so
+/// that it doesn't push out the others.
+const LARGE_ROW: usize = ROW_LIMIT / 16;
+
+/// Put before text read from right to left, so the row still starts at the
+/// left: the left-to-right mark, which shows nothing.
+const LEFT_TO_RIGHT: &str = "\u{200e}";
 
 /// A glyph whose image isn't made yet, and one that has none (a space).
 const NOT_DRAWN: u32 = u32::MAX;
@@ -88,32 +103,29 @@ impl Font {
 /// Opens the fonts text is drawn with, in place of any opened before. Without
 /// it the first text opens `FontPaths::find()`.
 pub fn open_fonts(paths: &FontPaths) {
-    let system = FontSystem::new_with_locale_and_db(fonts::locale(), fonts::open(paths));
-    Text::with(|text| {
-        text.arriving = Arriving::NotAsked;
-        text.system = Some(system);
-        text.forget_everything();
-    });
+    Text::with(|text| text.open(paths));
 }
 
-/// Starts loading every other installed font on a worker, for characters the
+/// Starts reading every other installed font on a worker, for characters the
 /// opened ones lack. `loaded` runs on that worker: wake the window from it,
 /// and call `take_loaded_fonts` there. Only the first call does anything.
 pub fn load_other_fonts(loaded: impl FnOnce() + Send + 'static) {
-    let fonts = Text::with(|text| {
+    let open = Text::with(|text| {
         if !matches!(text.arriving, Arriving::NotAsked) {
             return None;
         }
-        Some(text.system().db().clone())
+        let fonts = text.system().db().clone();
+        Some((fonts, text.in_use.clone()))
     });
-    let Some(fonts) = fonts else {
+    let Some((fonts, in_use)) = open else {
         return;
     };
     let (sender, receiver) = channel();
     let worker = std::thread::Builder::new()
         .name("lightline-fonts".into())
         .spawn(move || {
-            if sender.send(fonts::load_rest(fonts)).is_ok() {
+            let rest = fonts::load_rest(fonts, &in_use, fonts::desktop_families);
+            if sender.send(rest).is_ok() {
                 loaded();
             }
         });
@@ -123,9 +135,12 @@ pub fn load_other_fonts(loaded: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Uses the fonts `load_other_fonts` brought, if they are here and weren't
+/// Uses the fonts `load_other_fonts` found, if they are here and weren't
 /// taken yet. Then everything has to be measured and drawn again: characters
 /// that were missing have a glyph now. Returns what to open next time.
+///
+/// It opens none of them: each is opened when a character needs it. The
+/// fonts in use stay open as they are.
 pub fn take_loaded_fonts() -> Option<FontPaths> {
     Text::with(|text| {
         let Arriving::Asked(receiver) = &text.arriving else {
@@ -137,23 +152,35 @@ pub fn take_loaded_fonts() -> Option<FontPaths> {
             Err(TryRecvError::Disconnected) => None,
         };
         text.arriving = Arriving::Done;
-        let Loaded { fonts, paths } = loaded?;
-        text.system = Some(FontSystem::new_with_locale_and_db(fonts::locale(), fonts));
-        // The images stay: fonts that were open kept their ids.
-        text.forget_shapes();
-        Some(paths)
+        text.take(loaded?)
     })
 }
 
 /// Whether `family` is among the fonts opened or loaded so far.
 pub fn family_available(family: &str) -> bool {
-    Text::with(|text| family_named(text.system().db(), family).is_some())
+    Text::with(|text| {
+        family_named(text.system().db(), family).is_some()
+            || text
+                .installed
+                .as_ref()
+                .is_some_and(|rest| fonts::spelled(rest.fonts(), family).is_some())
+    })
 }
 
 /// The files of `family`, for `FontPaths::others`; none if it isn't among
 /// the fonts opened or loaded so far.
 pub fn family_files(family: &str) -> Vec<PathBuf> {
-    Text::with(|text| fonts::files_of(text.system().db(), family))
+    Text::with(|text| {
+        let named = family_named(text.system().db(), family);
+        // The rest include the open ones.
+        let known = match &text.installed {
+            Some(rest) => rest.fonts(),
+            None => text.system().db(),
+        };
+        named
+            .or_else(|| fonts::spelled(known, family))
+            .map_or_else(Vec::new, |family| fonts::files_of(known, &family))
+    })
 }
 
 /// The other installed fonts, on their way from the worker.
@@ -177,6 +204,8 @@ struct Spec {
 struct Face {
     /// `None` without any font: text then takes up room but shows nothing.
     family: Option<String>,
+    /// Its regular use, to see which characters it has.
+    font: Option<Arc<cosmic_text::Font>>,
     weight: Weight,
     style: Style,
     pixels: i32,
@@ -186,7 +215,7 @@ struct Face {
     others: HashMap<char, Character>,
     /// The characters' glyphs, one after the other.
     glyphs: Vec<Glyph>,
-    /// Texts that were shaped whole.
+    /// What was shaped as a whole.
     rows: HashMap<Box<str>, Rc<Row>>,
 }
 
@@ -240,7 +269,10 @@ struct Image {
 pub(super) struct Text {
     /// `None` until something opens the fonts.
     system: Option<FontSystem>,
+    in_use: InUse,
     arriving: Arriving,
+    /// The other installed fonts, once they were taken.
+    installed: Option<Installed>,
     specs: Vec<Spec>,
     /// The faces of `specs`, those used so far.
     faces: Vec<Option<Face>>,
@@ -248,58 +280,28 @@ pub(super) struct Text {
     images: Images,
     /// What `ROW_LIMIT` counts.
     row_size: usize,
-    /// `draw`'s clip, its memory kept.
+    /// The last text over `LARGE_ROW`.
+    large_row: Option<(Font, Box<str>, Rc<Row>)>,
+    /// `draw`'s clip and the runs of a text, their memory kept.
     parts: Vec<Rect>,
-}
-
-/// Whether `ch` only takes up a space's room: control characters, and the
-/// paragraph separator, which `cosmic-text` can't have inside a line.
-fn is_gap(ch: char) -> bool {
-    ch.is_control() || ch == '\u{2029}'
-}
-
-/// Whether `ch` looks the same whatever is beside it and is read from left to
-/// right, so it can be shaped alone. What isn't known to is left out: that
-/// text is shaped whole, which is always right and only slower.
-fn is_plain(ch: char) -> bool {
-    matches!(u32::from(ch),
-        // Latin, Greek, Cyrillic and Armenian, without the combining marks.
-        0x20..=0x2ff | 0x370..=0x482 | 0x48a..=0x58f | 0x1e00..=0x1fff
-        // Punctuation, currency, arrows, math, box drawing, symbols,
-        // braille, without the joiners and direction marks.
-        | 0x2010..=0x2027 | 0x202f..=0x205f | 0x2070..=0x20cf | 0x2100..=0x2bff
-        // Chinese, Japanese and Korean, without tone and voicing marks.
-        | 0x2e80..=0x3029 | 0x3030..=0x3098 | 0x309b..=0xa4cf | 0xac00..=0xd7a3
-        | 0xf900..=0xfaff | 0xff00..=0xffef | 0x20000..=0x3ffff
-        // Private use (prompt symbols) and the replacement character.
-        | 0xe000..=0xf8ff | 0xfffd | 0xf0000..=0x10fffd
-        // Emoji, without the letters that make flags and the skin tones.
-        | 0x1f000..=0x1f1e5 | 0x1f200..=0x1f3fa | 0x1f400..=0x1faff)
-}
-
-/// `text` in runs that are either plain (gaps included) or have to be shaped
-/// whole (true).
-fn runs(text: &str) -> impl Iterator<Item = (&str, bool)> {
-    text.split_inclusive(is_gap)
-        .flat_map(|piece| {
-            let body = piece.trim_end_matches(is_gap);
-            let gap = &piece[body.len()..];
-            [(body, !body.chars().all(is_plain)), (gap, false)]
-        })
-        .filter(|(run, _)| !run.is_empty())
+    runs: Vec<(Range<usize>, bool)>,
 }
 
 impl Text {
     fn new() -> Self {
         let mut text = Self {
             system: None,
+            in_use: InUse::default(),
             arriving: Arriving::NotAsked,
+            installed: None,
             specs: Vec::new(),
             faces: Vec::new(),
             scaler: SwashCache::new(),
             images: Images::default(),
             row_size: 0,
+            large_row: None,
             parts: Vec::new(),
+            runs: Vec::new(),
         };
         // `Font::default()`: what a new surface draws with.
         text.font(&["sans-serif"], 14, 400, false);
@@ -331,17 +333,52 @@ impl Text {
         }
     }
 
+    fn open(&mut self, paths: &FontPaths) {
+        let (fonts, in_use) = fonts::open(paths);
+        self.system = Some(FontSystem::new_with_locale_and_db(fonts::locale(), fonts));
+        self.in_use = in_use;
+        self.arriving = Arriving::NotAsked;
+        self.installed = None;
+        self.forget_everything();
+    }
+
     fn system(&mut self) -> &mut FontSystem {
-        self.system.get_or_insert_with(|| {
-            let fonts = fonts::open(&FontPaths::find());
-            FontSystem::new_with_locale_and_db(fonts::locale(), fonts)
-        })
+        if self.system.is_none() {
+            self.open(&FontPaths::find());
+        }
+        self.system.as_mut().expect("the fonts were just opened")
+    }
+
+    /// Takes over what the worker found.
+    fn take(&mut self, loaded: Loaded) -> Option<FontPaths> {
+        let system = self.system.as_mut()?;
+        // A font that was missing is opened now and gets its name back from
+        // the one that stood in.
+        if self.in_use.code.is_none()
+            && let Some(family) = loaded.code
+        {
+            loaded.installed.open(system, &family);
+            system.db_mut().set_monospace_family(family.clone());
+            self.in_use.code = Some(family);
+        }
+        if self.in_use.ui.is_none()
+            && let Some(family) = loaded.ui
+        {
+            loaded.installed.open(system, &family);
+            system.db_mut().set_sans_serif_family(family.clone());
+            self.in_use.ui = Some(family);
+        }
+        self.installed = Some(loaded.installed);
+        // The images stay: the open fonts kept their ids.
+        self.forget_shapes();
+        Some(loaded.paths)
     }
 
     /// Drops what was shaped. Fonts are looked for again when next used.
     fn forget_shapes(&mut self) {
         self.faces.iter_mut().for_each(|face| *face = None);
         self.row_size = 0;
+        self.large_row = None;
     }
 
     fn forget_everything(&mut self) {
@@ -354,7 +391,8 @@ impl Text {
         if self.faces[index].is_none() {
             self.system();
             if let Some(system) = &mut self.system {
-                self.faces[index] = Some(Face::find(system, &self.specs[index]));
+                let face = Face::find(system, self.installed.as_ref(), &self.specs[index]);
+                self.faces[index] = Some(face);
             }
         }
         self.faces[index].as_mut().expect("the face was just found")
@@ -399,13 +437,23 @@ impl Text {
         character
     }
 
-    /// `text` shaped whole, kept for the next time.
+    /// `text` shaped as a whole, kept for the next time.
     fn row(&mut self, font: Font, text: &str) -> Rc<Row> {
         if let Some(row) = self.face(font).rows.get(text) {
             return row.clone();
         }
+        if let Some((for_font, of, row)) = &self.large_row
+            && *for_font == font
+            && **of == *text
+        {
+            return row.clone();
+        }
         let row = Rc::new(self.shape(font, text));
         let size = row.glyphs.len() + row.advances.len();
+        if size > LARGE_ROW {
+            self.large_row = Some((font, text.into(), row.clone()));
+            return row;
+        }
         if self.row_size + size > ROW_LIMIT {
             for face in self.faces.iter_mut().flatten() {
                 face.rows.clear();
@@ -417,8 +465,40 @@ impl Text {
         row
     }
 
+    /// Opens the fonts for the characters of `text` that `font` lacks. A
+    /// character no font has costs a look into a table.
+    fn open_for(&mut self, font: Font, text: &str) {
+        let Self {
+            system: Some(system),
+            installed: Some(installed),
+            faces,
+            ..
+        } = self
+        else {
+            return;
+        };
+        let face = faces[font.index as usize].as_ref();
+        let Some(own) = face.and_then(|face| face.font.as_ref()) else {
+            return;
+        };
+        let characters = own.as_swash().charmap();
+        let mut last = None;
+        for ch in text.chars() {
+            if characters.map(ch) != 0 || is_invisible(ch) {
+                continue;
+            }
+            let family = installed.family_for(ch);
+            if family != last
+                && let Some(family) = family
+            {
+                installed.open(system, family);
+            }
+            last = family;
+        }
+    }
+
     /// Shapes `text`, which has no gaps, looking for the characters `font`
-    /// lacks in the other fonts.
+    /// lacks in the other open fonts.
     fn shape(&mut self, font: Font, text: &str) -> Row {
         let face = self.face(font);
         let (pixels, weight, style) = (face.pixels, face.weight, face.style);
@@ -428,6 +508,7 @@ impl Text {
                 advances: text.chars().map(|_| ((pixels / 2).max(1), true)).collect(),
             };
         };
+        self.open_for(font, text);
         let mut features = FontFeatures::new();
         features
             .disable(FeatureTag::KERNING)
@@ -439,9 +520,15 @@ impl Text {
             .weight(weight)
             .style(style)
             .font_features(features);
+        let mut line = String::new();
+        if text.chars().any(is_right_to_left) {
+            line.push_str(LEFT_TO_RIGHT);
+        }
+        let mark = line.len();
+        line.push_str(text);
         let line = ShapeLine::new(
             self.system(),
-            text,
+            &line,
             &AttrsList::new(&attrs),
             Shaping::Advanced,
             1,
@@ -455,30 +542,26 @@ impl Text {
             Hinting::Enabled,
         );
 
-        // Text read from right to left is laid out from a width that isn't
-        // rounded per glyph, so where it begins has to be looked up.
-        let left = lines
-            .iter()
-            .flat_map(|line| &line.glyphs)
-            .map(|glyph| glyph.x.round() as i32)
-            .min()
-            .unwrap_or(0);
         let mut widths: Vec<Option<i32>> = vec![None; text.len()];
         let mut glyphs = Vec::new();
         let mut before = 0;
         let mut cluster = None;
         for glyph in lines.iter().flat_map(|line| &line.glyphs) {
-            if cluster.is_some_and(|start| start != glyph.start) {
+            // The mark's own glyph shows nothing.
+            let Some(start) = glyph.start.checked_sub(mark) else {
+                continue;
+            };
+            if cluster.is_some_and(|last| last != start) {
                 before += 1;
             }
-            cluster = Some(glyph.start);
-            if let Some(width) = widths.get_mut(glyph.start) {
+            cluster = Some(start);
+            if let Some(width) = widths.get_mut(start) {
                 *width.get_or_insert(0) += glyph.w.round() as i32;
             }
             let placed = glyph.physical((0.0, 0.0), 1.0);
             let glyph = Glyph {
                 key: placed.cache_key,
-                x: placed.x - left,
+                x: placed.x,
                 y: placed.y,
                 image: Cell::new(NOT_DRAWN),
             };
@@ -489,6 +572,21 @@ impl Text {
             .map(|(at, _)| (widths[at].unwrap_or(0), widths[at].is_some()))
             .collect();
         Row { glyphs, advances }
+    }
+
+    /// The runs of `text` (`runs::split`). Put them back into `self.runs`
+    /// when done.
+    fn runs(&mut self, text: &str) -> Vec<(Range<usize>, bool)> {
+        let mut runs = std::mem::take(&mut self.runs);
+        runs.clear();
+        let installed = self.installed.as_ref();
+        let shaped = |ch: char| {
+            // What no font has is the same box wherever it is.
+            let missing = |rest: &Installed| !is_invisible(ch) && rest.family_for(ch).is_none();
+            !is_plain(ch) && !installed.is_some_and(missing)
+        };
+        split(text, shaped, &mut runs);
+        runs
     }
 
     /// Calls `visit` with each character of `text` and how wide the text is
@@ -502,32 +600,35 @@ impl Text {
         tab: i32,
         mut visit: impl FnMut(char, i32) -> bool,
     ) {
+        let runs = self.runs(text);
         let mut width = 0i32;
-        for (run, shaped) in runs(text) {
-            if shaped {
+        'text: for (run, shaped) in &runs {
+            let run = &text[run.clone()];
+            if *shaped {
                 let row = self.row(font, run);
                 for (ch, (advance, starts)) in run.chars().zip(&row.advances) {
-                    let spacing = if *starts { spacing } else { 0 };
-                    width = width.saturating_add(advance + spacing);
+                    width = width.saturating_add(spaced(*advance, *starts, spacing));
                     if !visit(ch, width) {
-                        return;
+                        break 'text;
                     }
                 }
                 continue;
             }
             for ch in run.chars() {
-                let advance = self.character(font, ch).advance + spacing;
+                let advance = self.character(font, ch).advance.saturating_add(spacing);
                 let times = if ch == '\t' { tab } else { 1 };
                 width = width.saturating_add(advance.saturating_mul(times));
                 if !visit(ch, width) {
-                    return;
+                    break 'text;
                 }
             }
         }
+        self.runs = runs;
     }
 
-    /// Where the lines of `text` are when wrapped at spaces to `limit`
-    /// pixels. A word wider than that has a line of its own.
+    /// Where the lines of `text` are when wrapped to `limit` pixels, at spaces
+    /// and beside East Asian characters. A word wider than that has a line of
+    /// its own.
     pub(super) fn wrap(
         &mut self,
         font: Font,
@@ -548,17 +649,13 @@ impl Text {
                 widths.extend(std::iter::repeat_n(after, ch.len_utf8()));
                 true
             });
-            let (mut start, mut end, mut at) = (0, 0, 0);
-            for piece in shown.split_inclusive([' ', '\t']) {
-                let word = at + piece.trim_end_matches([' ', '\t']).len();
-                if word > at {
-                    if end > start && widths[word] - widths[start] > limit {
-                        lines.push(paragraph + start..paragraph + end);
-                        start = at;
-                    }
-                    end = word;
+            let (mut start, mut end) = (0, 0);
+            for word in unbreakable(shown) {
+                if end > start && widths[word.end] - widths[start] > limit {
+                    lines.push(paragraph + start..paragraph + end);
+                    start = word.start;
                 }
-                at += piece.len();
+                end = word.end;
             }
             lines.push(paragraph + start..paragraph + end);
             paragraph += line.len();
@@ -619,25 +716,30 @@ impl Text {
         let spacing = pixels.state.letter_spacing;
         let baseline = y.saturating_add(metrics.ascent);
         let mut pen = x;
-        for (run, shaped) in runs(text) {
-            if shaped {
+        let runs = self.runs(text);
+        'text: for (run, shaped) in &runs {
+            let run = &text[run.clone()];
+            // Nothing past the right edge is shaped only to be left out.
+            if pen.saturating_sub(reach) >= shown.right {
+                break;
+            }
+            if *shaped {
                 let row = self.row(font, run);
                 for (glyph, before) in &row.glyphs {
-                    let at = (pen.saturating_add(before * spacing), baseline);
-                    self.draw_glyph(pixels, glyph, at, color, parts);
+                    let at = pen.saturating_add(before.saturating_mul(spacing));
+                    self.draw_glyph(pixels, glyph, (at, baseline), color, parts);
                 }
                 for (advance, starts) in &row.advances {
-                    let spacing = if *starts { spacing } else { 0 };
-                    pen = pen.saturating_add(advance + spacing);
+                    pen = pen.saturating_add(spaced(*advance, *starts, spacing));
                 }
                 continue;
             }
             for ch in run.chars() {
                 if pen.saturating_sub(reach) >= shown.right {
-                    return;
+                    break 'text;
                 }
                 let character = self.character(font, ch);
-                let next = pen.saturating_add(character.advance + spacing);
+                let next = pen.saturating_add(character.advance.saturating_add(spacing));
                 if next.saturating_add(reach) > shown.left {
                     let glyphs = character.first..character.first + character.count;
                     for index in glyphs {
@@ -647,6 +749,7 @@ impl Text {
                 pen = next;
             }
         }
+        self.runs = runs;
     }
 
     /// Draws glyph `index` of `font`'s characters.
@@ -691,9 +794,19 @@ impl Text {
     }
 }
 
+/// How far a character of a shaped text moves the pen: letter spacing comes
+/// after each cluster.
+fn spaced(advance: i32, starts: bool, spacing: i32) -> i32 {
+    if starts {
+        advance.saturating_add(spacing)
+    } else {
+        advance
+    }
+}
+
 impl Face {
-    /// The installed font that fits `spec` best.
-    fn find(system: &mut FontSystem, spec: &Spec) -> Self {
+    /// The font that fits `spec` best, opened if it is only `installed`.
+    fn find(system: &mut FontSystem, installed: Option<&Installed>, spec: &Spec) -> Self {
         let style = if spec.italic {
             Style::Italic
         } else {
@@ -701,6 +814,7 @@ impl Face {
         };
         let mut face = Self {
             family: None,
+            font: None,
             weight: Weight(spec.weight),
             style,
             pixels: spec.pixels,
@@ -714,13 +828,17 @@ impl Face {
             glyphs: Vec::new(),
             rows: HashMap::new(),
         };
-        let fonts = system.db();
         let families = spec.families.iter().map(String::as_str);
         let found = families
             .chain(["sans-serif", "monospace"])
             .find_map(|family| {
-                let family = family_named(fonts, family)?;
-                let id = fonts.query(&Query {
+                let family = family_named(system.db(), family).or_else(|| {
+                    let installed = installed?;
+                    let family = fonts::spelled(installed.fonts(), family)?;
+                    installed.open(system, &family);
+                    Some(family)
+                })?;
+                let id = system.db().query(&Query {
                     families: &[Family::Name(&family)],
                     weight: Weight(spec.weight),
                     stretch: Stretch::Normal,
@@ -743,6 +861,7 @@ impl Face {
                 descent: whole(-metrics.descent),
                 leading: (metrics.leading * scale).round().max(0.0) as i32,
             };
+            face.font = Some(font);
         }
         face
     }
@@ -854,4 +973,46 @@ impl Images {
         self.by_key.insert(key, index);
         index
     }
+}
+
+/// How many faces are open, for tests.
+#[cfg(test)]
+pub(super) fn open_faces() -> usize {
+    Text::with(|text| text.system().db().len())
+}
+
+/// How many shaped texts are kept, for tests.
+#[cfg(test)]
+pub(super) fn kept_rows() -> usize {
+    Text::with(|text| {
+        text.faces
+            .iter()
+            .flatten()
+            .map(|face| face.rows.len())
+            .sum()
+    })
+}
+
+/// The installed family that has `ch`, for tests.
+#[cfg(test)]
+pub(super) fn family_with(ch: char) -> Option<String> {
+    Text::with(|text| Some(text.installed.as_ref()?.family_for(ch)?.to_owned()))
+}
+
+/// The families the code and UI fonts are, for tests.
+#[cfg(test)]
+pub(super) fn families_in_use() -> fonts::Families {
+    Text::with(|text| (text.in_use.code.clone(), text.in_use.ui.clone()))
+}
+
+/// Loads the other fonts and takes them, on this thread, with the desktop
+/// set to `desktop`, for tests.
+#[cfg(test)]
+pub(super) fn take_for_test(desktop: fonts::Families) -> Option<FontPaths> {
+    Text::with(|text| {
+        let open = text.system().db().clone();
+        let loaded = fonts::load_rest(open, &text.in_use, |_| desktop);
+        text.arriving = Arriving::Done;
+        text.take(loaded)
+    })
 }

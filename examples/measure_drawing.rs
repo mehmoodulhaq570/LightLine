@@ -18,7 +18,10 @@ fn main() {
 mod linux_and_macos {
     use lightline::canvas::Canvas;
     use lightline::geometry::Rect;
-    use lightline::skia_canvas::{Font, FontPaths, Surface, open_fonts};
+    use lightline::skia_canvas::{
+        Font, FontPaths, Surface, load_other_fonts, open_fonts, take_loaded_fonts,
+    };
+    use std::sync::mpsc::channel;
     use std::time::Instant;
 
     const WIDTH: i32 = 1400;
@@ -95,11 +98,50 @@ mod linux_and_macos {
             }
         });
         print_median("Full repaint", 40, |_| every_row(FIRST_LINE));
+        // Both are shaped together with what is before them.
+        print_median("A row with an accent and an emoji", 200, |round| {
+            let text = format!("    // cafe\u{301} {round} \u{1f44d}\u{1f3fd} {line}");
+            draw_row(&surface, 0, 1, &text);
+        });
         print_median("Opening the fonts", 20, |_| open_fonts(&paths));
         print_median("Opening the fonts and the first paint", 20, |_| {
             open_fonts(&paths);
             every_row(FIRST_LINE);
         });
+
+        let (sender, receiver) = channel();
+        let before = Instant::now();
+        load_other_fonts(move || {
+            let _ = sender.send(());
+        });
+        receiver.recv().expect("the other fonts are loaded");
+        println!(
+            "| Loading the others, on the worker | {} |",
+            time_of(before)
+        );
+        let before = Instant::now();
+        take_loaded_fonts().expect("the other fonts are here");
+        println!("| Taking them | {} |", time_of(before));
+        let before = Instant::now();
+        every_row(FIRST_LINE);
+        println!("| The first paint after that | {} |", time_of(before));
+        // Characters for private use, which no font has at this end.
+        let missing = |round: usize| {
+            let ch = char::from_u32(0x10_f000 + round as u32).unwrap_or('?');
+            format!("    // {ch} {line}")
+        };
+        let before = Instant::now();
+        draw_row(&surface, 0, 1, &missing(0));
+        println!(
+            "| The first row with a character no font has | {} |",
+            time_of(before)
+        );
+        print_median("Each with another such character", 200, |round| {
+            draw_row(&surface, 0, 1, &missing(round + 1));
+        });
+        let before = Instant::now();
+        draw_row(&surface, 0, 1, "    // 漢字 नमस्ते שלום ⚡");
+        println!("| The first row with other scripts | {} |", time_of(before));
     }
 
     /// Draws a row as the code pane does: measured once, then each color on
@@ -136,11 +178,24 @@ mod linux_and_macos {
         for (at, ch) in line.char_indices() {
             let (end, color) = (at + ch.len_utf8(), kind(ch));
             match runs.last_mut() {
-                Some(run) if run.2 == color => run.1 = end,
+                // An accent has its letter's color.
+                Some(run) if run.2 == color || !ch.is_ascii() => run.1 = end,
                 _ => runs.push((at, end, color)),
             }
         }
         runs
+    }
+
+    fn time_of(before: Instant) -> String {
+        in_words(before.elapsed().as_secs_f64() * 1e6)
+    }
+
+    fn in_words(micros: f64) -> String {
+        if micros >= 1000.0 {
+            format!("{:.1} ms", micros / 1000.0)
+        } else {
+            format!("{micros:.0} µs")
+        }
     }
 
     fn print_median(what: &str, rounds: usize, mut work: impl FnMut(usize)) {
@@ -154,11 +209,6 @@ mod linux_and_macos {
             })
             .collect();
         times.sort_by(f64::total_cmp);
-        let time = times[times.len() / 2];
-        if time >= 1000.0 {
-            println!("| {what} | {:.1} ms |", time / 1000.0);
-        } else {
-            println!("| {what} | {time:.0} µs |");
-        }
+        println!("| {what} | {} |", in_words(times[times.len() / 2]));
     }
 }

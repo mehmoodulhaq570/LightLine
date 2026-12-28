@@ -76,7 +76,7 @@ Found on the way: wheel scrolling left a 1 px line behind at some window sizes (
 | 3.0e | Pictures and icons | open |  |  |
 | 3.0f | Surfaces and damage | open | #268 | Until then the draft checks 3.0b to 3.0f together |
 | 3.0g–3.0i | Events, later answers, starting and stopping | open |  | [STEP3.md](STEP3.md). Written so far: timers and wakes, then the mouse |
-| 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux; a keystroke's row draws in 14–16 µs, a full repaint in about 460 µs. Known gaps: GNOME's font setting isn't read; text has no ClearType-like smoothing |
+| 3.1a, 3.1b | `SkiaCanvas`: shapes, then text | open | #267 | Beside the others, in the library. Its tests pass on Linux; a keystroke's row draws in 14–16 µs, a full repaint in about 460 µs. The other installed fonts are read on a worker into a table of which has which character, and each is opened only when a character needs it (STEP3.md had them all in one database). Known gaps: GNOME's font setting isn't read; text has no ClearType-like smoothing |
 | 3.2a–3.4 | The window, the app under Xvfb, the speed check | todo |  |  |
 | 4.1–4.3 | Terminal, processes, paths, tools | todo | | |
 | 5.1–5.3 | Linux | todo | | |
