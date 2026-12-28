@@ -202,7 +202,10 @@ def groups():
         # What a user's mouse sends, posted, so the message loop's own work
         # after each message runs too. The drags are shot while still held.
         Group("mouse", code_workspace, [
-            View("drag-select", drag((450, 180), (520, 220), (700, 330), (760, 420)) + [("stale",)]),
+            # Once the text has its colors: arriving during the count, they
+            # would look like stale pixels.
+            View("drag-select", [("settle",)] + drag((450, 180), (520, 220), (700, 330), (760, 420))
+                 + [("stale",)]),
             View("drag-divider", [("up", 760, 420), ctrl(BACKSLASH)]
                  + drag((667, 400), (700, 400), (760, 400), (800, 400)) + [("stale",)]),
             View("drag-tab", [("up", 800, 400), ctrl(BACKSLASH)]
