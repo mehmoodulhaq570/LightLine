@@ -5,7 +5,6 @@ pub mod claude_code;
 #[cfg(windows)]
 pub mod clipboard;
 pub mod color_theme;
-#[cfg(windows)]
 pub mod credentials;
 pub mod debug;
 pub mod document;
