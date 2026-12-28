@@ -1,5 +1,25 @@
 //! Small things only the system knows.
 
+/// What an AppImage's runtime tells the program in it. zsh takes an exported
+/// ARGV0 for the name of every program it starts, and then cargo and all else
+/// that rustup stands in for don't know what they are.
+#[cfg(target_os = "linux")]
+const OF_THE_APPIMAGE: [&str; 4] = ["ARGV0", "APPDIR", "APPIMAGE", "OWD"];
+
+/// Keeps what an AppImage's runtime set from the programs LightLine starts.
+/// At the very start: the environment can only be changed safely while there
+/// is one thread.
+#[cfg(target_os = "linux")]
+pub(super) fn leave_appimage() {
+    if std::env::var_os("APPIMAGE").is_none() {
+        return;
+    }
+    for name in OF_THE_APPIMAGE {
+        // SAFETY: no other thread runs yet.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 /// Whether the desktop lets things move on screen.
 pub(in crate::windows_app) fn system_animations() -> bool {
     lightline::skia_canvas::desktop_animations()

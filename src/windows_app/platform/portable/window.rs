@@ -27,6 +27,8 @@ const EDGE: i32 = 5;
 const NOTCH: f64 = 120.0;
 
 pub(in crate::windows_app) fn run() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    super::system::leave_appimage();
     crash::install_hook();
     open_fonts();
     let mut builder = EventLoop::<Message>::with_user_event();
