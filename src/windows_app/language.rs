@@ -709,16 +709,10 @@ impl App {
                 }
                 LspEvent::InstallNeeded { language, root } => {
                     self.reset_language_client(language, Some(&root));
-                    if !self.pyright_declined && self.ask_to_install_pyright(hwnd) {
-                        lsp::allow_pyright_install();
-                        self.ensure_lsp(hwnd);
+                    if self.pyright_declined {
+                        self.decline_pyright(vec![root]);
                     } else {
-                        self.pyright_declined = true;
-                        let message = "Python language support is off: Pyright isn't \
-                                       downloaded. Restart it to be asked again, or install \
-                                       it yourself with `npm install -g pyright`.";
-                        self.server_declined(root, message);
-                        self.say(message);
+                        self.ask_to_install_pyright(hwnd, root);
                     }
                 }
                 LspEvent::CompletionResolved {
@@ -834,7 +828,21 @@ impl App {
         }
     }
 
-    fn ask_to_install_pyright(&self, hwnd: Win) -> bool {
+    /// Asks once to download Pyright for the workspace at `root`. A second
+    /// workspace that needs it before the answer shares the question.
+    fn ask_to_install_pyright(&mut self, hwnd: Win, root: PathBuf) {
+        let waiting = self
+            .asking
+            .iter_mut()
+            .chain(self.asks.iter_mut().map(|ask| &mut ask.then))
+            .find_map(|then| match then {
+                Then::Pyright(roots) => Some(roots),
+                _ => None,
+            });
+        if let Some(roots) = waiting {
+            roots.push(root);
+            return;
+        }
         let message = format!(
             "Python language support (errors, completion, go to definition) uses \
              Pyright, which isn't installed.\n\nDownload Pyright {} now? It's about \
@@ -842,26 +850,52 @@ impl App {
              your PC changes.",
             lsp::PYRIGHT_VERSION
         );
-        dialog::show_dialog(
-            hwnd.0,
-            "Set up Python support",
-            &message,
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Download",
-                    id: dialog::DLG_YES,
-                    is_default: true,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Not Now",
-                    id: dialog::DLG_NO,
-                    is_default: false,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Set up Python support".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Download",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Not Now",
+                        id: dialog::DLG_NO,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::Pyright(vec![root]),
+            },
+        );
+    }
+
+    /// The Pyright question was answered, for the workspaces at `roots`.
+    pub(super) fn pyright_answered(&mut self, hwnd: Win, answer: isize, roots: Vec<PathBuf>) {
+        if answer == dialog::DLG_YES {
+            lsp::allow_pyright_install();
+            self.ensure_lsp(hwnd);
+        } else {
+            self.decline_pyright(roots);
+            self.check_status(hwnd);
+        }
+    }
+
+    /// Pyright isn't downloaded: Python support stays off in `roots`, and
+    /// the status says how to get it.
+    fn decline_pyright(&mut self, roots: Vec<PathBuf>) {
+        self.pyright_declined = true;
+        let message = "Python language support is off: Pyright isn't downloaded. Restart it \
+                       to be asked again, or install it yourself with `npm install -g pyright`.";
+        for root in roots {
+            self.server_declined(root, message);
+        }
+        self.say(message);
     }
 
     pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {

@@ -48,6 +48,15 @@ pub(super) enum Then {
     /// Commit with nothing staged: on Yes, stages everything, then commits
     /// once the stage has landed.
     StageAndCommit,
+    /// Set up Python support, for these workspaces: downloads Pyright on
+    /// Download, or turns Python support off in them.
+    Pyright(Vec<PathBuf>),
+    /// A language server or checker download: starts it on Download.
+    Download {
+        release: lightline::extensions::tool_download::Release,
+        download: super::server_setup::DownloadFor,
+        not_now: Option<String>,
+    },
 }
 
 impl App {
@@ -127,6 +136,12 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::Pyright(roots) => self.pyright_answered(hwnd, answer, roots),
+            Then::Download {
+                release,
+                download,
+                not_now,
+            } => self.download_answered(hwnd, answer, release, download, not_now),
             Then::StageAndCommit => {
                 if answer == dialog::DLG_YES {
                     self.stage_all_and_commit(hwnd);
