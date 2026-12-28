@@ -68,6 +68,8 @@ mod language_tools;
 mod linked_tag;
 mod occurrences;
 mod path_complete;
+#[cfg(debug_assertions)]
+mod screenshot;
 mod scroll_blit;
 mod snippet;
 mod snippet_packs;
@@ -178,7 +180,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 // The keyboard and mouse services below are window services (Step 2.4);
 // key codes are LightLine's own (`keys.rs`).
