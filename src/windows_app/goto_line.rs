@@ -78,7 +78,7 @@ impl App {
             None => text.len() - text.trim_start().len(),
         };
         let pane = self.focused_pane;
-        let shown = unsafe { IsIconic(hwnd.0) } == 0
+        let shown = !hwnd.is_minimized()
             && self
                 .locate(
                     hwnd,
@@ -88,7 +88,7 @@ impl App {
                 )
                 .is_some();
         self.move_cursor(Pos { line, byte }, false);
-        if !shown && unsafe { IsIconic(hwnd.0) } == 0 {
+        if !shown && !hwnd.is_minimized() {
             self.doc_mut().unfold_to_reveal(line);
             let visible = self.visible_lines(hwnd) as isize;
             let top = self.step_rows(hwnd, pane, (line, 0), -(visible / 3));

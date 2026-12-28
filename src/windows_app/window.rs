@@ -1155,13 +1155,7 @@ pub fn run() -> io::Result<()> {
             ICON_BIG as WPARAM,
             app_icons.large as LPARAM,
         );
-        let dark_titlebar: i32 = 1;
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            &dark_titlebar as *const i32 as *const std::ffi::c_void,
-            size_of::<i32>() as u32,
-        );
+        win.set_dark_frame(true);
         let mut app = Box::new(RefCell::new(App::new(win, app_icons.hero)));
         SetWindowLongPtrW(
             hwnd,

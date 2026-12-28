@@ -23,14 +23,12 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
         let read = unsafe { GetBitmapBits(buffer.bitmap, size, bits.as_mut_ptr().cast()) };
         (read == size).then_some(bits)
     };
-    unsafe { UpdateWindow(hwnd.0) };
+    hwnd.paint_now();
     let Some(shown) = pixels() else {
         return -1;
     };
-    unsafe {
-        hwnd.invalidate();
-        UpdateWindow(hwnd.0);
-    }
+    hwnd.invalidate();
+    hwnd.paint_now();
     let Some(redrawn) = pixels() else {
         return -1;
     };
@@ -98,10 +96,8 @@ pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> L
     };
     // The caret steady on, so a blink doesn't show as a change.
     cell.borrow_mut().caret_on = true;
-    unsafe {
-        hwnd.invalidate();
-        UpdateWindow(hwnd.0);
-    }
+    hwnd.invalidate();
+    hwnd.paint_now();
     let app = cell.borrow();
     let Some(buffer) = app.backbuffer.as_ref() else {
         return -1;

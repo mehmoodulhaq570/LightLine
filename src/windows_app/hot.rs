@@ -451,13 +451,7 @@ impl App {
         if hot.is_some() && track {
             // To hear when the mouse leaves the window, which would leave
             // the button lit.
-            let mut leave = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd.0,
-                dwHoverTime: 0,
-            };
-            unsafe { TrackMouseEvent(&mut leave) };
+            hwnd.watch_mouse_leave();
         }
     }
 

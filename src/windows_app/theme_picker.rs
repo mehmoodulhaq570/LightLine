@@ -36,15 +36,7 @@ impl App {
         self.syntax_epoch += 1;
         super::theme::activate(&self.theme);
         // Windows draws the frame's edges light or dark to match.
-        let dark: i32 = (!self.theme.is_light()).into();
-        unsafe {
-            DwmSetWindowAttribute(
-                hwnd.0,
-                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-                &dark as *const i32 as *const std::ffi::c_void,
-                size_of::<i32>() as u32,
-            );
-        }
+        hwnd.set_dark_frame(!self.theme.is_light());
         // Previews composite their images and colors against the theme.
         for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
             preview.relayout();

@@ -1116,9 +1116,7 @@ impl App {
                     self.set_workspace(hwnd, path);
                 }
             }
-            Action::Exit => unsafe {
-                PostMessageW(hwnd.0, WM_CLOSE, 0, 0);
-            },
+            Action::Exit => hwnd.request_close(),
             Action::Link(address, what) => {
                 hwnd.open_externally(address);
                 self.status = format!("Opened {what} in your browser");
