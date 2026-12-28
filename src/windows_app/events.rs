@@ -407,6 +407,25 @@ impl App {
         true
     }
 
+    /// The system ends LightLine without asking (a shutdown, `kill`): unsaved
+    /// work is kept for the next start.
+    #[cfg(not(windows))]
+    pub(super) fn end_now(&mut self) {
+        if let Err(error) = self.save_recovery_now() {
+            eprintln!("LightLine: could not keep unsaved work: {error}");
+        }
+        self.stop_terminal_for_close();
+    }
+
+    /// More fonts are there than at the start: everything is measured and
+    /// drawn again.
+    #[cfg(not(windows))]
+    pub(super) fn fonts_changed(&mut self, hwnd: Win) {
+        self.set_metrics(self.dpi, self.zoom);
+        self.keep_cursor_visible(hwnd);
+        hwnd.invalidate();
+    }
+
     /// After every event but a paint or a mouse move. `moves_caret`: a key or
     /// a click.
     pub(super) fn after_event(&mut self, hwnd: Win, moves_caret: bool) {

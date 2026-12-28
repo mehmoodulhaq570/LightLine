@@ -622,3 +622,37 @@ fn arcs_and_pies_go_counterclockwise() {
     assert_ne!(at(&ring, 19, 10), 0);
     assert_ne!(at(&ring, 0, 10), 0);
 }
+
+#[test]
+fn a_part_lands_where_it_is_asked_and_stops_at_the_edges() {
+    let surface = Surface::new(3, 2).expect("a surface");
+    let canvas = surface.canvas();
+    canvas.fill(rect(0, 0, 3, 2), 0x00_00_01);
+    canvas.fill(rect(2, 1, 3, 2), 0x00_00_02);
+    // 1 and 2 in Windows' order of colors are red.
+    let (a, b) = (0x01_00_00, 0x02_00_00);
+    let copied = |area, to| {
+        let mut target = vec![0; 4 * 3];
+        canvas.copy_part_to(area, &mut target, 4, to);
+        target
+    };
+    #[rustfmt::skip]
+    assert_eq!(copied(rect(1, 0, 3, 2), (1, 1)), [
+        0, 0, 0, 0,
+        0, a, a, 0,
+        0, a, b, 0,
+    ]);
+    #[rustfmt::skip]
+    assert_eq!(copied(rect(0, 0, 3, 2), (2, 2)), [
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+        0, 0, a, a,
+    ]);
+    #[rustfmt::skip]
+    assert_eq!(copied(rect(0, 0, 3, 2), (-1, -1)), [
+        a, b, 0, 0,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+    ]);
+    assert_eq!(copied(rect(0, 0, 3, 2), (9, 0)), [0; 12]);
+}

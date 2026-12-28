@@ -422,6 +422,44 @@ impl Pixels {
         }
     }
 
+    /// Copies `area` into `target`, a buffer with rows `target_width` long,
+    /// with its top left at `to`: what has room there.
+    pub(super) fn copy_part_to(
+        &self,
+        area: Rect,
+        target: &mut [u32],
+        target_width: usize,
+        to: (i32, i32),
+    ) {
+        let part = intersection(area, self.bounds());
+        if is_empty(part) || target_width == 0 {
+            return;
+        }
+        // Where the part's corner lands, and how much fits from there.
+        let left = to.0 + (part.left - area.left);
+        let top = to.1 + (part.top - area.top);
+        let skipped = (-left).max(0);
+        let room = target_width as i32 - left.max(0);
+        let length = (part.right - part.left - skipped).min(room);
+        if length <= 0 {
+            return;
+        }
+        let from = (part.left + skipped) as usize;
+        let length = length as usize;
+        for row in 0..part.bottom - part.top {
+            let y = top + row;
+            if y < 0 {
+                continue;
+            }
+            let start = y as usize * target_width + left.max(0) as usize;
+            let Some(target) = target.get_mut(start..start + length) else {
+                return;
+            };
+            let source = (part.top + row) as usize * self.width as usize + from;
+            target.copy_from_slice(&self.rows[source..source + length]);
+        }
+    }
+
     /// Copies `area` to the same place in `target`, a buffer with rows
     /// `target_width` long.
     pub(super) fn copy_to(&self, area: Rect, target: &mut [u32], target_width: usize) {

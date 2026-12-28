@@ -137,12 +137,9 @@ impl Surface {
             .with_other(source, |pixels, source| pixels.copy_from(source, area, to));
     }
 
-    /// Copies `area` to the same place in `target`, whose rows are
-    /// `target_width` pixels long: the window's own buffer, to show it.
-    /// Pixels are 0x00RRGGBB.
+    /// `SkiaCanvas::copy_to`.
     pub fn copy_to(&self, area: Rect, target: &mut [u32], target_width: usize) {
-        self.canvas
-            .with(|pixels| pixels.copy_to(area, target, target_width));
+        self.canvas.copy_to(area, target, target_width);
     }
 }
 
@@ -229,6 +226,19 @@ impl SkiaCanvas {
         Some(Text::with(|text| {
             work(text, font.unwrap_or(current), spacing)
         }))
+    }
+
+    /// Copies `area` to the same place in `target`, whose rows are
+    /// `target_width` pixels long: the window's own buffer, to show it.
+    /// Pixels are 0x00RRGGBB.
+    pub fn copy_to(self, area: Rect, target: &mut [u32], target_width: usize) {
+        self.with(|pixels| pixels.copy_to(area, target, target_width));
+    }
+
+    /// Copies `area` into `target` with its top left at `to`. All of it must
+    /// have room there.
+    pub fn copy_part_to(self, area: Rect, target: &mut [u32], target_width: usize, to: (i32, i32)) {
+        self.with(|pixels| pixels.copy_part_to(area, target, target_width, to));
     }
 
     /// Draws only inside `rects`, in the surface's own pixels, in place of
