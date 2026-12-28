@@ -12,8 +12,10 @@
 //!
 //! `mac_text` in src/keybindings.rs writes shortcuts by the same rules.
 
+use crate::windows_app::app::Caret;
 use crate::windows_app::events::Modifiers;
 use crate::windows_app::keys::*;
+use lightline::document::Pos;
 
 /// The keys held with another one.
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,70 +26,82 @@ pub(super) struct Held {
     pub(super) shift: bool,
 }
 
-/// What pressing `key` is to LightLine: a key and what is held with it. None
+/// `held` as keybindings.json names it: Command is Ctrl and Option Alt. None
 /// for what isn't LightLine's: characters, which come as text, and the
-/// system's shortcuts. `types`: the key makes a character with what is held.
-/// `shell`: the terminal has the keyboard.
-pub(super) fn press(key: u32, held: Held, types: bool, shell: bool) -> Option<(u32, Modifiers)> {
-    let Held {
-        command,
-        control,
-        option,
-        shift,
-    } = held;
-    let as_is = Modifiers {
-        ctrl: command,
-        shift,
-        alt: option,
-        control,
+/// system's shortcuts. `types`: `key` makes a character with what is held.
+pub(super) fn named(key: u32, held: Held, types: bool) -> Option<Modifiers> {
+    let named = Modifiers {
+        ctrl: held.command,
+        shift: held.shift,
+        alt: held.option,
+        control: held.control,
         altgr_text: false,
     };
+    let code = key as u16;
+    match (held.command, held.control, held.option) {
+        // A modifier alone does nothing.
+        _ if matches!(code, VK_SHIFT | VK_CONTROL | VK_MENU) => None,
+        // The system's: full screen, the lock, and its emoji picker, whose
+        // choice winit doesn't hand on.
+        (true, true, _) => None,
+        (true, false, false) if code == VK_OEM_3 => None,
+        // Option without Control would type.
+        (false, true, true) => Some(Modifiers {
+            control: false,
+            ..named
+        }),
+        (false, true, false) if matches!(code, VK_OEM_3 | VK_TAB | VK_SPACE) => Some(Modifiers {
+            ctrl: true,
+            ..named
+        }),
+        (false, false, true) if types => None,
+        _ => Some(named),
+    }
+}
+
+/// What pressing `key`, with what `named` says is held, does in LightLine: the
+/// key and modifiers that do it elsewhere. `shell`: the terminal has the
+/// keyboard.
+pub(super) fn press(key: u32, held: Modifiers, shell: bool) -> Option<(u32, Modifiers)> {
     let ctrl = Modifiers {
         ctrl: true,
         alt: false,
-        ..as_is
+        ..held
     };
     let plain = Modifiers {
         ctrl: false,
-        alt: false,
-        ..as_is
+        ..held
     };
-    let code = key as u16;
-    match (command, control, option) {
-        // A modifier alone does nothing.
-        _ if matches!(code, VK_SHIFT | VK_CONTROL | VK_MENU) => None,
-        // Control+Command is the system's (full screen, emoji, lock).
-        (true, true, _) => None,
-        (true, false, false) => match code {
-            VK_OEM_3 => None,
-            // The shell gets these its own way (`shell_text`).
-            _ if shell => Some((key, as_is)),
-            VK_LEFT => Some((VK_HOME.into(), plain)),
-            VK_RIGHT => Some((VK_END.into(), plain)),
-            VK_UP => Some((VK_HOME.into(), ctrl)),
-            VK_DOWN => Some((VK_END.into(), ctrl)),
-            _ => Some((key, as_is)),
+    Some(match (held.ctrl, held.control, held.alt) {
+        // The shell gets the arrows its own way (`shell_text`).
+        (true, false, false) if !shell => match key as u16 {
+            VK_LEFT => (VK_HOME.into(), plain),
+            VK_RIGHT => (VK_END.into(), plain),
+            VK_UP => (VK_HOME.into(), ctrl),
+            VK_DOWN => (VK_END.into(), ctrl),
+            _ => (key, held),
         },
         // Option+Command+F: Replace.
-        (true, false, true) if key == 0x46 && !shift => Some((0x48, ctrl)),
-        (true, false, true) => Some((key, as_is)),
-        (false, true, true) => Some((
-            key,
-            Modifiers {
-                control: false,
-                ..as_is
-            },
-        )),
-        (false, true, false) => match code {
-            VK_OEM_3 | VK_TAB | VK_SPACE => Some((key, ctrl)),
-            _ => shell.then_some((key, as_is)),
+        (true, false, true) if key == 0x46 && !held.shift => (0x48, ctrl),
+        (false, true, _) if !shell => return None,
+        (false, false, true) if !shell => match key as u16 {
+            VK_LEFT | VK_RIGHT | VK_BACK | VK_DELETE => (key, ctrl),
+            _ => (key, held),
         },
-        (false, false, true) => match code {
-            _ if types => None,
-            VK_LEFT | VK_RIGHT | VK_BACK | VK_DELETE if !shell => Some((key, ctrl)),
-            _ => Some((key, as_is)),
-        },
-        (false, false, false) => Some((key, as_is)),
+        _ => (key, held),
+    })
+}
+
+/// `caret` with all before it on its line selected, or what is selected now.
+pub(super) fn to_line_start(caret: Caret) -> Caret {
+    let selected = caret.anchor.filter(|anchor| *anchor != caret.cursor);
+    let start = Pos {
+        line: caret.cursor.line,
+        byte: 0,
+    };
+    Caret {
+        anchor: Some(selected.unwrap_or(start)),
+        ..caret
     }
 }
 
@@ -127,7 +141,7 @@ mod tests {
                 name => key = lightline::keybindings::parse_chord(name).unwrap().key,
             }
         }
-        let (key, held) = press(key, held, types, shell)?;
+        let (key, held) = press(key, named(key, held, types)?, shell)?;
         let mut names = Vec::new();
         for (is, name) in [
             (held.control, "control"),
@@ -186,6 +200,34 @@ mod tests {
             false,
             false,
         );
+    }
+
+    #[test]
+    fn the_users_file_names_the_keys_that_are_pressed() {
+        let command = Held {
+            command: true,
+            ..Held::default()
+        };
+        let option = Held {
+            option: true,
+            ..Held::default()
+        };
+        let left = named(VK_LEFT.into(), command, false).unwrap();
+        assert!(left.ctrl && !left.alt);
+        // Moves by words, as Ctrl+Left does, but isn't it.
+        let left = named(VK_LEFT.into(), option, false).unwrap();
+        assert!(left.alt && !left.ctrl);
+        assert_eq!(named(0x5A, option, true), None);
+    }
+
+    #[test]
+    fn a_line_is_selected_from_its_very_start() {
+        let at = |line, byte| Pos { line, byte };
+        let caret = |cursor, anchor| Caret { cursor, anchor };
+        let selected = |from: Caret| to_line_start(from).anchor;
+        assert_eq!(selected(caret(at(3, 2), None)), Some(at(3, 0)));
+        assert_eq!(selected(caret(at(3, 9), Some(at(3, 9)))), Some(at(3, 0)));
+        assert_eq!(selected(caret(at(3, 9), Some(at(1, 4)))), Some(at(1, 4)));
     }
 
     #[test]

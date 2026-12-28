@@ -45,7 +45,7 @@ pub(super) fn decode_utf16_input(pending_high: &mut Option<u16>, unit: u16) -> O
 fn is_document_ctrl_key(key: u32, shift: bool) -> bool {
     is_editor_ctrl_key(key, shift)
         || (key == 0x44 && !shift)
-        || [VK_UP, VK_DOWN, VK_OEM_2, VK_OEM_PERIOD]
+        || [VK_UP, VK_DOWN, VK_RETURN, VK_OEM_2, VK_OEM_PERIOD]
             .iter()
             .any(|&vk| key == vk as u32)
 }

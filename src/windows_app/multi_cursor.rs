@@ -43,7 +43,7 @@ impl App {
     }
 
     // Every caret, the main one first.
-    fn carets(&self) -> Vec<Caret> {
+    pub(super) fn carets(&self) -> Vec<Caret> {
         let view = self.view();
         std::iter::once(Caret {
             cursor: view.cursor,

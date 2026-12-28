@@ -67,6 +67,7 @@ const MODIFIERS: (&str, &str) = (
     "// Keys: ctrl, shift and alt with",
     "// Option types characters, so press \"option\" with a letter, a digit or a sign
 // as Control+Option.
+// cmd+q, cmd+h, cmd+m, cmd+, and cmd+` go to the menu bar or macOS, never here.
 // Keys: cmd, shift and option with",
 );
 
@@ -428,6 +429,11 @@ fn mac_chord(text: &str) -> Option<(String, usize)> {
         }
         _ => key,
     };
+    Some((mac_signs(control, option, shift, command, key), end))
+}
+
+/// A chord in macOS' signs and order; `key` is named as in `label`.
+fn mac_signs(control: bool, option: bool, shift: bool, command: bool, key: &str) -> String {
     let mut chord = String::new();
     for (held, sign) in [
         (control, '\u{2303}'),
@@ -449,7 +455,67 @@ fn mac_chord(text: &str) -> Option<(String, usize)> {
         "Backspace" => "\u{232B}",
         key => key,
     });
-    Some((chord, end))
+    chord
+}
+
+/// A shortcut from the user's file, as this system writes it: the keys it
+/// names, where `shown_keys` says which ones do on macOS what LightLine's own
+/// Ctrl+Left does elsewhere.
+pub fn shown_chord(chord: Chord, then: Option<Chord>) -> String {
+    if !cfg!(target_os = "macos") {
+        return keys_label(chord, then);
+    }
+    match then {
+        Some(then) => format!("{} {}", mac_label(chord), mac_label(then)),
+        None => mac_label(chord),
+    }
+}
+
+fn mac_label(chord: Chord) -> String {
+    let key = label(Chord {
+        ctrl: false,
+        shift: false,
+        alt: false,
+        ..chord
+    });
+    // With Command these are the system's, and Option alone types.
+    let control_for_command = chord.ctrl && !chord.alt && matches!(&*key, "`" | "Tab" | "Space");
+    let control_too = chord.alt && !chord.ctrl && (key.len() == 1 || key == "Space");
+    mac_signs(
+        control_for_command || control_too,
+        chord.alt,
+        chord.shift,
+        chord.ctrl && !control_for_command,
+        &key,
+    )
+}
+
+/// The keys that do on this system what LightLine's own shortcut `chord` does
+/// on Windows, where they differ by more than Command for Ctrl.
+pub fn pressed_for(chord: Chord) -> Chord {
+    if cfg!(target_os = "macos") {
+        mac_pressed_for(chord)
+    } else {
+        chord
+    }
+}
+
+fn mac_pressed_for(chord: Chord) -> Chord {
+    match (chord.key, chord.ctrl, chord.shift, chord.alt) {
+        // Replace is Option+Command+F.
+        (0x48, true, false, false) => Chord {
+            key: 0x46,
+            alt: true,
+            ..chord
+        },
+        // Redo is shown as Shift+Command+Z.
+        (0x59, true, false, false) => Chord {
+            key: 0x5A,
+            shift: true,
+            ..chord
+        },
+        _ => chord,
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +564,29 @@ mod tests {
         ] {
             assert_eq!(mac_text(text), wanted, "{text}");
         }
+    }
+
+    #[test]
+    fn the_users_own_shortcuts_are_the_keys_they_name() {
+        let written = |keys: &str| mac_label(parse_chord(keys).unwrap());
+        for (keys, wanted) in [
+            ("ctrl+left", "⌘←"),
+            ("ctrl+home", "⌘Home"),
+            ("alt+left", "⌥←"),
+            ("ctrl+alt+f", "⌥⌘F"),
+            ("alt+shift+z", "⌃⌥⇧Z"),
+            ("ctrl+shift+backspace", "⇧⌘⌫"),
+            ("ctrl+`", "⌃`"),
+            ("f6", "F6"),
+        ] {
+            assert_eq!(written(keys), wanted, "{keys}");
+            // Shown a second time, it stays.
+            assert_eq!(mac_text(wanted), wanted);
+        }
+        let pressed = |keys: &str| mac_label(mac_pressed_for(parse_chord(keys).unwrap()));
+        assert_eq!(pressed("ctrl+h"), mac_text("Ctrl+H"));
+        assert_eq!(pressed("ctrl+y"), mac_text("Ctrl+Y"));
+        assert_eq!(pressed("ctrl+shift+h"), mac_text("Ctrl+Shift+H"));
     }
 
     #[test]

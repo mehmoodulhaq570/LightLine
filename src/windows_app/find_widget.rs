@@ -188,6 +188,30 @@ impl App {
         self.find_query_changed(hwnd);
     }
 
+    /// Deletes the last word of the focused field, or `all` of it: its caret is
+    /// always at the end. Selected find text goes as a whole.
+    #[cfg(target_os = "macos")]
+    pub(super) fn delete_in_find_box(&mut self, hwnd: Win, all: bool) {
+        let replacing = self.replace_mode && self.replace_field == 1;
+        let all = all || (!replacing && std::mem::take(&mut self.find_text_selected));
+        let field = if replacing {
+            &mut self.replace_query
+        } else {
+            &mut self.find_query
+        };
+        let kept = if all {
+            0
+        } else {
+            super::ai_composer::previous_word(field, field.len())
+        };
+        field.truncate(kept);
+        if replacing {
+            hwnd.invalidate();
+        } else {
+            self.find_query_changed(hwnd);
+        }
+    }
+
     /// After the query changes, selects its first match from where the search
     /// started, so matches show while typing.
     pub(super) fn find_query_changed(&mut self, hwnd: Win) {

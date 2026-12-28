@@ -56,7 +56,7 @@ for plain, shifted, code in (("1", "!", 18), ("2", "@", 19), ("3", "#", 20), ("4
 TYPED = {text: (code, plain, held) for code, plain, shifted in KEYS.values()
          for text, held in ((shifted, ["shift"]), (plain, []))}
 NAMED = {"return": (36, "\r"), "tab": (48, "\t"), "backspace": (51, "\x7f"), "escape": (53, "\x1b"),
-         "left": (123, "\uf702"), "right": (124, "\uf703"), "down": (125, "\uf701"), "up": (126, "\uf700")}
+         "left": (123, "\uf702"), "delete": (117, "\uf728"), "right": (124, "\uf703"), "down": (125, "\uf701"), "up": (126, "\uf700")}
 
 
 class Failed(Exception):
@@ -354,6 +354,18 @@ def check(run):
     run.keys("cmd+s")
     note("a dead key and a letter make one character", "new\u00e9", run.first_line())
 
+    # The same with two carets in indented lines, and back.
+    before = run.first_line()
+    run.keys("cmd+up")
+    run.type("  aa")
+    run.keys("return")
+    run.type("cc")
+    run.keys("cmd+option+up", "cmd+backspace", "cmd+s")
+    with open(run.file, encoding="utf-8") as f:
+        expect("Command+Backspace does so at every caret", "\n" + before, f.read(len(before) + 1))
+    run.keys("escape", "cmd+up", "delete", "cmd+s")
+    expect("the line is as it was", before, run.first_line())
+
     # Scrolling, the boxes, LightLine's menus.
     run.mouse(600, 300)
     run.shot("before-scrolling")
@@ -363,6 +375,9 @@ def check(run):
     run.shot("scrolled")
     run.changed("before-scrolling", "scrolled")
     run.keys("cmd+up", "shift+down", "shift+down", "cmd+f")
+    # Option+Backspace empties the box: the picture shows "word".
+    run.type("counts")
+    run.keys("option+backspace")
     run.type("word")
     run.shot("find")
     run.changed("before-scrolling", "find")

@@ -8,7 +8,7 @@ use super::keys::code_of;
 use super::overlay::{Did, Overlay};
 use super::signals;
 use super::win::{Message, Win, arrived, dpi_of, host, send, set_loop};
-use crate::windows_app::events::Modifiers;
+use crate::windows_app::events::{EatenText, Modifiers};
 use crate::windows_app::platform::{Show, Shown};
 use crate::windows_app::*;
 use std::time::Instant;
@@ -495,6 +495,9 @@ impl Running {
                 for unit in text.encode_utf16() {
                     app.typed(win, unit);
                 }
+            } else if app.pending_chord.is_none() {
+                // The key made no text to eat: the next one's is its own.
+                app.eaten_text = EatenText::None;
             }
             After::Caret
         });
@@ -856,42 +859,60 @@ fn mac_press(app: &mut App, win: Win, code: u32, held: ModifiersState, event: &K
         .text
         .as_ref()
         .is_some_and(|text| !text.starts_with(char::is_control));
-    // Command+Backspace deletes to the start of the line, or what's selected.
-    if code == u32::from(VK_BACK)
-        && held == ModifiersState::SUPER
-        && document_has_keys(app)
-        && app.selection_range().is_none()
-    {
-        app.modifiers = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        app.key_pressed(win, VK_HOME.into());
-        app.modifiers = Modifiers::default();
-        return app.key_pressed(win, VK_BACK.into());
-    }
     let held = super::mac_keys::Held {
         command: held.super_key(),
         control: held.control_key(),
         option: held.alt_key(),
         shift: held.shift_key(),
     };
-    let Some((code, modifiers)) = super::mac_keys::press(code, held, types, app.shell_has_keys())
-    else {
+    let Some(held) = super::mac_keys::named(code, held, types) else {
         return false;
     };
-    app.modifiers = modifiers;
-    if (modifiers.alt && !modifiers.ctrl) || code == u32::from(VK_F10) {
-        app.alt_key_pressed(win, code, event.repeat)
-    } else {
-        app.key_pressed(win, code)
+    app.modifiers = held;
+    let press = |app: &mut App, code: u32, held: Modifiers| {
+        if (held.alt && !held.ctrl) || code == u32::from(VK_F10) {
+            app.alt_key_pressed(win, code, event.repeat)
+        } else {
+            app.key_pressed(win, code)
+        }
+    };
+    // The user's own shortcuts are the keys they name. Control alone names
+    // none.
+    if (held.ctrl || !held.control) && app.has_keybinding(code) {
+        return press(app, code, held);
     }
+    if code == u32::from(VK_BACK) && !held.shift && held.ctrl != held.alt && !box_has_keys(app) {
+        if app.find_mode {
+            app.delete_in_find_box(win, held.ctrl);
+            return true;
+        }
+        // To the start of the line, for each caret, or what it has selected.
+        if held.ctrl && !app.tab().read_only() {
+            let carets = app.carets();
+            let carets = carets.into_iter().map(super::mac_keys::to_line_start);
+            app.set_carets(carets.collect(), 0);
+            app.modifiers = Modifiers::default();
+            return app.key_pressed(win, code);
+        }
+    }
+    let Some((key, does)) = super::mac_keys::press(code, held, app.shell_has_keys()) else {
+        return false;
+    };
+    app.modifiers = does;
+    // A key that stands for another: that one's binding isn't its own.
+    if (key, does) != (code, held) {
+        app.replayed_modifiers = Some((does.ctrl, does.shift, does.alt));
+    }
+    let handled = press(app, key, does);
+    app.replayed_modifiers = None;
+    handled
 }
 
-/// Whether what is typed goes into the document, not into a box or a list.
+/// Whether what is typed goes into a box or a list, not into the document or
+/// the find box.
 #[cfg(target_os = "macos")]
-fn document_has_keys(app: &App) -> bool {
-    !(app.shell_has_keys()
+fn box_has_keys(app: &App) -> bool {
+    app.shell_has_keys()
         || app.menu_bar.is_some()
         || app.menu_bar_focus.is_some()
         || app.run_choice.is_some()
@@ -906,9 +927,8 @@ fn document_has_keys(app: &App) -> bool {
         || app.settings_typing()
         || app.extensions_search_active
         || app.panel_focus
-        || app.find_mode
         || app.welcome
-        || app.showing_diff())
+        || app.showing_diff()
 }
 
 /// The keys held, as App reads them. On macOS Command is what Ctrl is

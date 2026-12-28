@@ -15,6 +15,20 @@ pub(super) struct RecoveryKey {
     tabs: Vec<RecoveryTabKey>,
 }
 
+/// The file or folder LightLine was started with. Finder on an old macOS (`mac`)
+/// names the process first: `-psn_0_12345`.
+pub(super) fn start_argument(
+    arguments: impl Iterator<Item = std::ffi::OsString>,
+    mac: bool,
+) -> Option<PathBuf> {
+    let of_finder =
+        |argument: &std::ffi::OsString| mac && argument.as_encoded_bytes().starts_with(b"-psn_");
+    arguments
+        .skip(1)
+        .find(|argument| !of_finder(argument))
+        .map(PathBuf::from)
+}
+
 impl App {
     fn recovery_key(&self) -> RecoveryKey {
         RecoveryKey {
@@ -388,5 +402,24 @@ impl App {
         };
         self.restoring = false;
         hwnd.invalidate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finders_own_argument_is_no_file() {
+        let started = |arguments: &[&str], mac| {
+            start_argument(arguments.iter().map(std::ffi::OsString::from), mac)
+        };
+        let file = Some(PathBuf::from("a.rs"));
+        assert_eq!(started(&["lightline"], true), None);
+        assert_eq!(started(&["lightline", "a.rs"], true), file);
+        assert_eq!(started(&["lightline", "-psn_0_1"], true), None);
+        assert_eq!(started(&["lightline", "-psn_0_1", "a.rs"], true), file);
+        let named = Some(PathBuf::from("-psn_0_1"));
+        assert_eq!(started(&["lightline", "-psn_0_1"], false), named);
     }
 }

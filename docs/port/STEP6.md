@@ -16,11 +16,12 @@ One table says what a press is to LightLine: `platform/portable/mac_keys.rs`, wi
 | Option + a key that types nothing | Alt, as elsewhere (⌥↩ is Replace All) |
 | Command + arrows | Ends of the line and of the file |
 | Option + arrows, Backspace, Delete | By words |
-| Command + Backspace | To the start of the line. In LightLine's one-line boxes, what Ctrl + Backspace does there |
+| Command + Backspace | To the start of the line, at every caret; in the find box all of it. In LightLine's other one-line boxes, what Ctrl + Backspace does there |
 | Option + Command + F | Replace: Command+H hides LightLine |
 | Control + click | The right button |
 
 - **Why not Option for LightLine's Alt shortcuts,** as VS Code has it: ⌥Z is `ż` and ⇧⌥O is `Ó` on a Polish keyboard, and `@`, `{` and `|` are Option keys on German and French ones.
+- **`keybindings.json` names the keys that are pressed:** `cmd+left` is Command+Left, and Option+Left, which does what Ctrl+Left does elsewhere, isn't it. What the menu bar and macOS take (⌘Q, ⌘H, ⌘M, Command+comma, Command+backtick) can't be bound.
 - **In the terminal** Command is LightLine's: ⌘C copies and ⌘V pastes, and those that move or edit in the document do nothing. Command and Option with the arrows and Backspace send what bash, zsh and fish move and delete with, as Terminal does (`shell_text`).
 - **Option alone does nothing.** Elsewhere it underlines the menus' letters; here it would do so at every `@`.
 - **A held key repeats** (`ApplePressAndHoldEnabled` is off for LightLine), instead of offering accents, which winit couldn't take.
@@ -41,7 +42,8 @@ One table says what a press is to LightLine: `platform/portable/mac_keys.rs`, wi
 - **macOS 11 and later:** Rust's standard library needs that on Apple Silicon. `try_package.py` compares it with the program.
 - LightLine is offered under Open With for text, source code and folders, and takes nothing over from the program that opens them now.
 - **Signed "ad hoc":** macOS warns who downloads it, and it has to be allowed in System Settings, Privacy & Security.
-- **Signing with a certificate** waits for the repository variable `MACOS_SIGNING_ENABLED`. The secrets it needs are listed in `build.yml`. The hardened runtime that Apple asks for would refuse the grammars LightLine builds for language extensions, so `entitlements.plist` allows them.
+- **Signing with a certificate** is a job of its own in `build.yml` (`macos-signed`), for `main` only and off until the repository variable `MACOS_SIGNING_ENABLED` is `true`. It signs what the other job packed, so nothing that builds runs where the secrets are; they belong in the environment `macos-signing`. What to set up is written there. The hardened runtime that Apple asks for would refuse the grammars LightLine builds for language extensions, so `entitlements.plist` allows them.
+- **LightLine answers for its terminal:** when a program in it wants the microphone, the camera, contacts, calendars, the local network or another application, macOS asks in LightLine's name, with the texts in `Info.plist`. Without a text it refuses.
 - The bundle's identifier is `io.github.mehmoodulhaq570.lightline`. It can be changed until the first release, and not after.
 
 ## What CI checks, and what it can't
@@ -61,5 +63,7 @@ Not proven by that, so for a real Mac:
 
 - The system's three buttons are placed for a title bar of 28 points; LightLine's has 35, and its zoom doesn't move them.
 - ⌘G is Go to Line, as Ctrl+G is elsewhere. Most Mac programs find the next match with it.
-- Text being composed isn't drawn, and the input method's window doesn't follow the caret (as on Linux).
+- Text that comes without being composed is lost: the emoji picker (Control+Command+Space) and dictation. winit hands on only what follows marked text.
+- F11 (Step Into) and Control+Space (completions) are macOS' own by default: Show Desktop, and the next input source when there are two. They reach LightLine once they are turned off in System Settings, or bind others in `keybindings.json`.
+- ⌘Q does nothing while a system file dialog is up. Close that first.
 - Shortcuts in the User Guide are the Windows ones (Step 7).

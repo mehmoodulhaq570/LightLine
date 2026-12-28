@@ -177,7 +177,8 @@ impl App {
     /// The window is shown: opens the last session, or what LightLine was
     /// started with.
     pub(super) fn start(&mut self, hwnd: Win) {
-        self.start_session(hwnd, std::env::args_os().nth(1).map(PathBuf::from));
+        let started_with = session::start_argument(std::env::args_os(), cfg!(target_os = "macos"));
+        self.start_session(hwnd, started_with);
         // No shell starts here: launching PowerShell (and its profile) on every
         // start cost startup time, hid the Welcome screen and took keyboard
         // focus from the editor. Ctrl+` starts the first terminal on demand.
