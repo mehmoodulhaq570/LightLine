@@ -273,6 +273,10 @@ impl Win {
 
     /// The scale of the screen the window is on: 96 is 100%.
     pub(super) fn dpi(self) -> u32 {
+        #[cfg(debug_assertions)]
+        if let Some(dpi) = super::screenshot::test_dpi() {
+            return dpi;
+        }
         unsafe { GetDpiForWindow(self.0) }
     }
 
