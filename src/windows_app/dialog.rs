@@ -158,25 +158,26 @@ impl Dialog {
         let button_height = s(34);
         let button_gap = s(12);
         let base_width = s(440);
-        let text_width = (base_width - pad * 2 - icon_size - icon_gap).max(s(120));
+        let beside_text = pad * 2 + icon_size + icon_gap;
 
-        let (widths, title_width, message, text_height) = measuring(Some(font), |canvas| {
+        let (widths, width, message, text_height) = measuring(Some(font), |canvas| {
             let widths: Vec<i32> = buttons
                 .iter()
                 .map(|button| canvas.measure(None, button.label).0 + s(20) * 2)
                 .collect();
-            let message = split_long_words(message, text_width, |text| {
-                canvas.fitting_prefix(None, text, text_width)
+            let row_width = widths.iter().map(|width| width + button_gap).sum::<i32>() - button_gap;
+            let width = base_width
+                .max(canvas.measure(None, title).0 + beside_text)
+                .min(s(680))
+                .max(row_width + pad * 2);
+            let message = split_long_words(message, |text| {
+                canvas.fitting_prefix(None, text, width - beside_text)
             });
-            let text_height = canvas.wrapped_height(None, &message, text_width);
-            (widths, canvas.measure(None, title).0, message, text_height)
+            // As tall as in a dialog of the usual width.
+            let usual_width = (base_width - beside_text).max(s(120));
+            let text_height = canvas.wrapped_height(None, &message, usual_width);
+            (widths, width, message, text_height.max(s(20)))
         });
-        let text_height = text_height.max(s(20));
-        let row_width = widths.iter().map(|width| width + button_gap).sum::<i32>() - button_gap;
-        let width = base_width
-            .max(title_width + icon_size + icon_gap + pad * 2)
-            .min(s(680))
-            .max(row_width + pad * 2);
 
         let content_top = header_height + pad;
         let buttons_top = content_top + text_height.max(icon_size) + pad;
@@ -270,6 +271,11 @@ impl Dialog {
     /// Whether `point` is where the dialog is dragged by.
     pub(super) fn drags(&self, point: Point) -> bool {
         point.y < self.header_height && !in_rect(&self.close_rect, point)
+    }
+
+    /// Which button has the focus, to know whether a key moved it.
+    pub(super) fn focus(&self) -> usize {
+        self.focus
     }
 
     /// The mouse is at `point`, or outside. Whether that shows.
@@ -431,19 +437,23 @@ fn centered(c: Dc, rect: Rect, font: FontHandle, color: u32, text: &str) {
 
 /// `message` with words too wide for a line (a long path) cut into lines,
 /// since wrapping only breaks between words. `fits` answers how many bytes
-/// of a text fit on one.
-fn split_long_words(message: &str, width: i32, fits: impl Fn(&str) -> usize) -> String {
+/// of a text fit on one. Chinese and Japanese need no cutting: a line can
+/// end after any of their characters.
+fn split_long_words(message: &str, fits: impl Fn(&str) -> usize) -> String {
     let mut split = String::with_capacity(message.len());
     for piece in message.split_inclusive(char::is_whitespace) {
         let mut rest = piece;
-        while width > 0 {
-            let end = fits(rest.trim_end());
-            if end == 0 || end >= rest.trim_end().len() {
-                break;
+        if !piece.contains(|c| c >= '\u{2E80}') {
+            loop {
+                let word = rest.trim_end();
+                let end = fits(word);
+                if end == 0 || end >= word.len() {
+                    break;
+                }
+                split.push_str(&rest[..end]);
+                split.push('\n');
+                rest = &rest[end..];
             }
-            split.push_str(&rest[..end]);
-            split.push('\n');
-            rest = &rest[end..];
         }
         split.push_str(rest);
     }
@@ -595,12 +605,16 @@ mod tests {
     #[test]
     fn a_word_wider_than_a_line_is_cut() {
         // Ten characters fit on a line.
-        let split = |text| split_long_words(text, 10, |word: &str| word.len().min(10));
+        let split = |text| split_long_words(text, |word: &str| word.len().min(10));
         assert_eq!(split("Save it here?\nYes"), "Save it here?\nYes");
         assert_eq!(
             split("Open C:\\projects\\light now"),
             "Open C:\\project\ns\\light now"
         );
         assert_eq!(split("0123456789 "), "0123456789 ");
+        assert_eq!(
+            split("\u{65e5}\u{672c}\u{8a9e}\u{65e5}"),
+            "\u{65e5}\u{672c}\u{8a9e}\u{65e5}"
+        );
     }
 }
