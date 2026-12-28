@@ -2,7 +2,7 @@
 //! portal) and macOS. One is made here, on the window's thread, as macOS
 //! wants, and waited for on another.
 
-use super::win::{Message, send};
+use super::win::{Message, host, send};
 use crate::windows_app::platform::{FileFilter, Pick};
 use rfd::{AsyncFileDialog, FileHandle};
 use std::future::Future;
@@ -26,7 +26,7 @@ pub(super) fn pick(pick: Pick) {
             wait_for(dialog.save_file(), Vec::from_iter);
         }
         Pick::Folder { title } => {
-            let dialog = AsyncFileDialog::new().set_title(title);
+            let dialog = new_dialog().set_title(title);
             wait_for(dialog.pick_folder(), Vec::from_iter);
         }
     }
@@ -43,8 +43,14 @@ fn wait_for<T>(
     });
 }
 
+/// In front of LightLine's window, not behind it.
+fn new_dialog() -> AsyncFileDialog {
+    let dialog = AsyncFileDialog::new();
+    host(|host| dialog.clone().set_parent(&*host.window)).unwrap_or(dialog)
+}
+
 fn with_filters<'a>(filters: impl Iterator<Item = &'a FileFilter>) -> AsyncFileDialog {
-    filters.fold(AsyncFileDialog::new(), |dialog, (name, patterns)| {
+    filters.fold(new_dialog(), |dialog, (name, patterns)| {
         dialog.add_filter(*name, &extensions(patterns))
     })
 }
