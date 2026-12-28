@@ -1053,7 +1053,9 @@ fn handle_message(hwnd: Win, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             0
         }
         WM_CLOSE => {
-            if app.can_close_window(hwnd) {
+            if std::mem::take(&mut app.close_confirmed)
+                || app.can_close_window(hwnd, Closing::Window)
+            {
                 if !app.flush_session(hwnd) {
                     return 0;
                 }

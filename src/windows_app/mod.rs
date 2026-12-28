@@ -100,7 +100,7 @@ mod settings_panel;
 mod terminal;
 mod workspace;
 use app::{
-    App, EditorView, ExplorerEntry, ExplorerInputState, ExplorerRow, Extension,
+    App, Closing, EditorView, ExplorerEntry, ExplorerInputState, ExplorerRow, Extension,
     ExtensionInstallKind, ExtensionsFilter, FileAction, GhostText, GitAction, SideView, Tab,
     TerminalPane, TerminalTab, WATCHER_EVENT_MESSAGE, WORKER_EVENT_MESSAGE, WorkerMessage,
     is_c_family_path, is_cpp_path, take_keyboard,

@@ -54,6 +54,13 @@ pub(super) enum Then {
     /// Save changes? before closing the tab at `index`, which shows the
     /// document with this id.
     CloseTab { index: usize, doc: u64 },
+    /// Save changes? for the tab at `index` while closing the window or
+    /// the workspace; `discarded` are the tabs answered No so far.
+    Closing {
+        closing: Closing,
+        index: usize,
+        discarded: Vec<usize>,
+    },
     /// Send a secrets file? (AI Assistant): sends the question on Send.
     SendQuestion {
         question: String,
@@ -154,6 +161,11 @@ impl App {
                     self.git_write(hwnd, action);
                 }
             }
+            Then::Closing {
+                closing,
+                index,
+                discarded,
+            } => self.closing_answered(hwnd, answer, closing, index, discarded),
             Then::CloseTab { index, doc } => self.close_tab_answered(hwnd, answer, index, doc),
             Then::SendQuestion {
                 question,

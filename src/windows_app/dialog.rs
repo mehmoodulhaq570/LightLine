@@ -134,10 +134,6 @@ pub(super) const YES_NO_CANCEL: [DialogButton; 3] = [
     },
 ];
 
-pub(super) fn yes_no_cancel() -> [DialogButton; 3] {
-    YES_NO_CANCEL
-}
-
 // Dialog surface colors, tuned for the dark workbench.
 const DLG_BG: u32 = rgb(15, 25, 41);
 const DLG_HEADER: u32 = rgb(20, 33, 55);

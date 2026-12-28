@@ -200,6 +200,13 @@ fn extension_servers_of(registry_id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What closes once every unsaved tab is answered (`can_close_window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Closing {
+    Window,
+    Workspace,
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum GitAction {
     Stage(Vec<PathBuf>),
@@ -1079,6 +1086,9 @@ pub(super) struct App {
     // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
     // again once it's answered so their queued results aren't left waiting.
     pub(super) missed_wakes: Vec<u32>,
+    // Every unsaved tab was answered: the next WM_CLOSE closes the window
+    // without asking again.
+    pub(super) close_confirmed: bool,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1895,6 +1905,7 @@ impl App {
             asks: std::collections::VecDeque::new(),
             asking: None,
             missed_wakes: Vec::new(),
+            close_confirmed: false,
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,
@@ -3214,20 +3225,36 @@ impl App {
         self.save_session();
     }
 
-    pub(super) fn can_close_window(&mut self, hwnd: Win) -> bool {
+    /// Before the window closes (or the workspace does, `closing`): asks
+    /// Save changes? for each unsaved tab, in turn. True when there was
+    /// nothing to ask, so closing goes on now; otherwise `closing_answered`
+    /// goes on once every tab is answered, or stops at Cancel.
+    pub(super) fn can_close_window(&mut self, hwnd: Win, closing: Closing) -> bool {
         // A file still being written is finished first: the process must not
         // end halfway through, and the tabs' unsaved state is only known then.
         self.finish_background_save(hwnd);
-        let mut discarded = Vec::new();
-        for index in 0..self.tabs.len() {
+        self.close_from(hwnd, closing, 0, Vec::new())
+    }
+
+    // Asks about the first unsaved tab from `from` on; with none left, puts
+    // away the unsaved text of the `discarded` tabs and answers true.
+    fn close_from(
+        &mut self,
+        hwnd: Win,
+        closing: Closing,
+        from: usize,
+        discarded: Vec<usize>,
+    ) -> bool {
+        for index in from..self.tabs.len() {
             if self.tabs[index].document.is_dirty() {
                 self.activate_tab(hwnd, index);
-                if !self.can_discard(hwnd) {
-                    return false;
-                }
-                if self.tabs[index].document.is_dirty() {
-                    discarded.push(index);
-                }
+                let then = Then::Closing {
+                    closing,
+                    index,
+                    discarded,
+                };
+                // Unsaved, so it asks (its background save finished above).
+                return !self.ask_to_save(hwnd, then);
             }
         }
         for index in discarded {
@@ -3238,6 +3265,44 @@ impl App {
                 .unwrap_or_else(Tab::placeholder);
         }
         true
+    }
+
+    /// Save changes? was answered for the tab at `index` while closing:
+    /// Yes saves it, No leaves its edits to be put away, and either goes on
+    /// to the next tab; Cancel, or a save that didn't go through, stops.
+    pub(super) fn closing_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        closing: Closing,
+        index: usize,
+        mut discarded: Vec<usize>,
+    ) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if answer == dialog::DLG_YES {
+            self.activate_tab(hwnd, index);
+            if !self.save(hwnd, false) {
+                return;
+            }
+        } else if answer != dialog::DLG_NO {
+            return;
+        }
+        if self.tabs[index].document.is_dirty() {
+            discarded.push(index);
+        }
+        if !self.close_from(hwnd, closing, index + 1, discarded) {
+            return;
+        }
+        match closing {
+            // Closed by its own handler, which saves the session first.
+            Closing::Window => {
+                self.close_confirmed = true;
+                unsafe { PostMessageW(hwnd.0, WM_CLOSE, 0, 0) };
+            }
+            Closing::Workspace => self.clear_workspace(hwnd),
+        }
     }
 
     pub(super) fn scale(&self, pixels: i32) -> i32 {
@@ -4707,29 +4772,6 @@ impl App {
             },
         );
         true
-    }
-
-    pub(super) fn can_discard(&mut self, hwnd: Win) -> bool {
-        // Whether it's unsaved is known once its background save is done.
-        if self.saving_in_background(self.doc().id()) {
-            self.finish_background_save(hwnd);
-        }
-        if !self.doc().is_dirty() {
-            return true;
-        }
-        let message = format!("Save changes to {}?", self.tab_label(self.active));
-        let answer = dialog::show_dialog(
-            hwnd.0,
-            "LightLine",
-            &message,
-            dialog::DialogIcon::Question,
-            &dialog::yes_no_cancel(),
-        );
-        if answer == dialog::DLG_YES {
-            self.save(hwnd, false)
-        } else {
-            answer == dialog::DLG_NO
-        }
     }
 
     // Reads `path` into a new tab: an image preview, the text, or a hex dump
