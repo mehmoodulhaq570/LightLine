@@ -230,7 +230,7 @@ impl App {
                 }
             }),
             0x41 if ctrl => self.edit_rename(hwnd, |rename| rename.selected = true),
-            0x56 if ctrl => match clipboard::paste(hwnd.0) {
+            0x56 if ctrl => match hwnd.paste_text() {
                 Ok(Some(text)) => {
                     let pasted = text.lines().next().unwrap_or("").trim().to_owned();
                     self.edit_rename(hwnd, |rename| type_into(rename, &pasted));

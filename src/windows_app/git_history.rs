@@ -562,7 +562,7 @@ impl App {
         } else {
             oid.to_owned()
         };
-        self.status = match lightline::clipboard::copy(hwnd.0, &text) {
+        self.status = match hwnd.copy_text(&text) {
             Ok(()) if message => "Copied the commit message".into(),
             Ok(()) => format!("Copied {oid}"),
             Err(error) => format!("Could not copy: {error}"),

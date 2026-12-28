@@ -1248,7 +1248,7 @@ impl App {
         let Some(text) = self.terminal_selected_text() else {
             return;
         };
-        match clipboard::copy(hwnd.0, &text) {
+        match hwnd.copy_text(&text) {
             Ok(()) => self.status = "Copied selection".into(),
             Err(error) => self.error(hwnd, &error),
         }
@@ -1431,7 +1431,7 @@ impl App {
     }
 
     pub(super) fn paste_into_terminal(&mut self, hwnd: Win) {
-        let text = match clipboard::paste(hwnd.0) {
+        let text = match hwnd.paste_text() {
             Ok(Some(text)) => text,
             Ok(None) => return,
             Err(error) => {

@@ -335,7 +335,7 @@ impl App {
             k if k == VK_UP as u32 => self.debug_console.recall(true),
             k if k == VK_DOWN as u32 => self.debug_console.recall(false),
             0x56 if ctrl => {
-                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                if let Ok(Some(text)) = hwnd.paste_text() {
                     let line = text.lines().next().unwrap_or("");
                     self.debug_console.input.push_str(line);
                 }

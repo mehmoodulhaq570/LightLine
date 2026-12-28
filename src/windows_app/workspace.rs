@@ -149,7 +149,7 @@ impl App {
     }
 
     pub(super) fn folder_dialog(&self, hwnd: Win) -> Option<PathBuf> {
-        file_dialog::pick_folder(hwnd.0, "Choose a LightLine workspace folder")
+        hwnd.pick_folder("Choose a LightLine workspace folder")
     }
 
     pub(super) fn open_folder(&mut self, hwnd: Win) {

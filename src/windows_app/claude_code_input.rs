@@ -449,7 +449,7 @@ impl App {
             ClaudeItem::Header => close = false,
             ClaudeItem::AttachFiles => {
                 self.ai.claude_menu = None;
-                for path in open_files(hwnd, "All files\0*.*\0") {
+                for path in hwnd.pick_files(&[ALL_FILES]) {
                     self.ai_attach(hwnd, path);
                 }
             }
@@ -460,8 +460,8 @@ impl App {
             }
             ClaudeItem::Image => {
                 self.ai.claude_menu = None;
-                let filter = "Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0All files\0*.*\0";
-                for path in open_files(hwnd, filter) {
+                let images = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
+                for path in hwnd.pick_files(&[images, ALL_FILES]) {
                     self.ai_attach(hwnd, path);
                 }
             }
@@ -1321,42 +1321,6 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Windows' file picker for one or more files.
-fn open_files(hwnd: Win, filter: &str) -> Vec<PathBuf> {
-    let mut buffer = vec![0u16; 65536];
-    let filter = wide(filter);
-    let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-    dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    dialog.hwndOwner = hwnd.0;
-    dialog.lpstrFilter = filter.as_ptr();
-    dialog.nFilterIndex = 1;
-    dialog.lpstrFile = buffer.as_mut_ptr();
-    dialog.nMaxFile = buffer.len() as u32;
-    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
-    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
-        return Vec::new();
-    }
-    picked_files(&buffer)
-}
-
-/// The picker's answer: one full path, or a folder then names, each ended
-/// by a zero and the list by two.
-fn picked_files(buffer: &[u16]) -> Vec<PathBuf> {
-    let parts: Vec<String> = buffer
-        .split(|unit| *unit == 0)
-        .take_while(|part| !part.is_empty())
-        .map(String::from_utf16_lossy)
-        .collect();
-    match parts.as_slice() {
-        [] => Vec::new(),
-        [one] => vec![PathBuf::from(one)],
-        [folder, names @ ..] => names
-            .iter()
-            .map(|name| Path::new(folder).join(name))
-            .collect(),
-    }
-}
-
 /// Starts Windows voice typing (the same as Win+H) for the focused box.
 fn start_voice_typing() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -1417,18 +1381,5 @@ mod tests {
     fn problems_become_a_request_with_lines_from_one() {
         let text = problems_prompt("src/a.rs", &[(4, "unused\nmore".into())]);
         assert_eq!(text, "Fix these problems in src/a.rs:\n- line 5: unused\n");
-    }
-
-    #[test]
-    fn the_picker_answer_is_one_path_or_a_folder_with_names() {
-        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
-        assert_eq!(
-            picked_files(&wide("C:\\a\\b.png\0\0")),
-            vec![PathBuf::from("C:\\a\\b.png")]
-        );
-        assert_eq!(
-            picked_files(&wide("C:\\a\0x.png\0y.png\0\0")),
-            vec![PathBuf::from("C:\\a\\x.png"), PathBuf::from("C:\\a\\y.png")]
-        );
     }
 }

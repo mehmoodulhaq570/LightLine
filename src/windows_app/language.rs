@@ -899,23 +899,9 @@ impl App {
     }
 
     pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
-        let mut buffer = [0u16; 32768];
-        let filter = wide("Python executable\0python.exe;pythonw.exe\0All files\0*.*\0");
-        let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd.0;
-        dialog.lpstrFilter = filter.as_ptr();
-        dialog.lpstrFile = buffer.as_mut_ptr();
-        dialog.nMaxFile = buffer.len() as u32;
-        dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-        let ok = unsafe { GetOpenFileNameW(&mut dialog) };
-        if ok != 0
-            && let Some(end) = buffer.iter().position(|ch| *ch == 0)
-        {
-            self.set_python_interpreter(
-                hwnd,
-                PathBuf::from(String::from_utf16_lossy(&buffer[..end])),
-            );
+        let filters = [("Python executable", "python.exe;pythonw.exe"), ALL_FILES];
+        if let Some(interpreter) = hwnd.pick_file(&filters, 0) {
+            self.set_python_interpreter(hwnd, interpreter);
         }
     }
 

@@ -578,7 +578,7 @@ impl App {
             EditorContextAction::Copy => {
                 self.copy_selection(hwnd);
             }
-            EditorContextAction::Paste => match clipboard::paste(hwnd.0) {
+            EditorContextAction::Paste => match hwnd.paste_text() {
                 Ok(Some(text)) => self.replace_selection(&text),
                 Ok(None) => {}
                 Err(error) => self.error(hwnd, &error),

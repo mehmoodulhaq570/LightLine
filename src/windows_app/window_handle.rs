@@ -169,8 +169,10 @@ impl Win {
     }
 }
 
+use lightline::clipboard;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageTime, SW_SHOWNORMAL};
 
 // The desktop around the window.
 impl Win {
@@ -187,5 +189,42 @@ impl Win {
                 SW_SHOWNORMAL,
             );
         }
+    }
+
+    /// Shows `path` selected in File Explorer. Started on a thread: the
+    /// first start can take a moment.
+    pub(super) fn reveal_file(self, path: &std::path::Path) {
+        let path = path.to_string_lossy().into_owned();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("explorer")
+                .args(["/select,", &path])
+                .spawn();
+        });
+    }
+
+    /// Puts `text` on the clipboard.
+    pub(super) fn copy_text(self, text: &str) -> std::io::Result<()> {
+        clipboard::copy(self.0, text)
+    }
+
+    /// The clipboard's text, if it holds any.
+    pub(super) fn paste_text(self) -> std::io::Result<Option<String>> {
+        clipboard::paste(self.0)
+    }
+
+    /// The clipboard's picture as PNG, if it holds one.
+    pub(super) fn paste_image(self) -> std::io::Result<Option<Vec<u8>>> {
+        clipboard::paste_image(self.0)
+    }
+
+    /// When the message being handled was sent, in milliseconds. It wraps
+    /// around, so compare two of them with `wrapping_sub`.
+    pub(super) fn event_time(self) -> i32 {
+        unsafe { GetMessageTime() }
+    }
+
+    /// The most time between the two presses of a double-click.
+    pub(super) fn double_click_ms(self) -> u32 {
+        unsafe { GetDoubleClickTime() }
     }
 }

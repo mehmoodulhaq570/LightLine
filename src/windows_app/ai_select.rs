@@ -265,10 +265,10 @@ impl App {
             return;
         };
         let (time, last_x, last_y) = self.ai.last_click;
-        let now = unsafe { GetMessageTime() };
+        let now = hwnd.event_time();
         let near = self.scale(4);
         let double = !extend
-            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (now.wrapping_sub(time) as u32) <= hwnd.double_click_ms()
             && (x - last_x).abs() <= near
             && (y - last_y).abs() <= near;
         self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
