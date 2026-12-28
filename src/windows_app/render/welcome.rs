@@ -1015,6 +1015,11 @@ impl App {
 /// Milliseconds since this process was created (for the "Started in" pill),
 /// or None if Windows doesn't say.
 pub(in crate::windows_app) fn process_age_ms() -> Option<u32> {
+    // The screenshot check compares two runs, which don't start equally fast.
+    #[cfg(debug_assertions)]
+    if crate::windows_app::screenshot::checking() {
+        return Some(100);
+    }
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
     let zero = FILETIME {

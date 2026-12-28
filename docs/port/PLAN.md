@@ -47,7 +47,7 @@
    | App refactors (Steps 1–2) | CI green, screenshot check identical, debug scroll check 0, `perf.yml` no slowdown, perf-guard finds nothing |
    | Linux/macOS code (Steps 3–6) | All of the above, plus the Windows exe's dependency tree unchanged (`cargo tree --target x86_64-pc-windows-msvc` compared with `main`) |
 
-3. **One app PR at a time:** the next app PR starts from the merged `main`, so a problem is always traced to one PR.
+3. **App PRs that touch the same files go one at a time:** the next one starts from the merged `main`, so a problem is always traced to one PR. Independent parts (the library, the drawing backend, experiments, docs) may run beside them on their own branches, as the maintainer asked on 2026-12-28. Each passes every gate on a branch that contains the latest `main`.
 4. **Watch `main` after each merge:** if CI on `main` goes red, revert first (P7), investigate second.
 5. **The Windows exe stays the same size** (±1%) through Steps 1–2, and gets no new dependencies at any step.
 
@@ -137,7 +137,9 @@ The `Canvas` trait takes everything in one call, with no "selected pen" state: `
 
 **Done when:** nothing outside `platform/windows/` calls Win32, Windows screenshots are identical, `perf.yml` shows no slowdown, and the Linux/macOS check builds.
 
-### Step 3: the Linux and macOS backend (~5–8 days, 4 PRs)
+### Step 3: the Linux and macOS backend (about 20 PRs)
+
+The parts below are the outline. [STEP3.md](STEP3.md) is the detailed plan, corrected after three reviews; where they differ, STEP3.md counts.
 
 | PR | Scope |
 | --- | --- |
