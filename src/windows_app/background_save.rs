@@ -28,10 +28,6 @@ pub(super) const BACKGROUND_SAVE_BYTES: usize = 1024 * 1024;
 /// Lines copied each tick of Timer::SaveCopy.
 const SAVE_COPY_LINES: usize = 50_000;
 
-/// Copies the text of a large file being saved, a slice per tick. Timer
-/// messages come only once input and paint are handled, so typing and
-/// scrolling go first.
-
 pub(super) struct BackgroundSave {
     // Matches the worker's WorkerMessage::Saved.
     id: u64,
