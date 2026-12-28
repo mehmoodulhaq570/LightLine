@@ -144,8 +144,9 @@ def measure(exe):
         time.sleep(0.5)
         cost("wheel notch", NOTCHES, "xdotool", "click", "--repeat", str(NOTCHES), "--delay", "40", "5")
         x(run.env, "xdotool", "windowunmap", run.window)
-        # Past the one save that comes five seconds after the last change.
-        time.sleep(7)
+        # Past the save five seconds after the last change, and the look five
+        # seconds later at whether there is more to save.
+        time.sleep(12)
         before = run.switches()
         time.sleep(5)
         got["Wakeups a second, idle"] = (run.switches() - before) / 5
