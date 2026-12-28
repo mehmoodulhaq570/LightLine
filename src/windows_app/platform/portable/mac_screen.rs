@@ -4,7 +4,7 @@
 //! what changed is copied.
 
 use super::damage::Damage;
-use super::present::{Layers, Missed};
+use super::present::Layers;
 use lightline::geometry::Rect;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -26,6 +26,8 @@ struct Buffer {
     surface: CFRetained<IOSurfaceRef>,
     /// The number of the frame it last showed; 0 for none yet.
     frame: usize,
+    /// What changed since.
+    missing: Damage,
 }
 
 pub(super) struct Screen {
@@ -37,7 +39,6 @@ pub(super) struct Screen {
     size: (i32, i32),
     /// Frames shown so far.
     frame: usize,
-    missed: Missed,
 }
 
 impl Screen {
@@ -68,14 +69,13 @@ impl Screen {
             buffers: Vec::new(),
             size: (0, 0),
             frame: 0,
-            missed: Missed::default(),
         })
     }
 
     /// Which buffer to fill next: the freshest that isn't shown, or a new
     /// one. Never the last one, which the window server may not have taken
     /// yet.
-    fn next(&mut self) -> Option<usize> {
+    fn next(&mut self, whole: Rect) -> Option<usize> {
         let last = self.frame;
         let others = || (0..self.buffers.len()).filter(|&at| self.buffers[at].frame != last);
         let free = others()
@@ -85,9 +85,12 @@ impl Screen {
             return free;
         }
         if self.buffers.len() < MOST {
+            let mut missing = Damage::default();
+            missing.add(whole, whole);
             self.buffers.push(Buffer {
                 surface: new_surface(self.size)?,
                 frame: 0,
+                missing,
             });
             return Some(self.buffers.len() - 1);
         }
@@ -104,16 +107,14 @@ impl Screen {
         if self.size != (whole.right, whole.bottom) {
             self.size = (whole.right, whole.bottom);
             self.buffers.clear();
-            self.missed.clear();
         }
-        let at = self.next()?;
-        let shown = self.buffers[at].frame;
-        let age = if shown == 0 {
-            0
-        } else {
-            self.frame + 1 - shown
-        };
-        let missing = self.missed.by(age, changed, whole);
+        for buffer in &mut self.buffers {
+            for rect in changed.rects() {
+                buffer.missing.add(*rect, whole);
+            }
+        }
+        let at = self.next(whole)?;
+        let missing = std::mem::take(&mut self.buffers[at].missing);
         let surface = &self.buffers[at].surface;
         let stride = surface.bytes_per_row() / 4;
         let options = IOSurfaceLockOptions::empty();

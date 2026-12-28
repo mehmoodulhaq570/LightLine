@@ -706,8 +706,9 @@ impl ApplicationHandler<Message> for Running {
             WindowEvent::RedrawRequested => {
                 // Not asked for: another window lay over this one, and
                 // nothing kept what was under it (X11 without a compositor).
+                // macOS keeps it, and asks a second time while it resizes.
                 host(|host| {
-                    if !std::mem::take(&mut host.redraw_asked) {
+                    if !std::mem::take(&mut host.redraw_asked) && !cfg!(target_os = "macos") {
                         let whole = host.whole();
                         host.damage.add(whole, whole);
                     }
@@ -724,7 +725,7 @@ impl ApplicationHandler<Message> for Running {
                 }
             }
             // The same, when that came together with a redraw of our own.
-            WindowEvent::Occluded(false) => {
+            WindowEvent::Occluded(false) if !cfg!(target_os = "macos") => {
                 host(|host| host.redraw(host.whole()));
             }
             WindowEvent::Resized(size) => {

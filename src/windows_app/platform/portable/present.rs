@@ -10,44 +10,9 @@ use super::win::{Win, host};
 use crate::windows_app::platform::{Dc, Surface, measuring};
 use lightline::canvas::Canvas;
 use lightline::geometry::Rect;
-use std::collections::VecDeque;
-
-/// Buffers older than this are filled whole.
-const FRAMES_KEPT: usize = 4;
 
 /// How often a frame that can't be shown is tried again at once.
 const TRIES: u32 = 5;
-
-/// What the window's buffers missed: what changed in the latest frames, the
-/// newest first.
-#[derive(Default)]
-pub(super) struct Missed(VecDeque<Damage>);
-
-impl Missed {
-    /// The buffers are new.
-    pub(super) fn clear(&mut self) {
-        self.0.clear();
-    }
-
-    /// A frame in which `changed` changed goes into a buffer that is `age`
-    /// frames old, 0 for a new one: what that lacks, of a window `whole` in
-    /// size.
-    pub(super) fn by(&mut self, age: usize, changed: Damage, whole: Rect) -> Damage {
-        self.0.push_front(changed);
-        self.0.truncate(FRAMES_KEPT);
-        let mut missing = Damage::default();
-        if age == 0 || age > self.0.len() {
-            missing.add(whole, whole);
-        } else {
-            for damage in self.0.iter().take(age) {
-                for rect in damage.rects() {
-                    missing.add(*rect, whole);
-                }
-            }
-        }
-        missing
-    }
-}
 
 /// What a frame is made of: LightLine's backbuffer, with what lies over it.
 pub(super) struct Layers<'a> {
@@ -157,38 +122,4 @@ impl Paint {
 /// A surface for a dialog or menu.
 pub(super) fn surface(width: i32, height: i32) -> Option<Surface> {
     measuring(None, |like| Surface::new(like, width, height))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_buffer_gets_what_it_missed() {
-        let row = |top: i32| Rect {
-            left: 0,
-            top,
-            right: 100,
-            bottom: top + 10,
-        };
-        let whole = Rect {
-            bottom: 100,
-            ..row(0)
-        };
-        let changed = |top| {
-            let mut damage = Damage::default();
-            damage.add(row(top), whole);
-            damage
-        };
-        let mut missed = Missed::default();
-        assert_eq!(missed.by(0, changed(0), whole).bounds(), whole, "a new one");
-        assert_eq!(missed.by(0, changed(10), whole).bounds(), whole);
-        // The one that showed the first frame missed the second and this.
-        let two = missed.by(2, changed(20), whole).bounds();
-        assert_eq!((two.top, two.bottom), (10, 30));
-        let one = missed.by(1, changed(50), whole).bounds();
-        assert_eq!((one.top, one.bottom), (50, 60));
-        // Older than what is kept.
-        assert_eq!(missed.by(9, changed(0), whole).bounds(), whole);
-    }
 }
