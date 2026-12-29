@@ -87,7 +87,7 @@ notify = { version = "9.0.1", default-features = false, features = ["macos_fseve
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 arboard = { version = "3.7.0", default-features = false, features = ["image-data", "wayland-data-control"] }
 rfd = "0.18.0"
-pollster = "0.4.0"
+pollster = "1.0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # In pure Rust: no libdbus needed to build or run.
