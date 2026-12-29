@@ -3,8 +3,15 @@ name: Build exe
 # Started by hand, so a branch can be tried in the app without a local build:
 #   gh workflow run build.yml --ref <branch>
 #   gh run download <run-id> -n lightline-x64 -D <empty folder>
+# With `-f test=true` the Linux and macOS packages are made as in a release,
+# with the tests before them: to try a change to packages.yml.
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Run the tests before making the Linux and macOS packages, as a release does"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +41,8 @@ jobs:
   # The AppImage, the .tar.gz and a .dmg for each kind of Mac.
   packages:
     uses: ./.github/workflows/packages.yml
+    with:
+      test: ${{ inputs.test }}
 
   # The same .dmg files signed with a certificate and checked by Apple, from
   # `main` only. A job of its own, so that nothing that builds (a dependency's
