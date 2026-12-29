@@ -1,7 +1,6 @@
 use super::*;
 
-// Posted from the terminal service wake callback; mirrors LSP_EVENT_MESSAGE.
-pub(super) const TERMINAL_EVENT_MESSAGE: u32 = WM_APP + 8;
+// Posted from the terminal service wake callback; mirrors Wake::Language.
 
 // Bottom panel geometry (logical pixels, scaled through App::scale). The
 // panel's height is user-resizable (App::terminal_height); this is only its
@@ -16,6 +15,33 @@ pub(super) const SHELL_LIST_WIDTH: i32 = 168;
 pub(super) const SHELL_ROW: i32 = 22;
 /// The toolbar's square buttons.
 const TOOL_BUTTON: i32 = 24;
+
+/// The Command Palette's ids for one shell: a new terminal with it, and
+/// making it the default.
+const SHELL_COMMANDS: [(ShellKind, u8, u8); 9] = [
+    (ShellKind::PowerShell, 25, 29),
+    (ShellKind::CommandPrompt, 26, 30),
+    (ShellKind::GitBash, 27, 31),
+    (ShellKind::Wsl, 28, 32),
+    (ShellKind::UserShell, 84, 89),
+    (ShellKind::Bash, 85, 90),
+    (ShellKind::Zsh, 86, 91),
+    (ShellKind::Fish, 87, 92),
+    (ShellKind::Sh, 88, 93),
+];
+
+/// Whether the palette, the menus and keybindings.json know the command
+/// `id` here: not one for a shell that this system doesn't offer, or for a
+/// download it doesn't need.
+pub(super) fn command_offered(id: u8) -> bool {
+    if id == super::debugger::DOWNLOAD_CODELLDB {
+        return lightline::debug::codelldb_offered();
+    }
+    SHELL_COMMANDS
+        .iter()
+        .find(|(_, new, default)| [*new, *default].contains(&id))
+        .is_none_or(|(shell, ..)| ShellKind::all().contains(shell))
+}
 
 fn brighten(color: u32) -> u32 {
     let lift = |channel: u32| (channel + (255 - channel) / 2).min(255) as u8;
@@ -91,10 +117,13 @@ fn dim_color(color: u32) -> u32 {
     )
 }
 
-// Quote a path as a PowerShell literal string (single quotes, doubled to escape)
-// so it can be typed safely into the interactive shell.
-pub(super) fn powershell_quoted(path: &Path) -> String {
-    powershell_literal(&path.to_string_lossy())
+// How `ShellKind::for_commands` is told to run the program at `path`, typed
+// into the Output session.
+pub(super) fn program_command(path: &str) -> String {
+    match ShellKind::for_commands() {
+        ShellKind::PowerShell => format!("& {}", powershell_literal(path)),
+        _ => lightline::terminal::sh_literal(path),
+    }
 }
 
 // Quote text as a PowerShell single-quoted literal. PowerShell also ends such
@@ -157,7 +186,7 @@ fn vk_to_terminal_key(vk: u32, control: bool) -> Option<TermKey> {
 
 fn output_control_bytes(key: TermKey, modifiers: TermModifiers) -> Option<Vec<u8>> {
     match key {
-        TermKey::Enter => Some(b"\r\n".to_vec()),
+        TermKey::Enter => Some(lightline::terminal::RUN_ENTER.to_vec()),
         TermKey::Backspace => Some(lightline::terminal::encode_key(
             key,
             modifiers,
@@ -240,26 +269,26 @@ fn clear_terminal_rename_for_session(
 
 pub(super) struct TerminalHeaderLayout {
     pub(super) header_bottom: i32,
-    pub(super) problems: RECT,
-    pub(super) output: RECT,
-    pub(super) debug: RECT,
-    pub(super) terminal: RECT,
+    pub(super) problems: Rect,
+    pub(super) output: Rect,
+    pub(super) debug: Rect,
+    pub(super) terminal: Rect,
     /// The toolbar, right to left: close, maximize, then (Terminal) kill,
     /// the profile ▾ and + or (Output) Stop. Empty when not shown.
-    pub(super) plus: RECT,
-    pub(super) chevron: RECT,
-    pub(super) kill: RECT,
-    pub(super) maximize: RECT,
-    pub(super) hide: RECT,
+    pub(super) plus: Rect,
+    pub(super) chevron: Rect,
+    pub(super) kill: Rect,
+    pub(super) maximize: Rect,
+    pub(super) hide: Rect,
     /// The line between the tab-specific buttons and maximize/close.
     pub(super) separator: i32,
 }
 
 pub(super) struct TerminalProfileMenuLayout {
-    pub(super) rect: RECT,
-    pub(super) shell_rows: Vec<(ShellKind, RECT)>,
-    pub(super) settings: Option<RECT>,
-    pub(super) footer: RECT,
+    pub(super) rect: Rect,
+    pub(super) shell_rows: Vec<(ShellKind, Rect)>,
+    pub(super) settings: Option<Rect>,
+    pub(super) footer: Rect,
 }
 
 pub(super) enum TerminalProfileMenuHit {
@@ -304,7 +333,7 @@ impl App {
         let request = self.terminal_launch_request(shell_kind, no_profile);
         let size = self.terminal_size_with(hwnd, self.terminals.len() + 1 >= 2);
         let waker = hwnd.waker();
-        let mut service = TerminalService::new(move || waker.wake(TERMINAL_EVENT_MESSAGE));
+        let mut service = TerminalService::new(move || waker.wake(Wake::Terminal));
         match service.start(SessionKind::Shell, request, size) {
             Ok(id) => {
                 self.terminal_counter += 1;
@@ -351,12 +380,24 @@ impl App {
     pub(super) fn new_terminal(&mut self, hwnd: Win, no_profile: bool) {
         let mut shell_kind = self.settings.default_terminal_profile;
         // A default profile that has since become unavailable (WSL
-        // uninstalled, Git Bash removed) falls back to PowerShell rather
-        // than leaving the panel without a working shell.
-        if shell_kind != ShellKind::PowerShell && !shell_kind.is_available() {
-            shell_kind = ShellKind::PowerShell;
+        // uninstalled, Git Bash removed) falls back to PowerShell, or the
+        // user's own shell, rather than leaving the panel without a working
+        // one.
+        if shell_kind != ShellKind::default() && !shell_kind.is_available() {
+            shell_kind = ShellKind::default();
         }
         self.new_terminal_with_shell(hwnd, shell_kind, no_profile);
+    }
+
+    /// Runs a command of `SHELL_COMMANDS`.
+    pub(super) fn run_shell_command(&mut self, hwnd: Win, id: u8) {
+        for (shell, new, default) in SHELL_COMMANDS {
+            if id == new {
+                self.new_terminal_with_shell(hwnd, shell, false);
+            } else if id == default {
+                self.set_default_terminal_profile(hwnd, shell);
+            }
+        }
     }
 
     pub(super) fn new_terminal_with_shell(
@@ -393,7 +434,7 @@ impl App {
             // focus lands in the terminal rather than after half a cycle.
             self.caret_on = true;
         }
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
     }
 
     // Reveal the Terminal area: start the first shell if none exist yet,
@@ -536,7 +577,7 @@ impl App {
                     self.caret_on = true;
                 }
 
-                take_keyboard(hwnd);
+                hwnd.take_keyboard();
                 hwnd.invalidate();
             }
             TerminalTab::Problems => self.show_problems(hwnd),
@@ -557,7 +598,7 @@ impl App {
             if self.terminal_focus {
                 self.caret_on = true;
             }
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
         }
         hwnd.invalidate();
     }
@@ -584,7 +625,7 @@ impl App {
             self.focus_run_session(hwnd);
             return Some(id);
         }
-        let request = self.terminal_launch_request(ShellKind::PowerShell, true);
+        let request = self.terminal_launch_request(ShellKind::for_commands(), true);
         let size = self.run_size_for(hwnd);
         let started = self
             .terminal
@@ -609,7 +650,7 @@ impl App {
     fn focus_run_session(&mut self, hwnd: Win) {
         self.terminal_focus = true;
         self.caret_on = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -688,7 +729,7 @@ impl App {
         });
         let mut x = left + s(8);
         let mut tab = |width: i32| {
-            let rect = RECT {
+            let rect = Rect {
                 left: x,
                 top,
                 right: x + width + s(20),
@@ -703,13 +744,13 @@ impl App {
         let terminal = tab(widths[3]);
 
         let middle = (top + header_bottom) / 2;
-        let button = |right: i32, width: i32| RECT {
+        let button = |right: i32, width: i32| Rect {
             left: right - width,
             top: middle - s(11),
             right,
             bottom: middle + s(11),
         };
-        let none = RECT {
+        let none = Rect {
             left: right,
             top,
             right,
@@ -745,15 +786,8 @@ impl App {
 
     /// Runs `f` with a screen DC holding `font`, to measure text outside a
     /// paint.
-    pub(super) fn with_font_dc<T>(&self, font: HFONT, f: impl FnOnce(Dc) -> T) -> T {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            let old = GdiCanvas(hdc).swap_font(font);
-            let result = f(GdiCanvas(hdc));
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(null_mut(), hdc);
-            result
-        }
+    pub(super) fn with_font_dc<T>(&self, font: FontHandle, f: impl FnOnce(Dc) -> T) -> T {
+        measuring(Some(font), f)
     }
 
     /// Whether the shells get a list at the side: from two shells on, as in
@@ -764,8 +798,8 @@ impl App {
     }
 
     /// The shell list's area, when it's showing.
-    pub(super) fn shell_list_rect(&self, right: i32, top: i32, bottom: i32) -> Option<RECT> {
-        (self.shell_list_shown() && self.terminal_tab == TerminalTab::Terminal).then(|| RECT {
+    pub(super) fn shell_list_rect(&self, right: i32, top: i32, bottom: i32) -> Option<Rect> {
+        (self.shell_list_shown() && self.terminal_tab == TerminalTab::Terminal).then(|| Rect {
             left: right - self.scale(SHELL_LIST_WIDTH),
             top: top + self.scale(TERMINAL_HEADER),
             right,
@@ -774,9 +808,9 @@ impl App {
     }
 
     /// Shell `index`'s row in the list.
-    pub(super) fn shell_row_rect(&self, list: RECT, index: usize) -> RECT {
+    pub(super) fn shell_row_rect(&self, list: Rect, index: usize) -> Rect {
         let top = list.top + self.scale(2) + self.scale(SHELL_ROW) * index as i32;
-        RECT {
+        Rect {
             left: list.left + 1,
             top,
             right: list.right,
@@ -785,8 +819,8 @@ impl App {
     }
 
     /// The 🗑 at the right of a shell's row.
-    pub(super) fn shell_row_kill(&self, row: RECT) -> RECT {
-        RECT {
+    pub(super) fn shell_row_kill(&self, row: Rect) -> Rect {
+        Rect {
             left: row.right - self.scale(6) - self.scale(22),
             top: row.top,
             right: row.right - self.scale(6),
@@ -796,8 +830,7 @@ impl App {
 
     /// Which shell row, and whether its 🗑, is at (x, y), in the window.
     pub(super) fn shell_list_hit(&self, hwnd: Win, x: i32, y: i32) -> Option<(usize, bool)> {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let list = self.shell_list_rect(
             self.editor_right(hwnd),
             self.terminal_top(hwnd),
@@ -823,7 +856,7 @@ impl App {
         let layout = self.terminal_header_layout(left, right, top);
         if y >= top && y < layout.header_bottom && x >= left && x < right {
             let inside =
-                |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+                |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
             let tabs = [
                 layout.problems,
                 layout.output,
@@ -852,7 +885,7 @@ impl App {
     }
 
     /// Where `hot` is, in the window.
-    pub(super) fn terminal_hot_rect(&self, hwnd: Win, hot: TerminalHot) -> Option<RECT> {
+    pub(super) fn terminal_hot_rect(&self, hwnd: Win, hot: TerminalHot) -> Option<Rect> {
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
@@ -872,8 +905,7 @@ impl App {
             TerminalHot::Maximize => layout.maximize,
             TerminalHot::Hide => layout.hide,
             TerminalHot::Shell(index) => {
-                let mut client = RECT::default();
-                unsafe { GetClientRect(hwnd.0, &mut client) };
+                let client = hwnd.client_rect();
                 let list = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS))?;
                 self.shell_row_rect(list, index)
             }
@@ -883,8 +915,7 @@ impl App {
     /// The bottom panel's maximize button: the panel takes the editor's
     /// height; again, it goes back to the height it had.
     pub(super) fn toggle_terminal_maximized(&mut self, hwnd: Win) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         match self.terminal_restore_height.take() {
             Some(height) => self.terminal_height = height,
             None => {
@@ -907,8 +938,8 @@ impl App {
     ) -> TerminalHeaderHit {
         let layout = self.terminal_header_layout(left, right, top);
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-        let within = |rect: &RECT| x >= rect.left && x < rect.right;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+        let within = |rect: &Rect| x >= rect.left && x < rect.right;
         if inside(&layout.hide) {
             return TerminalHeaderHit::Hide;
         }
@@ -946,7 +977,7 @@ impl App {
         left: i32,
         right: i32,
         bottom: i32,
-    ) -> RECT {
+    ) -> Rect {
         let width = self.scale(164);
         let height = self.scale(30);
         let left = anchor_x
@@ -955,7 +986,7 @@ impl App {
         let top = anchor_y
             .min(bottom - height - self.scale(4))
             .max(self.scale(4));
-        RECT {
+        Rect {
             left,
             top,
             right: left + width,
@@ -963,17 +994,16 @@ impl App {
         }
     }
 
-    pub(super) fn terminal_rename_field_rect(&self, hwnd: Win) -> Option<RECT> {
+    pub(super) fn terminal_rename_field_rect(&self, hwnd: Win) -> Option<Rect> {
         let (session_id, _) = self.terminal_rename_input.as_ref()?;
         let index = terminal_pane_index(&self.terminals, *session_id)?;
         let left = self.editor_left();
         let right = self.editor_right(hwnd);
         let top = self.terminal_top(hwnd);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         if let Some(list) = self.shell_list_rect(right, top, client.bottom - self.scale(STATUS)) {
             let row = self.shell_row_rect(list, index);
-            return Some(RECT {
+            return Some(Rect {
                 left: (row.right - self.scale(230)).max(left + self.scale(8)),
                 top: row.top - self.scale(4),
                 right: row.right - self.scale(4),
@@ -982,7 +1012,7 @@ impl App {
         }
         let layout = self.terminal_header_layout(left, right, top);
         let tab = layout.terminal;
-        Some(RECT {
+        Some(Rect {
             left: tab.left,
             top: layout.header_bottom + self.scale(3),
             right: (tab.left + self.scale(230)).min(right - self.scale(8)),
@@ -1006,7 +1036,7 @@ impl App {
         self.terminal_focus = true;
         self.terminal_rename_input = Some(rename_state);
         self.caret_on = true;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -1045,7 +1075,8 @@ impl App {
         let title_height = s(22);
         let row_height = s(25);
         let action_height = s(27);
-        let menu_height = title_height + row_height * 4 + s(5) + action_height + s(4);
+        let shells_height = row_height * ShellKind::all().len() as i32;
+        let menu_height = title_height + shells_height + s(5) + action_height + s(4);
         let desired_top = header.header_bottom + s(3);
         let menu_top = desired_top.min(bottom - menu_height - s(3)).max(s(4));
         let shell_top = menu_top + title_height;
@@ -1055,7 +1086,7 @@ impl App {
             .map(|(index, shell)| {
                 (
                     *shell,
-                    RECT {
+                    Rect {
                         left: menu_left + s(4),
                         top: shell_top + index as i32 * row_height,
                         right: menu_left + width - s(4),
@@ -1064,8 +1095,8 @@ impl App {
                 )
             })
             .collect::<Vec<_>>();
-        let after_shells = shell_top + row_height * 4;
-        let action = RECT {
+        let after_shells = shell_top + shells_height;
+        let action = Rect {
             left: menu_left + s(4),
             top: after_shells + s(4),
             right: menu_left + width - s(4),
@@ -1073,7 +1104,7 @@ impl App {
         };
         if self.terminal_profile_defaults_open {
             TerminalProfileMenuLayout {
-                rect: RECT {
+                rect: Rect {
                     left: menu_left,
                     top: menu_top,
                     right: menu_left + width,
@@ -1085,7 +1116,7 @@ impl App {
             }
         } else {
             TerminalProfileMenuLayout {
-                rect: RECT {
+                rect: Rect {
                     left: menu_left,
                     top: menu_top,
                     right: menu_left + width,
@@ -1093,7 +1124,7 @@ impl App {
                 },
                 shell_rows,
                 settings: Some(action),
-                footer: RECT::default(),
+                footer: Rect::default(),
             }
         }
     }
@@ -1109,7 +1140,7 @@ impl App {
     ) -> TerminalProfileMenuHit {
         let layout = self.terminal_profile_menu_layout(left, right, top, bottom);
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         for (shell, rect) in &layout.shell_rows {
             if inside(rect) {
                 return TerminalProfileMenuHit::Shell(*shell);
@@ -1157,170 +1188,8 @@ impl App {
         hwnd.invalidate();
     }
 
-    #[allow(dead_code)]
-    pub(super) fn show_shell_picker_menu(&mut self, hwnd: Win, x: i32, y: i32) {
-        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, MF_CHECKED, MF_DISABLED, MF_GRAYED,
-            MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, TPM_LEFTALIGN, TPM_RETURNCMD,
-            TPM_RIGHTBUTTON, TrackPopupMenu,
-        };
-
-        let menu = unsafe { CreatePopupMenu() };
-        if menu.is_null() {
-            return;
-        }
-
-        const CMD_POWERSHELL: usize = 1;
-        const CMD_CMD: usize = 2;
-        const CMD_GIT_BASH: usize = 3;
-        const CMD_WSL: usize = 4;
-        const CMD_SET_DEFAULT_POWERSHELL: usize = 11;
-        const CMD_SET_DEFAULT_CMD: usize = 12;
-        const CMD_SET_DEFAULT_GIT_BASH: usize = 13;
-        const CMD_SET_DEFAULT_WSL: usize = 14;
-
-        let default_shell = self.settings.default_terminal_profile;
-
-        let pwsh_avail = ShellKind::PowerShell.is_available();
-        let cmd_avail = ShellKind::CommandPrompt.is_available();
-        let bash_avail = ShellKind::GitBash.is_available();
-        let wsl_avail = ShellKind::Wsl.is_available();
-
-        let add_shell_item = |parent_menu: windows_sys::Win32::UI::WindowsAndMessaging::HMENU,
-                              cmd: usize,
-                              kind: ShellKind,
-                              avail: bool,
-                              is_default: bool| {
-            let mut flags = MF_STRING;
-            if is_default {
-                flags |= MF_CHECKED;
-            } else {
-                flags |= MF_UNCHECKED;
-            }
-            if !avail {
-                flags |= MF_DISABLED | MF_GRAYED;
-            }
-            let text = if avail {
-                if is_default {
-                    format!("{} (Default)", kind.name())
-                } else {
-                    kind.name().to_string()
-                }
-            } else {
-                format!("{} (Not Installed)", kind.name())
-            };
-            unsafe { AppendMenuW(parent_menu, flags, cmd, wide(&text).as_ptr()) };
-        };
-
-        add_shell_item(
-            menu,
-            CMD_POWERSHELL,
-            ShellKind::PowerShell,
-            pwsh_avail,
-            default_shell == ShellKind::PowerShell,
-        );
-        add_shell_item(
-            menu,
-            CMD_CMD,
-            ShellKind::CommandPrompt,
-            cmd_avail,
-            default_shell == ShellKind::CommandPrompt,
-        );
-        add_shell_item(
-            menu,
-            CMD_GIT_BASH,
-            ShellKind::GitBash,
-            bash_avail,
-            default_shell == ShellKind::GitBash,
-        );
-        add_shell_item(
-            menu,
-            CMD_WSL,
-            ShellKind::Wsl,
-            wsl_avail,
-            default_shell == ShellKind::Wsl,
-        );
-
-        unsafe {
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            let default_submenu = CreatePopupMenu();
-            if !default_submenu.is_null() {
-                add_shell_item(
-                    default_submenu,
-                    CMD_SET_DEFAULT_POWERSHELL,
-                    ShellKind::PowerShell,
-                    pwsh_avail,
-                    default_shell == ShellKind::PowerShell,
-                );
-                add_shell_item(
-                    default_submenu,
-                    CMD_SET_DEFAULT_CMD,
-                    ShellKind::CommandPrompt,
-                    cmd_avail,
-                    default_shell == ShellKind::CommandPrompt,
-                );
-                add_shell_item(
-                    default_submenu,
-                    CMD_SET_DEFAULT_GIT_BASH,
-                    ShellKind::GitBash,
-                    bash_avail,
-                    default_shell == ShellKind::GitBash,
-                );
-                add_shell_item(
-                    default_submenu,
-                    CMD_SET_DEFAULT_WSL,
-                    ShellKind::Wsl,
-                    wsl_avail,
-                    default_shell == ShellKind::Wsl,
-                );
-
-                AppendMenuW(
-                    menu,
-                    MF_POPUP,
-                    default_submenu as usize,
-                    wide("Select Default Profile").as_ptr(),
-                );
-            }
-        }
-
-        let mut pt = POINT { x, y };
-        unsafe { ClientToScreen(hwnd.0, &mut pt) };
-
-        let selected = unsafe {
-            TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_LEFTALIGN | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                hwnd.0,
-                null(),
-            ) as usize
-        };
-
-        unsafe { DestroyMenu(menu) };
-
-        match selected {
-            CMD_POWERSHELL => self.new_terminal_with_shell(hwnd, ShellKind::PowerShell, false),
-            CMD_CMD => self.new_terminal_with_shell(hwnd, ShellKind::CommandPrompt, false),
-            CMD_GIT_BASH => self.new_terminal_with_shell(hwnd, ShellKind::GitBash, false),
-            CMD_WSL => self.new_terminal_with_shell(hwnd, ShellKind::Wsl, false),
-            CMD_SET_DEFAULT_POWERSHELL => {
-                self.set_default_terminal_profile(hwnd, ShellKind::PowerShell)
-            }
-            CMD_SET_DEFAULT_CMD => {
-                self.set_default_terminal_profile(hwnd, ShellKind::CommandPrompt)
-            }
-            CMD_SET_DEFAULT_GIT_BASH => self.set_default_terminal_profile(hwnd, ShellKind::GitBash),
-            CMD_SET_DEFAULT_WSL => self.set_default_terminal_profile(hwnd, ShellKind::Wsl),
-            _ => {}
-        }
-    }
-
     pub(super) fn terminal_top(&self, hwnd: Win) -> i32 {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         (rect.bottom - self.scale(STATUS) - self.terminal_panel()).max(0)
     }
 
@@ -1341,10 +1210,8 @@ impl App {
         self.terminal_selecting = true;
         self.terminal_select_anchor = Some(cell);
         self.terminal_select_end = Some(cell);
-        unsafe {
-            SetCapture(hwnd.0);
-            hwnd.invalidate();
-        }
+        hwnd.capture_mouse();
+        hwnd.invalidate();
     }
 
     pub(super) fn update_terminal_selection(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -1416,7 +1283,7 @@ impl App {
         let Some(text) = self.terminal_selected_text() else {
             return;
         };
-        match clipboard::copy(hwnd.0, &text) {
+        match hwnd.copy_text(&text) {
             Ok(()) => self.status = "Copied selection".into(),
             Err(error) => self.error(hwnd, &error),
         }
@@ -1434,8 +1301,7 @@ impl App {
     }
 
     fn terminal_size_with(&self, hwnd: Win, list: bool) -> TerminalSize {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let cell_width = self.measure_cell_width(hwnd).max(1);
         let cell_height = self.line_height.max(1);
         let left = self.editor_left() + self.scale(TERMINAL_PAD);
@@ -1525,9 +1391,12 @@ impl App {
     }
 
     pub(super) fn send_terminal_char(&mut self, hwnd: Win, ch: char) {
+        self.send_terminal_text(hwnd, ch.encode_utf8(&mut [0; 4]));
+    }
+
+    pub(super) fn send_terminal_text(&mut self, hwnd: Win, text: &str) {
         self.reset_terminal_scrollback();
-        let mut buffer = [0u8; 4];
-        let bytes = ch.encode_utf8(&mut buffer).as_bytes();
+        let bytes = text.as_bytes();
         let delivered = match self.terminal_tab {
             TerminalTab::Terminal => match self.terminals.get_mut(self.terminal_active) {
                 Some(pane) => pane.service.input(pane.id, bytes).is_ok(),
@@ -1600,7 +1469,7 @@ impl App {
     }
 
     pub(super) fn paste_into_terminal(&mut self, hwnd: Win) {
-        let text = match clipboard::paste(hwnd.0) {
+        let text = match hwnd.paste_text() {
             Ok(Some(text)) => text,
             Ok(None) => return,
             Err(error) => {
@@ -1639,7 +1508,7 @@ impl App {
     }
 
     pub(super) fn run_language_plan(&mut self, hwnd: Win, plan: lightline::runner::RunPlan) {
-        match plan.powershell_command() {
+        match plan.shell_command() {
             Ok(command) => self.start_language_run(hwnd, plan.cwd, command),
             Err(error) => {
                 self.status = error;
@@ -1730,14 +1599,10 @@ impl App {
         if self.cell_width > 0 {
             return self.cell_width;
         }
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), "M");
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
+        hwnd.measuring(Some(self.font), |hdc| {
+            let width = self.text_width(hdc, "M");
             width.max(1)
-        }
+        })
     }
 }
 
@@ -1818,7 +1683,7 @@ mod input_tests {
 
         assert_eq!(
             output_control_bytes(TermKey::Enter, plain),
-            Some(b"\r\n".to_vec())
+            Some(lightline::terminal::RUN_ENTER.to_vec())
         );
         assert_eq!(
             output_control_bytes(TermKey::Backspace, plain),
@@ -1873,7 +1738,7 @@ mod input_tests {
         let clamp = |anchor_x: i32, anchor_y: i32| {
             let left = anchor_x.min(right_bound - width - 6).max(left_bound + 6);
             let top = anchor_y.min(bottom_bound - height - 4).max(4);
-            RECT {
+            Rect {
                 left,
                 top,
                 right: left + width,
@@ -1919,7 +1784,7 @@ impl App {
     /// `terminalSymbolFont` setting, else the first installed font whose name
     /// has "Nerd Font" (a "Mono" one preferred, as it fits one cell). None
     /// when there's none; the symbols then draw as the font has them.
-    pub(super) fn terminal_symbol_font(&mut self) -> Option<HFONT> {
+    pub(super) fn terminal_symbol_font(&mut self) -> Option<FontHandle> {
         if self.terminal_symbol_font.is_some() || self.terminal_symbol_font_tried {
             return self.terminal_symbol_font;
         }
@@ -1929,32 +1794,17 @@ impl App {
             .terminal_symbol_font
             .clone()
             .or_else(installed_nerd_font)?;
-        let mut logfont: LOGFONTW = unsafe { std::mem::zeroed() };
-        let read = unsafe {
-            GetObjectW(
-                self.font,
-                size_of::<LOGFONTW>() as i32,
-                (&mut logfont as *mut LOGFONTW).cast(),
-            )
-        };
-        if read == 0 {
-            return None;
-        }
-        let name: Vec<u16> = family.encode_utf16().take(31).collect();
-        logfont.lfFaceName = [0; 32];
-        logfont.lfFaceName[..name.len()].copy_from_slice(&name);
-        let font = unsafe { CreateFontIndirectW(&logfont) };
-        (!font.is_null()).then(|| {
-            self.terminal_symbol_font = Some(font);
-            font
-        })
+        let pixels = scaled(self.settings.font_size, self.dpi, self.zoom);
+        let font = make_font(Face::Code(&family), pixels, 400, false);
+        self.terminal_symbol_font = usable(font).then_some(font);
+        self.terminal_symbol_font
     }
 
     /// Drops the symbol font, to be made again (the terminal font or the
     /// setting changed).
     pub(super) fn reset_terminal_symbol_font(&mut self) {
         if let Some(font) = self.terminal_symbol_font.take() {
-            unsafe { DeleteObject(font) };
+            free_font(font);
         }
         self.terminal_symbol_font_tried = false;
     }
@@ -1963,35 +1813,8 @@ impl App {
 /// The first installed font family with "Nerd Font" in its name, a "Mono"
 /// one first.
 fn installed_nerd_font() -> Option<String> {
-    unsafe extern "system" fn collect(
-        logfont: *const LOGFONTW,
-        _: *const TEXTMETRICW,
-        _: u32,
-        names: LPARAM,
-    ) -> i32 {
-        let names = unsafe { &mut *(names as *mut Vec<String>) };
-        let face = unsafe { &(*logfont).lfFaceName };
-        let len = face.iter().position(|&c| c == 0).unwrap_or(face.len());
-        let name = String::from_utf16_lossy(&face[..len]);
-        if name.contains("Nerd Font") && !name.starts_with('@') && !names.contains(&name) {
-            names.push(name);
-        }
-        1
-    }
-    let mut names: Vec<String> = Vec::new();
-    unsafe {
-        let hdc = GetDC(null_mut());
-        let mut wanted: LOGFONTW = std::mem::zeroed();
-        wanted.lfCharSet = DEFAULT_CHARSET;
-        EnumFontFamiliesExW(
-            hdc,
-            &wanted,
-            Some(collect),
-            &mut names as *mut Vec<String> as LPARAM,
-            0,
-        );
-        ReleaseDC(null_mut(), hdc);
-    }
+    let mut names = installed_families();
+    names.retain(|name| name.contains("Nerd Font") && !name.starts_with('@'));
     names.sort();
     names
         .iter()

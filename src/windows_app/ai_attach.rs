@@ -105,7 +105,7 @@ const MAX_THUMBNAILS: usize = 64;
 impl App {
     /// Draws `path`'s thumbnail into `rect`, true when it could. The first
     /// call for a picture starts reading it on a worker and draws nothing.
-    pub(super) fn draw_ai_thumbnail(&self, hdc: Dc, path: &Path, rect: RECT) -> bool {
+    pub(super) fn draw_ai_thumbnail(&self, hdc: Dc, path: &Path, rect: Rect) -> bool {
         let mut thumbnails = self.ai.thumbnails.borrow_mut();
         if let Some(found) = thumbnails.get(path) {
             if let Some(asset) = found {
@@ -126,8 +126,8 @@ impl App {
             let asset = small
                 .then(|| super::image_view::load_picture(&path, 1.0))
                 .flatten()
-                .and_then(|asset| asset.thumbnail(width, height))
-                .map(super::image_view::SentAsset);
+                .and_then(|picture| super::image_view::thumbnail(&picture, width, height))
+                .map(SentPicture);
             tx.send(WorkerMessage::AiThumbnail(path, asset));
         });
         false
@@ -138,7 +138,7 @@ impl App {
         &mut self,
         hwnd: Win,
         path: PathBuf,
-        asset: Option<super::image_view::SentAsset>,
+        asset: Option<SentPicture>,
     ) {
         let mut thumbnails = self.ai.thumbnails.borrow_mut();
         // Dropped meanwhile (past MAX_THUMBNAILS): it's asked for again.
@@ -390,7 +390,7 @@ impl App {
     /// Ctrl+V with a picture on the clipboard: saved as a PNG in
     /// `%TEMP%\\lightline-ai` and attached like a picture file.
     pub(super) fn ai_paste_image(&mut self, hwnd: Win) {
-        let png = match clipboard::paste_image(hwnd.0) {
+        let png = match hwnd.paste_image() {
             Ok(Some(png)) => png,
             _ => return,
         };
@@ -398,11 +398,10 @@ impl App {
             self.status = "The picture on the clipboard is over 5 MB, too big to send".into();
             return;
         }
-        let dir = std::env::temp_dir().join("lightline-ai");
-        if std::fs::create_dir_all(&dir).is_err() {
+        let Ok(dir) = lightline::paths::temp_folder("lightline-ai") else {
             self.status = "Couldn't save the picture from the clipboard".into();
             return;
-        }
+        };
         // Pictures from earlier days aren't needed any more.
         let day = Duration::from_secs(24 * 60 * 60);
         if let Ok(files) = std::fs::read_dir(&dir) {
@@ -508,12 +507,9 @@ impl App {
         }
     }
 
-    /// The attached files, read and cut, ready to send; the attachments are
-    /// used up. None when the user chose not to send a secrets file.
-    pub(super) fn ai_files_for_question(&mut self, hwnd: Win) -> Option<Vec<SentFile>> {
-        if self.ai.attachments.is_empty() {
-            return Some(Vec::new());
-        }
+    /// Asks before a question goes with a secrets file attached (`.env`, a
+    /// key...); `then` (the send) runs once it's answered.
+    pub(super) fn ai_ask_about_secrets(&mut self, hwnd: Win, then: Then) {
         let secrets: Vec<&str> = self
             .ai
             .attachments
@@ -521,24 +517,24 @@ impl App {
             .filter(|attached| attached.secret)
             .map(|attached| attached.name.as_str())
             .collect();
-        if !secrets.is_empty() {
-            let endpoint = &self.settings.ai_endpoint;
-            let to = if ai::is_local(endpoint) {
-                "the model on this PC".to_string()
-            } else {
-                ai::host(endpoint)
-            };
-            let message = format!(
-                "{} may hold passwords or keys. Send {} to {to}?",
-                secrets.join(", "),
-                if secrets.len() == 1 { "it" } else { "them" }
-            );
-            let answer = dialog::show_dialog(
-                hwnd.0,
-                "Send a secrets file?",
-                &message,
-                dialog::DialogIcon::Question,
-                &[
+        let endpoint = &self.settings.ai_endpoint;
+        let to = if ai::is_local(endpoint) {
+            "the model on this PC".to_string()
+        } else {
+            ai::host(endpoint)
+        };
+        let message = format!(
+            "{} may hold passwords or keys. Send {} to {to}?",
+            secrets.join(", "),
+            if secrets.len() == 1 { "it" } else { "them" }
+        );
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Send a secrets file?".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Send",
                         id: dialog::DLG_YES,
@@ -552,15 +548,20 @@ impl App {
                         is_cancel: true,
                     },
                 ],
-            );
-            if answer != dialog::DLG_YES {
-                self.status = "Not sent. Remove the file's chip, or send it after all.".into();
-                return None;
-            }
+                then,
+            },
+        );
+    }
+
+    /// The attached files, read and cut, ready to send; the attachments are
+    /// used up.
+    pub(super) fn ai_files_for_question(&mut self) -> Vec<SentFile> {
+        if self.ai.attachments.is_empty() {
+            return Vec::new();
         }
         let mut budget = MAX_ATTACHED_BYTES;
         let attachments = std::mem::take(&mut self.ai.attachments);
-        let files = attachments
+        attachments
             .iter()
             .map(|attached| {
                 if attached.image {
@@ -576,8 +577,7 @@ impl App {
                     &mut budget,
                 )
             })
-            .collect();
-        Some(files)
+            .collect()
     }
 
     // The text to send for `path`, and its line count when all of it was

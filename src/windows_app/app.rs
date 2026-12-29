@@ -96,7 +96,7 @@ pub(super) enum WorkerMessage {
     AiChanges(Result<PathBuf, String>, bool),
     // A picture chip's thumbnail (ai_attach.rs), or None when it couldn't
     // be read.
-    AiThumbnail(PathBuf, Option<super::image_view::SentAsset>),
+    AiThumbnail(PathBuf, Option<SentPicture>),
     // Explorer "Add File...": the workspace generation at request time, the
     // folder, the new file and the copy's outcome.
     FileAdded(u64, PathBuf, PathBuf, Result<(), String>),
@@ -116,6 +116,8 @@ pub(super) enum WorkerMessage {
     // instead of a silent partial success.
     ZedExtensionInstalled(String, Result<ExtensionInstallKind, String>),
     DebugBuild(Result<PathBuf, String>),
+    // A debugger LightLine downloads (debugger.rs), by its name.
+    DebuggerDownloaded(&'static str, Result<(), String>),
     CDiagnostics(PathBuf, Vec<LspDiagnostic>),
     // `serial` is the document's change_serial() at request time, so a stale
     // result from a buffer the user kept editing is discarded instead of
@@ -146,6 +148,8 @@ pub(super) enum WorkerMessage {
     UpdateChecked(Result<lightline::updates::Release, String>),
     /// The new setup, downloaded and checked: its path, and the version.
     UpdateDownloaded(Result<(std::path::PathBuf, String), String>),
+    // The user's shell has said its PATH, or won't (App::path_known).
+    PathKnown,
     // A language's server was downloaded (server_setup.rs).
     ServerDownloaded {
         server: String,
@@ -159,9 +163,7 @@ pub(super) enum WorkerMessage {
 pub(super) type RecoveryCache = ((u64, u64), workflow::RecoveryText);
 
 // Posted when a background job has sent its result (see `WorkerSender`).
-pub(super) const WORKER_EVENT_MESSAGE: u32 = WM_APP + 11;
 // Posted when the file watcher has events waiting (see poll_watcher).
-pub(super) const WATCHER_EVENT_MESSAGE: u32 = WM_APP + 12;
 
 // The background jobs' side of the worker channel: sending a result also
 // wakes the window to apply it, so nothing has to check on a timer.
@@ -175,7 +177,7 @@ impl WorkerSender {
     // Fails only once the window is gone, when the result has nowhere to go.
     pub(super) fn send(&self, message: WorkerMessage) {
         if self.tx.send(message).is_ok() {
-            self.waker.wake(WORKER_EVENT_MESSAGE);
+            self.waker.wake(Wake::Worker);
         }
     }
 }
@@ -188,6 +190,28 @@ pub(super) struct GhostText {
     pub(super) tab: usize,
     pub(super) pos: Pos,
     pub(super) text: String,
+}
+
+/// The servers an installed extension declares, read from its files.
+fn extension_servers_of(registry_id: &str) -> Vec<String> {
+    lightline::workflow::extensions_dir()
+        .map(|dir| dir.join(registry_id))
+        .as_deref()
+        .and_then(super::server_setup::extension_servers)
+        .map(|(_, servers, _)| servers)
+        .unwrap_or_default()
+}
+
+/// File changed on disk: Overwrite (or Save Again for a deleted file) and
+/// Reload.
+const OVERWRITE: isize = dialog::DLG_YES;
+const RELOAD: isize = dialog::DLG_NO;
+
+/// What closes once every unsaved tab is answered (`can_close_window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Closing {
+    Window,
+    Workspace,
 }
 
 #[derive(Clone, Debug)]
@@ -491,7 +515,7 @@ pub(super) struct Tab {
     pub(super) tools_serial: u64,
     // Some for a read-only raster image preview; `document` is then an empty,
     // unsaved placeholder that must never actually be written to disk.
-    pub(super) image: Option<image_view::ImageAsset>,
+    pub(super) image: Option<Picture>,
     // True for a read-only hex-dump preview of a non-UTF-8, non-image file;
     // `document` holds the generated dump text as its only "content", which
     // must never be written back over the real file.
@@ -556,18 +580,6 @@ pub(super) fn is_c_family_path(path: &Path) -> bool {
 // checks, keybinding hints, ...); the real Zed registry entry is named
 // "material-icon-theme". Every other id (found via registry search) is
 // already the real registry id, so this is the identity function for them.
-/// Gives LightLine's window the keyboard, but only while it's the active
-/// window. SetFocus on an inactive window activates it, so a program starting
-/// in Output or a panel opening would otherwise pull the user away from the
-/// app they're in (and a hidden test window would take their typing).
-pub(super) fn take_keyboard(hwnd: Win) {
-    unsafe {
-        if GetForegroundWindow() == hwnd.0 {
-            SetFocus(hwnd.0);
-        }
-    }
-}
-
 pub(super) fn is_cpp_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
@@ -737,7 +749,7 @@ impl Tab {
         self.placeholder && self.document.path.is_none() && !self.document.is_dirty()
     }
 
-    fn new_image(path: PathBuf, image: image_view::ImageAsset) -> Self {
+    fn new_image(path: PathBuf, image: Picture) -> Self {
         let mut document = Document::new();
         document.path = Some(path);
         let mut tab = Self::new(document);
@@ -999,19 +1011,19 @@ pub(super) struct App {
     /// A press on a tab that may become a drag (tab_drag.rs).
     pub(super) tab_drag: Option<super::tab_drag::TabDrag>,
     pub(super) tab_first: usize,
-    pub(super) font: HFONT,
-    pub(super) ui_font: HFONT,
+    pub(super) font: FontHandle,
+    pub(super) ui_font: FontHandle,
     // 12 px Segoe UI: the status bar and breadcrumbs (22 px rows), key caps.
-    pub(super) small_font: HFONT,
-    pub(super) brand_font: HFONT,
+    pub(super) small_font: FontHandle,
+    pub(super) brand_font: FontHandle,
     // 14 px Segoe UI Semibold: ui_font's weight for emphasis (a commit
     // card's subject).
-    pub(super) semibold_font: HFONT,
+    pub(super) semibold_font: FontHandle,
     // 11 px Segoe UI Semibold: side panels' section headings (CHANGES,
     // VARIABLES, INSTALLED) and their count badges.
-    pub(super) heading_font: HFONT,
-    pub(super) title_font: HFONT,
-    pub(super) hero_icon: HICON,
+    pub(super) heading_font: FontHandle,
+    pub(super) title_font: FontHandle,
+    pub(super) hero_icon: AppIcon,
     pub(super) icons: IconSet,
     pub(super) theme: Theme,
     // The registry id of the color-theme extension currently applied to
@@ -1042,6 +1054,8 @@ pub(super) struct App {
     pub(super) status: String,
     pub(super) focused: bool,
     pub(super) caret_on: bool,
+    /// Where the caret was last drawn, in whichever box (`fill_caret`).
+    pub(super) typing_at: std::cell::Cell<Rect>,
     // The editor's themed right-click menu. This is painted in the same
     // backbuffer as the workbench so installed color themes reach it too.
     pub(super) editor_context: Option<EditorContextMenu>,
@@ -1062,6 +1076,23 @@ pub(super) struct App {
     // Ctrl, Shift and Alt as of the input message being handled, filled in
     // by the window layer (window.rs) so handlers never ask the OS.
     pub(super) modifiers: super::events::Modifiers,
+    /// Dialogs waiting to be shown (`ask.rs`), and what the one that is up
+    /// does with its answer.
+    pub(super) asks: std::collections::VecDeque<ask::Question>,
+    /// The system's dialog or menu to show once App is free.
+    pub(super) to_show: Option<Show>,
+    pub(super) asking: Option<Then>,
+    // Background wakes (WM_APP+n) that arrived while a dialog was up, sent
+    // again once it's answered so their queued results aren't left waiting.
+    pub(super) missed_wakes: Vec<Wake>,
+    /// What the last key press leaves out of the text it makes.
+    pub(super) eaten_text: events::EatenText,
+    // Every unsaved tab was answered: the next WM_CLOSE closes the window
+    // without asking again.
+    pub(super) close_confirmed: bool,
+    // File changed on disk was answered Overwrite for this document: its
+    // next save writes to this path without asking again.
+    pub(super) overwrite_confirmed: Option<(u64, PathBuf)>,
     // keybindings.json, resolved (keybindings.rs).
     pub(super) keymap: super::keybindings::Keymap,
     // A two-step shortcut's first key, waiting for the second.
@@ -1102,7 +1133,7 @@ pub(super) struct App {
     // shown in the find box.
     pub(super) find_origin: Pos,
     pub(super) find_count: (usize, usize),
-    // A big file's count still going, a slice per FIND_COUNT_TIMER.
+    // A big file's count still going, a slice per Timer::FindCount.
     pub(super) find_counting: Option<find_widget::FindCounting>,
     // The last finished count, while it still applies (find_widget.rs).
     pub(super) find_index: Option<find_widget::FindIndex>,
@@ -1153,10 +1184,10 @@ pub(super) struct App {
     pub(super) directory_cache: HashMap<PathBuf, Vec<ExplorerEntry>>,
     pub(super) directory_requests: HashMap<PathBuf, u64>,
     pub(super) directory_request_serial: u64,
-    // A RECOVERY_TIMER is pending (see arm_recovery).
+    // A Timer::Recovery is pending (see arm_recovery).
     pub(super) recovery_armed: std::cell::Cell<bool>,
     pub(super) recovery_key: RefCell<Option<session::RecoveryKey>>,
-    // Documents (ids) whose text RECOVERY_COPY_TIMER is copying, in slices,
+    // Documents (ids) whose text Timer::RecoveryCopy is copying, in slices,
     // before the next snapshot (session.rs).
     pub(super) recovery_copies: Vec<u64>,
     pub(super) welcome: bool,
@@ -1212,6 +1243,11 @@ pub(super) struct App {
     pub(super) run_session: Option<SessionId>,
     // The run that is a Push, Pull or Fetch: Source Control refreshes when it ends.
     pub(super) git_run: Option<SessionId>,
+    pub(super) debugger_downloading: bool,
+    /// The PATH is being asked for (App::path_known).
+    pub(super) asking_for_path: bool,
+    /// The latest Run or Debug that waits for it, with the document it is for.
+    pub(super) after_path: Option<(u64, super::ask::AfterSave)>,
     // What Output says is running ("main.rs", "git push"), while it runs.
     pub(super) run_label: Option<String>,
     // The bottom panel's height before Maximize, to go back to.
@@ -1219,7 +1255,7 @@ pub(super) struct App {
     // The font for private-use symbols in the terminal (a Nerd Font), made
     // the first time a row needs one; `tried` stops a fruitless search
     // repeating on every paint.
-    pub(super) terminal_symbol_font: Option<HFONT>,
+    pub(super) terminal_symbol_font: Option<FontHandle>,
     pub(super) terminal_symbol_font_tried: bool,
     pub(super) run_snapshot: Option<Arc<Snapshot>>,
     pub(super) run_applied_size: Option<TerminalSize>,
@@ -1229,7 +1265,7 @@ pub(super) struct App {
     pub(super) terminal_profile_menu_open: bool,
     pub(super) terminal_profile_defaults_open: bool,
     pub(super) terminal_profile_availability: Vec<(ShellKind, bool)>,
-    pub(super) terminal_context_menu: Option<(SessionId, RECT)>,
+    pub(super) terminal_context_menu: Option<(SessionId, Rect)>,
     pub(super) terminal_rename_input: Option<(SessionId, String)>,
     pub(super) cell_width: i32,
     // Width of one character of the editor font, for word wrap columns.
@@ -1375,7 +1411,7 @@ pub(super) struct App {
     pub(super) minimap_shown: RefCell<[Option<super::minimap::MinimapShown>; 2]>,
     pub(super) minimap_pixels: RefCell<[Option<super::minimap::MinimapPixels>; 2]>,
     pub(super) minimap_grab: Option<(usize, i32)>,
-    // The edit whose minimap redraw MINIMAP_TIMER is waiting for.
+    // The edit whose minimap redraw Timer::Minimap is waiting for.
     pub(super) minimap_waiting: std::cell::Cell<Option<u64>>,
     pub(super) syntax_epoch: u64,
     // What check_brackets last saw in each pane.
@@ -1390,7 +1426,7 @@ pub(super) struct App {
     pub(super) chosen_languages: RefCell<super::run_language::ChosenLanguages>,
     // Backbuffer rows a wheel scroll moved that the screen doesn't show yet
     // (scroll_blit.rs); the next paint copies them out.
-    pub(super) blitted: Option<RECT>,
+    pub(super) blitted: Option<Rect>,
     // Parameter hints: the card shown, and the latest request.
     pub(super) signature: Option<SignatureCard>,
     pub(super) signature_request: Option<SignatureRequest>,
@@ -1577,44 +1613,6 @@ pub(super) struct CompletionPopup {
     pub(super) folder: Option<super::path_complete::PathList>,
 }
 
-// Checks whether a font family is actually installed, rather than just
-// asking Windows to substitute the closest match silently.
-unsafe extern "system" fn note_family_found(
-    _logfont: *const LOGFONTW,
-    _metrics: *const TEXTMETRICW,
-    _font_type: u32,
-    found: LPARAM,
-) -> i32 {
-    unsafe {
-        *(found as *mut bool) = true;
-    }
-    0
-}
-
-fn family_available(name: &str) -> bool {
-    unsafe {
-        let hdc = GetDC(null_mut());
-        if hdc.is_null() {
-            return false;
-        }
-        let mut logfont: LOGFONTW = zeroed();
-        logfont.lfCharSet = DEFAULT_CHARSET;
-        let wide_name = wide(name);
-        let len = wide_name.len().min(logfont.lfFaceName.len());
-        logfont.lfFaceName[..len].copy_from_slice(&wide_name[..len]);
-        let mut found = false;
-        EnumFontFamiliesExW(
-            hdc,
-            &logfont,
-            Some(note_family_found),
-            &mut found as *mut bool as LPARAM,
-            0,
-        );
-        ReleaseDC(null_mut(), hdc);
-        found
-    }
-}
-
 // Gutter mark lines after an edit that replaced lines `start..=old_end` and
 // changed the line count by `delta`: marks above stay, marks below move by
 // `delta`, and marks on lines the edit removed are dropped.
@@ -1639,187 +1637,92 @@ fn shifted_mark_lines(
         .collect()
 }
 
-impl App {
-    // Cascadia Mono ships with Windows Terminal and recent Windows builds but
-    // isn't guaranteed present (e.g. Windows 10 without Terminal installed),
-    // so this is resolved once and cached rather than assumed.
-    pub(super) fn code_font_family() -> &'static str {
-        static FAMILY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-        FAMILY.get_or_init(|| {
-            if family_available("Cascadia Code") {
-                "Cascadia Code"
-            } else if family_available("Cascadia Mono") {
-                "Cascadia Mono"
-            } else {
-                "Consolas"
-            }
-        })
-    }
+/// What the Open and Save dialogs offer.
+pub(super) const TEXT_FILES: &[FileFilter] = &[
+    ("Text files", "*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md"),
+    ALL_FILES,
+];
 
+/// How a save was asked for (`App::save_in`).
+#[derive(Clone, Copy)]
+struct SaveHow {
+    save_as: bool,
+    format: bool,
+    background: bool,
+}
+
+impl App {
     // The code font at `fontSize` pixels (at 100% scale) in `fontFamily`, or
     // the default family when that isn't installed.
     pub(super) fn font_for_dpi(
         dpi: u32,
         zoom: i32,
         settings: &lightline::settings::Settings,
-    ) -> HFONT {
+    ) -> FontHandle {
         let family = match settings.font_family.as_deref().map(str::trim) {
-            Some(name) if !name.is_empty() && family_available(name) => name,
-            _ => Self::code_font_family(),
+            Some(name) if !name.is_empty() && family_installed(name) => name,
+            _ => default_code_family(),
         };
-        let font_name = wide(family);
-        unsafe {
-            CreateFontW(
-                -scaled(settings.font_size, dpi, zoom),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                FIXED_PITCH as u32 | (FF_MODERN as u32),
-                font_name.as_ptr(),
-            )
-        }
+        make_font(
+            Face::Code(family),
+            scaled(settings.font_size, dpi, zoom),
+            400,
+            false,
+        )
     }
 
-    // Real ascent+descent+leading for the resolved font, instead of a fixed
-    // guess — keeps the editor and terminal's cell grid consistent with
-    // whichever font actually got selected (Cascadia Mono or the Consolas
-    // fallback have different metrics).
     // Average width of a character in the (monospaced) editor font.
-    fn measured_char_width(font: HFONT, dpi: u32, zoom: i32) -> i32 {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            if hdc.is_null() {
-                return scaled(8, dpi, zoom);
-            }
-            let old = SelectObject(hdc, font);
-            let sample: Vec<u16> = "abcdefghijklmnopqrstuvwxyz".encode_utf16().collect();
-            let mut size = SIZE::default();
-            let ok = GetTextExtentPoint32W(hdc, sample.as_ptr(), sample.len() as i32, &mut size);
-            SelectObject(hdc, old);
-            ReleaseDC(null_mut(), hdc);
-            if ok == 0 {
-                return scaled(8, dpi, zoom);
-            }
-            (size.cx / sample.len() as i32).max(1)
+    fn measured_char_width(font: FontHandle, dpi: u32, zoom: i32) -> i32 {
+        let sample = "abcdefghijklmnopqrstuvwxyz";
+        let (width, _) = measuring(Some(font), |c| c.measure(None, sample));
+        if width == 0 {
+            return scaled(8, dpi, zoom);
+        }
+        (width / sample.len() as i32).max(1)
+    }
+
+    // The font's real height and leading instead of a fixed guess: keeps the
+    // editor and the terminal's cell grid consistent with whichever font
+    // actually got selected.
+    fn measured_line_height(font: FontHandle, dpi: u32, zoom: i32) -> i32 {
+        match font_metrics(font) {
+            Some(metrics) => (metrics.height + metrics.leading).max(scaled(12, dpi, zoom)),
+            None => scaled(21, dpi, zoom),
         }
     }
 
-    fn measured_line_height(font: HFONT, dpi: u32, zoom: i32) -> i32 {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            if hdc.is_null() {
-                return scaled(21, dpi, zoom);
-            }
-            let old = SelectObject(hdc, font);
-            let mut metrics: TEXTMETRICW = zeroed();
-            let ok = GetTextMetricsW(hdc, &mut metrics);
-            SelectObject(hdc, old);
-            ReleaseDC(null_mut(), hdc);
-            if ok == 0 {
-                return scaled(21, dpi, zoom);
-            }
-            (metrics.tmHeight + metrics.tmExternalLeading).max(scaled(12, dpi, zoom))
-        }
+    pub(super) fn ui_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::Ui, scaled(14, dpi, zoom), 400, false)
     }
 
-    pub(super) fn ui_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        Self::segoe_ui(14, dpi, zoom)
+    pub(super) fn small_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::Ui, scaled(12, dpi, zoom), 400, false)
     }
 
-    pub(super) fn small_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        Self::segoe_ui(12, dpi, zoom)
+    pub(super) fn brand_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
+        Self::display_font(17, dpi, zoom)
     }
 
-    fn segoe_ui(pixels: i32, dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI");
-        unsafe {
-            CreateFontW(
-                -scaled(pixels, dpi, zoom),
-                0,
-                0,
-                0,
-                400,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
-    }
-
-    pub(super) fn brand_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI Semibold");
-        unsafe {
-            CreateFontW(
-                -scaled(17, dpi, zoom),
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
-    }
-
-    pub(super) fn semibold_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn semibold_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(14, dpi, zoom)
     }
 
-    pub(super) fn heading_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn heading_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(11, dpi, zoom)
     }
 
     // The Welcome page's "LightLine": far larger than brand_font, which is
     // sized for tab strips and headers.
-    pub(super) fn title_font_for_dpi(dpi: u32, zoom: i32) -> HFONT {
+    pub(super) fn title_font_for_dpi(dpi: u32, zoom: i32) -> FontHandle {
         Self::display_font(30, dpi, zoom)
     }
 
-    fn display_font(points: i32, dpi: u32, zoom: i32) -> HFONT {
-        let font_name = wide("Segoe UI Semibold");
-        unsafe {
-            CreateFontW(
-                -scaled(points, dpi, zoom),
-                0,
-                0,
-                0,
-                600,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            )
-        }
+    fn display_font(pixels: i32, dpi: u32, zoom: i32) -> FontHandle {
+        make_font(Face::UiSemibold, scaled(pixels, dpi, zoom), 600, false)
     }
 
-    pub(super) fn new(hwnd: Win, hero_icon: HICON) -> Self {
-        let dpi = unsafe { GetDpiForWindow(hwnd.0) }.max(96);
+    pub(super) fn new(hwnd: Win, hero_icon: AppIcon) -> Self {
+        let dpi = hwnd.dpi().max(96);
         let zoom = 100;
         let settings = lightline::settings::Settings::load();
         lightline::syntax::set_parse_limit_kb(settings.parse_limit_kb);
@@ -1869,6 +1772,7 @@ impl App {
             title_shown: RefCell::new(String::new()),
             focused: false,
             caret_on: true,
+            typing_at: std::cell::Cell::default(),
             editor_context: None,
             more_menu: None,
             menu_bar: None,
@@ -1878,6 +1782,13 @@ impl App {
             menu_title_widths: RefCell::new(None),
             replayed_modifiers: None,
             modifiers: super::events::Modifiers::default(),
+            asks: std::collections::VecDeque::new(),
+            to_show: None,
+            asking: None,
+            missed_wakes: Vec::new(),
+            eaten_text: events::EatenText::None,
+            close_confirmed: false,
+            overwrite_confirmed: None,
             keymap: super::keybindings::Keymap::default(),
             pending_chord: None,
             chord_ate_char: false,
@@ -1918,7 +1829,7 @@ impl App {
             popups_shown: 0,
             popup_fade: None,
             scroll_glide: None,
-            system_animations: super::motion::system_animations(),
+            system_animations: system_animations(),
             sidebar_dragging: false,
             ai_user_width: None,
             ai_dragging: false,
@@ -1967,7 +1878,7 @@ impl App {
             replace_request: None,
             terminal: TerminalService::new({
                 let waker = hwnd.waker();
-                move || waker.wake(TERMINAL_EVENT_MESSAGE)
+                move || waker.wake(Wake::Terminal)
             }),
             terminal_tab: TerminalTab::Terminal,
             terminals: Vec::new(),
@@ -1977,6 +1888,9 @@ impl App {
             terminal_counter: 0,
             run_session: None,
             git_run: None,
+            debugger_downloading: false,
+            asking_for_path: false,
+            after_path: None,
             run_label: None,
             terminal_restore_height: None,
             terminal_symbol_font: None,
@@ -2100,7 +2014,7 @@ impl App {
             restoring: true,
             watcher: Some({
                 let waker = hwnd.waker();
-                lightline::watcher::FileWatcher::start(move || waker.wake(WATCHER_EVENT_MESSAGE))
+                lightline::watcher::FileWatcher::start(move || waker.wake(Wake::Watcher))
             }),
             settings,
             git_diff_cache: HashMap::new(),
@@ -2233,81 +2147,13 @@ impl App {
                 // A real uninstall (deletes the local files), not just a
                 // preference flip -- IconSet already handles "no theme
                 // loaded" gracefully, so this is a safe, meaningful action.
+                // A program LightLine downloaded for one of its servers goes
+                // too, if the user agrees: asked first, when there is one.
                 let name = self.extensions[idx].name.clone();
-                // Its languages, and the servers it declares: a program
-                // LightLine downloaded for one goes too, if the user agrees.
-                let folder =
-                    lightline::workflow::extensions_dir().map(|dir| dir.join(&registry_id));
-                let languages: Vec<String> = folder
-                    .as_deref()
-                    .map(lightline::extensions::language::language_configs)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(_, config)| config.name)
-                    .collect();
-                let servers = folder
-                    .as_deref()
-                    .and_then(super::server_setup::extension_servers)
-                    .map(|(_, servers, _)| servers)
-                    .unwrap_or_default();
-                let remove_servers = self.ask_to_remove_servers(hwnd, &name, &servers);
-                let removed = lightline::extensions::installer::uninstall(&registry_id);
-                // A failed removal (a file in use) can leave the extension
-                // whole, or with its manifest already gone, which is no
-                // longer usable and counts as removed.
-                if let Err(error) = &removed
-                    && lightline::extensions::installer::is_installed(&registry_id)
-                {
-                    let reason = if super::extensions_panel::held_by_windows(error) {
-                        "some of its files are in use. Restart LightLine, then uninstall it"
-                            .to_string()
-                    } else {
-                        error.clone()
-                    };
-                    self.status = format!("Could not remove {name}: {reason}");
-                    self.extensions[idx].failed = Some(reason);
-                    self.refresh(hwnd);
-                    return;
+                let servers = extension_servers_of(&registry_id);
+                if !self.ask_to_remove_servers(hwnd, &registry_id, &name, &servers) {
+                    self.uninstall_extension(hwnd, &registry_id, false);
                 }
-                self.extensions[idx].installed = false;
-                self.extensions[idx].failed = None;
-                self.extensions[idx].installed_version.clear();
-                self.extensions[idx].icon = None;
-                self.extensions[idx].missing_server = None;
-                if registry_id == "material-icon-theme" {
-                    self.icons = IconSet::new(self.dpi, self.zoom);
-                }
-                if self.active_color_theme.as_deref() == Some(registry_id.as_str()) {
-                    self.set_color_theme(hwnd, None);
-                }
-                // Its languages' servers stop.
-                let running: Vec<LspLanguage> = self
-                    .lsp
-                    .iter()
-                    .map(|client| client.language())
-                    .filter(|language| {
-                        matches!(language, LspLanguage::Extension(_))
-                            && languages.iter().any(|name| name == language.name())
-                    })
-                    .collect();
-                for language in running {
-                    self.reset_language_client(language, None);
-                }
-                self.reload_extension_languages();
-                self.forget_snippets();
-                self.restart_tools();
-                if remove_servers {
-                    // Its server is stopping; the program is deleted once
-                    // it has.
-                    std::thread::spawn(move || {
-                        lightline::extensions::tool_download::remove(&servers)
-                    });
-                }
-                self.status = match removed {
-                    Ok(()) => format!("{name} removed"),
-                    Err(error) => format!("{name} removed, but some files remain: {error}"),
-                };
-                self.refresh(hwnd);
                 return;
             }
             self.start_extension_install(hwnd, idx);
@@ -2315,6 +2161,89 @@ impl App {
         }
         // Prettier: unrelated to the Zed registry, detected via PATH probing.
         self.toggle_prettier(hwnd, idx);
+    }
+
+    /// Uninstalls the extension `registry_id`; with `remove_servers`, also
+    /// deletes the programs LightLine downloaded for its servers.
+    pub(super) fn uninstall_extension(
+        &mut self,
+        hwnd: Win,
+        registry_id: &str,
+        remove_servers: bool,
+    ) {
+        let Some(idx) = self
+            .extensions
+            .iter()
+            .position(|e| e.id == registry_id && e.installed)
+        else {
+            return;
+        };
+        let registry_id = registry_id.to_string();
+        let name = self.extensions[idx].name.clone();
+        // Its languages, and the servers it declares.
+        let folder = lightline::workflow::extensions_dir().map(|dir| dir.join(&registry_id));
+        let languages: Vec<String> = folder
+            .as_deref()
+            .map(lightline::extensions::language::language_configs)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, config)| config.name)
+            .collect();
+        let servers = extension_servers_of(&registry_id);
+        let removed = lightline::extensions::installer::uninstall(&registry_id);
+        // A failed removal (a file in use) can leave the extension
+        // whole, or with its manifest already gone, which is no
+        // longer usable and counts as removed.
+        if let Err(error) = &removed
+            && lightline::extensions::installer::is_installed(&registry_id)
+        {
+            let reason = if super::extensions_panel::held_by_windows(error) {
+                "some of its files are in use. Restart LightLine, then uninstall it".to_string()
+            } else {
+                error.clone()
+            };
+            self.status = format!("Could not remove {name}: {reason}");
+            self.extensions[idx].failed = Some(reason);
+            self.refresh(hwnd);
+            return;
+        }
+        self.extensions[idx].installed = false;
+        self.extensions[idx].failed = None;
+        self.extensions[idx].installed_version.clear();
+        self.extensions[idx].icon = None;
+        self.extensions[idx].missing_server = None;
+        if registry_id == "material-icon-theme" {
+            self.icons = IconSet::new(self.dpi, self.zoom);
+        }
+        if self.active_color_theme.as_deref() == Some(registry_id.as_str()) {
+            self.set_color_theme(hwnd, None);
+        }
+        // Its languages' servers stop.
+        let running: Vec<LspLanguage> = self
+            .lsp
+            .iter()
+            .map(|client| client.language())
+            .filter(|language| {
+                matches!(language, LspLanguage::Extension(_))
+                    && languages.iter().any(|name| name == language.name())
+            })
+            .collect();
+        for language in running {
+            self.reset_language_client(language, None);
+        }
+        self.reload_extension_languages();
+        self.forget_snippets();
+        self.restart_tools();
+        if remove_servers {
+            // Its server is stopping; the program is deleted once
+            // it has.
+            std::thread::spawn(move || lightline::extensions::tool_download::remove(&servers));
+        }
+        self.status = match removed {
+            Ok(()) => format!("{name} removed"),
+            Err(error) => format!("{name} removed, but some files remain: {error}"),
+        };
+        self.refresh(hwnd);
     }
 
     /// Installs the extension at `idx`, or updates it when it's installed:
@@ -2445,8 +2374,7 @@ impl App {
                 .clone()
                 .or_else(|| self.workspace_root.as_ref().map(|root| root.join("_")));
             std::thread::spawn(move || {
-                #[cfg(windows)]
-                use std::os::windows::process::CommandExt;
+                lightline::user_path::complete();
                 let prettier = near
                     .as_deref()
                     .and_then(lightline::formatter::prettier_for)
@@ -2457,8 +2385,7 @@ impl App {
                         .stdin(std::process::Stdio::null())
                         .stdout(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null());
-                    #[cfg(windows)]
-                    cmd.creation_flags(0x08000000);
+                    lightline::jobs::background(&mut cmd);
                     cmd.status().is_ok_and(|status| status.success())
                 });
                 tx.send(WorkerMessage::ExtensionInstalled("prettier".into(), found));
@@ -2535,7 +2462,7 @@ impl App {
         self.cancel_transition(hwnd);
         self.show_active_tab(hwnd);
     }
-    pub(super) fn ai_width(&self, rect: RECT) -> i32 {
+    pub(super) fn ai_width(&self, rect: Rect) -> i32 {
         if !self.ai_assistant_visible {
             return 0;
         }
@@ -2552,8 +2479,7 @@ impl App {
     }
 
     pub(super) fn editor_right(&self, hwnd: Win) -> i32 {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let gap = self.chrome_gap();
         let total_right = rect.right - gap;
         if self.ai_assistant_visible {
@@ -2571,8 +2497,7 @@ impl App {
             + ((width as f64 * self.split_ratio).round() as i32).clamp(minimum, width - minimum)
     }
     pub(super) fn split_divider_at(&self, hwnd: Win, x: i32, y: i32) -> bool {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = if self.terminal_visible {
             self.terminal_top(hwnd)
         } else {
@@ -2597,8 +2522,7 @@ impl App {
 
     /// Dragging the AI Assistant panel's left edge to `x`.
     pub(super) fn resize_ai_panel(&mut self, hwnd: Win, x: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let right = rect.right - self.chrome_gap();
         let half = self.unscale((rect.right - self.editor_left()) / 2);
         let width = self
@@ -2623,13 +2547,12 @@ impl App {
         self.sidebar_from = width;
         self.sidebar_target = width;
         self.sidebar_started = None;
-        hwnd.kill_timer(5);
+        hwnd.kill_timer(Timer::Sidebar);
         hwnd.invalidate();
     }
 
     pub(super) fn resize_terminal_panel(&mut self, hwnd: Win, y: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let max_height = self.unscale((rect.bottom - self.editor_top()).max(0));
         let height = self
             .unscale((rect.bottom - self.scale(STATUS) - y).max(0))
@@ -2672,6 +2595,21 @@ impl App {
         self.scale(WORKBENCH_HEADER)
     }
 
+    /// Where the title bar's own things begin: right of the system's buttons.
+    pub(super) fn title_left(&self) -> i32 {
+        self.hwnd.title_bar().left
+    }
+
+    /// How wide the window's buttons at the right end of the title bar are,
+    /// and `more`, at a scale of 1.
+    pub(super) fn title_buttons_width(&self, more: i32) -> i32 {
+        if self.hwnd.title_bar().buttons {
+            46 * 3 + more
+        } else {
+            more
+        }
+    }
+
     pub(super) fn tab_strip_bottom(&self) -> i32 {
         self.chrome_top() + self.scale(TAB_HEIGHT)
     }
@@ -2684,12 +2622,11 @@ impl App {
     // narrows (to 260 px) rather than leave the centre when the menu bar is
     // in the way. Only a window too narrow for that centres it between the
     // menu bar and the window buttons.
-    pub(super) fn command_center_rect(&self, hwnd: Win) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+    pub(super) fn command_center_rect(&self, hwnd: Win) -> Rect {
+        let client = hwnd.client_rect();
         // Right of the menu bar (menu_bar.rs).
         let usable_left = self.menu_bar_right(hwnd) + self.scale(menu_bar::SEARCH_GAP);
-        let usable_right = client.right - self.scale(46 * 3 + 16);
+        let usable_right = client.right - self.scale(self.title_buttons_width(16));
         let centre = client.right / 2;
         let half = self
             .scale(260)
@@ -2704,7 +2641,7 @@ impl App {
                 .min((available - self.scale(32)).max(self.scale(260)));
             (usable_left + (available - width) / 2, width)
         };
-        RECT {
+        Rect {
             left,
             top: self.scale(4),
             right: left + width,
@@ -2729,17 +2666,17 @@ impl App {
     // rather than in the painter so the glyph and the pixel that reacts to a
     // click are derived from the same numbers. A control sized inside the paint
     // code is a control that can end up drawn where clicks never land.
-    pub(super) fn pane_actions(&self, pane_right: i32) -> (RECT, RECT) {
+    pub(super) fn pane_actions(&self, pane_right: i32) -> (Rect, Rect) {
         let top = self.tab_strip_bottom();
         let bottom = self.editor_top();
         let width = self.scale(24);
-        let more = RECT {
+        let more = Rect {
             left: pane_right - width - self.scale(6),
             top,
             right: pane_right - self.scale(6),
             bottom,
         };
-        let split = RECT {
+        let split = Rect {
             left: more.left - width,
             top,
             right: more.left,
@@ -2777,9 +2714,9 @@ impl App {
 
     // Where that button sits. Painting, clicks and the hover hint all use
     // this, so what is drawn is exactly what responds.
-    pub(super) fn file_action_rect(&self, hwnd: Win) -> RECT {
+    pub(super) fn file_action_rect(&self, hwnd: Win) -> Rect {
         let right = self.editor_right(hwnd);
-        RECT {
+        Rect {
             left: right - self.scale(82),
             top: self.chrome_top(),
             right: right - self.scale(50),
@@ -2794,12 +2731,12 @@ impl App {
             self.sidebar_width = target;
             self.sidebar_target = target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         } else {
             self.sidebar_from = self.sidebar_width;
             self.sidebar_target = target;
             self.sidebar_started = Some(Instant::now());
-            hwnd.set_timer(5, 16);
+            hwnd.set_timer(Timer::Sidebar, 16);
         }
         hwnd.invalidate();
     }
@@ -2862,7 +2799,7 @@ impl App {
         if elapsed >= 1.0 {
             self.sidebar_width = self.sidebar_target;
             self.sidebar_started = None;
-            hwnd.kill_timer(5);
+            hwnd.kill_timer(Timer::Sidebar);
         }
         hwnd.invalidate();
     }
@@ -2964,9 +2901,9 @@ impl App {
                 syntax.take_recolored()
             });
         if pending {
-            hwnd.set_timer(2, 16);
+            hwnd.set_timer(Timer::Syntax, 16);
         } else {
-            hwnd.kill_timer(2);
+            hwnd.kill_timer(Timer::Syntax);
         }
 
         // Only lines whose colors changed are redrawn: while a parse was
@@ -3085,6 +3022,7 @@ impl App {
     }
 
     pub(super) fn same_path(a: &Path, b: &Path) -> bool {
+        // Windows and macOS don't tell capitals from small letters in names.
         let absolute = |path: &Path| {
             std::fs::canonicalize(path)
                 .or_else(|_| {
@@ -3093,10 +3031,11 @@ impl App {
                         .map(|p| p.join(path.file_name().unwrap_or_default()))
                 })
                 .unwrap_or_else(|_| path.to_path_buf())
-                .to_string_lossy()
-                .to_lowercase()
         };
-        absolute(a) == absolute(b)
+        let (a, b) = (absolute(a), absolute(b));
+        a == b
+            || (!cfg!(target_os = "linux")
+                && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
     }
 
     pub(super) fn close_tab(&mut self, hwnd: Win, index: usize) {
@@ -3111,10 +3050,43 @@ impl App {
         // was never read has nothing to save, and isn't read just to close.
         if !self.tabs.get(index).is_some_and(|tab| tab.unloaded) {
             self.activate_tab(hwnd, index);
-            if !self.can_discard(hwnd) {
+            let doc = self.doc().id();
+            if self.ask_to_save(hwnd, Then::CloseTab { index, doc }) {
                 return;
             }
         }
+        self.remove_tab(hwnd, index);
+    }
+
+    /// Save changes? was answered for closing the tab at `index`, showing
+    /// document `doc`: Yes saves, then closes it if the save went through;
+    /// No closes it; Cancel keeps it.
+    pub(super) fn close_tab_answered(&mut self, hwnd: Win, answer: isize, index: usize, doc: u64) {
+        // Found again by its document, in case an earlier answer moved it.
+        let Some(index) = (self
+            .tabs
+            .get(index)
+            .is_some_and(|tab| tab.document.id() == doc))
+        .then_some(index)
+        .or_else(|| self.tabs.iter().position(|tab| tab.document.id() == doc)) else {
+            return;
+        };
+        if answer == dialog::DLG_YES {
+            self.activate_tab(hwnd, index);
+            // Saved after File changed on disk: closed then, as for No.
+            let after: AfterSave =
+                Box::new(move |app, hwnd| app.close_tab_answered(hwnd, dialog::DLG_NO, index, doc));
+            if !self.save_then(hwnd, after) {
+                return;
+            }
+        } else if answer != dialog::DLG_NO {
+            return;
+        }
+        self.remove_tab(hwnd, index);
+    }
+
+    // Closes the tab at `index` without asking.
+    fn remove_tab(&mut self, hwnd: Win, index: usize) {
         // A file shown by another tab too (its Markdown preview, or the file
         // behind it) stays watched.
         if let Some(path) = self.tabs.get(index).and_then(|t| t.display_path())
@@ -3158,21 +3130,43 @@ impl App {
         self.save_session();
     }
 
-    pub(super) fn can_close_window(&mut self, hwnd: Win) -> bool {
+    /// Before the window closes (or the workspace does, `closing`): asks
+    /// Save changes? for each unsaved tab, in turn. True when there was
+    /// nothing to ask, so closing goes on now; otherwise `closing_answered`
+    /// goes on once every tab is answered, or stops at Cancel.
+    pub(super) fn can_close_window(&mut self, hwnd: Win, closing: Closing) -> bool {
         // A file still being written is finished first: the process must not
         // end halfway through, and the tabs' unsaved state is only known then.
         self.finish_background_save(hwnd);
-        let mut discarded = Vec::new();
-        for index in 0..self.tabs.len() {
-            if self.tabs[index].document.is_dirty() {
-                self.activate_tab(hwnd, index);
-                if !self.can_discard(hwnd) {
-                    return false;
-                }
-                if self.tabs[index].document.is_dirty() {
-                    discarded.push(index);
-                }
+        self.close_from(hwnd, closing, 0, Vec::new())
+    }
+
+    // Asks about the first unsaved tab from `from` on; with none left, puts
+    // away the unsaved text of the `discarded` tabs and answers true.
+    fn close_from(
+        &mut self,
+        hwnd: Win,
+        closing: Closing,
+        from: usize,
+        mut discarded: Vec<usize>,
+    ) -> bool {
+        for index in from..self.tabs.len() {
+            if !self.tabs[index].document.is_dirty() {
+                continue;
             }
+            self.activate_tab(hwnd, index);
+            // Showing it can save it (auto-save on focus change saves every
+            // unsaved tab), and then there's nothing to ask: on to the next.
+            if !self.needs_save_prompt(hwnd) {
+                continue;
+            }
+            let then = Then::Closing {
+                closing,
+                index,
+                discarded: std::mem::take(&mut discarded),
+            };
+            self.ask_save_changes(hwnd, then);
+            return false;
         }
         for index in discarded {
             let path = self.tabs[index].document.path.clone();
@@ -3182,6 +3176,52 @@ impl App {
                 .unwrap_or_else(Tab::placeholder);
         }
         true
+    }
+
+    /// Save changes? was answered for the tab at `index` while closing:
+    /// Yes saves it, No leaves its edits to be put away, and either goes on
+    /// to the next tab; Cancel, or a save that didn't go through, stops.
+    pub(super) fn closing_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        closing: Closing,
+        index: usize,
+        mut discarded: Vec<usize>,
+    ) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        if answer == dialog::DLG_YES {
+            self.activate_tab(hwnd, index);
+            // Saved after File changed on disk: closing goes on then, as
+            // for No (the tab is saved, so it isn't put away).
+            let rest = discarded.clone();
+            let after: AfterSave = Box::new(move |app, hwnd| {
+                app.closing_answered(hwnd, dialog::DLG_NO, closing, index, rest)
+            });
+            if !self.save_then(hwnd, after) {
+                return;
+            }
+        } else if answer != dialog::DLG_NO {
+            return;
+        }
+        if self.tabs[index].document.is_dirty() {
+            discarded.push(index);
+        }
+        if !self.close_from(hwnd, closing, index + 1, discarded) {
+            return;
+        }
+        match closing {
+            // Closed by its own handler, which saves the session first. If
+            // a dialog opens before that WM_CLOSE arrives, it's dropped and
+            // the flag cleared (ask.rs), so a later close asks again.
+            Closing::Window => {
+                self.close_confirmed = true;
+                hwnd.request_close();
+            }
+            Closing::Workspace => self.clear_workspace(hwnd),
+        }
     }
 
     pub(super) fn scale(&self, pixels: i32) -> i32 {
@@ -3211,7 +3251,7 @@ impl App {
         }
         self.set_metrics(self.dpi, zoom);
         self.transition = None;
-        hwnd.kill_timer(3);
+        hwnd.kill_timer(Timer::Crossfade);
         let count = self.visible_tab_count(hwnd);
         if self.active >= self.tab_first + count {
             self.tab_first = self.active + 1 - count;
@@ -3240,24 +3280,20 @@ impl App {
             semibold_font,
             heading_font,
         ];
-        if created.iter().any(|handle| handle.is_null()) {
-            for handle in created {
-                if !handle.is_null() {
-                    unsafe {
-                        DeleteObject(handle);
-                    }
-                }
-            }
+        if !created.iter().all(|font| usable(*font)) {
+            created.into_iter().for_each(free_font);
             return;
         }
-        unsafe {
-            DeleteObject(self.font);
-            DeleteObject(self.ui_font);
-            DeleteObject(self.small_font);
-            DeleteObject(self.brand_font);
-            DeleteObject(self.title_font);
-            DeleteObject(self.semibold_font);
-            DeleteObject(self.heading_font);
+        for old in [
+            self.font,
+            self.ui_font,
+            self.small_font,
+            self.brand_font,
+            self.title_font,
+            self.semibold_font,
+            self.heading_font,
+        ] {
+            free_font(old);
         }
         self.line_height = Self::measured_line_height(font, dpi, zoom);
         self.char_width = Self::measured_char_width(font, dpi, zoom);
@@ -3284,26 +3320,19 @@ impl App {
         };
         let left = self.editor_left();
         let top = self.editor_top();
-        let width = backbuffer.width - left;
-        let height = backbuffer.height - self.scale(STATUS) - top;
-        let dc = unsafe { GetDC(hwnd.0) };
-        let snapshot = Surface::new(dc, width, height);
-        unsafe { ReleaseDC(hwnd.0, dc) };
-        let Some(snapshot) = snapshot else { return };
-        unsafe {
-            BitBlt(
-                snapshot.dc,
-                0,
-                0,
-                snapshot.width,
-                snapshot.height,
-                backbuffer.dc,
-                left,
-                top,
-                SRCCOPY,
-            );
-            hwnd.set_timer(3, 16);
-        }
+        let width = backbuffer.width() - left;
+        let height = backbuffer.height() - self.scale(STATUS) - top;
+        let Some(snapshot) = Surface::new(backbuffer.canvas(), width, height) else {
+            return;
+        };
+        let shown = Rect {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        snapshot.copy_from(backbuffer.canvas(), shown, (0, 0));
+        hwnd.set_timer(Timer::Crossfade, 16);
         self.transition = Some(Transition {
             previous_frame: snapshot,
             started: Instant::now(),
@@ -3314,16 +3343,13 @@ impl App {
 
     pub(super) fn cancel_transition(&mut self, hwnd: Win) {
         if self.transition.take().is_some() {
-            hwnd.kill_timer(3);
+            hwnd.kill_timer(Timer::Crossfade);
             hwnd.invalidate();
         }
     }
 
     pub(super) fn visible_lines(&self, hwnd: Win) -> usize {
-        let mut rect = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut rect);
-        }
+        let rect = hwnd.client_rect();
         ((rect.bottom - rect.top - self.editor_top() - self.scale(STATUS) - self.terminal_panel())
             .max(1)
             / self.line_height)
@@ -3335,7 +3361,7 @@ impl App {
     /// screen. None for panes that aren't code (images, Markdown previews,
     /// the diff view) and for one-line files. It counts lines as scrolling
     /// does: a folded block is one, and so is a wrapped line.
-    pub(super) fn scrollbar(&self, hwnd: Win, pane: usize) -> Option<(RECT, RECT)> {
+    pub(super) fn scrollbar(&self, hwnd: Win, pane: usize) -> Option<(Rect, Rect)> {
         let tab = &self.tabs[self.tab_for_pane(pane)];
         if self.welcome
             || tab.image.is_some()
@@ -3347,7 +3373,7 @@ impl App {
         }
         let last = tab.document.visible_line_count().saturating_sub(1);
         let right = self.pane_right(hwnd, pane);
-        let track = RECT {
+        let track = Rect {
             left: right - self.scale(SCROLLBAR),
             top: self.editor_top(),
             right,
@@ -3369,7 +3395,7 @@ impl App {
         let top = track.top + ((height - length) as usize * top_index / last) as i32;
         Some((
             track,
-            RECT {
+            Rect {
                 top,
                 bottom: top + length,
                 ..track
@@ -3405,13 +3431,7 @@ impl App {
         }
         self.scrollbar_hover = pane;
         if pane.is_some() {
-            let mut leave = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd.0,
-                dwHoverTime: 0,
-            };
-            unsafe { TrackMouseEvent(&mut leave) };
+            hwnd.watch_mouse_leave();
         }
     }
 
@@ -3433,7 +3453,7 @@ impl App {
             self.scroll_to_index(hwnd, index);
         }
         self.scrollbar_grab = Some((y, index));
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
         self.invalidate_scrollbar(hwnd, pane);
     }
 
@@ -3461,7 +3481,7 @@ impl App {
             return;
         }
         self.set_view_top(top);
-        let area = RECT {
+        let area = Rect {
             left: self.pane_left(hwnd, pane),
             right: self.pane_right(hwnd, pane),
             ..self.editor_area(hwnd, false)
@@ -3472,7 +3492,7 @@ impl App {
     pub(super) fn keep_cursor_visible(&mut self, hwnd: Win) {
         // A minimized window has no rows; scrolling the caret into that view
         // would leave the editor scrolled to the caret line after restoring.
-        if unsafe { IsIconic(hwnd.0) } != 0 {
+        if hwnd.is_minimized() {
             return;
         }
         let visible = self.visible_lines(hwnd);
@@ -3514,7 +3534,7 @@ impl App {
         };
         let mut shown = self.title_shown.borrow_mut();
         if *shown != title {
-            unsafe { SetWindowTextW(hwnd.0, wide(&title).as_ptr()) };
+            hwnd.set_title(&title);
             *shown = title;
         }
     }
@@ -3686,7 +3706,7 @@ impl App {
             return false;
         };
         let text = self.doc().text_range(start, end);
-        match clipboard::copy(hwnd.0, &text) {
+        match hwnd.copy_text(&text) {
             Ok(()) => {
                 self.status = "Copied selection".into();
                 true
@@ -4024,14 +4044,14 @@ impl App {
             if !self.status.is_empty() {
                 // Repaint once it expires so the message goes away on time.
                 self.hwnd
-                    .set_timer(STATUS_TIMER, VISIBLE.as_millis() as u32 + 50);
+                    .set_timer(Timer::Status, VISIBLE.as_millis() as u32 + 50);
             }
         }
         (!self.status.is_empty() && seen.1.elapsed() < VISIBLE).then_some(self.status.as_str())
     }
 
     pub(super) fn schedule_gutter_diff(&mut self) {
-        self.hwnd.set_timer(GUTTER_DIFF_TIMER, 120);
+        self.hwnd.set_timer(Timer::GutterDiff, 120);
     }
 
     /// Moves the active buffer's gutter marks with an edit that replaced
@@ -4061,7 +4081,7 @@ impl App {
         const LIVE_GUTTER_LINE_LIMIT: usize = 50_000;
         // Differing lines compared on the UI thread; a few microseconds.
         const INLINE_GUTTER_LINES: usize = 64;
-        self.hwnd.kill_timer(GUTTER_DIFF_TIMER);
+        self.hwnd.kill_timer(Timer::GutterDiff);
         let Some(path) = self.doc().path.clone() else {
             return;
         };
@@ -4325,94 +4345,66 @@ impl App {
 
     pub(super) fn error(&mut self, hwnd: Win, error: &impl std::fmt::Display) {
         self.status = error.to_string();
-        dialog::show_dialog(
-            hwnd.0,
-            "LightLine",
-            &self.status,
-            dialog::DialogIcon::Error,
-            &[dialog::BTN_OK],
+        self.ask(
+            hwnd,
+            Ask {
+                title: "LightLine".into(),
+                message: self.status.clone(),
+                icon: dialog::DialogIcon::Error,
+                buttons: &[dialog::BTN_OK],
+                then: Then::Refresh,
+            },
         );
-        self.refresh(hwnd);
     }
 
-    pub(super) fn dialog(&self, hwnd: Win, save: bool) -> Option<PathBuf> {
-        self.file_dialog(hwnd, save, false)
+    /// Saves the active file; true once it's written. When something must be
+    /// asked first (where to save it, or File changed on disk), this answers
+    /// false; `after` runs if the answer saves it, so the caller can go on.
+    pub(super) fn save_then(&mut self, hwnd: Win, after: AfterSave) -> bool {
+        self.save_in(hwnd, false, true, false, Some(after))
     }
 
-    /// The Open dialog with "All files" selected, for picking a file of any
-    /// kind rather than one to edit (Explorer: Add File...).
-    pub(super) fn pick_any_file(&self, hwnd: Win) -> Option<PathBuf> {
-        self.file_dialog(hwnd, false, true)
-    }
-
-    fn file_dialog(&self, hwnd: Win, save: bool, all_files: bool) -> Option<PathBuf> {
-        let mut buffer = [0u16; 32768];
-        if save && let Some(path) = &self.doc().path {
-            let name: Vec<u16> = path.file_name()?.to_string_lossy().encode_utf16().collect();
-            buffer[..name.len()].copy_from_slice(&name);
-        }
-        let filter = wide("Text files\0*.txt;*.rs;*.py;*.c;*.cpp;*.h;*.md\0All files\0*.*\0");
-        let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd.0;
-        dialog.lpstrFilter = filter.as_ptr();
-        // 1-based index into `filter`: text files, or all files.
-        dialog.nFilterIndex = if all_files { 2 } else { 1 };
-        dialog.lpstrFile = buffer.as_mut_ptr();
-        dialog.nMaxFile = buffer.len() as u32;
-        dialog.Flags = OFN_EXPLORER
-            | OFN_PATHMUSTEXIST
-            | if save {
-                OFN_OVERWRITEPROMPT
-            } else {
-                OFN_FILEMUSTEXIST
-            };
-        let ok = unsafe {
-            if save {
-                GetSaveFileNameW(&mut dialog)
-            } else {
-                GetOpenFileNameW(&mut dialog)
-            }
-        };
-        if ok == 0 {
-            return None;
-        }
-        Some(PathBuf::from(String::from_utf16_lossy(
-            &buffer[..buffer.iter().position(|c| *c == 0)?],
-        )))
-    }
-
-    /// Saves the active file; true once it's written.
-    pub(super) fn save(&mut self, hwnd: Win, save_as: bool) -> bool {
-        self.save_with(hwnd, save_as, true)
-    }
-
-    /// Ctrl+S: like `save`, but a large file is written on a worker
+    /// Ctrl+S: like `save_then`, but a large file is written on a worker
     /// (background_save.rs), so the answer can come before it's on disk.
     pub(super) fn save_command(&mut self, hwnd: Win, save_as: bool) {
-        self.save_in(hwnd, save_as, true, true);
+        self.save_in(hwnd, save_as, true, true, None);
     }
 
     /// Saves the active file if it has unsaved changes, after any background
     /// save has finished; true once the file on disk has the text. For
-    /// commands that read the file from disk, such as Run.
-    pub(super) fn save_if_dirty(&mut self, hwnd: Win) -> bool {
+    /// commands that read the file from disk, such as Run: `again` runs the
+    /// command again if the save waits for an answer.
+    pub(super) fn save_if_dirty(&mut self, hwnd: Win, again: AfterSave) -> bool {
         self.finish_background_save(hwnd);
-        !self.doc().is_dirty() || self.save(hwnd, false)
+        !self.doc().is_dirty() || self.save_then(hwnd, again)
     }
 
     // `format` is false for the save that follows format-on-save.
     pub(super) fn save_with(&mut self, hwnd: Win, save_as: bool, format: bool) -> bool {
-        self.save_in(hwnd, save_as, format, false)
+        self.save_in(hwnd, save_as, format, false, None)
     }
 
     // `background` lets a large file save on a worker; true then means the
-    // save has started.
-    fn save_in(&mut self, hwnd: Win, save_as: bool, format: bool, background: bool) -> bool {
+    // save has started. `after`: see `save_then`.
+    fn save_in(
+        &mut self,
+        hwnd: Win,
+        save_as: bool,
+        format: bool,
+        background: bool,
+        after: Option<AfterSave>,
+    ) -> bool {
+        // Overwrite or Save Again was answered for this file: written to the
+        // path it was asked about, without asking again.
+        let doc_id = self.doc().id();
+        let confirmed = self
+            .overwrite_confirmed
+            .take()
+            .filter(|(doc, _)| *doc == doc_id)
+            .map(|(_, path)| path);
         // One save at a time: a background one finishes first. If that was
         // this file and nothing was typed since, it's saved already.
         // Ctrl+S again while this file's text is still being copied.
-        let doc_id = self.doc().id();
         if background && !save_as && self.repeat_background_save(hwnd, doc_id) {
             return true;
         }
@@ -4437,15 +4429,58 @@ impl App {
             self.status = "This is a read-only hex preview; there is nothing to save".into();
             return false;
         }
-        let old_path = self.doc().path.clone();
-        let path = if save_as || self.doc().path.is_none() {
-            match self.dialog(hwnd, true) {
-                Some(path) => path,
-                None => return false,
-            }
-        } else {
-            self.doc().path.clone().unwrap()
+        let how = SaveHow {
+            save_as,
+            format,
+            background,
         };
+        if let Some(path) = confirmed {
+            return self.save_to(hwnd, path, true, how, after).is_ok();
+        }
+        match self.doc().path.clone() {
+            Some(path) if !save_as => self.save_to(hwnd, path, false, how, after).is_ok(),
+            path => {
+                let name = path.as_deref().and_then(Path::file_name);
+                let pick = Pick::Save {
+                    filters: TEXT_FILES,
+                    name: name.unwrap_or_default().to_string_lossy().into_owned(),
+                };
+                self.pick_one(hwnd, pick, move |app, hwnd, path| {
+                    // Found again by its document, in case it moved.
+                    let Some(index) = app.tabs.iter().position(|tab| tab.document.id() == doc_id)
+                    else {
+                        return;
+                    };
+                    if index != app.active {
+                        app.activate_tab(hwnd, index);
+                    }
+                    if let Ok(Some(after)) = app.save_to(hwnd, path, false, how, after) {
+                        after(app, hwnd);
+                    }
+                });
+                false
+            }
+        }
+    }
+
+    // Writes the active file to `path`; `confirmed` once Overwrite or Save
+    // Again was answered for it. Ok, giving `after` back, when it's written
+    // (or a background save started). Err when it isn't, or not yet: File
+    // changed on disk then keeps `after`.
+    fn save_to(
+        &mut self,
+        hwnd: Win,
+        path: PathBuf,
+        confirmed: bool,
+        how: SaveHow,
+        after: Option<AfterSave>,
+    ) -> Result<Option<AfterSave>, ()> {
+        let SaveHow {
+            save_as,
+            format,
+            background,
+        } = how;
+        let old_path = self.doc().path.clone();
         if self.tabs.iter().enumerate().any(|(index, tab)| {
             index != self.active
                 && tab
@@ -4455,14 +4490,23 @@ impl App {
                     .is_some_and(|other| Self::same_path(other, &path))
         }) {
             self.error(hwnd, &"That file is already open in another tab");
-            return false;
+            return Err(());
         }
         let same_file = old_path
             .as_deref()
             .is_some_and(|old| Self::same_path(old, &path));
         let overwrite = same_file && self.doc().changed_on_disk();
-        if overwrite && !self.keep_own_version(hwnd, &path) {
-            return false;
+        if overwrite && !confirmed {
+            let then = Then::SaveOverDisk {
+                doc: self.doc().id(),
+                path: path.clone(),
+                save_as,
+                format,
+                background,
+                after,
+            };
+            self.ask_keep_own_version(hwnd, &path, then);
+            return Err(());
         }
         // The project's .editorconfig: trailing whitespace, final newline,
         // line endings (editor_config.rs).
@@ -4484,10 +4528,10 @@ impl App {
             };
             if let Err(error) = checked {
                 self.error(hwnd, &error);
-                return false;
+                return Err(());
             }
             self.start_background_save(hwnd, &path);
-            return true;
+            return Ok(after);
         }
         let written = if overwrite {
             self.doc_mut().save_over_disk_changes(&path)
@@ -4501,11 +4545,11 @@ impl App {
                     self.format_with_external_formatter(hwnd, true);
                 }
                 self.refresh(hwnd);
-                true
+                Ok(after)
             }
             Err(error) => {
                 self.error(hwnd, &error);
-                false
+                Err(())
             }
         }
     }
@@ -4570,28 +4614,25 @@ impl App {
 
     // The active file changed or was deleted on disk since it was read, and
     // it's being saved: asks whether to write this version over that change.
-    // Reload takes the disk version instead. True means go ahead and write.
-    fn keep_own_version(&mut self, hwnd: Win, path: &Path) -> bool {
+    // Reload takes the disk version instead. `then` writes it on Overwrite.
+    fn ask_keep_own_version(&mut self, hwnd: Win, path: &Path, then: Then) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        const OVERWRITE: isize = dialog::DLG_YES;
-        const RELOAD: isize = dialog::DLG_NO;
-        let cancel = dialog::DialogButton {
+        const CANCEL: dialog::DialogButton = dialog::DialogButton {
             label: "Cancel",
             id: dialog::DLG_CANCEL,
             is_default: false,
             is_cancel: true,
         };
-        let answer = if path.exists() {
-            dialog::show_dialog(
-                hwnd.0,
-                "File changed on disk",
-                &format!(
+        let ask = if path.exists() {
+            Ask {
+                title: "File changed on disk".into(),
+                message: format!(
                     "{name} was changed by another program since you opened it.\n\n\
                      Overwrite saves your version over that change. Reload replaces \
                      your unsaved edits with the version on disk."
                 ),
-                dialog::DialogIcon::Question,
-                &[
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Overwrite",
                         id: OVERWRITE,
@@ -4604,27 +4645,57 @@ impl App {
                         is_default: false,
                         is_cancel: false,
                     },
-                    cancel,
+                    CANCEL,
                 ],
-            )
+                then,
+            }
         } else {
-            dialog::show_dialog(
-                hwnd.0,
-                "File deleted on disk",
-                &format!("{name} was deleted by another program. Save it again?"),
-                dialog::DialogIcon::Question,
-                &[
+            Ask {
+                title: "File deleted on disk".into(),
+                message: format!("{name} was deleted by another program. Save it again?"),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
                     dialog::DialogButton {
                         label: "Save Again",
                         id: OVERWRITE,
                         is_default: true,
                         is_cancel: false,
                     },
-                    cancel,
+                    CANCEL,
                 ],
-            )
+                then,
+            }
         };
-        if answer == RELOAD {
+        self.ask(hwnd, ask);
+    }
+
+    /// File changed (or deleted) on disk was answered while saving document
+    /// `doc` to `path`: Overwrite saves it there, then runs `after`; Reload
+    /// takes the version on disk; Cancel leaves it unsaved.
+    pub(super) fn save_over_disk_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        doc: u64,
+        path: PathBuf,
+        (save_as, format, background): (bool, bool, bool),
+        after: Option<AfterSave>,
+    ) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.document.id() == doc) else {
+            return;
+        };
+        if index != self.active {
+            self.activate_tab(hwnd, index);
+        }
+        if answer == OVERWRITE {
+            self.overwrite_confirmed = Some((doc, path));
+            if self.save_in(hwnd, save_as, format, background, None)
+                && let Some(after) = after
+            {
+                after(self, hwnd);
+            }
+        } else if answer == RELOAD {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
             self.status = if self.reload_tab_from_disk(hwnd, self.active) {
                 format!("Reloaded {name} from disk")
             } else {
@@ -4632,30 +4703,39 @@ impl App {
             };
             self.refresh(hwnd);
         }
-        answer == OVERWRITE
     }
 
-    pub(super) fn can_discard(&mut self, hwnd: Win) -> bool {
-        // Whether it's unsaved is known once its background save is done.
+    /// Asks Save changes? when the active tab is unsaved, and answers whether
+    /// it asked; `then` runs with the answer.
+    pub(super) fn ask_to_save(&mut self, hwnd: Win, then: Then) -> bool {
+        if !self.needs_save_prompt(hwnd) {
+            return false;
+        }
+        self.ask_save_changes(hwnd, then);
+        true
+    }
+
+    /// Whether the active tab is unsaved, once its background save is done.
+    fn needs_save_prompt(&mut self, hwnd: Win) -> bool {
         if self.saving_in_background(self.doc().id()) {
             self.finish_background_save(hwnd);
         }
-        if !self.doc().is_dirty() {
-            return true;
-        }
+        self.doc().is_dirty()
+    }
+
+    /// Asks Save changes? for the active tab; `then` runs with the answer.
+    fn ask_save_changes(&mut self, hwnd: Win, then: Then) {
         let message = format!("Save changes to {}?", self.tab_label(self.active));
-        let answer = dialog::show_dialog(
-            hwnd.0,
-            "LightLine",
-            &message,
-            dialog::DialogIcon::Question,
-            &dialog::yes_no_cancel(),
+        self.ask(
+            hwnd,
+            Ask {
+                title: "LightLine".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &dialog::YES_NO_CANCEL,
+                then,
+            },
         );
-        if answer == dialog::DLG_YES {
-            self.save(hwnd, false)
-        } else {
-            answer == dialog::DLG_NO
-        }
     }
 
     // Reads `path` into a new tab: an image preview, the text, or a hex dump
@@ -4724,7 +4804,12 @@ impl App {
     }
 
     pub(super) fn open(&mut self, hwnd: Win, path: Option<PathBuf>) {
-        let Some(path) = path.or_else(|| self.dialog(hwnd, false)) else {
+        let Some(path) = path else {
+            let pick = Pick::File {
+                filters: TEXT_FILES,
+                selected: 0,
+            };
+            self.pick_one(hwnd, pick, |app, hwnd, path| app.open(hwnd, Some(path)));
             return;
         };
         let path = std::fs::canonicalize(&path).unwrap_or(path);
@@ -5010,6 +5095,20 @@ mod split_tests {
         );
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn repo_relative_is_what_follows_the_root() {
+        let relative = |path: &str| repo_relative(Path::new(path), Path::new("/work/repo"));
+        assert_eq!(
+            relative("/work/repo/src/main.rs"),
+            Some("src/main.rs".into())
+        );
+        assert_eq!(relative("/work/repo/a\\b.rs"), Some("a\\b.rs".into()));
+        assert_eq!(relative("/work/repository/a.rs"), None);
+        assert_eq!(relative("/work/Repo/a.rs"), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn repo_relative_matches_canonical_paths_against_git_roots() {
         // An opened file (canonicalize() form) against Git's own root form.

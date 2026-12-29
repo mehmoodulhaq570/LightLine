@@ -16,9 +16,6 @@ use super::*;
 use lightline::ai::{self, Message, Role};
 use std::cell::Cell;
 
-pub(super) const AI_EVENT_MESSAGE: u32 = WM_APP + 10;
-pub(super) const AI_REPAINT_TIMER: usize = 30;
-
 pub(super) const ANSWER_FLUSH: Duration = Duration::from_millis(50);
 // Under an answer that stopped at the model's length limit.
 const CUT_OFF_NOTE: &str =
@@ -196,7 +193,7 @@ fn diagnostic_at(diagnostics: &[LspDiagnostic], line: u32, column: u32) -> Optio
         })
 }
 
-struct AiContext {
+pub(super) struct AiContext {
     label: String,
     code: String,
     language: String,
@@ -457,68 +454,68 @@ pub(super) enum AiAction {
 /// Where the panel's buttons were painted, for mouse clicks.
 #[derive(Default, Clone)]
 pub(super) struct AiHits {
-    pub(super) connect: Option<RECT>,
-    pub(super) set_key: Option<RECT>,
-    pub(super) model: Option<RECT>,
-    pub(super) model_menu: Option<RECT>,
-    pub(super) model_search: Option<RECT>,
-    pub(super) model_rows: Vec<(RECT, String)>,
-    pub(super) model_refresh: Option<RECT>,
-    pub(super) model_turn_off: Option<RECT>,
-    pub(super) model_provider: Option<RECT>,
-    pub(super) provider: Option<RECT>,
-    pub(super) new_chat: Option<RECT>,
+    pub(super) connect: Option<Rect>,
+    pub(super) set_key: Option<Rect>,
+    pub(super) model: Option<Rect>,
+    pub(super) model_menu: Option<Rect>,
+    pub(super) model_search: Option<Rect>,
+    pub(super) model_rows: Vec<(Rect, String)>,
+    pub(super) model_refresh: Option<Rect>,
+    pub(super) model_turn_off: Option<Rect>,
+    pub(super) model_provider: Option<Rect>,
+    pub(super) provider: Option<Rect>,
+    pub(super) new_chat: Option<Rect>,
     /// The "Continue …?" card's buttons.
-    pub(super) offer_continue: Option<RECT>,
-    pub(super) offer_history: Option<RECT>,
+    pub(super) offer_continue: Option<Rect>,
+    pub(super) offer_history: Option<Rect>,
     /// The ✕ on each queued question's row, by its place in the queue.
-    pub(super) queued_close: Vec<(RECT, usize)>,
-    pub(super) composer: Option<RECT>,
-    pub(super) send: Option<RECT>,
-    pub(super) actions: Vec<(RECT, AiAction)>,
+    pub(super) queued_close: Vec<(Rect, usize)>,
+    pub(super) composer: Option<Rect>,
+    pub(super) send: Option<Rect>,
+    pub(super) actions: Vec<(Rect, AiAction)>,
     /// The @ list's rows.
-    pub(super) mentions: Vec<(RECT, PathBuf)>,
+    pub(super) mentions: Vec<(Rect, PathBuf)>,
     /// The ✕ on each attached file's chip, by its index.
-    pub(super) chip_close: Vec<(RECT, usize)>,
+    pub(super) chip_close: Vec<(Rect, usize)>,
     /// The permission card's buttons.
-    pub(super) permission: Vec<(RECT, super::claude_code_ask::CardButton)>,
+    pub(super) permission: Vec<(Rect, super::claude_code_ask::CardButton)>,
     /// The ✕ on the chip for the selection or the open file.
-    pub(super) context_close: Option<RECT>,
+    pub(super) context_close: Option<Rect>,
     /// The question box's controls (claude_code_input.rs): +, the mode, the
     /// effort, the microphone, the open menu and its rows.
-    pub(super) claude_plus: Option<RECT>,
-    pub(super) claude_mode: Option<RECT>,
-    pub(super) claude_effort: Option<RECT>,
-    pub(super) claude_mic: Option<RECT>,
-    pub(super) claude_menu: Option<RECT>,
-    pub(super) claude_rows: Vec<(RECT, super::claude_code_input::ClaudeItem)>,
+    pub(super) claude_plus: Option<Rect>,
+    pub(super) claude_mode: Option<Rect>,
+    pub(super) claude_effort: Option<Rect>,
+    pub(super) claude_mic: Option<Rect>,
+    pub(super) claude_menu: Option<Rect>,
+    pub(super) claude_rows: Vec<(Rect, super::claude_code_input::ClaudeItem)>,
     /// The menu list's scrollbar (when it scrolls) and how far it can go.
-    pub(super) claude_track: Option<RECT>,
-    pub(super) claude_thumb: Option<RECT>,
+    pub(super) claude_track: Option<Rect>,
+    pub(super) claude_thumb: Option<Rect>,
     pub(super) claude_scroll_max: i32,
     /// The empty panel's actions.
-    pub(super) suggestions: Vec<(RECT, AiTask)>,
+    pub(super) suggestions: Vec<(Rect, AiTask)>,
     /// The header's clock (earlier chats), the list's card, its rows (by
     /// position in the filtered list) and the ✕ on the chosen row.
-    pub(super) history_button: Option<RECT>,
-    pub(super) history_card: Option<RECT>,
-    pub(super) history_search: Option<RECT>,
-    pub(super) history_rows: Vec<(RECT, usize)>,
-    pub(super) history_delete: Option<(RECT, usize)>,
+    pub(super) history_button: Option<Rect>,
+    pub(super) history_card: Option<Rect>,
+    pub(super) history_search: Option<Rect>,
+    pub(super) history_rows: Vec<(Rect, usize)>,
+    pub(super) history_delete: Option<(Rect, usize)>,
     /// "Read" lines, with the file and line each opens.
-    pub(super) steps: Vec<(RECT, PathBuf, usize)>,
+    pub(super) steps: Vec<(Rect, PathBuf, usize)>,
     /// A finished answer's folded steps: the line, its entry and the
     /// group's first step.
-    pub(super) step_groups: Vec<(RECT, usize, usize)>,
+    pub(super) step_groups: Vec<(Rect, usize, usize)>,
     /// Claude Code's edits: the changed lines, the answer and the file,
     /// for the diff view.
-    pub(super) step_diffs: Vec<(RECT, usize, PathBuf)>,
+    pub(super) step_diffs: Vec<(Rect, usize, PathBuf)>,
     /// The changes card: a file's row (entry, file) and its buttons.
-    pub(super) proposal_rows: Vec<(RECT, usize, usize)>,
-    pub(super) proposal_buttons: Vec<(RECT, usize, ProposalButton)>,
+    pub(super) proposal_rows: Vec<(Rect, usize, usize)>,
+    pub(super) proposal_buttons: Vec<(Rect, usize, ProposalButton)>,
     /// The conversation's area, and where each of its texts was painted
     /// (ai_select.rs).
-    pub(super) conversation: Option<RECT>,
+    pub(super) conversation: Option<Rect>,
     pub(super) texts: Vec<super::ai_select::ChatText>,
 }
 
@@ -552,7 +549,7 @@ pub(super) struct AiChat {
     pub(super) composer_first: Cell<usize>,
     /// Picture chips' thumbnails by file, decoded on a worker the first
     /// time a chip is painted; None while it's read, or when it can't be.
-    pub(super) thumbnails: RefCell<HashMap<PathBuf, Option<super::image_view::ImageAsset>>>,
+    pub(super) thumbnails: RefCell<HashMap<PathBuf, Option<Picture>>>,
     /// Text just copied with a Copy icon, which shows a tick meanwhile.
     pub(super) copied: Option<String>,
     /// Files to send with the next question (ai_attach.rs).
@@ -646,7 +643,7 @@ pub(super) struct AiChat {
     /// How long the panel's last paint took and when it ended: a long
     /// answer that is slow to lay out is repainted less often.
     pub(super) paint_cost: Cell<(Duration, Option<Instant>)>,
-    // A repaint waits on AI_REPAINT_TIMER.
+    // A repaint waits on Timer::AiRepaint.
     repaint_armed: bool,
     pub(super) tx: Sender<AiEvent>,
     rx: Receiver<AiEvent>,
@@ -989,7 +986,7 @@ impl App {
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Models(models));
-            waker.wake(AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
         hwnd.invalidate();
     }
@@ -1002,11 +999,11 @@ impl App {
         std::thread::spawn(move || {
             let models = list_models(&server, &tx);
             let _ = tx.send(AiEvent::Provider(generation, models));
-            waker.wake(AI_EVENT_MESSAGE);
+            waker.wake(Wake::Ai);
         });
     }
 
-    /// Takes in what the worker threads sent (AI_EVENT_MESSAGE).
+    /// Takes in what the worker threads sent (Wake::Ai).
     pub(super) fn poll_ai(&mut self, hwnd: Win) {
         let mut changed = false;
         // Only more text of the answer arrived: only the panel changes.
@@ -1139,21 +1136,20 @@ impl App {
         } else {
             let left = (wait - since).as_millis().max(1) as u32;
             self.ai.repaint_armed = true;
-            hwnd.set_timer(AI_REPAINT_TIMER, left);
+            hwnd.set_timer(Timer::AiRepaint, left);
         }
     }
 
-    /// AI_REPAINT_TIMER: the held-back repaint is due.
+    /// Timer::AiRepaint: the held-back repaint is due.
     pub(super) fn ai_repaint_done(&mut self, hwnd: Win) {
         if std::mem::take(&mut self.ai.repaint_armed) {
-            hwnd.kill_timer(AI_REPAINT_TIMER);
+            hwnd.kill_timer(Timer::AiRepaint);
             self.invalidate_ai_panel(hwnd);
         }
     }
 
     fn invalidate_ai_panel(&self, hwnd: Win) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let mut rect = hwnd.client_rect();
         rect.left = self.editor_right(hwnd);
         hwnd.invalidate_rect(&rect);
     }
@@ -1341,13 +1337,42 @@ impl App {
             _ => false,
         };
         // Asks first about a secrets file; "Don't Send" keeps the question.
-        let Some(files) = self.ai_files_for_question(hwnd) else {
-            if added {
-                self.ai.attachments.pop();
-            }
-            hwnd.invalidate();
+        if self.ai.attachments.iter().any(|attached| attached.secret) {
+            let then = Then::SendQuestion {
+                question,
+                context,
+                added,
+            };
+            self.ai_ask_about_secrets(hwnd, then);
             return;
-        };
+        }
+        self.ai_send_now(hwnd, question, context);
+    }
+
+    /// The secrets question was answered: Send sends the question;
+    /// Don't Send keeps it in the box, without the open file's chip if that
+    /// was added for it.
+    pub(super) fn ai_secrets_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        question: String,
+        context: Option<AiContext>,
+        added: bool,
+    ) {
+        if answer == dialog::DLG_YES {
+            self.ai_send_now(hwnd, question, context);
+            return;
+        }
+        if added {
+            self.ai.attachments.pop();
+        }
+        self.status = "Not sent. Remove the file's chip, or send it after all.".into();
+        hwnd.invalidate();
+    }
+
+    fn ai_send_now(&mut self, hwnd: Win, question: String, context: Option<AiContext>) {
+        let files = self.ai_files_for_question();
         self.ai.context_skipped = None;
         self.ai_clear_input();
         self.ai_ask(hwnd, question.clone(), question, context, files);
@@ -1661,7 +1686,7 @@ impl App {
         let waker = hwnd.waker();
         std::thread::spawn(move || {
             use super::ai_project::{AiStep, Permission};
-            let wake = move || waker.wake(AI_EVENT_MESSAGE);
+            let wake = move || waker.wake(Wake::Ai);
             // A model that can't read pictures says so before anything is sent.
             if has_images && ai::model_reads_images(&server, &model) == Some(false) {
                 let _ = tx.send(AiEvent::Done(
@@ -1909,7 +1934,7 @@ impl App {
         self.ai.model_query.clear();
         self.ai.model_menu_first = 0;
         if self.ai.model_menu_open {
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
         }
         hwnd.invalidate();
     }
@@ -1917,9 +1942,8 @@ impl App {
     /// A click inside the panel.
     pub(super) fn ai_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+        let client = hwnd.client_rect();
         let chrome_top = self.chrome_top();
         if y >= chrome_top
             && y <= chrome_top + self.scale(AI_HEADER)
@@ -1949,7 +1973,7 @@ impl App {
         if self.ai.model_menu_open {
             if hits.model_search.as_ref().is_some_and(inside) {
                 self.ai.focused = false;
-                take_keyboard(hwnd);
+                hwnd.take_keyboard();
                 hwnd.invalidate();
                 return;
             }
@@ -2150,7 +2174,7 @@ impl App {
                     true
                 }
                 0x56 if ctrl => {
-                    if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                    if let Ok(Some(text)) = hwnd.paste_text() {
                         for ch in text.chars().filter(|ch| !ch.is_control()) {
                             self.ai.model_query.push(ch);
                         }
@@ -2193,7 +2217,7 @@ impl App {
                 true
             }
             0x56 if ctrl => {
-                match clipboard::paste(hwnd.0) {
+                match hwnd.paste_text() {
                     Ok(Some(text)) => self.ai_type(hwnd, &text.replace("\r\n", "\n")),
                     // No text: a copied picture is attached instead.
                     _ => self.ai_paste_image(hwnd),

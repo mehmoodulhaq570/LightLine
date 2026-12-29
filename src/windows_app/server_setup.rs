@@ -8,72 +8,6 @@ use super::*;
 use lightline::extensions::language_servers;
 use lightline::extensions::tool_download::{self, Release};
 
-/// Asks before downloading `release`. `intro` says what it is and does.
-/// When it runs on Node.js and that isn't installed, says so instead and
-/// returns false.
-pub(super) fn ask_to_download(hwnd: Win, title: &str, intro: &str, release: &Release) -> bool {
-    if release.needs_node() && !tool_download::node_available() {
-        dialog::show_dialog(
-            hwnd.0,
-            title,
-            &format!(
-                "{intro}\n\nIt runs on Node.js, which isn't installed. Install Node.js from \
-                 nodejs.org, then press Set up on its row in Extensions."
-            ),
-            dialog::DialogIcon::Info,
-            &[dialog::DialogButton {
-                label: "OK",
-                id: dialog::DLG_OK,
-                is_default: true,
-                is_cancel: true,
-            }],
-        );
-        return false;
-    }
-    let how = if release.needs_node() {
-        format!(
-            "Download {command} {version} now? It's about {mb} MB of packages from {site}, and it \
-             runs with Node.js. LightLine installs exactly the versions it was tested with, \
-             without running their install scripts, in its own folder; nothing else on your PC \
-             changes.",
-            command = release.command,
-            version = release.version,
-            mb = release.megabytes,
-            site = release.site,
-        )
-    } else {
-        format!(
-            "Download {command} {version} now? It's about {mb} MB from {site}. LightLine checks \
-             it's the exact file it expects and puts it in its own folder; nothing else on your \
-             PC changes.",
-            command = release.command,
-            version = release.version,
-            mb = release.megabytes,
-            site = release.site,
-        )
-    };
-    dialog::show_dialog(
-        hwnd.0,
-        title,
-        &format!("{intro}\n\n{how}"),
-        dialog::DialogIcon::Question,
-        &[
-            dialog::DialogButton {
-                label: "Download",
-                id: dialog::DLG_YES,
-                is_default: true,
-                is_cancel: false,
-            },
-            dialog::DialogButton {
-                label: "Not Now",
-                id: dialog::DLG_NO,
-                is_default: false,
-                is_cancel: true,
-            },
-        ],
-    ) == dialog::DLG_YES
-}
-
 /// What the question says a language's server is.
 pub(super) fn language_intro(language: &str, release: &Release) -> String {
     format!(
@@ -113,7 +47,128 @@ pub(super) fn missing_server(folder: &Path) -> Option<(String, String)> {
         .map(|release| (release.server, release.command))
 }
 
+/// What a download that was asked about is for.
+pub(super) enum DownloadFor {
+    /// A language's server, set up for `language`.
+    Server(String),
+    /// A checker's program (typos, cspell...).
+    Tool,
+}
+
 impl App {
+    /// Asks before downloading `release`. `intro` says what it is and does.
+    /// When it runs on Node.js and that isn't installed, says so instead.
+    /// `not_now` is the status shown if it isn't downloaded.
+    pub(super) fn ask_to_download(
+        &mut self,
+        hwnd: Win,
+        title: &str,
+        intro: &str,
+        release: Release,
+        download: DownloadFor,
+        not_now: Option<String>,
+    ) {
+        if release.needs_node() && !tool_download::node_available() {
+            if let Some(note) = not_now {
+                self.say(note);
+            }
+            self.ask(
+                hwnd,
+                Ask {
+                    title: title.into(),
+                    message: format!(
+                        "{intro}\n\nIt runs on Node.js, which isn't installed. Install Node.js \
+                         from nodejs.org, then press Set up on its row in Extensions."
+                    ),
+                    icon: dialog::DialogIcon::Info,
+                    buttons: &[dialog::DialogButton {
+                        label: "OK",
+                        id: dialog::DLG_OK,
+                        is_default: true,
+                        is_cancel: true,
+                    }],
+                    then: Then::Nothing,
+                },
+            );
+            return;
+        }
+        let how = if release.needs_node() {
+            format!(
+                "Download {command} {version} now? It's about {mb} MB of packages from {site}, \
+                 and it runs with Node.js. LightLine installs exactly the versions it was tested \
+                 with, without running their install scripts, in its own folder; nothing else on \
+                 your PC changes.",
+                command = release.command,
+                version = release.version,
+                mb = release.megabytes,
+                site = release.site,
+            )
+        } else {
+            format!(
+                "Download {command} {version} now? It's about {mb} MB from {site}. LightLine \
+                 checks it's the exact file it expects and puts it in its own folder; nothing \
+                 else on your PC changes.",
+                command = release.command,
+                version = release.version,
+                mb = release.megabytes,
+                site = release.site,
+            )
+        };
+        self.ask(
+            hwnd,
+            Ask {
+                title: title.into(),
+                message: format!("{intro}\n\n{how}"),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Download",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Not Now",
+                        id: dialog::DLG_NO,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::Download {
+                    release,
+                    download,
+                    not_now,
+                },
+            },
+        );
+    }
+
+    /// The download question was answered.
+    pub(super) fn download_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        release: Release,
+        download: DownloadFor,
+        not_now: Option<String>,
+    ) {
+        if answer != dialog::DLG_YES {
+            if let Some(note) = not_now {
+                self.say(note);
+                self.check_status(hwnd);
+            }
+            return;
+        }
+        // Asked twice before the first answer: one download is enough.
+        if self.tools_downloading.contains(&release.server) {
+            return;
+        }
+        match download {
+            DownloadFor::Server(language) => self.download_language_server(hwnd, language, release),
+            DownloadFor::Tool => self.download_tool(hwnd, release),
+        }
+    }
+
     /// After a language extension installs: its server isn't on this PC
     /// and LightLine can download it, so ask once.
     pub(super) fn offer_language_server(&mut self, hwnd: Win, language: &str, release: Release) {
@@ -121,9 +176,14 @@ impl App {
             return;
         }
         let intro = language_intro(language, &release);
-        if ask_to_download(hwnd, &format!("Set up {language}"), &intro, &release) {
-            self.download_language_server(hwnd, language.to_string(), release);
-        }
+        self.ask_to_download(
+            hwnd,
+            &format!("Set up {language}"),
+            &intro,
+            release,
+            DownloadFor::Server(language.to_string()),
+            None,
+        );
     }
 
     // Downloads `release` on a worker; `language_server_downloaded` follows.
@@ -220,14 +280,8 @@ impl App {
                 "{} checks your files with {}, which isn't installed.",
                 release.server, release.command
             );
-            if ask_to_download(
-                hwnd,
-                &format!("Set up {}", release.server),
-                &intro,
-                &release,
-            ) {
-                self.download_tool(hwnd, release);
-            }
+            let title = format!("Set up {}", release.server);
+            self.ask_to_download(hwnd, &title, &intro, release, DownloadFor::Tool, None);
         } else {
             self.offer_language_server(hwnd, &name, release);
         }
@@ -236,7 +290,15 @@ impl App {
     /// Before an extension's files go: the programs LightLine downloaded
     /// for its servers, if the user agrees to delete them too. Asked only
     /// when there are some.
-    pub(super) fn ask_to_remove_servers(&self, hwnd: Win, name: &str, servers: &[String]) -> bool {
+    /// Asks whether to delete them, and answers with whether it asked:
+    /// `Then::Uninstall` then removes the extension.
+    pub(super) fn ask_to_remove_servers(
+        &mut self,
+        hwnd: Win,
+        id: &str,
+        name: &str,
+        servers: &[String],
+    ) -> bool {
         let (releases, megabytes) = tool_download::downloaded(servers);
         if releases.is_empty() {
             return false;
@@ -246,28 +308,33 @@ impl App {
             .map(|release| release.command.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        dialog::show_dialog(
-            hwnd.0,
-            &format!("Remove {name}"),
-            &format!(
-                "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\nDelete it \
-                 too? Keep it if you use it elsewhere; it stays in LightLine's tools folder."
-            ),
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Delete",
-                    id: dialog::DLG_YES,
-                    is_default: true,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Keep",
-                    id: dialog::DLG_NO,
-                    is_default: false,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: format!("Remove {name}"),
+                message: format!(
+                    "LightLine downloaded {programs} for {name} (about {megabytes} MB).\n\n\
+                     Delete it too? Keep it if you use it elsewhere; it stays in LightLine's \
+                     tools folder."
+                ),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Delete",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Keep",
+                        id: dialog::DLG_NO,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::Uninstall(id.to_string()),
+            },
+        );
+        true
     }
 }

@@ -12,11 +12,10 @@ use super::*;
 
 /// Debug builds: a live test's question about where things are (see
 /// `geometry_for_test`).
-#[cfg(debug_assertions)]
-pub(super) const GEOMETRY_TEST_MESSAGE: u32 = WM_APP + 96;
+#[cfg(all(debug_assertions, windows))]
+pub(super) const GEOMETRY_TEST_MESSAGE: u32 = events::APP_MESSAGE + 96;
 
 /// Fires once typing has paused, to redraw the strips with the new text.
-pub(super) const MINIMAP_TIMER: usize = 23;
 const MINIMAP_DELAY_MS: u32 = 250;
 
 /// Its width in logical pixels.
@@ -43,7 +42,7 @@ pub(super) struct MinimapPixels {
 
 /// Where everything goes in one pane's strip.
 struct Layout {
-    rect: RECT,
+    rect: Rect,
     // Device pixels per line and per character.
     row: i32,
     column: i32,
@@ -96,7 +95,7 @@ fn mix(base: u32, over: u32, amount: u32) -> u32 {
 impl App {
     /// `pane`'s minimap strip, when it has one: the setting is on, the pane
     /// shows code, and it's wide enough to keep room for the text.
-    pub(super) fn minimap_rect(&self, hwnd: Win, pane: usize) -> Option<RECT> {
+    pub(super) fn minimap_rect(&self, hwnd: Win, pane: usize) -> Option<Rect> {
         if !self.settings.minimap || self.welcome {
             return None;
         }
@@ -116,7 +115,7 @@ impl App {
         }
         let track_left = right - self.scale(SCROLLBAR);
         let bottom = self.editor_area(hwnd, false).bottom - self.chrome_gap();
-        (bottom > self.editor_top()).then_some(RECT {
+        (bottom > self.editor_top()).then_some(Rect {
             left: track_left - strip,
             top: self.editor_top(),
             right: track_left,
@@ -161,7 +160,7 @@ impl App {
     fn minimap_shown_now(&self, hwnd: Win, pane: usize) -> Option<MinimapShown> {
         let layout = self.minimap_layout(hwnd, pane)?;
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
-        let RECT {
+        let Rect {
             left,
             top,
             right,
@@ -180,7 +179,7 @@ impl App {
 
     /// Message-loop hook: redraws a strip whose lines or shading changed
     /// since it was drawn (scrolling, another file) at once. One whose text
-    /// or colors changed waits until typing pauses (MINIMAP_TIMER):
+    /// or colors changed waits until typing pauses (Timer::Minimap):
     /// rebuilding it after every keystroke cost about a third more work
     /// per key.
     pub(super) fn check_minimap(&self, hwnd: Win) {
@@ -209,7 +208,7 @@ impl App {
                 let waiting = self.minimap_waiting.get();
                 if waiting != Some(now.serial) {
                     self.minimap_waiting.set(Some(now.serial));
-                    hwnd.set_timer(MINIMAP_TIMER, MINIMAP_DELAY_MS);
+                    hwnd.set_timer(Timer::Minimap, MINIMAP_DELAY_MS);
                 }
             } else if let Some(rect) = self.minimap_rect(hwnd, pane) {
                 hwnd.invalidate_rect(&rect);
@@ -217,9 +216,9 @@ impl App {
         }
     }
 
-    /// MINIMAP_TIMER: typing paused, the strips are drawn anew.
+    /// Timer::Minimap: typing paused, the strips are drawn anew.
     pub(super) fn minimap_timer(&self, hwnd: Win) {
-        hwnd.kill_timer(MINIMAP_TIMER);
+        hwnd.kill_timer(Timer::Minimap);
         self.minimap_waiting.set(None);
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
@@ -272,8 +271,7 @@ impl App {
         // Only the rows this paint reaches are copied out (a keystroke's
         // row redraw passes through the strip), with the lines on screen
         // shaded.
-        let mut clip = RECT::default();
-        unsafe { GetClipBox(hdc.0, &mut clip) };
+        let clip = hdc.clip_bounds();
         let from = (clip.top - rect.top).clamp(0, height);
         let to = (clip.bottom - rect.top).clamp(from, height);
         if from == to {
@@ -289,30 +287,7 @@ impl App {
         {
             *value = mix(*value, shade, 22);
         }
-        let rows = to - from;
-        unsafe {
-            let mut info: BITMAPINFO = zeroed();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = width;
-            info.bmiHeader.biHeight = -rows;
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = 32;
-            info.bmiHeader.biCompression = BI_RGB;
-            SetDIBitsToDevice(
-                hdc.0,
-                rect.left,
-                rect.top + from,
-                width as u32,
-                rows as u32,
-                0,
-                0,
-                0,
-                rows as u32,
-                pixels.as_ptr().cast(),
-                &info,
-                DIB_RGB_COLORS,
-            );
-        }
+        hdc.pixels(rect.left, rect.top + from, width, &pixels);
         // Only a strip drawn whole is up to date; a part drawn with a row of
         // text is redrawn whole by check_minimap if it changed.
         if fully {
@@ -321,7 +296,7 @@ impl App {
     }
 
     // Whether the whole of `rect` is inside what this paint draws.
-    fn minimap_fully_drawn(&self, hdc: Dc, rect: RECT) -> bool {
+    fn minimap_fully_drawn(&self, hdc: Dc, rect: Rect) -> bool {
         hdc.fully_visible(rect)
     }
 
@@ -406,7 +381,7 @@ impl App {
                 .map_or(0, |layout| y - layout.shade().0);
         }
         self.minimap_grab = Some((pane, offset));
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
         true
     }
 
@@ -426,10 +401,10 @@ impl App {
     /// code's text starts and the character width; 4 the caret's line and
     /// byte; 5 the first line shown and the document's line count; 6 the
     /// minimap's pixels per line and how many lines it has room for.
-    #[cfg(debug_assertions)]
-    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> LRESULT {
+    #[cfg(all(debug_assertions, windows))]
+    pub(super) fn geometry_for_test(&self, hwnd: Win, what: usize) -> isize {
         let pane = self.focused_pane;
-        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as LRESULT;
+        let pack = |a: i64, b: i64| ((a << 16) | (b & 0xffff)) as isize;
         let cursor = self.view().cursor;
         match (what, self.minimap_rect(hwnd, pane)) {
             (0, Some(rect)) => pack(rect.left.into(), rect.top.into()),

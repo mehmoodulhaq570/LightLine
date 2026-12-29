@@ -126,19 +126,18 @@ impl App {
         self.problem_focus = false;
         self.panel_focus = false;
         self.debug_console.focus = self.debug.is_some();
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
     // The panel below its tab strip, while the Debug Console shows.
-    fn debug_console_body(&self, hwnd: Win) -> Option<RECT> {
+    fn debug_console_body(&self, hwnd: Win) -> Option<Rect> {
         if !self.terminal_visible || self.terminal_tab != TerminalTab::DebugConsole || self.welcome
         {
             return None;
         }
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
-        Some(RECT {
+        let client = hwnd.client_rect();
+        Some(Rect {
             left: self.editor_left(),
             top: self.terminal_top(hwnd) + self.scale(TERMINAL_HEADER),
             right: self.editor_right(hwnd),
@@ -161,7 +160,7 @@ impl App {
     }
 
     // Rows for lines (the prompt takes the last).
-    fn debug_console_rows(&self, body: RECT) -> usize {
+    fn debug_console_rows(&self, body: Rect) -> usize {
         let rows = ((body.bottom - body.top - self.scale(8)) / self.line_height.max(1)).max(1);
         (rows as usize)
             .saturating_sub(usize::from(self.debug_prompt_shown()))
@@ -170,7 +169,7 @@ impl App {
 
     // The first line shown: the one scrolled to, or those that end with the
     // newest.
-    fn debug_console_first(&self, body: RECT) -> usize {
+    fn debug_console_first(&self, body: Rect) -> usize {
         let last_first = self
             .debug_console
             .count()
@@ -181,9 +180,9 @@ impl App {
     }
 
     // The prompt's row.
-    fn debug_prompt_rect(&self, body: RECT) -> RECT {
+    fn debug_prompt_rect(&self, body: Rect) -> Rect {
         let top = body.bottom - self.scale(4) - self.line_height;
-        RECT {
+        Rect {
             top,
             bottom: top + self.line_height,
             ..body
@@ -212,7 +211,7 @@ impl App {
         hdc.use_font(self.font);
         let first = self.debug_console_first(body);
         let rows = self.debug_console_rows(body);
-        let text_right = RECT {
+        let text_right = Rect {
             right: body.right - s(8),
             ..body
         };
@@ -238,7 +237,7 @@ impl App {
             let prompt = self.debug_prompt_rect(body);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     top: prompt.top - s(2),
                     bottom: prompt.top - s(1),
                     ..prompt
@@ -269,9 +268,9 @@ impl App {
             }
             if self.debug_prompt_has_keyboard(hwnd) && self.caret_on {
                 let caret_x = input_x + self.text_width(hdc, &self.debug_console.input);
-                Self::fill(
+                self.fill_caret(
                     hdc,
-                    RECT {
+                    Rect {
                         left: caret_x,
                         top: prompt.top,
                         right: caret_x + s(2).max(2),
@@ -295,7 +294,7 @@ impl App {
         self.debug_console.focus = self.debug_prompt_shown();
         self.terminal_focus = false;
         self.panel_focus = false;
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate_rect(&body);
 
         // The editor's caret hides while the prompt has the keyboard.
@@ -336,7 +335,7 @@ impl App {
             k if k == VK_UP as u32 => self.debug_console.recall(true),
             k if k == VK_DOWN as u32 => self.debug_console.recall(false),
             0x56 if ctrl => {
-                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                if let Ok(Some(text)) = hwnd.paste_text() {
                     let line = text.lines().next().unwrap_or("");
                     self.debug_console.input.push_str(line);
                 }

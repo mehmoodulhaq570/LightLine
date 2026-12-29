@@ -9,7 +9,6 @@ use super::*;
 use lightline::workflow::{CommitDetails, CommitFile, HISTORY_MAX, HISTORY_PAGE};
 
 /// Shows the hover card when the mouse stays on a commit.
-pub(super) const GIT_CARD_TIMER: usize = 35;
 const CARD_DELAY_MS: u32 = 450;
 /// How many commits' files and details are kept.
 const CACHED_COMMITS: usize = 32;
@@ -29,7 +28,7 @@ pub(super) const CARD_HINT: i32 = 20;
 /// A commit's hover card, laid out: wrapped text and what goes in its
 /// footer.
 pub(super) struct GitCard {
-    pub rect: RECT,
+    pub rect: Rect,
     pub author: String,
     pub when: String,
     pub subject: Vec<String>,
@@ -395,9 +394,9 @@ impl App {
         if self.git_card.is_some() && self.git_card != oid {
             self.hide_git_card(hwnd);
         }
-        hwnd.kill_timer(GIT_CARD_TIMER);
+        hwnd.kill_timer(Timer::GitCard);
         if oid.is_some() && self.git_card.is_none() {
-            hwnd.set_timer(GIT_CARD_TIMER, CARD_DELAY_MS);
+            hwnd.set_timer(Timer::GitCard, CARD_DELAY_MS);
         }
     }
 
@@ -413,7 +412,7 @@ impl App {
     }
 
     pub(super) fn git_card_timer(&mut self, hwnd: Win) {
-        hwnd.kill_timer(GIT_CARD_TIMER);
+        hwnd.kill_timer(Timer::GitCard);
         if let Some(oid) = self.hot_commit() {
             self.request_commit_details(&oid);
             self.git_card = Some(oid);
@@ -448,8 +447,7 @@ impl App {
         })?;
         let row = self.git_hot_rect(git::GitHot::Row(index))?;
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let left = self.sidebar_right() + s(6);
         let width = s(CARD_WIDTH).min(client.right - left - s(8));
         if width < s(200) {
@@ -488,32 +486,22 @@ impl App {
         let body_text = reflow(lines);
 
         // Wrap with the fonts the card is drawn in.
-        let (subject, body) = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.semibold_font);
-            let subject = clamp_lines(
-                self.wrapped(GdiCanvas(hdc), &subject_text, inner),
-                CARD_SUBJECT_LINES,
-            );
-            GdiCanvas(hdc).use_font(self.small_font);
+        let (subject, body) = hwnd.measuring(Some(self.semibold_font), |hdc| {
+            let subject = clamp_lines(self.wrapped(hdc, &subject_text, inner), CARD_SUBJECT_LINES);
+            hdc.use_font(self.small_font);
             let body = match &note {
-                Some(error) => self.wrapped(GdiCanvas(hdc), error, inner),
-                None => clamp_lines(
-                    self.wrapped(GdiCanvas(hdc), &body_text, inner),
-                    CARD_BODY_LINES,
-                ),
+                Some(error) => self.wrapped(hdc, error, inner),
+                None => clamp_lines(self.wrapped(hdc, &body_text, inner), CARD_BODY_LINES),
             };
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             (subject, body)
-        };
+        });
         let when = match (long_age(time, now), commit_when(time)) {
             (age, date) if age.is_empty() => date,
             (age, date) if date.is_empty() => age,
             (age, date) => format!("{age}  \u{b7}  {date}"),
         };
         let mut card = GitCard {
-            rect: RECT::default(),
+            rect: Rect::default(),
             author,
             when,
             subject,
@@ -526,7 +514,7 @@ impl App {
         let top = (row.top + self.side_origin() - s(4))
             .min(client.bottom - s(STATUS) - height - s(4))
             .max(s(4));
-        card.rect = RECT {
+        card.rect = Rect {
             left,
             top,
             right: left + width,
@@ -563,7 +551,7 @@ impl App {
         } else {
             oid.to_owned()
         };
-        self.status = match lightline::clipboard::copy(hwnd.0, &text) {
+        self.status = match hwnd.copy_text(&text) {
             Ok(()) if message => "Copied the commit message".into(),
             Ok(()) => format!("Copied {oid}"),
             Err(error) => format!("Could not copy: {error}"),

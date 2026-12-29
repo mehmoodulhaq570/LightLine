@@ -248,7 +248,7 @@ impl App {
                     row(
                         ClaudeItem::Image,
                         "Image or screenshot\u{2026}",
-                        "a picture file, or Ctrl+V",
+                        shown_keys("a picture file, or Ctrl+V"),
                     ),
                 ];
                 rows.push(row(
@@ -442,6 +442,15 @@ impl App {
         }
     }
 
+    /// Asks for files to attach.
+    fn ai_attach_picked(&mut self, hwnd: Win, filters: &'static [FileFilter]) {
+        self.pick(hwnd, Pick::Files(filters), |app, hwnd, paths| {
+            for path in paths {
+                app.ai_attach(hwnd, path);
+            }
+        });
+    }
+
     /// Does what a row says.
     pub(super) fn claude_activate(&mut self, hwnd: Win, item: ClaudeItem) {
         let mut close = true;
@@ -449,9 +458,7 @@ impl App {
             ClaudeItem::Header => close = false,
             ClaudeItem::AttachFiles => {
                 self.ai.claude_menu = None;
-                for path in open_files(hwnd, "All files\0*.*\0") {
-                    self.ai_attach(hwnd, path);
-                }
+                self.ai_attach_picked(hwnd, &[ALL_FILES]);
             }
             ClaudeItem::Mention => {
                 self.ai.claude_menu = None;
@@ -460,10 +467,8 @@ impl App {
             }
             ClaudeItem::Image => {
                 self.ai.claude_menu = None;
-                let filter = "Images\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0All files\0*.*\0";
-                for path in open_files(hwnd, filter) {
-                    self.ai_attach(hwnd, path);
-                }
+                const IMAGES: FileFilter = ("Images", "*.png;*.jpg;*.jpeg;*.gif;*.webp");
+                self.ai_attach_picked(hwnd, &[IMAGES, ALL_FILES]);
             }
             ClaudeItem::Problems => {
                 let problems: Vec<(u32, String)> = self
@@ -712,13 +717,13 @@ impl App {
     /// A click on a Claude Code control; true when it took the click.
     pub(super) fn claude_input_click(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
         let inside =
-            |rect: &RECT| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+            |rect: &Rect| x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
         let hits = self.ai.hits.borrow().clone();
         if let Some(track) = hits.claude_track.filter(inside) {
             let thumb = hits.claude_thumb.unwrap_or(track);
             if inside(&thumb) {
                 self.ai.claude_thumb_grab = Some(y - thumb.top);
-                unsafe { SetCapture(hwnd.0) };
+                hwnd.capture_mouse();
             } else {
                 // A click on the track pages toward it.
                 let page = (track.bottom - track.top) * 9 / 10;
@@ -766,11 +771,11 @@ impl App {
 
     /// The controls under the text: +, the mode on the left; the effort,
     /// the model and the microphone on the right, before Send at `send_left`.
-    pub(super) fn paint_claude_footer(&self, hdc: Dc, input: RECT, row_mid: i32, send_left: i32) {
+    pub(super) fn paint_claude_footer(&self, hdc: Dc, input: Rect, row_mid: i32, send_left: i32) {
         let s = |value: i32| self.scale(value);
         let open = self.ai.claude_menu;
         let lit = blend(self.theme.editor_bg, self.theme.violet, 0.25);
-        let chip_rect = |left: i32, width: i32| RECT {
+        let chip_rect = |left: i32, width: i32| Rect {
             left,
             top: row_mid - s(12),
             right: left + width,
@@ -848,7 +853,7 @@ impl App {
                 model_chip.left + s(8),
                 row_mid - self.text_height(hdc) / 2,
                 blend(self.theme.muted, self.theme.text, 0.5),
-                RECT {
+                Rect {
                     right: model_chip.right - s(18),
                     ..model_chip
                 },
@@ -862,7 +867,7 @@ impl App {
                 hdc,
                 chevron,
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: model_chip.right - s(18),
                     right: model_chip.right - s(4),
                     ..model_chip
@@ -877,46 +882,46 @@ impl App {
     }
 
     // A microphone drawn with shapes: Segoe UI has no glyph for it.
-    fn paint_mic(&self, hdc: Dc, rect: RECT) {
+    fn paint_mic(&self, hdc: Dc, rect: Rect) {
         let s = |value: i32| self.scale(value);
         let color = self.theme.muted;
         let cx = (rect.left + rect.right) / 2;
         let cy = (rect.top + rect.bottom) / 2;
-        let head = RECT {
+        let head = Rect {
             left: cx - s(3),
             top: cy - s(8),
             right: cx + s(3) + 1,
             bottom: cy + s(3),
         };
         Self::rounded_fill(hdc, head, s(6), color);
-        let line = |rect: RECT| Self::fill(hdc, rect, color);
+        let line = |rect: Rect| Self::fill(hdc, rect, color);
         let w = s(1).max(1);
         // The cradle: two sides and a bottom, then the stand.
-        line(RECT {
+        line(Rect {
             left: cx - s(6),
             top: cy - s(2),
             right: cx - s(6) + w,
             bottom: cy + s(3),
         });
-        line(RECT {
+        line(Rect {
             left: cx + s(6),
             top: cy - s(2),
             right: cx + s(6) + w,
             bottom: cy + s(3),
         });
-        line(RECT {
+        line(Rect {
             left: cx - s(6),
             top: cy + s(3),
             right: cx + s(6) + w,
             bottom: cy + s(3) + w,
         });
-        line(RECT {
+        line(Rect {
             left: cx,
             top: cy + s(3),
             right: cx + w,
             bottom: cy + s(7),
         });
-        line(RECT {
+        line(Rect {
             left: cx - s(3),
             top: cy + s(7),
             right: cx + s(4),
@@ -925,7 +930,7 @@ impl App {
     }
 
     /// The open menu (or the / list) above the question box.
-    pub(super) fn paint_claude_menu(&self, hdc: Dc, composer: RECT, top_limit: i32) {
+    pub(super) fn paint_claude_menu(&self, hdc: Dc, composer: Rect, top_limit: i32) {
         let rows = self.claude_menu_rows();
         let mut hits = self.ai.hits.borrow_mut();
         hits.claude_rows.clear();
@@ -982,7 +987,7 @@ impl App {
             Some(_) => (composer.left, (composer.left + s(360)).min(composer.right)),
             None => (composer.left, composer.right),
         };
-        let card = RECT {
+        let card = Rect {
             left,
             top,
             right,
@@ -998,13 +1003,13 @@ impl App {
         hits.claude_menu = Some(card);
         let c = hdc;
         let saved = c.save();
-        c.clip(RECT {
+        c.clip(Rect {
             top: card.top + 1,
             bottom: card.bottom - 1,
             ..card
         });
         c.use_font(self.ui_font);
-        let list = RECT {
+        let list = Rect {
             left: card.left + s(1),
             top: card.top + s(4),
             right: card.right - s(1),
@@ -1024,7 +1029,7 @@ impl App {
                 y = list.bottom;
             }
             let in_list = index < fixed_from;
-            let rect = RECT {
+            let rect = Rect {
                 left: card.left + s(1),
                 top: y,
                 right: card.right - if in_list && scrolls { s(10) } else { s(1) },
@@ -1036,7 +1041,7 @@ impl App {
             }
             // Only the part that shows takes clicks.
             let hit = if in_list {
-                RECT {
+                Rect {
                     top: rect.top.max(list.top),
                     bottom: rect.bottom.min(list.bottom),
                     ..rect
@@ -1080,7 +1085,7 @@ impl App {
                     hdc,
                     DebugGlyph::Check,
                     self.theme.violet,
-                    RECT {
+                    Rect {
                         left: rect.left + s(6),
                         right: rect.left + s(24),
                         ..rect
@@ -1104,7 +1109,7 @@ impl App {
                     label_left,
                     rect.top + s(21),
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         right: rect.right - s(8),
                         ..rect
                     },
@@ -1128,7 +1133,7 @@ impl App {
                     detail_left,
                     middle - self.text_height(hdc) / 2,
                     color,
-                    RECT {
+                    Rect {
                         right: rect.right - s(8),
                         ..rect
                     },
@@ -1141,7 +1146,7 @@ impl App {
             c.restore(inner);
         }
         if scrolls {
-            let track = RECT {
+            let track = Rect {
                 left: list.right - s(8),
                 top: list.top + s(2),
                 right: list.right - s(2),
@@ -1151,7 +1156,7 @@ impl App {
             let thumb_height = (span * list_height / list_full).max(s(24)).min(span);
             let thumb_top = track.top
                 + ((span - thumb_height) as i64 * scroll as i64 / scroll_max as i64) as i32;
-            let thumb = RECT {
+            let thumb = Rect {
                 top: thumb_top,
                 bottom: thumb_top + thumb_height,
                 ..track
@@ -1174,11 +1179,11 @@ impl App {
     }
 
     // The menu's footer: a line, the provider in use, and "Change provider ›".
-    fn paint_provider_row(&self, hdc: Dc, rect: RECT, entry: &ClaudeRow, selected: bool) {
+    fn paint_provider_row(&self, hdc: Dc, rect: Rect, entry: &ClaudeRow, selected: bool) {
         let s = |value: i32| self.scale(value);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: rect.left + s(8),
                 top: rect.top + s(4),
                 right: rect.right - s(8),
@@ -1186,7 +1191,7 @@ impl App {
             },
             self.theme.edge,
         );
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(5),
             top: rect.top + s(8),
             right: rect.right - s(5),
@@ -1200,7 +1205,7 @@ impl App {
             hdc,
             DebugGlyph::Sparkle,
             self.theme.orange,
-            RECT {
+            Rect {
                 left: inner.left + s(4),
                 right: inner.left + s(22),
                 ..inner
@@ -1236,7 +1241,7 @@ impl App {
             hdc,
             DebugGlyph::ChevronRight,
             color,
-            RECT {
+            Rect {
                 left: chevron_left,
                 right: chevron_left + chevron,
                 ..inner
@@ -1247,10 +1252,10 @@ impl App {
     }
 
     // Auto, Low … Max as one row of buttons.
-    fn paint_effort_row(&self, hdc: Dc, rect: RECT, rows: &mut Vec<(RECT, ClaudeItem)>) {
+    fn paint_effort_row(&self, hdc: Dc, rect: Rect, rows: &mut Vec<(Rect, ClaudeItem)>) {
         let s = |value: i32| self.scale(value);
         let levels = effort_levels();
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(10),
             top: rect.top + s(3),
             right: rect.right - s(10),
@@ -1260,7 +1265,7 @@ impl App {
         hdc.use_font(self.small_font);
         self.card_outline(hdc, inner, s(5), self.theme.edge);
         for (index, level) in levels.iter().enumerate() {
-            let cell = RECT {
+            let cell = Rect {
                 left: inner.left + width * index as i32,
                 right: if index + 1 == levels.len() {
                     inner.right
@@ -1313,80 +1318,13 @@ fn changes_file(root: &Path) -> Result<PathBuf, String> {
     if diff.trim().is_empty() {
         return Err("There are no uncommitted changes".into());
     }
-    let folder = std::env::temp_dir().join("lightline-ai");
-    let path = folder.join(CHANGES_FILE);
-    std::fs::create_dir_all(&folder)
-        .and_then(|()| std::fs::write(&path, diff))
-        .map_err(|error| format!("Could not keep the changes for the question: {error}"))?;
-    Ok(path)
-}
-
-/// Windows' file picker for one or more files.
-fn open_files(hwnd: Win, filter: &str) -> Vec<PathBuf> {
-    let mut buffer = vec![0u16; 65536];
-    let filter = wide(filter);
-    let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-    dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    dialog.hwndOwner = hwnd.0;
-    dialog.lpstrFilter = filter.as_ptr();
-    dialog.nFilterIndex = 1;
-    dialog.lpstrFile = buffer.as_mut_ptr();
-    dialog.nMaxFile = buffer.len() as u32;
-    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT;
-    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
-        return Vec::new();
-    }
-    picked_files(&buffer)
-}
-
-/// The picker's answer: one full path, or a folder then names, each ended
-/// by a zero and the list by two.
-fn picked_files(buffer: &[u16]) -> Vec<PathBuf> {
-    let parts: Vec<String> = buffer
-        .split(|unit| *unit == 0)
-        .take_while(|part| !part.is_empty())
-        .map(String::from_utf16_lossy)
-        .collect();
-    match parts.as_slice() {
-        [] => Vec::new(),
-        [one] => vec![PathBuf::from(one)],
-        [folder, names @ ..] => names
-            .iter()
-            .map(|name| Path::new(folder).join(name))
-            .collect(),
-    }
-}
-
-/// Starts Windows voice typing (the same as Win+H) for the focused box.
-fn start_voice_typing() {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_LWIN,
-    };
-    let key = |vk: u16, up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: vk,
-                wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    let inputs = [
-        key(VK_LWIN, false),
-        key(0x48, false),
-        key(0x48, true),
-        key(VK_LWIN, true),
-    ];
-    unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            size_of::<INPUT>() as i32,
-        )
-    };
+    lightline::paths::temp_folder("lightline-ai")
+        .and_then(|folder| {
+            let path = folder.join(CHANGES_FILE);
+            std::fs::write(&path, diff)?;
+            Ok(path)
+        })
+        .map_err(|error| format!("Could not keep the changes for the question: {error}"))
 }
 
 #[cfg(test)]
@@ -1417,18 +1355,5 @@ mod tests {
     fn problems_become_a_request_with_lines_from_one() {
         let text = problems_prompt("src/a.rs", &[(4, "unused\nmore".into())]);
         assert_eq!(text, "Fix these problems in src/a.rs:\n- line 5: unused\n");
-    }
-
-    #[test]
-    fn the_picker_answer_is_one_path_or_a_folder_with_names() {
-        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
-        assert_eq!(
-            picked_files(&wide("C:\\a\\b.png\0\0")),
-            vec![PathBuf::from("C:\\a\\b.png")]
-        );
-        assert_eq!(
-            picked_files(&wide("C:\\a\0x.png\0y.png\0\0")),
-            vec![PathBuf::from("C:\\a\\x.png"), PathBuf::from("C:\\a\\y.png")]
-        );
     }
 }

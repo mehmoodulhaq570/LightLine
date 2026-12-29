@@ -43,51 +43,49 @@ impl App {
     pub(in crate::windows_app) fn paint_section_heading(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         title: &str,
         count: usize,
-        clip: RECT,
+        clip: Rect,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         let title_left = rect.left + s(22);
-        unsafe {
-            let old = SelectObject(hdc.0, self.heading_font);
-            // About 0.05em between letters, as small capitals want.
-            let spacing = s(5) / 6;
-            let previous = SetTextCharacterExtra(hdc.0, spacing);
-            self.label_mid(
-                hdc,
-                title,
-                title_left,
-                middle,
-                super::blend(self.theme.muted, self.theme.text, 0.5),
-                clip,
-            );
-            let title_width = self.text_width(hdc, title);
-            SetTextCharacterExtra(hdc.0, previous);
-            let count_text = count.to_string();
-            let count_width = self.text_width(hdc, &count_text);
-            let height = s(16);
-            let pill_left = title_left + title_width + s(6);
-            let pill = RECT {
-                left: pill_left,
-                top: middle - height / 2,
-                right: pill_left + (count_width + s(10)).max(height),
-                bottom: middle - height / 2 + height,
-            };
-            Self::rounded_fill(hdc, pill, height, self.theme.edge);
-            self.label_mid(
-                hdc,
-                &count_text,
-                (pill.left + pill.right - count_width) / 2,
-                middle,
-                super::blend(self.theme.text, self.theme.muted, 0.15),
-                pill,
-            );
-            SelectObject(hdc.0, old);
-            pill.right
-        }
+        let old = hdc.swap_font(self.heading_font);
+        // About 0.05em between letters, as small capitals want.
+        let spacing = s(5) / 6;
+        hdc.letter_spacing(spacing);
+        self.label_mid(
+            hdc,
+            title,
+            title_left,
+            middle,
+            super::blend(self.theme.muted, self.theme.text, 0.5),
+            clip,
+        );
+        let title_width = self.text_width(hdc, title);
+        hdc.letter_spacing(0);
+        let count_text = count.to_string();
+        let count_width = self.text_width(hdc, &count_text);
+        let height = s(16);
+        let pill_left = title_left + title_width + s(6);
+        let pill = Rect {
+            left: pill_left,
+            top: middle - height / 2,
+            right: pill_left + (count_width + s(10)).max(height),
+            bottom: middle - height / 2 + height,
+        };
+        Self::rounded_fill(hdc, pill, height, self.theme.edge);
+        self.label_mid(
+            hdc,
+            &count_text,
+            (pill.left + pill.right - count_width) / 2,
+            middle,
+            super::blend(self.theme.text, self.theme.muted, 0.15),
+            pill,
+        );
+        hdc.use_font(old);
+        pill.right
     }
 
     // Draws `text` vertically centered on `center_y` rather than top-aligned.
@@ -98,79 +96,23 @@ impl App {
         x: i32,
         center_y: i32,
         color: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let top = center_y - self.text_height(hdc) / 2;
         Self::label(hdc, text, x, top, color, clip);
     }
 
-    // A rounded card with a vertical two-stop gradient. GradientFill only
-    // paints rectangles, so the rounded corners come from clipping to a
-    // round-rect region for the duration of the fill.
+    // A rounded card with a vertical two-stop gradient.
     pub(in crate::windows_app) fn gradient_card(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         radius: i32,
         top_color: u32,
         bottom_color: u32,
     ) {
-        if rect.right <= rect.left || rect.bottom <= rect.top {
-            return;
-        }
-        // COLORREF packs as 0x00BBGGRR; TRIVERTEX wants 16-bit channels.
-        let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as u16 * 257;
-        let vertices = [
-            TRIVERTEX {
-                x: rect.left,
-                y: rect.top,
-                Red: channel(top_color, 0),
-                Green: channel(top_color, 8),
-                Blue: channel(top_color, 16),
-                Alpha: 0,
-            },
-            TRIVERTEX {
-                x: rect.right,
-                y: rect.bottom,
-                Red: channel(bottom_color, 0),
-                Green: channel(bottom_color, 8),
-                Blue: channel(bottom_color, 16),
-                Alpha: 0,
-            },
-        ];
-        let mesh = GRADIENT_RECT {
-            UpperLeft: 0,
-            LowerRight: 1,
-        };
-        unsafe {
-            let region = CreateRoundRectRgn(
-                rect.left,
-                rect.top,
-                rect.right + 1,
-                rect.bottom + 1,
-                radius,
-                radius,
-            );
-            if region.is_null() {
-                Self::fill(hdc, rect, top_color);
-                return;
-            }
-            // Within whatever clip is already set (the part of the window
-            // being repainted, an enclosing card), and put back afterwards:
-            // replacing the clip, then clearing it, left the rest of the
-            // frame unclipped.
-            let saved = SaveDC(hdc.0);
-            ExtSelectClipRgn(hdc.0, region, RGN_AND);
-            GradientFill(
-                hdc.0,
-                vertices.as_ptr(),
-                vertices.len() as u32,
-                std::ptr::from_ref(&mesh).cast(),
-                1,
-                GRADIENT_FILL_RECT_V,
-            );
-            RestoreDC(hdc.0, saved);
-            DeleteObject(region);
+        if rect.right > rect.left && rect.bottom > rect.top {
+            hdc.gradient(rect, radius, top_color, bottom_color);
         }
     }
 
@@ -179,30 +121,11 @@ impl App {
     pub(in crate::windows_app) fn card_outline(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         radius: i32,
         color: u32,
     ) {
-        unsafe {
-            let pen = CreatePen(PS_SOLID, self.scale(1).max(1), color);
-            if pen.is_null() {
-                return;
-            }
-            let previous_pen = SelectObject(hdc.0, pen);
-            let previous_brush = SelectObject(hdc.0, GetStockObject(NULL_BRUSH));
-            RoundRect(
-                hdc.0,
-                rect.left,
-                rect.top,
-                rect.right,
-                rect.bottom,
-                radius,
-                radius,
-            );
-            SelectObject(hdc.0, previous_brush);
-            SelectObject(hdc.0, previous_pen);
-            DeleteObject(pen);
-        }
+        hdc.stroke_round_rect(rect, radius, color, self.scale(1).max(1));
     }
 
     /// The body of a popup (menus, Quick Open, code actions): a step
@@ -220,7 +143,7 @@ impl App {
     pub(in crate::windows_app) fn panel_card(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         radius: i32,
         edge: u32,
         body: u32,
@@ -228,7 +151,7 @@ impl App {
         Self::rounded_fill(hdc, rect, radius, edge);
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: rect.left + self.scale(1).max(1),
                 top: rect.top + self.scale(1).max(1),
                 right: rect.right - self.scale(1).max(1),
@@ -239,20 +162,24 @@ impl App {
         );
     }
 
-    /// The "IDE" badge after the product name, sized from its text in
-    /// `font` so the text stays inside on any font or scale (it ran past a
-    /// fixed-width box, #3). Centered on `middle`, `pad` either side of the
-    /// text; returns its right edge.
-    #[allow(clippy::too_many_arguments)]
+    /// Where `paint_brand` ends, from `title_left`.
+    pub(in crate::windows_app) fn brand_right(&self, hdc: Dc) -> i32 {
+        let s = |value: i32| self.scale(value);
+        let name = hdc.measure(Some(self.brand_font), "LightLine").0;
+        let badge = hdc.measure(Some(self.ui_font), "IDE").0;
+        s(12) + IconSet::brand_size(s(22)) + s(8) + name + s(6) + badge + s(5) * 2
+    }
+
     /// The title bar's brand: the LightLine mark (drawn 1:1, never
     /// stretched), the name and the IDE badge, centred in the `height`-tall
     /// bar. Leaves the UI font selected.
     pub(in crate::windows_app) fn paint_brand(&self, hdc: Dc, height: i32) {
         let s = |value: i32| self.scale(value);
         let middle = height / 2;
-        let mark = self.icons.draw_brand(hdc, s(12), middle, s(22));
-        let name_left = s(12) + mark + s(8);
-        unsafe { SelectObject(hdc.0, self.brand_font) };
+        let left = self.title_left() + s(12);
+        let mark = self.icons.draw_brand(hdc, left, middle, s(22));
+        let name_left = left + mark + s(8);
+        hdc.use_font(self.brand_font);
         let name_width = self.text_width(hdc, "LightLine");
         self.label_mid(
             hdc,
@@ -260,7 +187,7 @@ impl App {
             name_left,
             middle,
             self.theme.text,
-            RECT {
+            Rect {
                 left: name_left,
                 top: 0,
                 right: name_left + name_width,
@@ -274,18 +201,20 @@ impl App {
             (s(18), s(5), s(4)),
             ui(63, 47, 150),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// Minimize, maximize (restore while maximized) and close, at the title
     /// bar's right end, `height` tall; the one under the mouse lit.
     pub(in crate::windows_app) fn paint_title_controls(&self, hdc: Dc, hwnd: Win, height: i32) {
+        if !hwnd.title_bar().buttons {
+            return;
+        }
         self.paint_hot_title_button(hdc, hwnd);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let button = self.scale(46);
         let left = client.right - button * 3;
-        let maximized = unsafe { IsZoomed(hwnd.0) } != 0;
+        let maximized = hwnd.is_maximized();
         let glyphs = [
             DebugGlyph::Minimize,
             if maximized {
@@ -303,7 +232,7 @@ impl App {
             } else {
                 self.theme.muted
             };
-            let rect = RECT {
+            let rect = Rect {
                 left: left + button * index as i32,
                 top: 0,
                 right: left + button * (index as i32 + 1),
@@ -330,58 +259,63 @@ impl App {
             hdc,
             DebugGlyph::Search,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: rect.left + s(4),
                 right: rect.left + s(28),
                 ..rect
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         self.label_mid(
             hdc,
             "Search files, symbols, commands...",
             rect.left + s(30),
             middle,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: rect.left + s(30),
                 right: rect.right - s(52),
                 ..rect
             },
         );
-        let key = RECT {
+        let key = Rect {
             left: rect.right - s(46),
             top: rect.top + s(4),
             right: rect.right - s(5),
             bottom: rect.bottom - s(4),
         };
         Self::rounded_fill(hdc, key, s(4), ui(25, 43, 76));
-        unsafe { SelectObject(hdc.0, self.small_font) };
-        let width = self.text_width(hdc, "Ctrl P");
+        hdc.use_font(self.small_font);
+        let shortcut = if cfg!(target_os = "macos") {
+            "\u{2318}P"
+        } else {
+            "Ctrl P"
+        };
+        let width = self.text_width(hdc, shortcut);
         self.label_mid(
             hdc,
-            "Ctrl P",
+            shortcut,
             (key.left + key.right - width) / 2,
             middle,
             self.theme.text,
             key,
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
     }
 
     /// While Quick Open is open, the command center is where its text is
     /// typed: the query and the caret, or what to type.
-    fn paint_quick_input(&self, hdc: Dc, rect: RECT) {
+    fn paint_quick_input(&self, hdc: Dc, rect: Rect) {
         let s = |value: i32| self.scale(value);
         let middle = (rect.top + rect.bottom) / 2;
         // Square at the bottom, where the list joins it: the card runs on
         // below and is clipped.
-        let state = unsafe { SaveDC(hdc.0) };
-        unsafe { IntersectClipRect(hdc.0, rect.left, rect.top, rect.right, rect.bottom) };
+        let state = hdc.save();
+        hdc.clip(rect);
         self.panel_card(
             hdc,
-            RECT {
+            Rect {
                 bottom: rect.bottom + s(8),
                 ..rect
             },
@@ -389,21 +323,21 @@ impl App {
             self.theme.blue,
             ui(12, 25, 48),
         );
-        unsafe { RestoreDC(hdc.0, state) };
+        hdc.restore(state);
         self.glyph_in(
             hdc,
             DebugGlyph::Search,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: rect.left + s(4),
                 right: rect.left + s(28),
                 ..rect
             },
             s(16),
         );
-        unsafe { SelectObject(hdc.0, self.ui_font) };
+        hdc.use_font(self.ui_font);
         let text_left = rect.left + s(30);
-        let clip = RECT {
+        let clip = Rect {
             left: text_left,
             right: rect.right - s(10),
             ..rect
@@ -439,9 +373,9 @@ impl App {
 
     fn paint_quick_caret(&self, hdc: Dc, x: i32, middle: i32) {
         let s = |value: i32| self.scale(value);
-        Self::fill(
+        self.fill_caret(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: middle - s(8),
                 right: x + s(1).max(1),
@@ -456,65 +390,59 @@ impl App {
     pub(in crate::windows_app) fn paint_ide_badge(
         &self,
         hdc: Dc,
-        font: HFONT,
+        font: FontHandle,
         (left, middle): (i32, i32),
         (height, pad, radius): (i32, i32, i32),
         color: u32,
     ) -> i32 {
-        unsafe {
-            let previous = SelectObject(hdc.0, font);
-            let right = left + self.text_width(hdc, "IDE") + pad * 2;
-            let badge = RECT {
-                left,
-                top: middle - height / 2,
-                right,
-                bottom: middle - height / 2 + height,
-            };
-            Self::rounded_fill(hdc, badge, radius, color);
-            self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
-            SelectObject(hdc.0, previous);
-            right
-        }
+        let previous = hdc.swap_font(font);
+        let right = left + self.text_width(hdc, "IDE") + pad * 2;
+        let badge = Rect {
+            left,
+            top: middle - height / 2,
+            right,
+            bottom: middle - height / 2 + height,
+        };
+        Self::rounded_fill(hdc, badge, radius, color);
+        self.label_mid(hdc, "IDE", left + pad, middle, self.theme.text, badge);
+        hdc.use_font(previous);
+        right
     }
 
-    pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> RECT {
-        unsafe {
-            let cursor = self.doc().clamp(self.view().cursor);
-            let located = self.locate(
-                hwnd,
-                self.focused_pane,
-                cursor,
-                self.visible_lines(hwnd) + 1,
-            );
-            // Measured from the start of the caret's screen row.
-            let (row, row_start, indent) = located.map_or((-1, 0, 0), |(row, start, indent)| {
-                (row as i32, start, indent)
+    pub(in crate::windows_app) fn caret_rect(&self, hwnd: Win) -> Rect {
+        let cursor = self.doc().clamp(self.view().cursor);
+        let located = self.locate(
+            hwnd,
+            self.focused_pane,
+            cursor,
+            self.visible_lines(hwnd) + 1,
+        );
+        // Measured from the start of the caret's screen row.
+        let (row, row_start, indent) = located.map_or((-1, 0, 0), |(row, start, indent)| {
+            (row as i32, start, indent)
+        });
+        let line = self.doc().line(cursor.line);
+        let prefix = safe_slice_range(line, row_start, cursor.byte);
+        let hints = self.hints_on_line(self.tab_for_pane(self.focused_pane), cursor.line);
+        let code_left = self.code_left(hwnd);
+        let x = code_left - self.scroll_x(self.focused_pane)
+            + indent
+            + hwnd.measuring(Some(self.font), |hdc| {
+                self.text_width(hdc, prefix)
+                    + self.hint_shift(hdc, &hints, row_start, cursor.byte, false)
             });
-            let hdc = GetDC(hwnd.0);
-            let old = SelectObject(hdc, self.font);
-            let line = self.doc().line(cursor.line);
-            let prefix = safe_slice_range(line, row_start, cursor.byte);
-            let hints = self.hints_on_line(self.tab_for_pane(self.focused_pane), cursor.line);
-            let code_left = self.code_left(hwnd);
-            let x = code_left - self.scroll_x(self.focused_pane)
-                + indent
-                + self.text_width(GdiCanvas(hdc), prefix)
-                + self.hint_shift(GdiCanvas(hdc), &hints, row_start, cursor.byte, false);
-            SelectObject(hdc, old);
-            ReleaseDC(hwnd.0, hdc);
-            let y = self.editor_top() + row * self.line_height;
-            // Scrolled off the left edge: nothing to redraw there.
-            let (left, right) = if x < code_left {
-                (code_left, code_left)
-            } else {
-                (x, x + self.scale(2).max(2))
-            };
-            RECT {
-                left,
-                top: y,
-                right,
-                bottom: y + self.line_height,
-            }
+        let y = self.editor_top() + row * self.line_height;
+        // Scrolled off the left edge: nothing to redraw there.
+        let (left, right) = if x < code_left {
+            (code_left, code_left)
+        } else {
+            (x, x + self.scale(2).max(2))
+        };
+        Rect {
+            left,
+            top: y,
+            right,
+            bottom: y + self.line_height,
         }
     }
 
@@ -525,12 +453,11 @@ impl App {
 
     /// The code panes, and with `with_tabs` the tab strip and breadcrumbs
     /// above them; never a terminal below them.
-    pub(in crate::windows_app) fn editor_area(&self, hwnd: Win, with_tabs: bool) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+    pub(in crate::windows_app) fn editor_area(&self, hwnd: Win, with_tabs: bool) -> Rect {
+        let client = hwnd.client_rect();
         let editor_bottom = (client.bottom - self.scale(STATUS)).max(0);
         let terminal = self.terminal_panel();
-        RECT {
+        Rect {
             left: self.editor_left(),
             top: if with_tabs {
                 self.chrome_top()
@@ -542,10 +469,9 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn status_area(&self, hwnd: Win) -> RECT {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
-        RECT {
+    pub(in crate::windows_app) fn status_area(&self, hwnd: Win) -> Rect {
+        let client = hwnd.client_rect();
+        Rect {
             top: client.bottom - self.scale(STATUS),
             ..client
         }
@@ -621,7 +547,7 @@ impl App {
         &self,
         hwnd: Win,
         before: &CaretFrame,
-    ) -> Vec<RECT> {
+    ) -> Vec<Rect> {
         let after = self.caret_frame(hwnd);
         let everything = || vec![self.editor_area(hwnd, true), self.status_area(hwnd)];
         if !after.scene.stays || !after.scene.text {
@@ -665,7 +591,7 @@ impl App {
         }
         // The tab and the breadcrumb mark unsaved changes with `*`.
         if after.dirty != before.dirty {
-            areas.push(RECT {
+            areas.push(Rect {
                 bottom: self.editor_top(),
                 ..self.editor_area(hwnd, true)
             });
@@ -676,7 +602,7 @@ impl App {
     /// What else shows lines `first..=last` of tab `tab`, just edited in the
     /// focused pane: the other pane, whole, when it shows the same file, and
     /// a sticky-scroll strip pinning one of those lines.
-    fn edit_shown_elsewhere(&self, hwnd: Win, tab: usize, first: usize, last: usize) -> Vec<RECT> {
+    fn edit_shown_elsewhere(&self, hwnd: Win, tab: usize, first: usize, last: usize) -> Vec<Rect> {
         let mut areas = Vec::new();
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         let bottom = self.editor_area(hwnd, false).bottom - self.chrome_gap();
@@ -686,7 +612,7 @@ impl App {
             }
             let (left, right) = (self.pane_left(hwnd, pane), self.pane_right(hwnd, pane));
             if pane != self.focused_pane {
-                areas.push(RECT {
+                areas.push(Rect {
                     left,
                     top: self.editor_top(),
                     right,
@@ -696,7 +622,7 @@ impl App {
             }
             let pinned = self.sticky_shown.borrow()[pane].clone();
             if pinned.iter().any(|line| (first..=last).contains(line)) {
-                areas.push(RECT {
+                areas.push(Rect {
                     left,
                     top: self.editor_top(),
                     right: right - self.scale(SCROLLBAR),
@@ -751,7 +677,7 @@ impl App {
         hwnd: Win,
         pane: usize,
         lines: &[(usize, usize)],
-    ) -> Vec<RECT> {
+    ) -> Vec<Rect> {
         let doc = &self.tabs[self.tab_for_pane(pane)].document;
         // A line inside a fold shows on the fold's row.
         let lines: Vec<(usize, usize)> = lines
@@ -767,7 +693,7 @@ impl App {
         let bottom = self.editor_area(hwnd, false).bottom - self.chrome_gap();
         let (mut line, mut first_row) = self.view_top(hwnd, pane);
         let mut top = self.editor_top();
-        let mut areas: Vec<RECT> = Vec::new();
+        let mut areas: Vec<Rect> = Vec::new();
         while top < bottom {
             let rows = super::super::wrap::layout_line(doc.line(line), columns, tab_width).count()
                 - first_row;
@@ -778,7 +704,7 @@ impl App {
             {
                 match areas.last_mut() {
                     Some(area) if area.bottom == top => area.bottom = rows_bottom,
-                    _ => areas.push(RECT {
+                    _ => areas.push(Rect {
                         left,
                         top,
                         right,
@@ -804,26 +730,21 @@ impl App {
     pub(in crate::windows_app) fn repaint_only(
         &mut self,
         hwnd: Win,
-        areas: &[RECT],
+        areas: &[Rect],
         update: impl FnOnce(&mut Self),
     ) {
-        unsafe {
-            let pending = CreateRectRgn(0, 0, 0, 0);
-            if pending.is_null() {
-                // Without somewhere to keep what's waiting, don't narrow.
-                update(self);
-                return;
-            }
-            let had_pending = GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION;
+        let Some(waiting) = hwnd.waiting() else {
+            // Without somewhere to keep what's waiting, don't narrow.
             update(self);
-            ValidateRect(hwnd.0, null());
-            if had_pending {
-                InvalidateRgn(hwnd.0, pending, 0);
-            }
-            DeleteObject(pending);
-            for area in areas {
-                hwnd.invalidate_rect(area);
-            }
+            return;
+        };
+        update(self);
+        hwnd.forget_waiting();
+        if !waiting.is_empty() {
+            hwnd.invalidate_damage(&waiting);
+        }
+        for area in areas {
+            hwnd.invalidate_rect(area);
         }
     }
 
@@ -862,11 +783,18 @@ impl App {
         }
     }
 
-    pub(in crate::windows_app) fn fill(hdc: Dc, rect: RECT, color: u32) {
+    /// Draws a caret, and keeps where: text that is being composed shows
+    /// there (Chinese, Japanese, Korean; the portable window's composing.rs).
+    pub(in crate::windows_app) fn fill_caret(&self, hdc: Dc, rect: Rect, color: u32) {
+        self.typing_at.set(rect);
+        Self::fill(hdc, rect, color);
+    }
+
+    pub(in crate::windows_app) fn fill(hdc: Dc, rect: Rect, color: u32) {
         hdc.fill(rect, color);
     }
 
-    pub(in crate::windows_app) fn rounded_fill(hdc: Dc, rect: RECT, radius: i32, color: u32) {
+    pub(in crate::windows_app) fn rounded_fill(hdc: Dc, rect: Rect, radius: i32, color: u32) {
         hdc.rounded_fill(rect, radius, color);
     }
 
@@ -876,7 +804,7 @@ impl App {
         x: i32,
         y: i32,
         color: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         hdc.text(x, y, None, color, text, clip);
     }
@@ -891,7 +819,7 @@ impl App {
         x: i32,
         y: i32,
         color: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let max_width = clip.right - x;
         if self.text_width(hdc, text) <= max_width {
@@ -927,7 +855,7 @@ impl App {
     ) -> i32 {
         let height = self.text_height(hdc);
         let top = middle - height / 2;
-        let clip = RECT {
+        let clip = Rect {
             left: x,
             top,
             right,
@@ -971,7 +899,7 @@ impl App {
         hdc: Dc,
         glyph: DebugGlyph,
         color: u32,
-        rect: RECT,
+        rect: Rect,
         size: i32,
     ) {
         let x = (rect.left + rect.right - size) / 2;
@@ -1034,114 +962,45 @@ impl App {
         size: i32,
         expanded: bool,
     ) {
-        unsafe {
-            let s = |v: i32| (v * size) / 16;
-            let folder_tab_color = ui(235, 175, 65); // warm amber gold tab
-            let folder_body_color = ui(215, 155, 45); // deeper gold body
-            let folder_flap_color = ui(248, 192, 75); // bright front flap when open
-
-            let brush_tab = CreateSolidBrush(folder_tab_color);
-            let brush_body = CreateSolidBrush(folder_body_color);
-            let pen_border = CreatePen(PS_SOLID, 1, ui(170, 115, 25));
-
-            let prev_brush = SelectObject(hdc.0, brush_tab);
-            let prev_pen = SelectObject(hdc.0, pen_border);
-
-            if !expanded {
-                // Closed folder:
-                // 1. Back/tab
-                let tab_pts = [
-                    POINT {
-                        x: x + s(1),
-                        y: y + s(2),
-                    },
-                    POINT {
-                        x: x + s(6),
-                        y: y + s(2),
-                    },
-                    POINT {
-                        x: x + s(8),
-                        y: y + s(4),
-                    },
-                    POINT {
-                        x: x + s(14),
-                        y: y + s(4),
-                    },
-                    POINT {
-                        x: x + s(14),
-                        y: y + s(13),
-                    },
-                    POINT {
-                        x: x + s(1),
-                        y: y + s(13),
-                    },
-                ];
-                Polygon(hdc.0, tab_pts.as_ptr(), tab_pts.len() as i32);
-
-                // 2. Front body
-                SelectObject(hdc.0, brush_body);
-                Rectangle(hdc.0, x + s(1), y + s(5), x + s(15), y + s(14));
-            } else {
-                // Open folder:
-                // 1. Back folder sheet
-                let back_pts = [
-                    POINT {
-                        x: x + s(1),
-                        y: y + s(2),
-                    },
-                    POINT {
-                        x: x + s(6),
-                        y: y + s(2),
-                    },
-                    POINT {
-                        x: x + s(8),
-                        y: y + s(4),
-                    },
-                    POINT {
-                        x: x + s(14),
-                        y: y + s(4),
-                    },
-                    POINT {
-                        x: x + s(14),
-                        y: y + s(13),
-                    },
-                    POINT {
-                        x: x + s(1),
-                        y: y + s(13),
-                    },
-                ];
-                Polygon(hdc.0, back_pts.as_ptr(), back_pts.len() as i32);
-
-                // 2. Front perspective flap open
-                let brush_flap = CreateSolidBrush(folder_flap_color);
-                SelectObject(hdc.0, brush_flap);
-                let flap_pts = [
-                    POINT {
-                        x: x + s(1),
-                        y: y + s(7),
-                    },
-                    POINT {
-                        x: x + s(13),
-                        y: y + s(7),
-                    },
-                    POINT {
-                        x: x + s(15),
-                        y: y + s(14),
-                    },
-                    POINT {
-                        x: x + s(3),
-                        y: y + s(14),
-                    },
-                ];
-                Polygon(hdc.0, flap_pts.as_ptr(), flap_pts.len() as i32);
-                DeleteObject(brush_flap);
-            }
-
-            SelectObject(hdc.0, prev_brush);
-            SelectObject(hdc.0, prev_pen);
-            DeleteObject(brush_tab);
-            DeleteObject(brush_body);
-            DeleteObject(pen_border);
+        let at = |px: i32, py: i32| Point {
+            x: x + (px * size) / 16,
+            y: y + (py * size) / 16,
+        };
+        let tab_color = ui(235, 175, 65); // warm amber gold tab
+        let edge = Some((ui(170, 115, 25), 1));
+        // The back of the folder, with its tab.
+        let back = [
+            at(1, 2),
+            at(6, 2),
+            at(8, 4),
+            at(14, 4),
+            at(14, 13),
+            at(1, 13),
+        ];
+        hdc.shape(&back, Some(tab_color), edge);
+        if expanded {
+            // The front, tilted open and brighter.
+            let flap = [at(1, 7), at(13, 7), at(15, 14), at(3, 14)];
+            hdc.shape(&flap, Some(ui(248, 192, 75)), edge);
+        } else {
+            let (top_left, end) = (at(1, 5), at(15, 14));
+            let (right, bottom) = (end.x - 1, end.y - 1);
+            let front = [
+                top_left,
+                Point {
+                    x: right,
+                    y: top_left.y,
+                },
+                Point {
+                    x: right,
+                    y: bottom,
+                },
+                Point {
+                    x: top_left.x,
+                    y: bottom,
+                },
+            ];
+            hdc.shape(&front, Some(ui(215, 155, 45)), edge);
         }
     }
 
@@ -1153,117 +1012,45 @@ impl App {
         y: i32,
         size: i32,
     ) {
-        unsafe {
-            let s = |v: i32| (v * size) / 16;
-            let style = file_type_style(path);
-
-            let brush_body = CreateSolidBrush(style.body_color);
-            let pen_body = CreatePen(PS_SOLID, 1, style.body_color);
-            let prev_brush = SelectObject(hdc.0, brush_body);
-            let prev_pen = SelectObject(hdc.0, pen_body);
-
-            // Document sheet with top-right dog-ear fold
-            let doc_pts = [
-                POINT {
-                    x: x + s(2),
-                    y: y + s(1),
-                },
-                POINT {
-                    x: x + s(10),
-                    y: y + s(1),
-                },
-                POINT {
-                    x: x + s(14),
-                    y: y + s(5),
-                },
-                POINT {
-                    x: x + s(14),
-                    y: y + s(15),
-                },
-                POINT {
-                    x: x + s(2),
-                    y: y + s(15),
-                },
-            ];
-            Polygon(hdc.0, doc_pts.as_ptr(), doc_pts.len() as i32);
-
-            // Dog-ear corner fold triangle (accent color)
-            let brush_fold = CreateSolidBrush(style.accent_color);
-            let pen_fold = CreatePen(PS_SOLID, 1, style.accent_color);
-            SelectObject(hdc.0, brush_fold);
-            SelectObject(hdc.0, pen_fold);
-            let fold_pts = [
-                POINT {
-                    x: x + s(10),
-                    y: y + s(1),
-                },
-                POINT {
-                    x: x + s(14),
-                    y: y + s(5),
-                },
-                POINT {
-                    x: x + s(10),
-                    y: y + s(5),
-                },
-            ];
-            Polygon(hdc.0, fold_pts.as_ptr(), fold_pts.len() as i32);
-
-            // Inner lines or badge
-            if !style.badge.is_empty() {
-                // Subtle badge pill inside the file
-                let badge_pill = RECT {
-                    left: x + s(3),
-                    top: y + s(7),
-                    right: x + s(13),
-                    bottom: y + s(14),
-                };
-                let badge_brush = CreateSolidBrush(ui(16, 24, 38)); // dark contrast pill
-                let badge_pen = CreatePen(PS_SOLID, 1, ui(16, 24, 38));
-                SelectObject(hdc.0, badge_brush);
-                SelectObject(hdc.0, badge_pen);
-                RoundRect(
-                    hdc.0,
-                    badge_pill.left,
-                    badge_pill.top,
-                    badge_pill.right,
-                    badge_pill.bottom,
-                    s(3),
-                    s(3),
-                );
-                DeleteObject(badge_brush);
-                DeleteObject(badge_pen);
-
-                // Badge text in accent color
-                SelectObject(hdc.0, self.ui_font);
-                SetTextColor(hdc.0, style.accent_color);
-                SetBkMode(hdc.0, TRANSPARENT as i32);
-                let utf16: Vec<u16> = style.badge.encode_utf16().collect();
-                let mut text_rect = badge_pill;
-                DrawTextW(
-                    hdc.0,
-                    utf16.as_ptr(),
-                    utf16.len() as i32,
-                    &mut text_rect,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                );
-            } else {
-                // Default clean document horizontal lines
-                let line_pen = CreatePen(PS_SOLID, 1, style.accent_color);
-                SelectObject(hdc.0, line_pen);
-                MoveToEx(hdc.0, x + s(4), y + s(8), null_mut());
-                LineTo(hdc.0, x + s(11), y + s(8));
-                MoveToEx(hdc.0, x + s(4), y + s(11), null_mut());
-                LineTo(hdc.0, x + s(9), y + s(11));
-                DeleteObject(line_pen);
+        let s = |v: i32| (v * size) / 16;
+        let at = |px: i32, py: i32| Point {
+            x: x + s(px),
+            y: y + s(py),
+        };
+        let style = file_type_style(path);
+        // A sheet with its top right corner folded over.
+        let sheet = [at(2, 1), at(10, 1), at(14, 5), at(14, 15), at(2, 15)];
+        hdc.shape(&sheet, Some(style.body_color), Some((style.body_color, 1)));
+        let fold = [at(10, 1), at(14, 5), at(10, 5)];
+        hdc.shape(
+            &fold,
+            Some(style.accent_color),
+            Some((style.accent_color, 1)),
+        );
+        if style.badge.is_empty() {
+            // Two lines of writing.
+            for (row, end) in [(8, 11), (11, 9)] {
+                let (from, to) = (at(4, row), at(end, row));
+                hdc.line((from.x, from.y), (to.x, to.y), style.accent_color, 1);
             }
-
-            SelectObject(hdc.0, prev_brush);
-            SelectObject(hdc.0, prev_pen);
-            DeleteObject(brush_body);
-            DeleteObject(pen_body);
-            DeleteObject(brush_fold);
-            DeleteObject(pen_fold);
+            return;
         }
+        let pill = Rect {
+            left: x + s(3),
+            top: y + s(7),
+            right: x + s(13),
+            bottom: y + s(14),
+        };
+        let dark = ui(16, 24, 38);
+        hdc.rounded_fill(pill, s(3), dark);
+        hdc.stroke_round_rect(pill, s(3), dark, 1);
+        hdc.label(
+            pill,
+            Some(self.ui_font),
+            style.accent_color,
+            style.badge,
+            true,
+        );
     }
 }
 

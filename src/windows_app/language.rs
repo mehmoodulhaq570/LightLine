@@ -3,7 +3,6 @@ use super::*;
 use lightline::lsp::{Command as LspCommand, Position as LspPosition, Range as LspRange};
 
 pub(super) const LSP_MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
-pub(super) const LSP_EVENT_MESSAGE: u32 = WM_APP + 7;
 
 impl App {
     /// Errors and warnings reported for every open file, for the status bar.
@@ -48,10 +47,15 @@ impl App {
                 return;
             }
             if language == LspLanguage::Python && self.python_interpreter.is_none() {
+                // Asked again from here once the PATH is known.
+                if !lightline::user_path::is_complete() {
+                    self.ask_for_path();
+                    return;
+                }
                 self.python_interpreter = workflow::detect_python_interpreter(Some(&root));
             }
             let waker = hwnd.waker();
-            let wake = Arc::new(move || waker.wake(LSP_EVENT_MESSAGE));
+            let wake = Arc::new(move || waker.wake(Wake::Language));
             let client = LspClient::start(
                 language,
                 root.clone(),
@@ -709,16 +713,10 @@ impl App {
                 }
                 LspEvent::InstallNeeded { language, root } => {
                     self.reset_language_client(language, Some(&root));
-                    if !self.pyright_declined && self.ask_to_install_pyright(hwnd) {
-                        lsp::allow_pyright_install();
-                        self.ensure_lsp(hwnd);
+                    if self.pyright_declined {
+                        self.decline_pyright(vec![root]);
                     } else {
-                        self.pyright_declined = true;
-                        let message = "Python language support is off: Pyright isn't \
-                                       downloaded. Restart it to be asked again, or install \
-                                       it yourself with `npm install -g pyright`.";
-                        self.server_declined(root, message);
-                        self.say(message);
+                        self.ask_to_install_pyright(hwnd, root);
                     }
                 }
                 LspEvent::CompletionResolved {
@@ -834,7 +832,21 @@ impl App {
         }
     }
 
-    fn ask_to_install_pyright(&self, hwnd: Win) -> bool {
+    /// Asks once to download Pyright for the workspace at `root`. A second
+    /// workspace that needs it before the answer shares the question.
+    fn ask_to_install_pyright(&mut self, hwnd: Win, root: PathBuf) {
+        let waiting = self
+            .asking
+            .iter_mut()
+            .chain(self.asks.iter_mut().map(ask::Question::then))
+            .find_map(|then| match then {
+                Then::Pyright(roots) => Some(roots),
+                _ => None,
+            });
+        if let Some(roots) = waiting {
+            roots.push(root);
+            return;
+        }
         let message = format!(
             "Python language support (errors, completion, go to definition) uses \
              Pyright, which isn't installed.\n\nDownload Pyright {} now? It's about \
@@ -842,63 +854,79 @@ impl App {
              your PC changes.",
             lsp::PYRIGHT_VERSION
         );
-        dialog::show_dialog(
-            hwnd.0,
-            "Set up Python support",
-            &message,
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Download",
-                    id: dialog::DLG_YES,
-                    is_default: true,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Not Now",
-                    id: dialog::DLG_NO,
-                    is_default: false,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: "Set up Python support".into(),
+                message,
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Download",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Not Now",
+                        id: dialog::DLG_NO,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::Pyright(vec![root]),
+            },
+        );
     }
 
-    pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
-        let mut buffer = [0u16; 32768];
-        let filter = wide("Python executable\0python.exe;pythonw.exe\0All files\0*.*\0");
-        let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
-        dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        dialog.hwndOwner = hwnd.0;
-        dialog.lpstrFilter = filter.as_ptr();
-        dialog.lpstrFile = buffer.as_mut_ptr();
-        dialog.nMaxFile = buffer.len() as u32;
-        dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-        let ok = unsafe { GetOpenFileNameW(&mut dialog) };
-        if ok != 0
-            && let Some(end) = buffer.iter().position(|ch| *ch == 0)
-        {
-            self.set_python_interpreter(
-                hwnd,
-                PathBuf::from(String::from_utf16_lossy(&buffer[..end])),
-            );
+    /// The Pyright question was answered, for the workspaces at `roots`.
+    pub(super) fn pyright_answered(&mut self, hwnd: Win, answer: isize, roots: Vec<PathBuf>) {
+        if answer == dialog::DLG_YES {
+            lsp::allow_pyright_install();
+            self.ensure_lsp(hwnd);
+        } else {
+            self.decline_pyright(roots);
+            self.check_status(hwnd);
         }
     }
 
+    /// Pyright isn't downloaded: Python support stays off in `roots`, and
+    /// the status says how to get it.
+    fn decline_pyright(&mut self, roots: Vec<PathBuf>) {
+        self.pyright_declined = true;
+        let message = "Python language support is off: Pyright isn't downloaded. Restart it \
+                       to be asked again, or install it yourself with `npm install -g pyright`.";
+        for root in roots {
+            self.server_declined(root, message);
+        }
+        self.say(message);
+    }
+
+    pub(super) fn select_python_interpreter(&mut self, hwnd: Win) {
+        let pick = Pick::File {
+            filters: &[("Python executable", "python.exe;pythonw.exe"), ALL_FILES],
+            selected: 0,
+        };
+        self.pick_one(hwnd, pick, |app, hwnd, interpreter| {
+            app.set_python_interpreter(hwnd, interpreter)
+        });
+    }
+
     pub(super) fn select_python_environment(&mut self, hwnd: Win) {
-        if let Some(root) = self.folder_dialog(hwnd) {
+        self.pick_one(hwnd, workspace::PICK_FOLDER, |app, hwnd, root| {
             let candidates = [
                 root.join("Scripts").join("python.exe"),
                 root.join("Scripts").join("pythonw.exe"),
                 root.join("bin").join("python"),
+                root.join("bin").join("python3"),
             ];
             if let Some(interpreter) = candidates.into_iter().find(|path| path.is_file()) {
-                self.set_python_interpreter(hwnd, interpreter);
+                app.set_python_interpreter(hwnd, interpreter);
             } else {
-                self.status = "Selected folder is not a Python virtual environment".into();
+                app.status = "Selected folder is not a Python virtual environment".into();
                 hwnd.invalidate();
             }
-        }
+        });
     }
 
     fn set_python_interpreter(&mut self, hwnd: Win, interpreter: PathBuf) {
@@ -915,7 +943,7 @@ impl App {
         self.hover_mouse = None;
         self.hover_target = None;
         self.hover_card = None;
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
     }
 
     pub(super) fn mouse_hover_move(&mut self, hwnd: Win, x: i32, y: i32) {
@@ -959,8 +987,7 @@ impl App {
             }
             return;
         }
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom
             - self.scale(
                 STATUS
@@ -1012,12 +1039,12 @@ impl App {
         if self.hover_card.take().is_some() {
             hwnd.invalidate();
         }
-        hwnd.kill_timer(6);
-        hwnd.set_timer(6, 500);
+        hwnd.kill_timer(Timer::Hover);
+        hwnd.set_timer(Timer::Hover, 500);
     }
 
     pub(super) fn begin_mouse_hover(&mut self, hwnd: Win) {
-        hwnd.kill_timer(6);
+        hwnd.kill_timer(Timer::Hover);
         let Some((x, y)) = self.hover_mouse.take() else {
             return;
         };
@@ -1270,6 +1297,7 @@ impl App {
         };
         let tx = self.worker_tx.clone();
         std::thread::spawn(move || {
+            lightline::user_path::complete();
             let result = formatter.format(&code, &path).map_err(|error| match error {
                 lightline::formatter::FormatError::NotAvailable => format!(
                     "{} was not found. {}",

@@ -24,7 +24,7 @@ impl App {
         let full_bottom = top + self.scale(self.terminal_height);
         let c = hdc;
         let saved = c.save();
-        c.clip(RECT {
+        c.clip(Rect {
             left,
             top,
             right,
@@ -47,7 +47,7 @@ impl App {
         let s = move |v: i32| scaled(v, dpi, zoom);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top,
                 right,
@@ -57,7 +57,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top,
                 right,
@@ -81,7 +81,7 @@ impl App {
                 Self::fill(hdc, track, self.theme.editor_bg);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         right: track.left + edge,
                         ..track
                     },
@@ -96,7 +96,7 @@ impl App {
                 };
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: track.left + edge,
                         ..slider
                     },
@@ -147,7 +147,7 @@ impl App {
             None
         };
         let old_font = hdc.swap_font(self.font);
-        let clip = RECT {
+        let clip = Rect {
             left,
             top: header_bottom,
             right: content_right + s(TERMINAL_PAD_RIGHT) / 2,
@@ -201,7 +201,7 @@ impl App {
                 if background != self.theme.sidebar_bg {
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: x,
                             top: y,
                             right: (content_left + end as i32 * cell_width).min(content_right),
@@ -238,7 +238,7 @@ impl App {
                         Self::label(hdc, &run, run_x, y, foreground, clip);
                     }
                     run.clear();
-                    let cell_rect = RECT {
+                    let cell_rect = Rect {
                         left: content_left + at as i32 * cell_width,
                         top: y,
                         right: content_left + (at as i32 + 1) * cell_width,
@@ -281,9 +281,9 @@ impl App {
             let x = content_left + i32::from(snapshot.cursor.column) * cell_width;
             let y = text_top + i32::from(snapshot.cursor.row) * cell_height;
             if y + cell_height <= bottom && x + cell_width <= content_right {
-                Self::fill(
+                self.fill_caret(
                     hdc,
-                    RECT {
+                    Rect {
                         left: x,
                         top: y,
                         right: x + cell_width,
@@ -293,14 +293,12 @@ impl App {
                 );
             }
         }
-        unsafe {
-            SelectObject(hdc.0, old_font);
-        }
+        hdc.use_font(old_font);
         if let Some((_, menu)) = self.terminal_context_menu {
             Self::rounded_fill(hdc, menu, s(4), self.theme.card_edge);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: menu.left + s(1),
                     top: menu.top + s(1),
                     right: menu.right - s(1),
@@ -362,7 +360,7 @@ impl App {
                 let count = (errors + warnings).to_string();
                 let width = self.text_width(hdc, &count);
                 let badge_left = rect.left + s(10) + self.text_width(hdc, label) + s(6);
-                let badge = RECT {
+                let badge = Rect {
                     left: badge_left,
                     top: middle - s(8),
                     right: badge_left + (width + s(8)).max(s(16)),
@@ -381,7 +379,7 @@ impl App {
             if active {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: rect.left + s(10),
                         top: header_bottom - s(6),
                         right: rect.right - s(10),
@@ -436,7 +434,7 @@ impl App {
                     x,
                     middle,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: x,
                         right: layout.kill.left,
                         ..layout.kill
@@ -511,7 +509,7 @@ impl App {
         if layout.kill.right > layout.kill.left {
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: layout.separator,
                     top: middle - s(8),
                     right: layout.separator + 1,
@@ -524,11 +522,11 @@ impl App {
 
     /// The shells, one 22 px row each: its shell's icon, its name, how it
     /// ended if it has, and a 🗑 under the mouse.
-    fn paint_shell_list(&self, hdc: Dc, list: RECT) {
+    fn paint_shell_list(&self, hdc: Dc, list: Rect) {
         let s = |v: i32| self.scale(v);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 right: list.left + 1,
                 ..list
             },
@@ -545,7 +543,7 @@ impl App {
                 Self::fill(hdc, row, self.theme.select_bg);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         right: row.left + s(2),
                         ..row
                     },
@@ -559,7 +557,7 @@ impl App {
                 );
             }
             let middle = (row.top + row.bottom) / 2;
-            let icon = RECT {
+            let icon = Rect {
                 left: row.left + s(10),
                 top: middle - s(8),
                 right: row.left + s(26),
@@ -615,7 +613,7 @@ impl App {
                 icon.right + s(7),
                 middle - self.text_height(hdc) / 2,
                 color,
-                RECT {
+                Rect {
                     right: text_right,
                     ..row
                 },
@@ -626,12 +624,12 @@ impl App {
     /// A Powerline separator drawn as a shape filling its cell, so the
     /// prompt's segments join without a Nerd Font: solid and thin arrows
     /// (U+E0B0–E0B3) and half circles (U+E0B4–E0B7).
-    fn paint_powerline(hdc: Dc, ch: char, cell: RECT, color: u32) {
+    fn paint_powerline(hdc: Dc, ch: char, cell: Rect, color: u32) {
         let (l, t, r, b) = (cell.left, cell.top, cell.right, cell.bottom);
         let mid = (t + b) / 2;
         let c = hdc;
         let paint = (Some(color), Some((color, 1)));
-        let wide = |left: i32, right: i32| RECT {
+        let wide = |left: i32, right: i32| Rect {
             left,
             top: t,
             right,
@@ -640,17 +638,17 @@ impl App {
         match ch {
             '\u{E0B0}' => {
                 let points = [
-                    POINT { x: l, y: t },
-                    POINT { x: r, y: mid },
-                    POINT { x: l, y: b },
+                    Point { x: l, y: t },
+                    Point { x: r, y: mid },
+                    Point { x: l, y: b },
                 ];
                 c.shape(&points, paint.0, paint.1);
             }
             '\u{E0B2}' => {
                 let points = [
-                    POINT { x: r, y: t },
-                    POINT { x: l, y: mid },
-                    POINT { x: r, y: b },
+                    Point { x: r, y: t },
+                    Point { x: l, y: mid },
+                    Point { x: r, y: b },
                 ];
                 c.shape(&points, paint.0, paint.1);
             }
@@ -671,7 +669,7 @@ impl App {
         let menu = layout.rect;
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: menu.left + s(4),
                 top: menu.top + s(5),
                 right: menu.right + s(4),
@@ -710,7 +708,7 @@ impl App {
             if is_default {
                 Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);
             }
-            let icon = RECT {
+            let icon = Rect {
                 left: row.left + s(9),
                 top: row.top + s(3),
                 right: row.left + s(29),
@@ -762,7 +760,7 @@ impl App {
             .unwrap_or(menu.top + s(24));
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: menu.left + s(10),
                 top: after_shells + s(1),
                 right: menu.right - s(10),
@@ -820,7 +818,7 @@ impl App {
         &self,
         hdc: Dc,
         shell: ShellKind,
-        icon: RECT,
+        icon: Rect,
         available: bool,
     ) {
         let s = |v: i32| self.scale(v);
@@ -842,11 +840,20 @@ impl App {
                 ui(27, 103, 175),
                 label_on(ui(27, 103, 175), 247, 251, 255),
             ),
-            ShellKind::CommandPrompt if available => (
-                ui(116, 137, 168),
-                ui(15, 23, 36),
-                label_on(ui(15, 23, 36), 230, 237, 247),
-            ),
+            ShellKind::CommandPrompt
+            | ShellKind::UserShell
+            | ShellKind::Bash
+            | ShellKind::Zsh
+            | ShellKind::Fish
+            | ShellKind::Sh
+                if available =>
+            {
+                (
+                    ui(116, 137, 168),
+                    ui(15, 23, 36),
+                    label_on(ui(15, 23, 36), 230, 237, 247),
+                )
+            }
             ShellKind::Wsl if available => (ui(77, 184, 137), ui(15, 52, 44), ui(193, 242, 216)),
             _ => (ui(65, 79, 101), ui(18, 27, 41), muted),
         };
@@ -860,7 +867,12 @@ impl App {
                 stroke(&[at(5, 5), at(9, 9), at(5, 13)]);
                 stroke(&[at(10, 13), at(15, 13)]);
             }
-            ShellKind::CommandPrompt => {
+            ShellKind::CommandPrompt
+            | ShellKind::UserShell
+            | ShellKind::Bash
+            | ShellKind::Zsh
+            | ShellKind::Fish
+            | ShellKind::Sh => {
                 stroke(&[at(4, 6), at(8, 9), at(4, 12)]);
                 stroke(&[at(10, 12), at(15, 12)]);
             }

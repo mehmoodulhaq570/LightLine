@@ -41,7 +41,35 @@ pub(super) fn decode_utf16_input(pending_high: &mut Option<u16>, unit: u16) -> O
     }
 }
 
+/// Whether Ctrl with `key` moves in the document or edits it.
+fn is_document_ctrl_key(key: u32, shift: bool) -> bool {
+    is_editor_ctrl_key(key, shift)
+        || (key == 0x44 && !shift)
+        || [VK_UP, VK_DOWN, VK_RETURN, VK_OEM_2, VK_OEM_PERIOD]
+            .iter()
+            .any(|&vk| key == vk as u32)
+}
+
 impl App {
+    /// Whether what is typed goes to the shell (or the running program).
+    pub(super) fn shell_has_keys(&self) -> bool {
+        self.terminal_focus
+            && !self.quick_open
+            && !self.search_input
+            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
+            && !self.settings_typing()
+            && !(self.side_view == SideView::Review && self.commit_focus)
+            && self.explorer_input.is_none()
+    }
+
+    /// Whether Control is held for the shell, `ctrl` being held for LightLine.
+    fn control_for_shell(&self, ctrl: bool) -> bool {
+        match self.replayed_modifiers {
+            Some(_) => ctrl && COMMAND_IS_CONTROL,
+            None => self.modifiers.control,
+        }
+    }
+
     pub(super) fn key(&mut self, hwnd: Win, key: u32) -> bool {
         self.clear_hover(hwnd);
         if !matches!(key as u16, VK_SHIFT | VK_CONTROL | VK_MENU) {
@@ -135,14 +163,7 @@ impl App {
             hwnd.invalidate();
             return true;
         }
-        if self.terminal_focus
-            && !self.quick_open
-            && !self.search_input
-            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
-            && !self.settings_typing()
-            && !(self.side_view == SideView::Review && self.commit_focus)
-            && self.explorer_input.is_none()
-        {
+        if self.shell_has_keys() {
             let alt = self.modifier_down(VK_MENU);
             // Ctrl+` hides the panel even while the shell has focus.
             if ctrl && !shift && key == VK_OEM_3 as u32 {
@@ -159,9 +180,17 @@ impl App {
                 self.hide_terminal(hwnd);
                 return true;
             }
-            // Reserved application chords fall through to the handlers below.
+            let control = self.control_for_shell(ctrl);
+            if let Some(text) = shell_text(key, ctrl && !control, alt) {
+                self.send_terminal_text(hwnd, text);
+                return true;
+            }
+            // Reserved application chords fall through to the handlers below:
+            // all of them where the shell has a Control key of its own, but
+            // those for the document, which doesn't have the keyboard.
             let reserved_chord = ctrl
                 && match key {
+                    _ if !control => !is_document_ctrl_key(key, shift),
                     0x50 => true,                          // Ctrl+P and Ctrl+Shift+P
                     0x52 | 0x42 | 0x57 => shift,           // Ctrl+Shift+R/B/W
                     v if v == VK_OEM_COMMA as u32 => true, // Ctrl+, (settings)
@@ -179,11 +208,13 @@ impl App {
                     // Ordinary Ctrl+V and Ctrl+Shift+V both paste into the shell.
                     self.paste_into_terminal(hwnd);
                     true
-                } else if ctrl && shift && key == 0x43 {
+                } else if ctrl && (shift || !control) && key == 0x43 {
                     self.copy_terminal_selection(hwnd);
                     true
+                } else if ctrl && !control {
+                    true
                 } else {
-                    self.send_terminal_key(hwnd, key, ctrl, shift, alt)
+                    self.send_terminal_key(hwnd, key, control, shift, alt)
                 };
             }
         }
@@ -569,7 +600,7 @@ impl App {
                 }
                 // Paste into the find box, not the document: its first line.
                 0x56 if ctrl => {
-                    match clipboard::paste(hwnd.0) {
+                    match hwnd.paste_text() {
                         Ok(Some(text)) => {
                             self.find_box_input(hwnd, Some(text.lines().next().unwrap_or("")))
                         }
@@ -791,7 +822,7 @@ impl App {
                         self.replace_selection("");
                     }
                 }
-                0x56 => match clipboard::paste(hwnd.0) {
+                0x56 => match hwnd.paste_text() {
                     Ok(Some(text)) => self.replace_selection(&text),
                     Ok(None) => {}
                     Err(error) => self.error(hwnd, &error),
@@ -1113,6 +1144,22 @@ impl App {
         self.check_tag_pair(hwnd);
     }
 
+    /// Whether what is typed goes into the document: no box takes it first,
+    /// as `character` hands it out.
+    pub(super) fn editor_takes_text(&self) -> bool {
+        !self.find_mode
+            && !self.quick_open
+            && !self.search_input
+            && self.rename_box.is_none()
+            && self.run_config_panel.is_none()
+            && self.ai_provider.is_none()
+            && self.explorer_input.is_none()
+            && !self.ai_typing()
+            && !self.settings_typing()
+            && !(self.commit_focus && self.side_view == SideView::Review)
+            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
+    }
+
     pub(super) fn character(&mut self, hwnd: Win, unit: u16) {
         if self.menu_bar_char(hwnd, unit) {
             return;
@@ -1166,14 +1213,7 @@ impl App {
             self.ai_char(hwnd, unit);
             return;
         }
-        if self.terminal_focus
-            && !self.quick_open
-            && !self.search_input
-            && !(self.side_view == SideView::Extensions && self.extensions_search_active)
-            && !self.settings_typing()
-            && !(self.side_view == SideView::Review && self.commit_focus)
-            && self.explorer_input.is_none()
-        {
+        if self.shell_has_keys() {
             // Enter/Tab/Backspace/Escape and arrows arrive through key(); only
             // forward printable text (including surrogate-paired characters).
             if unit < 32 || unit == 127 {
@@ -1457,9 +1497,7 @@ impl App {
         let text = tab.document.line(line);
         let row_left = self.pane_left(hwnd, pane) + self.scale(GUTTER + PAD) - self.scroll_x(pane)
             + layout.indent(row, self.char_width);
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
+        hwnd.measuring(Some(self.font), |hdc| {
             let (row_start, row_end) = (layout.start(row), layout.end(row, text.len()));
             // Inlay hints before the click aren't text: their widths come
             // off, and a click on one is at its place.
@@ -1470,11 +1508,11 @@ impl App {
                 if hint.byte < row_start || hint.byte > row_end {
                     continue;
                 }
-                let left = self.text_width(GdiCanvas(hdc), &text[row_start..hint.byte]) + shift;
+                let left = self.text_width(hdc, &text[row_start..hint.byte]) + shift;
                 if x < left {
                     break;
                 }
-                let width = self.text_width(GdiCanvas(hdc), &hint.label);
+                let width = self.text_width(hdc, &hint.label);
                 if x < left + width {
                     on_hint = Some(hint.byte);
                     break;
@@ -1483,18 +1521,10 @@ impl App {
             }
             x -= shift;
             let byte = on_hint.unwrap_or_else(|| {
-                self.nearest_byte(
-                    GdiCanvas(hdc),
-                    text,
-                    (row_start, row_end),
-                    layout.is_last(row),
-                    x,
-                )
+                self.nearest_byte(hdc, text, (row_start, row_end), layout.is_last(row), x)
             });
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             Pos { line, byte }
-        }
+        })
     }
 
     // Every welcome-screen target maps onto an existing command, so the page
@@ -1535,7 +1565,7 @@ impl App {
             WelcomeAction::ColorTheme => self.run_command(hwnd, 39),
             WelcomeAction::Link(index) => {
                 let (_, _, address, what) = super::render::WELCOME_LINKS[index];
-                super::ai_provider::open_in_browser(hwnd, address);
+                hwnd.open_externally(address);
                 self.status = format!("Opened {what} in your browser");
                 self.refresh(hwnd);
             }
@@ -1593,10 +1623,7 @@ impl App {
         }
         self.hide_signature(hwnd);
         self.clear_hover(hwnd);
-        let mut rect = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut rect);
-        }
+        let rect = hwnd.client_rect();
         if let Some((session_id, menu)) = self.terminal_context_menu {
             self.terminal_context_menu = None;
             if x >= menu.left && x < menu.right && y >= menu.top && y < menu.bottom {
@@ -1651,14 +1678,9 @@ impl App {
         }
         if self.quick_open {
             let count = self.quick_count();
-            let layout = unsafe {
-                let hdc = GetDC(hwnd.0);
-                let layout = self.quick_layout(GdiCanvas(hdc), rect.right, count);
-                ReleaseDC(hwnd.0, hdc);
-                layout
-            };
+            let layout = hwnd.measuring(None, |hdc| self.quick_layout(hdc, rect.right, count));
             let inside =
-                |area: RECT| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+                |area: Rect| x >= area.left && x < area.right && y >= area.top && y < area.bottom;
             if inside(layout.card) {
                 if let Some(row) = layout.rows.iter().position(|row| inside(*row)) {
                     if row < count {
@@ -1682,28 +1704,19 @@ impl App {
         if y < self.chrome_top() {
             let title_button = self.scale(46);
             let controls_left = rect.right - title_button * 3;
-            if x >= controls_left {
+            if x >= controls_left && hwnd.title_bar().buttons {
                 let button = ((x - controls_left) / title_button.max(1)).clamp(0, 2);
-                unsafe {
-                    match button {
-                        0 => ShowWindow(hwnd.0, SW_MINIMIZE),
-                        1 => ShowWindow(
-                            hwnd.0,
-                            if IsZoomed(hwnd.0) != 0 {
-                                SW_RESTORE
-                            } else {
-                                SW_MAXIMIZE
-                            },
-                        ),
-                        _ => PostMessageW(hwnd.0, WM_CLOSE, 0, 0),
-                    };
+                match button {
+                    0 => hwnd.minimize(),
+                    1 => hwnd.toggle_maximized(),
+                    _ => hwnd.request_close(),
                 }
                 return;
             }
             let command = self.command_center_rect(hwnd);
             if x >= command.left && x < command.right && y >= command.top && y < command.bottom {
                 self.show_quick_open(hwnd);
-            } else if x < self.scale(176) {
+            } else if x < self.title_left() + self.scale(176) {
                 self.show_welcome(hwnd);
             }
             return;
@@ -1716,7 +1729,7 @@ impl App {
         }
         if self.on_ai_edge(hwnd, x) {
             self.ai_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             hwnd.invalidate();
             return;
         }
@@ -1759,7 +1772,7 @@ impl App {
             && (x - editor_left).abs() <= self.scale(4)
         {
             self.sidebar_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if self.sidebar_width > 0 && x < editor_left {
@@ -1820,7 +1833,7 @@ impl App {
                 return;
             }
             if self.side_view == SideView::Search {
-                let contains = |rect: RECT| {
+                let contains = |rect: Rect| {
                     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
                 };
                 let left = self.scale(RAIL);
@@ -1989,7 +2002,7 @@ impl App {
         // Terminal-height resize handle: a few px straddling its top edge.
         if self.terminal_visible && (y - self.terminal_top(hwnd)).abs() <= self.scale(4) {
             self.terminal_resizing = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if self.terminal_visible && y >= self.terminal_top(hwnd) {
@@ -2087,7 +2100,7 @@ impl App {
         }
         if self.split_divider_at(hwnd, x, y) {
             self.divider_dragging = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
             return;
         }
         if y < self.tab_strip_bottom() {
@@ -2189,7 +2202,7 @@ impl App {
             self.search_input = false;
             self.find_mode = false;
             self.toggle_caret_at(hwnd, pos);
-            take_keyboard(hwnd);
+            hwnd.take_keyboard();
             return;
         }
         // Only the editor and the status bar change, unless this click takes
@@ -2211,10 +2224,10 @@ impl App {
         self.find_mode = false;
         self.replace_mode = false;
         let (time, last_x, last_y) = self.editor_last_click;
-        let now = unsafe { GetMessageTime() };
+        let now = hwnd.event_time();
         let near = self.scale(4);
         let double = !extend
-            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (now.wrapping_sub(time) as u32) <= hwnd.double_click_ms()
             && (x - last_x).abs() <= near
             && (y - last_y).abs() <= near;
         // A third click starts over rather than counting as another double.
@@ -2236,15 +2249,12 @@ impl App {
                     byte: start,
                 });
             }
-            take_keyboard(hwnd);
         } else {
             self.move_cursor(pos, extend);
             self.dragging = true;
-            unsafe {
-                take_keyboard(hwnd);
-                SetCapture(hwnd.0);
-            }
+            hwnd.capture_mouse();
         }
+        hwnd.take_keyboard();
         self.refresh_after_editor_input(hwnd, stays_in_editor, &before);
     }
 
@@ -2323,8 +2333,7 @@ impl App {
     /// click and for the selection, then Cut, Copy, Paste and Select All.
     /// False when the click wasn't on editable text.
     fn editor_context_menu(&mut self, hwnd: Win, x: i32, y: i32) -> bool {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom
             - self.scale(
                 STATUS
@@ -2385,8 +2394,7 @@ impl App {
         }
         self.dismiss_editor_context(hwnd);
         if self.terminal_visible {
-            let mut rect = RECT::default();
-            unsafe { GetClientRect(hwnd.0, &mut rect) };
+            let rect = hwnd.client_rect();
             let left = self.editor_left();
             let top = self.terminal_top(hwnd);
             let right = self.editor_right(hwnd);
@@ -2474,90 +2482,45 @@ impl App {
 
         let clicked_path = target_path.unwrap();
 
-        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, MF_SEPARATOR, MF_STRING, TPM_LEFTALIGN,
-            TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+        const CMD_NEW_FILE: usize = 1;
+        const CMD_NEW_FOLDER: usize = 2;
+        const CMD_ADD_FILE: usize = 9;
+        const CMD_REVEAL: usize = 3;
+        const CMD_COPY_PATH: usize = 4;
+        const CMD_COPY_REL_PATH: usize = 5;
+        const CMD_RENAME: usize = 6;
+        const CMD_DELETE: usize = 7;
+        const CMD_CLOSE_WORKSPACE: usize = 8;
+        const CMD_ADD_TO_AI: usize = 10;
+
+        let mut items = Vec::new();
+        if !is_dir {
+            items.push(MenuItem::command(CMD_ADD_TO_AI, "Add to AI Chat"));
+            items.push(MenuItem::Separator);
+        }
+        items.extend([
+            MenuItem::command(CMD_NEW_FILE, "New File..."),
+            MenuItem::command(CMD_NEW_FOLDER, "New Folder..."),
+            MenuItem::command(CMD_ADD_FILE, "Add File..."),
+            MenuItem::Separator,
+            MenuItem::command(CMD_REVEAL, REVEAL_LABEL),
+            MenuItem::command(CMD_COPY_PATH, "Copy Path"),
+            MenuItem::command(CMD_COPY_REL_PATH, "Copy Relative Path"),
+            MenuItem::Separator,
+        ]);
+        if clicked_path != root {
+            items.push(MenuItem::command(CMD_RENAME, "Rename..."));
+            items.push(MenuItem::command(CMD_DELETE, "Delete"));
+        } else {
+            items.push(MenuItem::command(CMD_CLOSE_WORKSPACE, "Close Folder"));
+        }
+        let popup = Popup {
+            items,
+            x,
+            y,
+            place: MenuPlace::Context,
         };
-
-        unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-
-            const CMD_NEW_FILE: usize = 1;
-            const CMD_NEW_FOLDER: usize = 2;
-            const CMD_ADD_FILE: usize = 9;
-            const CMD_REVEAL: usize = 3;
-            const CMD_COPY_PATH: usize = 4;
-            const CMD_COPY_REL_PATH: usize = 5;
-            const CMD_RENAME: usize = 6;
-            const CMD_DELETE: usize = 7;
-            const CMD_CLOSE_WORKSPACE: usize = 8;
-            const CMD_ADD_TO_AI: usize = 10;
-
-            if !is_dir {
-                AppendMenuW(
-                    menu,
-                    MF_STRING,
-                    CMD_ADD_TO_AI,
-                    wide("Add to AI Chat").as_ptr(),
-                );
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            }
-            AppendMenuW(menu, MF_STRING, CMD_NEW_FILE, wide("New File...").as_ptr());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_NEW_FOLDER,
-                wide("New Folder...").as_ptr(),
-            );
-            AppendMenuW(menu, MF_STRING, CMD_ADD_FILE, wide("Add File...").as_ptr());
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_REVEAL,
-                wide("Reveal in File Explorer").as_ptr(),
-            );
-            AppendMenuW(menu, MF_STRING, CMD_COPY_PATH, wide("Copy Path").as_ptr());
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                CMD_COPY_REL_PATH,
-                wide("Copy Relative Path").as_ptr(),
-            );
-
-            if clicked_path != root {
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                AppendMenuW(menu, MF_STRING, CMD_RENAME, wide("Rename...").as_ptr());
-                AppendMenuW(menu, MF_STRING, CMD_DELETE, wide("Delete").as_ptr());
-            } else {
-                AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                AppendMenuW(
-                    menu,
-                    MF_STRING,
-                    CMD_CLOSE_WORKSPACE,
-                    wide("Close Folder").as_ptr(),
-                );
-            }
-
-            let mut pt = POINT { x, y };
-            ClientToScreen(hwnd.0, &mut pt);
-
-            let cmd = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_LEFTALIGN | TPM_RIGHTBUTTON,
-                pt.x,
-                pt.y,
-                0,
-                hwnd.0,
-                null(),
-            ) as usize;
-
-            DestroyMenu(menu);
-
+        self.popup(hwnd, popup, move |app, hwnd, cmd| {
             let parent_dir = if is_dir {
                 clicked_path.clone()
             } else {
@@ -2566,34 +2529,29 @@ impl App {
 
             match cmd {
                 CMD_ADD_TO_AI => {
-                    self.ai_attach_from_menu(hwnd, clicked_path.clone());
+                    app.ai_attach_from_menu(hwnd, clicked_path.clone());
                 }
                 CMD_NEW_FILE => {
-                    self.start_explorer_input(parent_dir, false, false, None, hwnd);
+                    app.start_explorer_input(parent_dir, false, false, None, hwnd);
                 }
                 CMD_NEW_FOLDER => {
-                    self.start_explorer_input(parent_dir, true, false, None, hwnd);
+                    app.start_explorer_input(parent_dir, true, false, None, hwnd);
                 }
                 CMD_ADD_FILE => {
-                    self.add_file_to_project(hwnd, &parent_dir);
+                    app.add_file_to_project(hwnd, parent_dir);
                 }
                 CMD_REVEAL => {
-                    let path_str = clicked_path.to_string_lossy().to_string();
-                    std::thread::spawn(move || {
-                        let _ = std::process::Command::new("explorer")
-                            .args(["/select,", &path_str])
-                            .spawn();
-                    });
+                    hwnd.reveal_file(&clicked_path);
                 }
                 CMD_COPY_PATH => {
-                    let _ = clipboard::copy(hwnd.0, &clicked_path.to_string_lossy());
-                    self.status = "Path copied to clipboard".into();
+                    let _ = hwnd.copy_text(&clicked_path.to_string_lossy());
+                    app.status = "Path copied to clipboard".into();
                     hwnd.invalidate();
                 }
                 CMD_COPY_REL_PATH => {
                     let rel = clicked_path.strip_prefix(&root).unwrap_or(&clicked_path);
-                    let _ = clipboard::copy(hwnd.0, &rel.to_string_lossy());
-                    self.status = "Relative path copied to clipboard".into();
+                    let _ = hwnd.copy_text(&rel.to_string_lossy());
+                    app.status = "Relative path copied to clipboard".into();
                     hwnd.invalidate();
                 }
                 CMD_RENAME => {
@@ -2602,21 +2560,21 @@ impl App {
                         .unwrap_or_default()
                         .to_string_lossy()
                         .into_owned();
-                    self.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
-                    if let Some(input) = &mut self.explorer_input {
+                    app.start_explorer_input(parent_dir, is_dir, true, Some(clicked_path), hwnd);
+                    if let Some(input) = &mut app.explorer_input {
                         input.buffer = old_name;
                     }
-                    self.refresh(hwnd);
+                    app.refresh(hwnd);
                 }
                 CMD_DELETE => {
-                    self.delete_entry(hwnd, &clicked_path);
+                    app.delete_entry(hwnd, &clicked_path);
                 }
                 CMD_CLOSE_WORKSPACE => {
-                    self.close_workspace(hwnd);
+                    app.close_workspace(hwnd);
                 }
                 _ => {}
             }
-        }
+        });
     }
 }
 

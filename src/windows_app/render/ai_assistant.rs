@@ -51,7 +51,7 @@ struct PermissionLayout {
     // Claude Code's change or command: each line and how it's marked.
     code: Vec<(CodeMark, String)>,
     code_row: i32,
-    buttons: Vec<(RECT, &'static str, CardButton, bool)>,
+    buttons: Vec<(Rect, &'static str, CardButton, bool)>,
     height: i32,
 }
 
@@ -182,7 +182,7 @@ fn step_glyph(kind: StepKind, error: bool) -> DebugGlyph {
 }
 
 impl App {
-    pub(in crate::windows_app) fn paint_ai_assistant(&self, hdc: Dc, rect: RECT) {
+    pub(in crate::windows_app) fn paint_ai_assistant(&self, hdc: Dc, rect: Rect) {
         let started = Instant::now();
         self.paint_ai_panel(hdc, rect);
         self.ai
@@ -190,7 +190,7 @@ impl App {
             .set((started.elapsed(), Some(Instant::now())));
     }
 
-    fn paint_ai_panel(&self, hdc: Dc, rect: RECT) {
+    fn paint_ai_panel(&self, hdc: Dc, rect: Rect) {
         let s = |value: i32| self.scale(value);
         self.panel_card(
             hdc,
@@ -206,7 +206,7 @@ impl App {
             // The edge being dragged.
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: rect.left,
                     top: rect.top + s(CARD_RADIUS),
                     right: rect.left + s(2),
@@ -216,7 +216,7 @@ impl App {
             );
         }
 
-        let content = RECT {
+        let content = Rect {
             left: rect.left + s(12),
             top: header_bottom + s(14),
             right: rect.right - s(12),
@@ -225,13 +225,13 @@ impl App {
         hdc.use_font(self.ui_font);
         let line_height = self.text_height(hdc) + s(4);
         if !self.ai_ready() {
-            let composer = RECT {
+            let composer = Rect {
                 top: content.bottom - self.ai_composer_height(0, 1, line_height),
                 ..content
             };
             self.paint_ai_setup_state(
                 hdc,
-                RECT {
+                Rect {
                     top: content.top + s(10),
                     bottom: composer.top - s(12),
                     left: content.left + s(4),
@@ -255,7 +255,7 @@ impl App {
         hdc.use_font(self.ui_font);
         let lines = self.wrap_ranges(hdc, &self.ai.input, inner_width);
         let shown = lines.len().clamp(1, COMPOSER_LINES);
-        let composer = RECT {
+        let composer = Rect {
             top: content.bottom - self.ai_composer_height(chips_height, shown, line_height),
             ..content
         };
@@ -264,7 +264,7 @@ impl App {
         let conversation_bottom = queued_top - s(10);
         self.paint_ai_conversation(
             hdc,
-            RECT {
+            Rect {
                 bottom: conversation_bottom,
                 left: content.left + s(4),
                 right: content.right - s(4),
@@ -296,7 +296,7 @@ impl App {
         items: &[(&str, u32)],
         min_left: i32,
         mid: i32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let s = |value: i32| self.scale(value);
         let (bar_width, bar_height) = (s(USAGE_BAR.0), s(USAGE_BAR.1).max(2));
@@ -321,7 +321,7 @@ impl App {
         for ((name, text, width), (_, percent)) in laid.iter().zip(items) {
             self.label_mid(hdc, name, x, mid, self.theme.muted, clip);
             let bar_left = x + self.text_width(hdc, name) + s(6);
-            let track = RECT {
+            let track = Rect {
                 left: bar_left,
                 top: mid - bar_height / 2,
                 right: bar_left + bar_width,
@@ -337,7 +337,7 @@ impl App {
                 };
                 Self::rounded_fill(
                     hdc,
-                    RECT {
+                    Rect {
                         right: track.left + filled.max(bar_height),
                         ..track
                     },
@@ -360,12 +360,12 @@ impl App {
         }
     }
 
-    fn paint_ai_queued(&self, hdc: Dc, top: i32, composer: RECT) {
+    fn paint_ai_queued(&self, hdc: Dc, top: i32, composer: Rect) {
         let s = |value: i32| self.scale(value);
         hdc.use_font(self.ui_font);
         let mut hits = Vec::new();
         for (index, question) in self.ai.claude_queued.iter().enumerate() {
-            let row = RECT {
+            let row = Rect {
                 left: composer.left,
                 top: top + index as i32 * s(QUEUED_ROW),
                 right: composer.right,
@@ -373,7 +373,7 @@ impl App {
             };
             self.panel_card(hdc, row, s(6), self.theme.edge, self.theme.editor_bg);
             let mid = (row.top + row.bottom) / 2;
-            let close = RECT {
+            let close = Rect {
                 left: row.right - s(26),
                 right: row.right - s(4),
                 ..row
@@ -388,7 +388,7 @@ impl App {
                 text_left,
                 mid - self.text_height(hdc) / 2,
                 self.theme.text,
-                RECT {
+                Rect {
                     left: text_left,
                     right: close.left - s(4),
                     ..row
@@ -406,7 +406,7 @@ impl App {
     /// The search box at the top of the model menu and the chats list: a
     /// field with an edge in the theme's accent, since typing goes there
     /// while the popup is open.
-    fn paint_ai_search_field(&self, hdc: Dc, field: RECT, radius: i32) {
+    fn paint_ai_search_field(&self, hdc: Dc, field: Rect, radius: i32) {
         self.panel_card(
             hdc,
             field,
@@ -418,11 +418,11 @@ impl App {
 
     /// The caret at `x` in a popup's search box, `inset` from its top and
     /// bottom. It stays lit: the popup is open only while it takes typing.
-    fn paint_ai_search_caret(&self, hdc: Dc, field: RECT, x: i32, inset: i32) {
+    fn paint_ai_search_caret(&self, hdc: Dc, field: Rect, x: i32, inset: i32) {
         let x = x.min(field.right - self.scale(10));
-        Self::fill(
+        self.fill_caret(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: field.top + inset,
                 right: x + self.scale(1).max(1),
@@ -432,7 +432,7 @@ impl App {
         );
     }
 
-    fn paint_ai_history(&self, hdc: Dc, panel: RECT, header_bottom: i32) {
+    fn paint_ai_history(&self, hdc: Dc, panel: Rect, header_bottom: i32) {
         use super::super::ai_history::{HISTORY_ROWS, chat_when};
         let s = |value: i32| self.scale(value);
         let matches = self.ai_history_matches();
@@ -474,7 +474,7 @@ impl App {
         } else {
             rows.len() as i32 * row_height + groups * group_height + s(6)
         };
-        let card = RECT {
+        let card = Rect {
             left: panel.left + s(8),
             top: header_bottom + s(4),
             right: panel.right - s(8),
@@ -482,7 +482,7 @@ impl App {
         };
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + s(3),
                 top: card.top + s(4),
                 right: card.right + s(3),
@@ -505,7 +505,7 @@ impl App {
         // The filter: a field like the model menu's, so it reads as a place
         // to type.
         hdc.use_font(self.ui_font);
-        let search = RECT {
+        let search = Rect {
             left: card.left + s(8),
             top: card.top + s(8),
             right: card.right - s(8),
@@ -517,7 +517,7 @@ impl App {
             hdc,
             DebugGlyph::Search,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: search.left + s(8),
                 right: search.left + s(22),
                 ..search
@@ -536,7 +536,7 @@ impl App {
         self.paint_ai_search_caret(hdc, search, query_x + typed, s(8));
         self.ai.hits.borrow_mut().history_search = Some(search);
 
-        let inner = RECT {
+        let inner = Rect {
             left: card.left + s(1),
             top: search.bottom + s(4),
             right: card.right - s(1),
@@ -589,7 +589,7 @@ impl App {
             if y + row_height > inner.bottom {
                 break;
             }
-            let rect = RECT {
+            let rect = Rect {
                 left: inner.left,
                 top: y,
                 right: inner.right,
@@ -617,7 +617,7 @@ impl App {
             );
             hdc.use_font(self.ui_font);
             if chosen {
-                let close = RECT {
+                let close = Rect {
                     left: right - s(28),
                     top: rect.top + s(2),
                     right: right - s(4),
@@ -638,7 +638,7 @@ impl App {
                 } else {
                     self.theme.text
                 },
-                RECT {
+                Rect {
                     right: right - s(6),
                     ..rect
                 },
@@ -705,7 +705,7 @@ impl App {
 
     // A 35 px header like the side panels': CHAT and the chat's first
     // question, New Chat and Close.
-    fn paint_ai_header(&self, hdc: Dc, rect: RECT, header_bottom: i32) {
+    fn paint_ai_header(&self, hdc: Dc, rect: Rect, header_bottom: i32) {
         let s = |value: i32| self.scale(value);
         hdc.use_font(self.ui_font);
         let mid = (rect.top + header_bottom) / 2;
@@ -713,7 +713,7 @@ impl App {
         self.label_mid(hdc, title, rect.left + s(16), mid, self.theme.muted, rect);
         let title_right = rect.left + s(16) + self.text_width(hdc, title);
         // Close; its hit target is in ai_click.
-        let close = RECT {
+        let close = Rect {
             left: rect.right - s(32),
             top: mid - s(12),
             right: rect.right - s(8),
@@ -722,7 +722,7 @@ impl App {
         self.glyph_in(hdc, DebugGlyph::Close, self.theme.muted, close, s(16));
         let mut right = close.left;
         if self.settings.ai_model.is_some() {
-            let new_chat = RECT {
+            let new_chat = Rect {
                 left: close.left - s(26),
                 right: close.left - s(2),
                 ..close
@@ -730,7 +730,7 @@ impl App {
             self.glyph_in(hdc, DebugGlyph::Plus, self.theme.muted, new_chat, s(16));
             self.ai.hits.borrow_mut().new_chat = Some(new_chat);
             // Earlier chats.
-            let history = RECT {
+            let history = Rect {
                 left: new_chat.left - s(26),
                 right: new_chat.left - s(2),
                 ..close
@@ -772,7 +772,7 @@ impl App {
                 title_right + s(8),
                 mid - self.text_height(hdc) / 2,
                 self.theme.muted,
-                RECT {
+                Rect {
                     right: right - s(8),
                     ..rect
                 },
@@ -781,7 +781,7 @@ impl App {
         }
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: rect.left + s(1),
                 top: header_bottom,
                 right: rect.right - s(1),
@@ -794,7 +794,7 @@ impl App {
     /// The themed model picker. It deliberately stays within the assistant
     /// card and above the composer, unlike the old native popup menu.
     // It opens above the message box (`above`), where its chip is.
-    fn paint_ai_model_picker(&self, hdc: Dc, panel: RECT, header_bottom: i32, above: i32) {
+    fn paint_ai_model_picker(&self, hdc: Dc, panel: Rect, header_bottom: i32, above: i32) {
         let s = |value: i32| self.scale(value);
         let models = model_menu_models(
             &self.ai.models,
@@ -825,7 +825,7 @@ impl App {
         let footer = s(102);
         let wanted = s(54) + s(9) + list_height + s(5) + footer;
         let menu_bottom = above - s(8);
-        let menu = RECT {
+        let menu = Rect {
             left: panel.left + s(18),
             top: (menu_bottom - wanted).max(header_bottom + s(8)),
             right: panel.right - s(18),
@@ -839,7 +839,7 @@ impl App {
         // disconnected appearance of a platform context menu.
         Self::rounded_fill(
             hdc,
-            RECT {
+            Rect {
                 left: menu.left + s(4),
                 top: menu.top + s(5),
                 right: menu.right + s(4),
@@ -856,7 +856,7 @@ impl App {
             self.theme.editor_bg,
         );
 
-        let search = RECT {
+        let search = Rect {
             left: menu.left + s(12),
             top: menu.top + s(12),
             right: menu.right - s(12),
@@ -888,7 +888,7 @@ impl App {
             } else {
                 self.theme.text
             },
-            RECT {
+            Rect {
                 left: query_x,
                 right: search.right - s(10),
                 ..search
@@ -905,7 +905,7 @@ impl App {
         let actions_top = menu.bottom - footer;
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: menu.left + s(1),
                 top: actions_top,
                 right: menu.right - s(1),
@@ -913,30 +913,30 @@ impl App {
             },
             self.theme.edge,
         );
-        let refresh = RECT {
+        let refresh = Rect {
             left: menu.left + s(8),
             top: actions_top + s(6),
             right: menu.right - s(8),
             bottom: actions_top + s(36),
         };
-        let provider = RECT {
+        let provider = Rect {
             top: refresh.bottom,
             bottom: refresh.bottom + s(30),
             ..refresh
         };
-        let turn_off = RECT {
+        let turn_off = Rect {
             top: provider.bottom,
             bottom: provider.bottom + s(30),
             ..refresh
         };
         // Each action: an icon in a fixed column, its text centred beside it.
-        let action = |rect: RECT, glyph: DebugGlyph, text: &str| {
+        let action = |rect: Rect, glyph: DebugGlyph, text: &str| {
             let middle = (rect.top + rect.bottom) / 2;
             self.glyph_in(
                 hdc,
                 glyph,
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: rect.left + s(9),
                     right: rect.left + s(29),
                     ..rect
@@ -950,7 +950,7 @@ impl App {
                 text_left,
                 middle - self.text_height(hdc) / 2,
                 self.theme.text,
-                RECT {
+                Rect {
                     left: text_left,
                     right: rect.right - s(8),
                     ..rect
@@ -976,7 +976,7 @@ impl App {
         );
         action(turn_off, DebugGlyph::Power, "Turn off AI Assistant");
 
-        let list = RECT {
+        let list = Rect {
             left: menu.left + s(8),
             top: search.bottom + s(9),
             right: menu.right - s(8),
@@ -1021,7 +1021,7 @@ impl App {
                 let title_width = self.text_width(hdc, title);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: list.left + s(18) + title_width,
                         top: y + s(10),
                         right: list.right - s(12),
@@ -1036,7 +1036,7 @@ impl App {
                 break;
             }
 
-            let row = RECT {
+            let row = Rect {
                 left: list.left,
                 top: y,
                 right: list.right - s(6),
@@ -1061,7 +1061,7 @@ impl App {
                 );
             }
 
-            let icon = RECT {
+            let icon = Rect {
                 left: row.left + s(31),
                 top: row.top + s(6),
                 right: row.left + s(55),
@@ -1080,7 +1080,7 @@ impl App {
             };
             let meta_width = self.text_width(hdc, meta);
             if cloud && !meta.is_empty() {
-                let badge = RECT {
+                let badge = Rect {
                     left: row.right - meta_width - s(22),
                     top: row.top + s(7),
                     right: row.right - s(7),
@@ -1116,7 +1116,7 @@ impl App {
                 row.left + s(64),
                 row.top + s(8),
                 self.theme.text,
-                RECT {
+                Rect {
                     left: row.left + s(64),
                     right: row.right - meta_width - s(32),
                     ..row
@@ -1137,7 +1137,7 @@ impl App {
                 list,
             );
         } else if models.len() > visible_rows {
-            let track = RECT {
+            let track = Rect {
                 left: list.right - s(3),
                 top: list.top + s(4),
                 right: list.right,
@@ -1156,7 +1156,7 @@ impl App {
             let offset = ((track_height - thumb_height) as usize * first / max_first) as i32;
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     top: track.top + offset,
                     bottom: track.top + offset + thumb_height,
                     ..track
@@ -1178,7 +1178,7 @@ impl App {
     /// Standalone provider marks matching the model-picker mockup: the logo
     /// itself carries the identity, without a colored tile behind every icon.
     /// They are vector-drawn so they stay sharp at every Windows DPI.
-    fn paint_ai_model_icon(&self, hdc: Dc, rect: RECT, model: &str, cloud: bool) {
+    fn paint_ai_model_icon(&self, hdc: Dc, rect: Rect, model: &str, cloud: bool) {
         let s = |value: i32| self.scale(value);
         let name = model.to_ascii_lowercase();
         let cx = (rect.left + rect.right) / 2;
@@ -1189,7 +1189,7 @@ impl App {
         }
         let c = hdc;
         let at = |dx: i32, dy: i32| (cx + s(dx), cy + s(dy));
-        let around = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+        let around = |left: i32, top: i32, right: i32, bottom: i32| Rect {
             left: cx + left,
             top: cy + top,
             right: cx + right,
@@ -1207,7 +1207,7 @@ impl App {
                 ui(154, 101, 255),
                 ui(139, 92, 246),
             ];
-            let point = |angle: f32, radius: f32| POINT {
+            let point = |angle: f32, radius: f32| Point {
                 x: cx + (angle.cos() * radius).round() as i32,
                 y: cy + (angle.sin() * radius).round() as i32,
             };
@@ -1254,7 +1254,7 @@ impl App {
             self.theme.violet
         };
         let width = s(2).max(2);
-        let ring = |rect: RECT| c.stroke_ellipse(rect, mark, width);
+        let ring = |rect: Rect| c.stroke_ellipse(rect, mark, width);
         if name.starts_with("gpt") {
             // White six-loop OpenAI knot, free of a surrounding tile.
             let r = s(3);
@@ -1272,7 +1272,7 @@ impl App {
             // NVIDIA eye and iris, plus the squared terminal stroke seen
             // in the approved mockup.
             c.arc(
-                RECT {
+                Rect {
                     left: rect.left,
                     top: cy - s(8),
                     right: rect.right - s(2),
@@ -1322,9 +1322,9 @@ impl App {
 
     // The sparkle tile and title that open the setup and empty-chat views;
     // returns the y below the title.
-    fn paint_ai_intro(&self, hdc: Dc, area: RECT, title: &str) -> i32 {
+    fn paint_ai_intro(&self, hdc: Dc, area: Rect, title: &str) -> i32 {
         let s = |value: i32| self.scale(value);
-        let tile = RECT {
+        let tile = Rect {
             left: area.left,
             top: area.top,
             right: area.left + s(44),
@@ -1347,7 +1347,7 @@ impl App {
     }
 
     // The promises, one per line with a check mark; returns the y below.
-    fn paint_ai_promises(&self, hdc: Dc, area: RECT, mut y: i32, line_height: i32) -> i32 {
+    fn paint_ai_promises(&self, hdc: Dc, area: Rect, mut y: i32, line_height: i32) -> i32 {
         let s = |value: i32| self.scale(value);
         for promise in AI_PROMISES {
             Self::label(hdc, "\u{2713}", area.left, y, self.theme.green, area);
@@ -1359,7 +1359,7 @@ impl App {
 
     // No model chosen yet: what the assistant does, and a button that asks
     // the server (Ollama by default) which models it has.
-    fn paint_ai_setup_state(&self, hdc: Dc, area: RECT) {
+    fn paint_ai_setup_state(&self, hdc: Dc, area: Rect) {
         let s = |value: i32| self.scale(value);
         let mut y = self.paint_ai_intro(hdc, area, "Connect a model");
         let line_height = self.text_height(hdc) + s(4);
@@ -1409,7 +1409,7 @@ impl App {
             "Connect".to_string()
         };
         let label = label.as_str();
-        let button = RECT {
+        let button = Rect {
             left: area.left,
             top: y,
             right: (area.left + self.text_width(hdc, label) + s(32)).min(area.right),
@@ -1442,7 +1442,7 @@ impl App {
             }
             // Another service, or a key: the provider card.
             let other = "Change provider\u{2026}";
-            let provider = RECT {
+            let provider = Rect {
                 left: button.right + s(10),
                 right: button.right + s(10) + self.text_width(hdc, other) + s(28),
                 ..button
@@ -1466,7 +1466,7 @@ impl App {
         } else if remote {
             let key = match key {
                 Some(ai::KeySource::Saved) => {
-                    "Its API key is saved in Windows Credential Manager.".to_string()
+                    format!("Its API key is saved in {}.", lightline::credentials::STORE)
                 }
                 Some(ai::KeySource::Environment) => {
                     format!(
@@ -1490,7 +1490,7 @@ impl App {
     }
 
     // A model is chosen but nothing has been asked yet.
-    fn paint_ai_empty_chat(&self, hdc: Dc, area: RECT) {
+    fn paint_ai_empty_chat(&self, hdc: Dc, area: Rect) {
         let s = |value: i32| self.scale(value);
         let mut y = self.paint_ai_intro(hdc, area, "Ask about your code");
         hdc.use_font(self.small_font);
@@ -1544,7 +1544,7 @@ impl App {
                 AiTask::Tests,
             ),
         ] {
-            let rect = RECT {
+            let rect = Rect {
                 left: area.left,
                 top: y,
                 right: area.right,
@@ -1558,7 +1558,7 @@ impl App {
                 hdc,
                 glyph,
                 self.theme.muted,
-                RECT {
+                Rect {
                     left: rect.left + s(6),
                     right: rect.left + s(30),
                     ..rect
@@ -1595,13 +1595,13 @@ impl App {
     fn paint_claude_offer(
         &self,
         hdc: Dc,
-        area: RECT,
+        area: Rect,
         top: i32,
         offer: &lightline::chat_store::ChatSummary,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
         let pad = s(12);
-        let inner = RECT {
+        let inner = Rect {
             left: area.left + pad,
             right: area.right - pad,
             ..area
@@ -1617,7 +1617,7 @@ impl App {
         let about_lines = self.wrap_text(hdc, &about, inner.right - inner.left);
         hdc.use_font(self.ui_font);
         let buttons_height = s(28);
-        let card = RECT {
+        let card = Rect {
             left: area.left,
             top,
             right: area.right,
@@ -1647,7 +1647,7 @@ impl App {
         y += s(10);
 
         let label = "Continue";
-        let button = RECT {
+        let button = Rect {
             left: inner.left,
             top: y,
             right: (inner.left + self.text_width(hdc, label) + s(28)).min(inner.right),
@@ -1664,7 +1664,7 @@ impl App {
             button,
         );
         let other = "Earlier chats\u{2026}";
-        let history = RECT {
+        let history = Rect {
             left: button.right + s(8),
             right: button.right + s(8) + self.text_width(hdc, other) + s(28),
             ..button
@@ -1686,7 +1686,7 @@ impl App {
         card.bottom
     }
 
-    fn paint_ai_conversation(&self, hdc: Dc, area: RECT) {
+    fn paint_ai_conversation(&self, hdc: Dc, area: Rect) {
         let s = |value: i32| self.scale(value);
         if area.bottom <= area.top {
             return;
@@ -1713,7 +1713,7 @@ impl App {
         // Back at the bottom: follow new text again.
         self.ai.follow.set(scroll >= max_scroll);
         self.ai.scroll.set(scroll);
-        self.ai.hits.borrow_mut().conversation = Some(RECT {
+        self.ai.hits.borrow_mut().conversation = Some(Rect {
             right: area.left + width,
             ..area
         });
@@ -1724,7 +1724,7 @@ impl App {
         for (index, (entry, height)) in entries.iter().zip(&heights).enumerate() {
             let bottom = top + height;
             if bottom >= area.top && top <= area.bottom {
-                let bounds = RECT {
+                let bounds = Rect {
                     left: area.left,
                     top,
                     right: area.left + width,
@@ -1743,7 +1743,7 @@ impl App {
     }
 
     fn ai_entry_height(&self, hdc: Dc, index: usize, entry: &ChatEntry, width: i32) -> i32 {
-        let bounds = RECT {
+        let bounds = Rect {
             left: 0,
             top: 0,
             right: width,
@@ -1757,7 +1757,7 @@ impl App {
     }
 
     // Paints entry `index` of the conversation within `bounds`.
-    fn paint_ai_entry(&self, hdc: Dc, index: usize, entry: &ChatEntry, bounds: RECT, clip: RECT) {
+    fn paint_ai_entry(&self, hdc: Dc, index: usize, entry: &ChatEntry, bounds: Rect, clip: Rect) {
         if entry.role == Role::User {
             self.ai_question(hdc, index, entry, bounds, clip, true);
         } else {
@@ -1773,8 +1773,8 @@ impl App {
         hdc: Dc,
         index: usize,
         entry: &ChatEntry,
-        bounds: RECT,
-        clip: RECT,
+        bounds: Rect,
+        clip: Rect,
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
@@ -1812,7 +1812,7 @@ impl App {
         if !paint || bounds.top + height <= clip.top || bounds.top >= clip.bottom {
             return height;
         }
-        let bubble = RECT {
+        let bubble = Rect {
             left: bounds.right - bubble_width,
             top: bounds.top,
             right: bounds.right,
@@ -1824,7 +1824,7 @@ impl App {
             s(9),
             blend(self.theme.sidebar_bg, self.theme.blue, 0.16),
         );
-        let inner = RECT {
+        let inner = Rect {
             left: bubble.left + pad,
             right: bubble.right - pad,
             ..clip
@@ -1833,7 +1833,7 @@ impl App {
         self.ai.hits.borrow_mut().texts.push(ChatText {
             entry: index,
             text: 0,
-            rect: RECT {
+            rect: Rect {
                 left: inner.left,
                 top: y,
                 right: inner.right,
@@ -1851,7 +1851,7 @@ impl App {
                 };
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: x(start),
                         top: y,
                         right: x(end).min(inner.right),
@@ -1877,7 +1877,7 @@ impl App {
         if let Some((spans, _)) = chips {
             let top = y + s(6);
             for (chip, span) in specs.iter().zip(&spans) {
-                let rect = RECT {
+                let rect = Rect {
                     left: inner.left + span.left,
                     top: top + span.top,
                     right: inner.left + span.right,
@@ -1899,8 +1899,8 @@ impl App {
         hdc: Dc,
         index: usize,
         entry: &ChatEntry,
-        bounds: RECT,
-        clip: RECT,
+        bounds: Rect,
+        clip: Rect,
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
@@ -1908,7 +1908,7 @@ impl App {
         let receiving = self.ai_receiving(last);
         let width = bounds.right - bounds.left;
         let shown = |top: i32, bottom: i32| paint && bottom > clip.top && top < clip.bottom;
-        let text_clip = RECT {
+        let text_clip = Rect {
             left: bounds.left,
             right: bounds.right,
             ..clip
@@ -1986,7 +1986,7 @@ impl App {
                         self.ai.hits.borrow_mut().texts.push(ChatText {
                             entry: index,
                             text,
-                            rect: RECT {
+                            rect: Rect {
                                 left: bounds.left,
                                 top: y,
                                 right: bounds.right,
@@ -2048,7 +2048,7 @@ impl App {
                 );
             } else if let Some((kind, label, _)) = &entry.running {
                 if shown(y, y + row) {
-                    let rect = RECT {
+                    let rect = Rect {
                         left: bounds.left,
                         top: y,
                         right: bounds.right,
@@ -2138,14 +2138,14 @@ impl App {
                     } else {
                         0
                     };
-                    let button = RECT {
+                    let button = Rect {
                         left: x,
                         top: y,
                         right: x + s(24) + label_width,
                         bottom: y + row,
                     };
                     let (glyph, color) = self.ai_copy_glyph(glyph, &action);
-                    let icon = RECT {
+                    let icon = Rect {
                         right: x + s(24),
                         ..button
                     };
@@ -2164,7 +2164,7 @@ impl App {
                     } else {
                         "Undo these changes"
                     };
-                    let button = RECT {
+                    let button = Rect {
                         left: x + s(4),
                         top: y,
                         right: x + s(4) + self.text_width(hdc, label) + s(12),
@@ -2241,9 +2241,9 @@ impl App {
         (index, entry): (usize, &ChatEntry),
         steps: std::ops::Range<usize>,
         receiving: bool,
-        bounds: RECT,
+        bounds: Rect,
         mut y: i32,
-        clip: RECT,
+        clip: Rect,
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
@@ -2255,7 +2255,7 @@ impl App {
         let open = !foldable || entry.open_groups.contains(&first);
         y += s(2);
         if foldable {
-            let rect = RECT {
+            let rect = Rect {
                 left: bounds.left,
                 top: y,
                 right: bounds.right,
@@ -2271,7 +2271,7 @@ impl App {
                         DebugGlyph::ChevronRight
                     },
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: rect.left - s(2),
                         right: rect.left + s(16),
                         ..rect
@@ -2279,7 +2279,7 @@ impl App {
                     s(14),
                 );
                 hdc.use_font(self.small_font);
-                let text_clip = RECT {
+                let text_clip = Rect {
                     left: rect.left,
                     right: rect.right,
                     ..clip
@@ -2335,7 +2335,7 @@ impl App {
                     );
                     continue;
                 }
-                let rect = RECT {
+                let rect = Rect {
                     left: bounds.left,
                     top: y,
                     right: bounds.right,
@@ -2391,17 +2391,17 @@ impl App {
     fn paint_ai_step_row(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         glyph: DebugGlyph,
         (main, detail): (&str, &str),
         color: u32,
         bar: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         let s = |value: i32| self.scale(value);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: rect.left,
                 top: rect.top + s(2),
                 right: rect.left + s(2),
@@ -2413,7 +2413,7 @@ impl App {
             hdc,
             glyph,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: rect.left + s(8),
                 right: rect.left + s(24),
                 ..rect
@@ -2434,7 +2434,7 @@ impl App {
                     right,
                     mid,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: rect.left,
                         right: rect.right,
                         ..clip
@@ -2450,7 +2450,7 @@ impl App {
             rect.left + s(30),
             mid - text_height / 2,
             color,
-            RECT {
+            Rect {
                 left: rect.left,
                 right,
                 ..clip
@@ -2473,14 +2473,14 @@ impl App {
         tool: &ToolLine,
         dot: ToolDot,
         opened: Option<&(PathBuf, usize)>,
-        bounds: RECT,
+        bounds: Rect,
         mut y: i32,
-        clip: RECT,
+        clip: Rect,
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
         let shown = |top: i32, bottom: i32| paint && bottom > clip.top && top < clip.bottom;
-        let text_clip = RECT {
+        let text_clip = Rect {
             left: bounds.left,
             right: bounds.right,
             ..clip
@@ -2513,7 +2513,7 @@ impl App {
                 hdc,
                 DebugGlyph::GutterDot,
                 color,
-                RECT {
+                Rect {
                     left: bounds.left,
                     top: mid - s(8),
                     right: bounds.left + s(16),
@@ -2552,7 +2552,7 @@ impl App {
                 let dim = blend(self.theme.muted, self.theme.editor_bg, 0.4);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: corner,
                         top: y,
                         right: corner + thin,
@@ -2562,7 +2562,7 @@ impl App {
                 );
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: corner,
                         top: mid,
                         right: corner + s(7),
@@ -2592,7 +2592,7 @@ impl App {
                             blend(self.theme.blue, self.theme.text, 0.35),
                             text_clip,
                         );
-                        let rect = RECT {
+                        let rect = Rect {
                             left: x - s(4),
                             top: y,
                             right: x + self.text_width(hdc, link) + s(4),
@@ -2627,7 +2627,7 @@ impl App {
             && shown(top, y)
         {
             self.ai.hits.borrow_mut().steps.push((
-                RECT {
+                Rect {
                     left: bounds.left,
                     top,
                     right: bounds.right,
@@ -2654,7 +2654,7 @@ impl App {
         };
         if !boxed.is_empty() {
             hdc.use_font(self.font);
-            let area = RECT {
+            let area = Rect {
                 left: inner,
                 top: y + s(3),
                 right: bounds.right,
@@ -2675,7 +2675,7 @@ impl App {
                     .map_or(0, |widest| {
                         self.text_width(hdc, &widest.to_string()) + s(10)
                     });
-                let code_clip = RECT {
+                let code_clip = Rect {
                     left: area.left,
                     top: area.top.max(clip.top),
                     right: area.right - s(4),
@@ -2693,7 +2693,7 @@ impl App {
                         None => ("", blend(self.theme.muted, self.theme.text, 0.5), None),
                     };
                     if let Some(tint) = tint {
-                        let band = RECT {
+                        let band = Rect {
                             left: area.left + s(1),
                             top: cy,
                             right: area.right - s(1),
@@ -2740,15 +2740,15 @@ impl App {
         &self,
         hdc: Dc,
         tasks: &[(TaskState, String)],
-        bounds: RECT,
+        bounds: Rect,
         y: i32,
-        clip: RECT,
+        clip: Rect,
         paint: bool,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
         let row = s(20);
         let title = s(18);
-        let card = RECT {
+        let card = Rect {
             left: bounds.left,
             top: y,
             right: bounds.right,
@@ -2756,7 +2756,7 @@ impl App {
         };
         if paint && card.bottom > clip.top && card.top < clip.bottom {
             self.panel_card(hdc, card, s(6), self.theme.edge, self.theme.sidebar_bg);
-            let text_clip = RECT {
+            let text_clip = Rect {
                 left: card.left,
                 right: card.right - s(10),
                 ..clip
@@ -2774,7 +2774,7 @@ impl App {
             let mut ty = card.top + s(6) + title;
             for (state, text) in tasks {
                 let mid = ty + row / 2;
-                let mark = RECT {
+                let mark = Rect {
                     left,
                     top: ty,
                     right: left + s(14),
@@ -2814,7 +2814,7 @@ impl App {
                     let end = (text_left + self.text_width(hdc, text)).min(text_clip.right);
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: text_left,
                             top: mid,
                             right: end,
@@ -2860,7 +2860,7 @@ impl App {
                 y += s(32);
             }
             buttons.push((
-                RECT {
+                Rect {
                     left: x,
                     top: y,
                     right: x + w,
@@ -2891,7 +2891,7 @@ impl App {
     }
 
     // The permission card from `top`; returns where what follows starts.
-    fn ai_permission_card(&self, hdc: Dc, bounds: RECT, top: i32, clip: RECT, paint: bool) -> i32 {
+    fn ai_permission_card(&self, hdc: Dc, bounds: Rect, top: i32, clip: Rect, paint: bool) -> i32 {
         let s = |value: i32| self.scale(value);
         let width = bounds.right - bounds.left;
         let PermissionLayout {
@@ -2902,7 +2902,7 @@ impl App {
             buttons,
             height,
         } = self.ai_permission_layout(hdc, width);
-        let card = RECT {
+        let card = Rect {
             left: bounds.left,
             top: top + s(2),
             right: bounds.right,
@@ -2920,7 +2920,7 @@ impl App {
         );
         let inner_left = card.left + s(12);
         let mut ty = card.top + s(10);
-        let text_clip = RECT {
+        let text_clip = Rect {
             left: card.left,
             right: card.right - s(12),
             ..clip
@@ -2937,7 +2937,7 @@ impl App {
         if !code.is_empty() {
             // The change, or the command: in the editor's font, on the
             // editor's background, removed lines red and added green.
-            let area = RECT {
+            let area = Rect {
                 left: inner_left,
                 top: ty + s(8),
                 right: card.right - s(12),
@@ -2945,7 +2945,7 @@ impl App {
             };
             self.panel_card(hdc, area, s(4), self.theme.edge, self.theme.editor_bg);
             hdc.use_font(self.font);
-            let code_clip = RECT {
+            let code_clip = Rect {
                 left: area.left,
                 top: area.top.max(clip.top),
                 right: area.right - s(4),
@@ -2960,7 +2960,7 @@ impl App {
                     CodeMark::More => ("", self.theme.muted, None),
                 };
                 if let Some(tint) = tint {
-                    let band = RECT {
+                    let band = Rect {
                         left: area.left + s(1),
                         top: cy,
                         right: area.right - s(1),
@@ -2979,7 +2979,7 @@ impl App {
         let button_top = ty + s(10);
         let mut hits = Vec::new();
         for (place, label, answer, primary) in buttons {
-            let button = RECT {
+            let button = Rect {
                 left: inner_left + place.left,
                 top: button_top + place.top,
                 right: inner_left + place.right,
@@ -3026,18 +3026,18 @@ impl App {
         hdc: Dc,
         index: usize,
         entry: &ChatEntry,
-        bounds: RECT,
+        bounds: Rect,
         top: i32,
-        clip: RECT,
+        clip: Rect,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
-        let card = RECT {
+        let card = Rect {
             left: bounds.left,
             top,
             right: bounds.right,
             bottom: top + self.ai_changes_height(entry),
         };
-        let visible = |rect: &RECT| rect.bottom > clip.top && rect.top < clip.bottom;
+        let visible = |rect: &Rect| rect.bottom > clip.top && rect.top < clip.bottom;
         let back = self.theme.sidebar_bg;
         self.panel_card(
             hdc,
@@ -3073,14 +3073,14 @@ impl App {
         } else if applied > 0 {
             (
                 "Changes applied".to_string(),
-                "not saved yet \u{00b7} Ctrl+Z undoes".to_string(),
+                shown_keys("not saved yet \u{00b7} Ctrl+Z undoes").into_owned(),
             )
         } else {
             ("Changes not applied".to_string(), String::new())
         };
         hdc.use_font(self.ui_font);
         let header_middle = card.top + s(16);
-        let inner = RECT {
+        let inner = Rect {
             left: card.left + s(12),
             right: card.right - s(12),
             ..clip
@@ -3105,7 +3105,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + s(1),
                 top: card.top + s(32),
                 right: card.right - s(1),
@@ -3117,14 +3117,14 @@ impl App {
         let mut rows = Vec::new();
         let mut y = card.top + s(32);
         for (file, item) in entry.proposals.iter().enumerate() {
-            let row = RECT {
+            let row = Rect {
                 left: card.left + s(1),
                 top: y,
                 right: card.right - s(1),
                 bottom: y + s(26),
             };
             let middle = (row.top + row.bottom) / 2;
-            let icon = RECT {
+            let icon = Rect {
                 left: inner.left,
                 top: middle - s(8),
                 right: inner.left + s(16),
@@ -3194,7 +3194,7 @@ impl App {
                 name_right + s(8),
                 middle - self.text_height(hdc) / 2,
                 detail_color,
-                RECT {
+                Rect {
                     right: plus_left - s(8),
                     ..inner
                 },
@@ -3214,7 +3214,7 @@ impl App {
                 ("Apply All", ProposalButton::ApplyAll, Some(ui(18, 122, 82))),
                 ("Discard", ProposalButton::Discard, None),
             ] {
-                let rect = RECT {
+                let rect = Rect {
                     left: x,
                     top: button_top,
                     right: x + self.text_width(hdc, label) + s(20),
@@ -3263,7 +3263,7 @@ impl App {
         entry: &ChatEntry,
         view: &MarkdownSnippet,
         (left, top): (i32, i32),
-        clip: RECT,
+        clip: Rect,
     ) {
         let s = |value: i32| self.scale(value);
         hdc.use_font(self.ui_font);
@@ -3271,7 +3271,7 @@ impl App {
         let can_apply =
             entry.proposals.is_empty() && (can_insert || self.ai_replace_target(index).is_some());
         for block in view.code_blocks() {
-            let strip = RECT {
+            let strip = Rect {
                 left: left + block.rect.left,
                 top: top + block.rect.top,
                 right: left + block.rect.right,
@@ -3282,7 +3282,7 @@ impl App {
             }
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     top: strip.bottom - s(1).max(1),
                     ..strip
                 },
@@ -3295,7 +3295,7 @@ impl App {
                 icons.push((DebugGlyph::Insert, AiAction::Insert(block.text.clone())));
             }
             for (glyph, action) in icons {
-                let button = RECT {
+                let button = Rect {
                     left: right - s(24),
                     top: mid - s(11),
                     right,
@@ -3312,7 +3312,7 @@ impl App {
             if can_apply {
                 let label = "Apply";
                 hdc.use_font(self.small_font);
-                let button = RECT {
+                let button = Rect {
                     left: right - self.text_width(hdc, label) - s(16),
                     top: mid - s(11),
                     right,
@@ -3338,7 +3338,7 @@ impl App {
                     strip.left + s(12),
                     mid,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         right: right - s(4),
                         ..strip
                     },
@@ -3358,9 +3358,9 @@ impl App {
     fn paint_ai_composer(
         &self,
         hdc: Dc,
-        input: RECT,
+        input: Rect,
         chips: &[ChipSpec],
-        spans: &[RECT],
+        spans: &[Rect],
         enabled: bool,
     ) {
         let s = |value: i32| self.scale(value);
@@ -3384,7 +3384,7 @@ impl App {
             let mut closes = Vec::new();
             let mut bottom = top;
             for (index, (chip, span)) in chips.iter().zip(spans).enumerate() {
-                let rect = RECT {
+                let rect = Rect {
                     left: inner_left + span.left,
                     top: top + span.top,
                     right: inner_left + span.right,
@@ -3404,7 +3404,7 @@ impl App {
         }
 
         let row_top = input.bottom - s(6) - s(28);
-        let text = RECT {
+        let text = Rect {
             left: inner_left,
             top,
             right: input.right - s(12),
@@ -3461,7 +3461,7 @@ impl App {
                 let x = |at: usize| text.left + self.text_width(hdc, &self.ai.input[start..at]);
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: x(left).min(text.right),
                         top: y,
                         right: (x(right) + past_end).min(text.right),
@@ -3481,7 +3481,7 @@ impl App {
                 );
             }
             rows.push(super::super::ai_composer::ComposerRow {
-                rect: RECT {
+                rect: Rect {
                     left: text.left,
                     top: y,
                     right: text.right,
@@ -3502,9 +3502,9 @@ impl App {
                 ),
                 _ => (text.left, text.top),
             };
-            Self::fill(
+            self.fill_caret(
                 hdc,
-                RECT {
+                Rect {
                     left: x.min(text.right),
                     top: y,
                     right: x.min(text.right) + s(1).max(1),
@@ -3521,7 +3521,7 @@ impl App {
             self.paint_claude_footer(hdc, input, row_mid, input.right - s(6) - s(32));
         }
 
-        let send = RECT {
+        let send = Rect {
             left: input.right - s(6) - s(32),
             top: row_mid - s(13),
             right: input.right - s(6),
@@ -3541,7 +3541,7 @@ impl App {
             let (cx, cy) = ((send.left + send.right) / 2, (send.top + send.bottom) / 2);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: cx - half,
                     top: cy - half,
                     right: cx + half,
@@ -3558,19 +3558,19 @@ impl App {
             let middle = (send.top + send.bottom) / 2;
             let cx = (send.left + send.right) / 2;
             let points = [
-                POINT {
+                Point {
                     x: cx - s(6),
                     y: middle - s(6),
                 },
-                POINT {
+                Point {
                     x: cx + s(7),
                     y: middle,
                 },
-                POINT {
+                Point {
                     x: cx - s(6),
                     y: middle + s(6),
                 },
-                POINT {
+                Point {
                     x: cx - s(3),
                     y: middle,
                 },
@@ -3595,7 +3595,7 @@ impl App {
         chips: &[ChipSpec],
         width: i32,
         closable: bool,
-    ) -> (Vec<RECT>, i32) {
+    ) -> (Vec<Rect>, i32) {
         let s = |value: i32| self.scale(value);
         let (height, gap) = (s(22), s(5));
         hdc.use_font(self.small_font);
@@ -3610,7 +3610,7 @@ impl App {
                 x = 0;
                 y += height + gap;
             }
-            spans.push(RECT {
+            spans.push(Rect {
                 left: x,
                 top: y,
                 right: x + w,
@@ -3625,7 +3625,7 @@ impl App {
 
     /// One file chip; with `closable`, also its ✕, whose rectangle is
     /// returned for clicks.
-    fn paint_ai_chip(&self, hdc: Dc, rect: RECT, chip: &ChipSpec, closable: bool) -> Option<RECT> {
+    fn paint_ai_chip(&self, hdc: Dc, rect: Rect, chip: &ChipSpec, closable: bool) -> Option<Rect> {
         let s = |value: i32| self.scale(value);
         let back = self.theme.sidebar_bg;
         let accent = if chip.warn {
@@ -3649,7 +3649,7 @@ impl App {
         let icon_left = rect.left + s(7);
         let use_theme = self.has_extension("material-icon-theme");
         let (thumb_w, thumb_h) = super::super::ai_attach::THUMBNAIL;
-        let thumb = RECT {
+        let thumb = Rect {
             left: rect.left + s(4),
             top: middle - s(thumb_h) / 2,
             right: rect.left + s(4) + s(thumb_w),
@@ -3675,7 +3675,7 @@ impl App {
         ) {
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     left: icon_left,
                     top: middle - icon / 2,
                     right: icon_left + icon,
@@ -3685,7 +3685,7 @@ impl App {
                 accent,
             );
         }
-        let close = closable.then(|| RECT {
+        let close = closable.then(|| Rect {
             left: rect.right - s(20),
             top: rect.top,
             right: rect.right - s(3),
@@ -3706,7 +3706,7 @@ impl App {
             icon_left + icon + s(6),
             middle - self.text_height(hdc) / 2,
             text,
-            RECT {
+            Rect {
                 right: text_right,
                 ..rect
             },
@@ -3720,7 +3720,7 @@ impl App {
 
     /// The @ list: matching project files above the message box, over the
     /// conversation, never above `top_limit`.
-    fn paint_ai_mentions(&self, hdc: Dc, composer: RECT, above: i32, top_limit: i32) {
+    fn paint_ai_mentions(&self, hdc: Dc, composer: Rect, above: i32, top_limit: i32) {
         let s = |value: i32| self.scale(value);
         let matches = self.ai_mention_matches();
         let row = s(26);
@@ -3728,7 +3728,7 @@ impl App {
         let rows = matches.len().max(1) as i32;
         let bottom = above.min(composer.top - s(6));
         let top = (bottom - rows * row - footer - s(8)).max(top_limit + s(4));
-        let card = RECT {
+        let card = Rect {
             left: composer.left,
             top,
             right: composer.right,
@@ -3764,7 +3764,7 @@ impl App {
             y += row;
         }
         for (index, path) in matches.iter().enumerate() {
-            let rect = RECT {
+            let rect = Rect {
                 left: card.left + s(1),
                 top: y,
                 right: card.right - s(1),
@@ -3814,7 +3814,7 @@ impl App {
                     x,
                     middle - self.text_height(hdc) / 2,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         right: rect.right - s(10),
                         ..rect
                     },
@@ -3825,13 +3825,13 @@ impl App {
             y += row;
         }
         hdc.use_font(self.small_font);
-        let foot = RECT {
+        let foot = Rect {
             top: card.bottom - footer,
             ..card
         };
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + s(1),
                 top: foot.top,
                 right: card.right - s(1),
@@ -3855,7 +3855,7 @@ impl App {
         &self,
         hdc: Dc,
         text: &str,
-        area: RECT,
+        area: Rect,
         mut y: i32,
         line_height: i32,
         color: u32,
@@ -3982,23 +3982,23 @@ impl App {
         let cx = x + s / 2;
         let cy = y + s / 2;
         let points = [
-            POINT { x: cx, y },
-            POINT {
+            Point { x: cx, y },
+            Point {
                 x: cx + s / 6,
                 y: cy - s / 6,
             },
-            POINT { x: x + s, y: cy },
-            POINT {
+            Point { x: x + s, y: cy },
+            Point {
                 x: cx + s / 6,
                 y: cy + s / 6,
             },
-            POINT { x: cx, y: y + s },
-            POINT {
+            Point { x: cx, y: y + s },
+            Point {
                 x: cx - s / 6,
                 y: cy + s / 6,
             },
-            POINT { x, y: cy },
-            POINT {
+            Point { x, y: cy },
+            Point {
                 x: cx - s / 6,
                 y: cy - s / 6,
             },

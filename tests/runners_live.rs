@@ -1,6 +1,5 @@
 //! Run with `cargo test --test runners_live -- --ignored --nocapture`.
-//! Requires Node.js, tsx, Go, and Rust on PATH, plus Windows ConPTY.
-#![cfg(windows)]
+//! Requires Node.js, tsx, Go, and Rust on PATH.
 
 use lightline::runner::{RunCommand, RunPlan, prepare};
 use lightline::terminal::{
@@ -54,7 +53,7 @@ fn start(plan: RunPlan) -> (TerminalService, lightline::terminal::SessionId) {
         .start(
             SessionKind::ManagedRun,
             LaunchRequest::Run {
-                command: plan.powershell_command().unwrap(),
+                command: plan.shell_command().unwrap(),
                 cwd: plan.cwd,
             },
             TerminalSize::new(24, 120).unwrap(),
@@ -92,7 +91,7 @@ fn verify(file: &Path, marker: &str) {
 }
 
 #[test]
-#[ignore = "requires Node.js and Windows ConPTY"]
+#[ignore = "requires Node.js"]
 fn saved_configuration_arguments_environment_and_working_directory() {
     use lightline::run_config::{Configuration, Configurations};
     let root = fixture("saved configuration ' $(bad)");
@@ -134,7 +133,7 @@ fn saved_configuration_arguments_environment_and_working_directory() {
             LaunchRequest::Run {
                 cwd: plan.cwd.clone(),
                 command: plan
-                    .powershell_command_with_environment(&config.environment)
+                    .shell_command_with_environment(&config.environment)
                     .unwrap(),
             },
             TerminalSize::new(24, 140).unwrap(),
@@ -169,7 +168,7 @@ fn saved_configuration_arguments_environment_and_working_directory() {
             LaunchRequest::Run {
                 cwd: plan.cwd.clone(),
                 command: plan
-                    .powershell_command_with_environment(&config.environment)
+                    .shell_command_with_environment(&config.environment)
                     .unwrap(),
             },
             TerminalSize::new(24, 140).unwrap(),
@@ -181,7 +180,7 @@ fn saved_configuration_arguments_environment_and_working_directory() {
 }
 
 #[test]
-#[ignore = "requires installed language tools and live Windows ConPTY"]
+#[ignore = "requires installed language tools"]
 fn runs_javascript_typescript_go_and_rust_projects_and_files() {
     let root = fixture("spaces ' $(Write-Output INJECTED) test");
     let js = write(&root, "javascript/main.js", "console.log('NODE_RUN_OK');\n");
@@ -261,7 +260,7 @@ fn runs_javascript_typescript_go_and_rust_projects_and_files() {
 }
 
 #[test]
-#[ignore = "requires Node.js and live Windows ConPTY"]
+#[ignore = "requires Node.js"]
 fn forwards_input_preserves_exit_codes_and_stops_runs() {
     let root = fixture("interactive");
     let file = write(

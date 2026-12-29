@@ -9,28 +9,22 @@ use super::*;
 
 /// Debug builds: answers how many backbuffer pixels differ from a full
 /// redraw, a live test's check that scrolling left nothing stale.
-#[cfg(debug_assertions)]
-pub(super) const SCROLL_CHECK_MESSAGE: u32 = WM_APP + 97;
+#[cfg(all(debug_assertions, windows))]
+pub(super) const SCROLL_CHECK_MESSAGE: u32 = events::APP_MESSAGE + 97;
 
 /// Handles SCROLL_CHECK_MESSAGE. Not borrowing `cell` while it paints.
-#[cfg(debug_assertions)]
-pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
+#[cfg(all(debug_assertions, windows))]
+pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> isize {
     let pixels = || {
         let app = cell.borrow();
-        let buffer = app.backbuffer.as_ref()?;
-        let mut bits = vec![0u32; (buffer.width * buffer.height) as usize];
-        let size = (bits.len() * 4) as i32;
-        let read = unsafe { GetBitmapBits(buffer.bitmap, size, bits.as_mut_ptr().cast()) };
-        (read == size).then_some(bits)
+        app.backbuffer.as_ref()?.pixels()
     };
-    unsafe { UpdateWindow(hwnd.0) };
+    hwnd.paint_now();
     let Some(shown) = pixels() else {
         return -1;
     };
-    unsafe {
-        hwnd.invalidate();
-        UpdateWindow(hwnd.0);
-    }
+    hwnd.invalidate();
+    hwnd.paint_now();
     let Some(redrawn) = pixels() else {
         return -1;
     };
@@ -41,7 +35,7 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
         .borrow()
         .backbuffer
         .as_ref()
-        .map_or(1, |b| b.width.max(1)) as usize;
+        .map_or(1, |b| b.width().max(1)) as usize;
     let differing: Vec<usize> = shown
         .iter()
         .zip(&redrawn)
@@ -80,46 +74,32 @@ pub(super) fn check_for_test(hwnd: Win, cell: &RefCell<App>) -> LRESULT {
             ),
         );
     }
-    differing.len() as LRESULT
+    differing.len() as isize
 }
 
 /// Debug builds: redraws the whole window and writes the backbuffer to
-/// `$LIGHTLINE_SHOT_PATH.<wparam>.raw` (width and height as two
-/// little-endian u32, then BGRX pixels), for CI's screenshot check
-/// (`tools/screenshot_check.py`). Answers width << 16 | height, or -1.
-#[cfg(debug_assertions)]
-pub(super) const SHOT_MESSAGE: u32 = WM_APP + 95;
+/// `$LIGHTLINE_SHOT_PATH.<wparam>.raw` (see `screenshot::write_shot`), for
+/// CI's screenshot check (`tools/screenshot_check.py`). A dialog's window
+/// answers it too, with the dialog (dialog.rs). Answers width << 16 |
+/// height, or -1.
+#[cfg(all(debug_assertions, windows))]
+pub(super) const SHOT_MESSAGE: u32 = events::APP_MESSAGE + 95;
 
 /// Handles SHOT_MESSAGE. Not borrowing `cell` while it paints.
-#[cfg(debug_assertions)]
-pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: WPARAM) -> LRESULT {
-    let Some(path) = std::env::var_os("LIGHTLINE_SHOT_PATH") else {
+#[cfg(all(debug_assertions, windows))]
+pub(super) fn shot_for_test(hwnd: Win, cell: &RefCell<App>, number: usize) -> isize {
+    if !screenshot::checking() {
         return -1;
-    };
+    }
     // The caret steady on, so a blink doesn't show as a change.
     cell.borrow_mut().caret_on = true;
-    unsafe {
-        hwnd.invalidate();
-        UpdateWindow(hwnd.0);
-    }
+    hwnd.invalidate();
+    hwnd.paint_now();
     let app = cell.borrow();
     let Some(buffer) = app.backbuffer.as_ref() else {
         return -1;
     };
-    let mut bits = vec![0u32; (buffer.width * buffer.height) as usize];
-    let size = (bits.len() * 4) as i32;
-    if unsafe { GetBitmapBits(buffer.bitmap, size, bits.as_mut_ptr().cast()) } != size {
-        return -1;
-    }
-    let mut file = Vec::with_capacity(8 + bits.len() * 4);
-    file.extend_from_slice(&(buffer.width as u32).to_le_bytes());
-    file.extend_from_slice(&(buffer.height as u32).to_le_bytes());
-    file.extend(bits.iter().flat_map(|pixel| pixel.to_le_bytes()));
-    let target = format!("{}.{number}.raw", path.to_string_lossy());
-    if std::fs::write(target, file).is_err() {
-        return -1;
-    }
-    ((buffer.width as LRESULT) << 16) | buffer.height as LRESULT
+    screenshot::write_shot(buffer, number)
 }
 
 impl App {
@@ -170,13 +150,12 @@ impl App {
         let Some((track, _)) = self.scrollbar(hwnd, pane) else {
             return false;
         };
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         // Paint replaces a backbuffer of another size, drawing it whole.
         let Some(buffer) = self
             .backbuffer
             .as_ref()
-            .filter(|buffer| buffer.width == client.right && buffer.height == client.bottom)
+            .filter(|buffer| buffer.width() == client.right && buffer.height() == client.bottom)
         else {
             return false;
         };
@@ -196,7 +175,7 @@ impl App {
         let top = self.editor_top();
         let edge = self.scale(1).max(1);
         let rows = (bottom - edge - self.scale(CARD_RADIUS) - top) / self.line_height.max(1);
-        let area = RECT {
+        let area = Rect {
             left: self.pane_left(hwnd, pane),
             top,
             right: minimap.map_or(track.left, |strip| strip.left),
@@ -222,62 +201,44 @@ impl App {
         if kept <= 0 || area.right <= area.left {
             return false;
         }
-        let moved_rows = RECT {
+        let moved_rows = Rect {
             top: to_top,
             bottom: to_bottom,
             ..area
         };
-        unsafe {
-            // Parts waiting to be redrawn move with the rows they're on.
-            let pending = CreateRectRgn(0, 0, 0, 0);
-            let within = CreateRectRgnIndirect(&area);
-            if pending.is_null() || within.is_null() {
-                DeleteObject(pending);
-                DeleteObject(within);
+        // Parts waiting to be redrawn move with the rows they're on.
+        let Some(mut waiting) = hwnd.waiting() else {
+            return false;
+        };
+        if !waiting.is_empty() {
+            if !waiting.scroll(area, shift) {
                 return false;
             }
-            if GetUpdateRgn(hwnd.0, pending, 0) > NULLREGION {
-                CombineRgn(pending, pending, within, RGN_AND);
-                OffsetRgn(pending, 0, shift);
-                CombineRgn(pending, pending, within, RGN_AND);
-                InvalidateRgn(hwnd.0, pending, 0);
-            }
-            DeleteObject(pending);
-            DeleteObject(within);
-            BitBlt(
-                buffer.dc,
-                area.left,
-                to_top,
-                area.right - area.left,
-                kept,
-                buffer.dc,
-                area.left,
-                to_top - shift,
-                SRCCOPY,
-            );
+            hwnd.invalidate_damage(&waiting);
         }
+        buffer.move_rows(moved_rows, shift);
         let pane_right = self.pane_right(hwnd, pane);
         let mut redraw = vec![
             // The pinned lines and the rows scrolled into view under them...
-            RECT {
+            Rect {
                 bottom: to_top,
                 ..area
             },
             // ...or at the bottom...
-            RECT {
+            Rect {
                 top: to_bottom,
                 ..area
             },
             // ...the strip along the bottom corners, which shows part of a
             // row...
-            RECT {
+            Rect {
                 top: area.bottom,
                 bottom,
                 right: pane_right,
                 ..area
             },
             // ...and the scrollbar.
-            RECT {
+            Rect {
                 bottom: track.bottom.min(bottom),
                 ..track
             },
@@ -289,7 +250,7 @@ impl App {
         // The moved rows are in the backbuffer but not yet on screen: paint
         // copies them out with what it draws.
         self.blitted = Some(match self.blitted {
-            Some(earlier) => RECT {
+            Some(earlier) => Rect {
                 left: earlier.left.min(moved_rows.left),
                 top: earlier.top.min(moved_rows.top),
                 right: earlier.right.max(moved_rows.right),

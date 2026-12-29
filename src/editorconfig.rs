@@ -277,7 +277,7 @@ pub fn resolve(path: &Path, files: &[(PathBuf, ConfigFile)]) -> Rules {
         let Some(relative) = file
             .parent()
             .and_then(|dir| path.strip_prefix(dir).ok())
-            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+            .map(crate::paths::with_slashes)
         else {
             continue;
         };

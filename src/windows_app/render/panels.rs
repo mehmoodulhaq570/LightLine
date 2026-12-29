@@ -18,7 +18,7 @@ impl App {
         let size = s(22);
         let row = s(RAIL_ROW);
         let rail_width = s(RAIL);
-        let at_row = |top: i32| RECT {
+        let at_row = |top: i32| Rect {
             left: 0,
             top,
             right: rail_width,
@@ -42,7 +42,7 @@ impl App {
             if is_selected {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: 0,
                         top: top + s(6),
                         right: s(2).max(2),
@@ -69,7 +69,7 @@ impl App {
             self.glyph_in(hdc, glyph, color, at_row(top), size);
         }
         let settings_open = self.side_view == SideView::Settings && self.explorer_visible;
-        let gear = RECT {
+        let gear = Rect {
             left: 0,
             top: editor_bottom - s(44),
             right: rail_width,
@@ -78,7 +78,7 @@ impl App {
         if settings_open {
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: 0,
                     top: gear.top + s(6),
                     right: s(2).max(2),
@@ -104,7 +104,7 @@ impl App {
         editor_bottom: i32,
     ) {
         let left = self.scale(RAIL);
-        let clip = RECT {
+        let clip = Rect {
             left,
             top: 0,
             right: editor_left,
@@ -130,7 +130,7 @@ impl App {
         // extensions_panel.rs lay them out).
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: self.scale(39),
                 right: editor_left,
@@ -172,6 +172,22 @@ impl App {
                 )
             };
             let query_box = self.search_query_box(left, editor_left);
+            if self.search_input {
+                // Their carets are a "|" in the label.
+                let (text, top) = if typing_query {
+                    (&self.project_query, query_box.top)
+                } else {
+                    let replace_box = self.replace_box(left, editor_left);
+                    (&self.search_replacement, replace_box.top)
+                };
+                let x = left + self.scale(16) + self.text_width(hdc, text);
+                self.typing_at.set(Rect {
+                    left: x,
+                    top: top + self.scale(5),
+                    right: x + 1,
+                    bottom: top + self.scale(5) + self.text_height(hdc),
+                });
+            }
             Self::label(
                 hdc,
                 &query_label,
@@ -182,7 +198,7 @@ impl App {
                 } else {
                     self.theme.text
                 },
-                RECT {
+                Rect {
                     right: self.option_toggles_left(query_box),
                     ..clip
                 },
@@ -213,7 +229,7 @@ impl App {
                 } else {
                     self.theme.text
                 },
-                RECT {
+                Rect {
                     right: replace_box.right - self.scale(4),
                     ..clip
                 },
@@ -247,7 +263,7 @@ impl App {
                 } else {
                     self.theme.muted
                 },
-                RECT {
+                Rect {
                     left: button.left,
                     right: button.right,
                     ..clip
@@ -285,7 +301,7 @@ impl App {
                 if self.panel_focus && index == self.panel_selected {
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: left + self.scale(7),
                             top,
                             right: editor_left - self.scale(7),
@@ -318,7 +334,7 @@ impl App {
                     left + self.scale(14),
                     top + self.scale(19),
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: left + self.scale(14),
                         top,
                         right: editor_left - self.scale(8),
@@ -336,7 +352,7 @@ impl App {
         let mid = left + (right - left) / 2;
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top,
                 right,
@@ -346,7 +362,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: mid,
                 top,
                 right: mid + 1,
@@ -383,7 +399,7 @@ impl App {
             left + self.scale(16),
             top + self.scale(9),
             self.theme.muted,
-            RECT {
+            Rect {
                 left,
                 top,
                 right: mid,
@@ -396,7 +412,7 @@ impl App {
             mid + self.scale(16),
             top + self.scale(9),
             self.theme.muted,
-            RECT {
+            Rect {
                 left: mid,
                 top,
                 right: after_right,
@@ -439,7 +455,7 @@ impl App {
             if row.changed && row.before_number.is_some() {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left,
                         top: y,
                         right: mid,
@@ -451,7 +467,7 @@ impl App {
             if row.changed && row.after_number.is_some() {
                 Self::fill(
                     hdc,
-                    RECT {
+                    Rect {
                         left: mid + 1,
                         top: y,
                         right,
@@ -467,7 +483,7 @@ impl App {
                     left + self.scale(10),
                     y,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left,
                         top: y,
                         right: mid,
@@ -482,7 +498,7 @@ impl App {
                     mid + self.scale(10),
                     y,
                     self.theme.muted,
-                    RECT {
+                    Rect {
                         left: mid,
                         top: y,
                         right,
@@ -496,7 +512,7 @@ impl App {
                 left + self.scale(50),
                 y,
                 self.theme.text,
-                RECT {
+                Rect {
                     left: left + self.scale(50),
                     top: y,
                     right: mid - self.scale(8),
@@ -509,7 +525,7 @@ impl App {
                 mid + self.scale(50),
                 y,
                 self.theme.text,
-                RECT {
+                Rect {
                     left: mid + self.scale(50),
                     top: y,
                     right: right - self.scale(8),
@@ -556,7 +572,7 @@ impl App {
                 left + self.scale(18),
                 top + self.scale(62),
                 self.theme.muted,
-                RECT {
+                Rect {
                     left,
                     top,
                     right,
@@ -587,7 +603,7 @@ impl App {
         let y = (bottom - self.scale(176)).max(self.editor_top() + self.scale(18));
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: y,
                 right: x + width,
@@ -597,7 +613,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: x,
                 top: y,
                 right: x + self.scale(3),
@@ -615,7 +631,7 @@ impl App {
             x + self.scale(13),
             y + self.scale(8),
             self.theme.text,
-            RECT {
+            Rect {
                 left: x,
                 top: y,
                 right: x + width,
@@ -636,7 +652,7 @@ impl App {
                 x + self.scale(12),
                 top,
                 color,
-                RECT {
+                Rect {
                     left: x + self.scale(12),
                     top,
                     right: x + width - self.scale(10),
@@ -647,7 +663,7 @@ impl App {
         hdc.use_font(self.ui_font);
     }
 
-    pub(in crate::windows_app) fn paint_quick_open(&self, hdc: Dc, rect: RECT) {
+    pub(in crate::windows_app) fn paint_quick_open(&self, hdc: Dc, rect: Rect) {
         if !self.quick_open {
             return;
         }
@@ -659,7 +675,7 @@ impl App {
         let shade = blend(self.theme.shell_bg, ui(0, 0, 0), 0.6);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + s(3),
                 top: card.bottom - s(3),
                 right: card.right + s(3),
@@ -669,7 +685,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.right - s(3),
                 top: card.top + s(4),
                 right: card.right + s(3),
@@ -684,7 +700,7 @@ impl App {
         hdc.clip(card);
         self.panel_card(
             hdc,
-            RECT {
+            Rect {
                 top: card.top - s(POPUP_ROUND / 2),
                 ..card
             },
@@ -695,7 +711,7 @@ impl App {
         hdc.restore(state);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 bottom: card.top + s(1).max(1),
                 ..card
             },
@@ -745,7 +761,7 @@ impl App {
                     x += s(24);
                 }
                 QuickIcon::Command => {
-                    let icon = RECT {
+                    let icon = Rect {
                         left: x,
                         right: x + s(16),
                         ..*row
@@ -792,7 +808,7 @@ impl App {
         let footer = layout.footer;
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: footer.left + s(1).max(1),
                 top: footer.top,
                 right: footer.right - s(1).max(1),
@@ -831,7 +847,7 @@ impl App {
             } else {
                 format!("Saved versions of {}", self.history_file_name())
             };
-            let clip = RECT {
+            let clip = Rect {
                 right: footer.left + (footer.right - footer.left) / 2,
                 ..footer
             };
@@ -909,7 +925,7 @@ impl App {
                 continue;
             }
             let width = self.text_width(hdc, key) + s(10);
-            let cap = RECT {
+            let cap = Rect {
                 left: x - width,
                 top: middle - s(9),
                 right: x,
@@ -951,7 +967,7 @@ impl App {
         } else if self.quick_loading {
             "Loading workspace files...".into()
         } else if self.workspace_root.is_none() {
-            "Open a workspace first (Ctrl+Shift+O)".into()
+            shown_keys("Open a workspace first (Ctrl+Shift+O)").into_owned()
         } else {
             "No matching files".into()
         }
@@ -984,7 +1000,7 @@ impl App {
                         icon: QuickIcon::Command,
                         name: name.to_string(),
                         detail: String::new(),
-                        keys: self.keymap.palette_keys(id, &keys),
+                        keys: shown_caps(self.keymap.palette_keys(id, &keys)),
                     }
                 })
                 .collect()

@@ -1,17 +1,20 @@
 pub mod ai;
 pub mod ai_tools;
+pub mod canvas;
 pub mod chat_store;
 pub mod claude_code;
 #[cfg(windows)]
 pub mod clipboard;
 pub mod color_theme;
-#[cfg(windows)]
 pub mod credentials;
 pub mod debug;
+#[cfg(not(windows))]
+mod debug_tools;
 pub mod document;
 pub mod editorconfig;
 pub mod extensions;
 pub mod formatter;
+pub mod geometry;
 pub mod gitignore;
 pub mod icon_theme;
 pub mod image_cache;
@@ -21,14 +24,18 @@ pub mod local_history;
 pub mod lsp;
 pub mod markdown;
 pub mod markdown_syntax;
+pub mod paths;
 pub mod run_config;
 pub mod runner;
 pub mod settings;
 pub mod sha256;
+#[cfg(not(windows))]
+pub mod skia_canvas;
 pub mod syntax;
 pub mod terminal;
 pub mod text_search;
 pub mod tree_queries;
 pub mod updates;
+pub mod user_path;
 pub mod watcher;
 pub mod workflow;

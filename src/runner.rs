@@ -1,6 +1,7 @@
 //! Direct language runners shared by the editor and live terminal tests.
 
-use std::ffi::OsString;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,15 +37,76 @@ pub struct RunPlan {
 }
 
 impl RunPlan {
+    /// The plan as `LaunchRequest::Run` takes it: in PowerShell's language
+    /// on Windows, in sh's elsewhere.
+    pub fn shell_command(&self) -> Result<String, String> {
+        self.shell_command_with_environment(&BTreeMap::new())
+    }
+
+    pub fn shell_command_with_environment(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        if cfg!(windows) {
+            self.powershell_command_with_environment(environment)
+        } else {
+            self.sh_command_with_environment(environment)
+        }
+    }
+
+    /// The same promises as `powershell_command`. It doesn't change to
+    /// `cwd`: the session starts there. The last program takes sh's place,
+    /// so a signal that ends it is reported as such.
+    pub fn sh_command_with_environment(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
+        use crate::terminal::sh_quoted as quoted;
+        let mut script = String::new();
+        for (index, command) in self.commands.iter().enumerate() {
+            let last = index + 1 == self.commands.len();
+            if last {
+                script.push_str("exec ");
+            }
+            if !environment.is_empty() {
+                // sh itself drops names it couldn't use, such as `a.b`.
+                script.push_str("/usr/bin/env ");
+                for (name, value) in environment {
+                    check_variable(name, value)?;
+                    script.push_str(&quoted(OsStr::new(&format!("{name}={value}")))?);
+                    script.push(' ');
+                }
+                if command
+                    .program
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .contains(&b'=')
+                {
+                    // `env` would take the program for another variable.
+                    script.push_str("/bin/sh -c 'exec \"$@\"' sh ");
+                }
+            }
+            script.push_str(&quoted(command.program.as_os_str())?);
+            for argument in &command.arguments {
+                script.push(' ');
+                script.push_str(&quoted(argument)?);
+            }
+            if !last {
+                script.push_str(" || exit $?; ");
+            }
+        }
+        Ok(script)
+    }
+
     /// Paths and arguments are encoded as data, never interpolated as shell
     /// syntax. A failed compile exits before the old executable can run.
     pub fn powershell_command(&self) -> Result<String, String> {
-        self.powershell_command_with_environment(&std::collections::BTreeMap::new())
+        self.powershell_command_with_environment(&BTreeMap::new())
     }
 
     pub fn powershell_command_with_environment(
         &self,
-        environment: &std::collections::BTreeMap<String, String>,
+        environment: &BTreeMap<String, String>,
     ) -> Result<String, String> {
         use crate::terminal::powershell_path_expression as quoted;
         let mut script = format!(
@@ -52,9 +114,7 @@ impl RunPlan {
             quoted(&self.cwd)?
         );
         for (name, value) in environment {
-            if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
-                return Err("Invalid environment variable name or value".into());
-            }
+            check_variable(name, value)?;
             script.push_str(&format!(
                 "[Environment]::SetEnvironmentVariable({}, {}, 'Process'); ",
                 quoted(Path::new(name))?,
@@ -72,6 +132,13 @@ impl RunPlan {
         script.push_str("exit 0 } catch { Write-Error $_ -ErrorAction Continue; exit 1 }");
         Ok(script)
     }
+}
+
+fn check_variable(name: &str, value: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+        return Err("Invalid environment variable name or value".into());
+    }
+    Ok(())
 }
 
 fn normal_path(path: &Path) -> PathBuf {
@@ -96,6 +163,26 @@ fn nearest(file: &Path, markers: &[&str]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// Where Run puts the program built from the C or C++ file `source`: beside
+/// it on Windows. Elsewhere its name would have no extension, and could be
+/// that of a file or folder of the project.
+pub fn c_program(source: &Path) -> std::io::Result<PathBuf> {
+    if cfg!(windows) {
+        return Ok(source.with_extension("exe"));
+    }
+    Ok(build_output_dir(source)?.join(source.file_stem().unwrap_or_default()))
+}
+
+/// What else the C or C++ compiler needs to be told. On Linux the functions
+/// of math.h are in a library of their own.
+pub fn c_link_options() -> Vec<OsString> {
+    if cfg!(windows) {
+        Vec::new()
+    } else {
+        vec!["-lm".into()]
+    }
+}
+
 /// Where the program built from one source file goes: its own folder under
 /// the system temp directory, so running a file never adds files to the
 /// project beside it.
@@ -104,8 +191,7 @@ pub fn build_output_dir(source: &Path) -> std::io::Result<PathBuf> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-    let directory = std::env::temp_dir()
-        .join("lightline-run")
+    let directory = crate::paths::temp_folder("lightline-run")?
         .join(format!("{stem}-{:016x}", hasher.finish()));
     std::fs::create_dir_all(&directory)?;
     Ok(directory)
@@ -208,7 +294,9 @@ fn prepare_language(
                             let executable = root
                                 .join("node_modules/.bin")
                                 .join(if cfg!(windows) { "tsx.cmd" } else { "tsx" });
-                            executable.is_file().then_some(executable)
+                            (executable.is_file()
+                                && crate::paths::may_run_from(root, "node_modules"))
+                            .then_some(executable)
                         });
                 let tsx = local.or_else(|| resolve("tsx"))
                     .ok_or("tsx was not found. Install it in the project with `npm install --save-dev tsx`, or globally with `npm install -g tsx`.")?;
@@ -367,6 +455,40 @@ mod tests {
 
     fn tool(name: &str) -> Option<PathBuf> {
         Some(PathBuf::from(format!("{name}.exe")))
+    }
+
+    #[test]
+    fn sh_commands_quote_every_word() {
+        let mut plan = RunPlan {
+            cwd: "/work".into(),
+            commands: vec![
+                RunCommand {
+                    program: "/usr/bin/cc".into(),
+                    arguments: vec!["it's $HOME.c".into()],
+                },
+                RunCommand {
+                    program: "/tmp/a b".into(),
+                    arguments: Vec::new(),
+                },
+            ],
+        };
+        assert_eq!(
+            plan.sh_command_with_environment(&BTreeMap::new()).unwrap(),
+            r"'/usr/bin/cc' 'it'\''s $HOME.c' || exit $?; exec '/tmp/a b'"
+        );
+        plan.commands.remove(0);
+        let environment = BTreeMap::from([("a.b".to_string(), "1 2".to_string())]);
+        assert_eq!(
+            plan.sh_command_with_environment(&environment).unwrap(),
+            "exec /usr/bin/env 'a.b=1 2' '/tmp/a b'"
+        );
+        plan.commands[0].program = "/tmp/a=b".into();
+        assert_eq!(
+            plan.sh_command_with_environment(&environment).unwrap(),
+            r#"exec /usr/bin/env 'a.b=1 2' /bin/sh -c 'exec "$@"' sh '/tmp/a=b'"#
+        );
+        let invalid = BTreeMap::from([("a=b".to_string(), String::new())]);
+        assert!(plan.sh_command_with_environment(&invalid).is_err());
     }
 
     #[test]

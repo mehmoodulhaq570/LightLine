@@ -51,8 +51,7 @@ impl App {
         if self.status == self.status_seen.borrow().0 {
             return;
         }
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let mut rect = hwnd.client_rect();
         rect.top = rect.bottom - self.scale(STATUS);
         hwnd.invalidate_rect(&rect);
     }
@@ -253,28 +252,28 @@ impl App {
                 dialog::DialogIcon::Error,
             ),
         };
-        let answer = dialog::show_dialog(
-            hwnd.0,
-            &name,
-            &format!("{message}\n\nEditing and running work without it."),
-            icon,
-            &[
-                dialog::DialogButton {
-                    label: "Restart",
-                    id: dialog::DLG_YES,
-                    is_default: true,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Close",
-                    id: dialog::DLG_CANCEL,
-                    is_default: false,
-                    is_cancel: true,
-                },
-            ],
+        self.ask(
+            hwnd,
+            Ask {
+                title: name.to_string(),
+                message: format!("{message}\n\nEditing and running work without it."),
+                icon,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Restart",
+                        id: dialog::DLG_YES,
+                        is_default: true,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Close",
+                        id: dialog::DLG_CANCEL,
+                        is_default: false,
+                        is_cancel: true,
+                    },
+                ],
+                then: Then::RestartServer,
+            },
         );
-        if answer == dialog::DLG_YES {
-            self.restart_language_server(hwnd);
-        }
     }
 }

@@ -1,6 +1,53 @@
 # LightLine session notes
 
-Updated 2026-12-15 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2026-12-28 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+
+## Linux/macOS port (start here)
+
+The plan is `docs/port/PLAN.md`; the maintainer said "go" with permissions P1–P8, and asked Claude to keep going step by step without waiting for a command each time. Progress, with numbers for every PR, is in `docs/port/PROGRESS.md`; its first section, "The idea in plain words", explains the adapter (plug and socket). Nothing is released.
+
+Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
+- CI is green;
+- screenshots are identical;
+- stale pixels after scrolling are no more than on the base;
+- `perf.yml` shows no slowdown;
+- the review is clean;
+- the exe size is within ±1%.
+
+**Done and merged:**
+- Step 0: the experiments and the screenshot check.
+- Step 1: Canvas (#228–#238).
+- Step 2.1: input (#239–#241).
+- Step 2.2: the window, redraw, timers, `Waker`, and the paint entry (#242–#245).
+- Step 2.3: dialogs that don't block (#248–#254). `App::ask(hwnd, Ask { .., then: Then })` in `ask.rs` shows the dialog and returns at once. The answer comes back as DIALOG_ANSWER_MESSAGE (WM_APP+14), and `answered` runs the `Then`. While a dialog is up, window.rs handles only the answer and WM_PAINT. Background wakes are kept in `missed_wakes` and sent again afterwards. Close and save prompts go on through `close_from`/`closing_answered` (`Closing::Window | Workspace`, `close_confirmed`).
+
+**2.3j, merged as #254:**
+- "File changed on disk" while saving asks (`ask_keep_own_version`, `Then::SaveOverDisk`).
+- Callers pass what to do once saved: `save_then(hwnd, after)` and `save_if_dirty(hwnd, again)`. After Overwrite, Run, Debug and similar commands run again, and closing goes on (`overwrite_confirmed` makes the second save skip the question).
+- `show_dialog` and its nested message loop are removed.
+- A review found one bug, fixed in ff7a6c3: a run configuration showed a false error after Overwrite. While asking it now returns "handled".
+- Not tried in the real app: Ctrl+S, Run and closing a tab on a file another program changed or deleted.
+
+**Next:**
+- Step 2 is merged (up to #261). Now Step 3, by `docs/port/STEP3.md`; PROGRESS.md has a row for each part.
+- On 2026-12-28 the maintainer approved an overnight run through all steps, with parallel branches and worktrees where parts are independent: merge each PR once every check passes, find the cause of any failure, and plan before anything unsure.
+- Give each worktree its own `CARGO_TARGET_DIR`: sharing one mixes up their builds of the library.
+
+**PR #246** (`claude/port-session-notes`, an older version of this section) is out of date; this file replaces it. It can be closed once the maintainer agrees.
+
+**Branches:** about 34 merged or superseded `claude/` branches are still on GitHub. The proxy here refuses branch deletion (HTTP 403), so the maintainer deletes them with `git push origin --delete …`.
+
+**Local checks** (in the cloud container): the Bash hook blocks any command whose text contains a cargo build, test or clippy command, even inside a heredoc, so write notes and PR bodies with Write or Edit. Clippy runs only in CI, so watch for lints such as `let_and_return`. Run:
+- `CARGO_INCREMENTAL=0 cargo check -q --locked --target x86_64-pc-windows-gnu --all-targets` (needs `apt-get install gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`);
+- `cargo fmt --check`.
+
+**The per-PR routine:**
+1. Restart the branch from `origin/main` after the previous merge, and update PROGRESS.md.
+2. Open the PR with `gh api repos/mehmoodulhaq570/LightLine/pulls` and `-F body=@file`.
+3. Run `perf.yml` on the branch (`gh api -X POST …/actions/workflows/perf.yml/dispatches -f ref=<branch>`). For exe size, run `build.yml` on the branch and on `main`.
+4. Subscribe to the PR, and start a correctness review agent (plus perf-guard when the change touches paint or input).
+5. When the checks finish, read the pixels log (`^\| [a-z]|Wheel`) and the perf log (`^(rust|markdown) (release|new) \{'wakeups`).
+6. Squash-merge with `gh api -X PUT …/pulls/N/merge -f merge_method=squash -f sha=<head>`.
 
 ## Where things stand
 

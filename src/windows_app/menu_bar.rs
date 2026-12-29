@@ -23,6 +23,8 @@ use std::borrow::Cow;
 
 // Sizes, unscaled.
 const BAR_LEFT: i32 = 160;
+// Between the brand and the titles, at least.
+const BRAND_GAP: i32 = 4;
 const TITLE_HEIGHT: i32 = 26;
 const TITLE_PAD: i32 = 10;
 const TITLE_GAP: i32 = 2;
@@ -437,6 +439,11 @@ const TERMINAL_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(26), N),
     Item("Git Bash", 'G', "", Action::Command(27), N),
     Item("WSL", 'W', "", Action::Command(28), N),
+    Item("Your Shell", 'Y', "", Action::Command(84), N),
+    Item("bash", 'B', "", Action::Command(85), N),
+    Item("zsh", 'Z', "", Action::Command(86), N),
+    Item("fish", 'F', "", Action::Command(87), N),
+    Item("sh", 'S', "", Action::Command(88), N),
 ];
 
 const DEFAULT_PROFILE: &[Entry] = &[
@@ -444,6 +451,11 @@ const DEFAULT_PROFILE: &[Entry] = &[
     Item("Command Prompt", 'C', "", Action::Command(30), N),
     Item("Git Bash", 'G', "", Action::Command(31), N),
     Item("WSL", 'W', "", Action::Command(32), N),
+    Item("Your Shell", 'Y', "", Action::Command(89), N),
+    Item("bash", 'B', "", Action::Command(90), N),
+    Item("zsh", 'Z', "", Action::Command(91), N),
+    Item("fish", 'F', "", Action::Command(92), N),
+    Item("sh", 'S', "", Action::Command(93), N),
 ];
 
 /// The menus: title, access letter, items.
@@ -480,8 +492,9 @@ pub(super) fn menu_commands() -> Vec<(String, Action)> {
     named
 }
 
-/// The titles' text widths, and the font and scale they were measured at.
-pub(super) type TitleWidths = Option<((usize, i32), Vec<i32>)>;
+/// The titles' text widths and where the first starts, and the font and scale
+/// they were measured at.
+pub(super) type TitleWidths = Option<((FontHandle, i32), (Vec<i32>, i32))>;
 
 /// How many recent folders Open Recent lists.
 const RECENT_SHOWN: usize = 10;
@@ -516,15 +529,15 @@ struct Line {
 
 /// Where the titles are: one each, or folded into one button.
 pub(super) enum Titles {
-    Full(Vec<RECT>),
-    Compact(RECT),
+    Full(Vec<Rect>),
+    Compact(Rect),
 }
 
 struct Panel {
-    rect: RECT,
+    rect: Rect,
     // Each row: its index in the lines, and where it is.
-    rows: Vec<(usize, RECT)>,
-    separators: Vec<RECT>,
+    rows: Vec<(usize, Rect)>,
+    separators: Vec<Rect>,
 }
 
 struct Drop {
@@ -534,7 +547,7 @@ struct Drop {
     sub: Option<Panel>,
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -592,11 +605,15 @@ impl App {
     fn lines_of(&self, entries: &[Entry]) -> Vec<Option<Line>> {
         entries
             .iter()
+            .filter(|entry| match entry {
+                Item(_, _, _, Action::Command(id), _) => super::terminal::command_offered(*id),
+                _ => true,
+            })
             .map(|entry| match *entry {
                 Item(label, access, shortcut, action, needs) => Some(Line {
                     label: label.to_owned(),
                     access: Some(access.to_ascii_lowercase()),
-                    shortcut: self.keymap.shown(shortcut, action),
+                    shortcut: shown_keys(self.keymap.shown(shortcut, action)),
                     action,
                     enabled: self.needs_met(needs),
                 }),
@@ -622,7 +639,10 @@ impl App {
                 for (index, path) in self.recent.iter().enumerate() {
                     let name = path.display().to_string();
                     let name = name.trim_start_matches(r"\\?\").to_owned();
-                    if shown.iter().any(|seen| seen.eq_ignore_ascii_case(&name)) {
+                    if shown
+                        .iter()
+                        .any(|seen| lightline::paths::same_name(seen, &name))
+                    {
                         continue;
                     }
                     // 1 to 9, then 0, as access keys.
@@ -660,41 +680,46 @@ impl App {
             .collect()
     }
 
-    // The width of each title's text, measured once per font and DPI.
-    fn title_widths(&self, hwnd: Win) -> Vec<i32> {
-        let key = (self.ui_font as usize, self.scale(1000));
-        if let Some((known, widths)) = &*self.menu_title_widths.borrow()
+    // The width of each title's text and the left edge of the first, measured
+    // once per font and DPI. They start at the same place, unless the brand
+    // before them is wider, which depends on the font.
+    fn title_widths(&self, hwnd: Win) -> (Vec<i32>, i32) {
+        let key = (self.ui_font, self.scale(1000));
+        if let Some((known, measured)) = &*self.menu_title_widths.borrow()
             && *known == key
         {
-            return widths.clone();
+            return measured.clone();
         }
-        let widths: Vec<i32> = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        let measured = hwnd.measuring(Some(self.ui_font), |hdc| {
             let widths = MENUS
                 .iter()
-                .map(|(title, _, _)| self.text_width(GdiCanvas(hdc), title))
+                .map(|(title, _, _)| self.text_width(hdc, title))
                 .collect();
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            widths
-        };
-        *self.menu_title_widths.borrow_mut() = Some((key, widths.clone()));
-        widths
+            let usual = self.scale(BAR_LEFT);
+            // On Windows the brand's font is known, and fits.
+            let left = if cfg!(windows) {
+                usual
+            } else {
+                usual.max(self.brand_right(hdc) + self.scale(BRAND_GAP))
+            };
+            (widths, left)
+        });
+        *self.menu_title_widths.borrow_mut() = Some((key, measured.clone()));
+        measured
     }
 
     /// Where the menu titles are in the title bar.
     pub(super) fn menu_titles(&self, hwnd: Win) -> Titles {
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let top = (self.chrome_top() - s(TITLE_HEIGHT)) / 2;
-        let mut left = s(BAR_LEFT);
-        let rects: Vec<RECT> = self
-            .title_widths(hwnd)
+        let (widths, bar_left) = self.title_widths(hwnd);
+        let bar_left = self.title_left() + bar_left;
+        let mut left = bar_left;
+        let rects: Vec<Rect> = widths
             .into_iter()
             .map(|width| {
-                let rect = RECT {
+                let rect = Rect {
                     left,
                     top,
                     right: left + width + s(TITLE_PAD) * 2,
@@ -704,16 +729,16 @@ impl App {
                 rect
             })
             .collect();
-        let titles_right = rects.last().map_or(s(BAR_LEFT), |rect| rect.right);
+        let titles_right = rects.last().map_or(bar_left, |rect| rect.right);
         // The same right edge the search box is centred against.
-        let usable_right = client.right - s(46 * 3 + 16);
+        let usable_right = client.right - s(self.title_buttons_width(16));
         if usable_right - titles_right - s(SEARCH_GAP) >= s(MIN_SEARCH) {
             Titles::Full(rects)
         } else {
-            Titles::Compact(RECT {
-                left: s(BAR_LEFT),
+            Titles::Compact(Rect {
+                left: bar_left,
                 top,
-                right: s(BAR_LEFT + COMPACT_WIDTH),
+                right: bar_left + s(COMPACT_WIDTH),
                 bottom: top + s(TITLE_HEIGHT),
             })
         }
@@ -740,7 +765,7 @@ impl App {
     }
 
     /// Where hover target `hot` (a menu title or the menu button) is.
-    pub(super) fn menu_title_rect(&self, hwnd: Win, hot: Hot) -> Option<RECT> {
+    pub(super) fn menu_title_rect(&self, hwnd: Win, hot: Hot) -> Option<Rect> {
         match (self.menu_titles(hwnd), hot) {
             (Titles::Full(rects), Hot::MenuTitle(index)) => rects.get(index).copied(),
             (Titles::Compact(button), Hot::MenuButton) => Some(button),
@@ -758,7 +783,7 @@ impl App {
         left: i32,
         top: i32,
         min_width: i32,
-        client: RECT,
+        client: Rect,
     ) -> Panel {
         let s = |value: i32| self.scale(value);
         let widest = lines
@@ -798,7 +823,7 @@ impl App {
         };
         let mut y = top + s(INSET);
         let mut panel = Panel {
-            rect: RECT::default(),
+            rect: Rect::default(),
             rows: Vec::new(),
             separators: Vec::new(),
         };
@@ -806,7 +831,7 @@ impl App {
             if line.is_some() {
                 panel.rows.push((
                     index,
-                    RECT {
+                    Rect {
                         left: left + s(INSET),
                         top: y,
                         right: left + width - s(INSET),
@@ -816,7 +841,7 @@ impl App {
                 y += row;
             } else {
                 let middle = y + s(SEPARATOR) / 2;
-                panel.separators.push(RECT {
+                panel.separators.push(Rect {
                     left: left + s(INSET + 8),
                     top: middle,
                     right: left + width - s(INSET + 8),
@@ -825,7 +850,7 @@ impl App {
                 y += s(SEPARATOR);
             }
         }
-        panel.rect = RECT {
+        panel.rect = Rect {
             left,
             top,
             right: left + width,
@@ -839,12 +864,9 @@ impl App {
     fn menu_drop(&self, hwnd: Win) -> Option<Drop> {
         let state = self.menu_bar.as_ref()?;
         let s = |value: i32| self.scale(value);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let top = self.chrome_top() - s(2);
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        hwnd.measuring(Some(self.ui_font), |hdc| {
             let (list, menu_left, menu_top) = match self.menu_titles(hwnd) {
                 Titles::Full(rects) => {
                     let title = rects.get(state.open).copied().unwrap_or_default();
@@ -852,7 +874,7 @@ impl App {
                 }
                 Titles::Compact(button) => {
                     let list = self.menu_panel(
-                        GdiCanvas(hdc),
+                        hdc,
                         &Self::title_lines(),
                         button.left - s(INSET),
                         top,
@@ -868,14 +890,7 @@ impl App {
                 }
             };
             let lines = self.menu_lines(state.open);
-            let menu = self.menu_panel(
-                GdiCanvas(hdc),
-                &lines,
-                menu_left,
-                menu_top,
-                s(MENU_MIN_WIDTH),
-                client,
-            );
+            let menu = self.menu_panel(hdc, &lines, menu_left, menu_top, s(MENU_MIN_WIDTH), client);
             let sub = state.sub.as_ref().and_then(|open| {
                 let row = menu
                     .rows
@@ -884,7 +899,7 @@ impl App {
                     .map(|(_, row)| *row)?;
                 let lines = self.submenu_lines(open.which);
                 let mut panel = self.menu_panel(
-                    GdiCanvas(hdc),
+                    hdc,
                     &lines,
                     menu.rect.right + s(2),
                     row.top - s(INSET),
@@ -895,7 +910,7 @@ impl App {
                 if panel.rect.left < menu.rect.right {
                     let width = panel.rect.right - panel.rect.left;
                     panel = self.menu_panel(
-                        GdiCanvas(hdc),
+                        hdc,
                         &lines,
                         (menu.rect.left - s(2) - width).max(0),
                         row.top - s(INSET),
@@ -905,18 +920,15 @@ impl App {
                 }
                 Some(panel)
             });
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             Some(Drop { list, menu, sub })
-        }
+        })
     }
 
     // What changes on screen when the menu bar does: the title bar and the
     // open panels with their shadows.
-    fn menu_damage(&self, hwnd: Win) -> Vec<RECT> {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
-        let mut areas = vec![RECT {
+    fn menu_damage(&self, hwnd: Win) -> Vec<Rect> {
+        let client = hwnd.client_rect();
+        let mut areas = vec![Rect {
             left: 0,
             top: 0,
             right: client.right,
@@ -925,7 +937,7 @@ impl App {
         if let Some(drop) = self.menu_drop(hwnd) {
             let margin = self.scale(8);
             for panel in drop.list.iter().chain([&drop.menu]).chain(drop.sub.iter()) {
-                areas.push(RECT {
+                areas.push(Rect {
                     left: panel.rect.left - margin,
                     top: panel.rect.top - margin,
                     right: panel.rect.right + margin,
@@ -1119,23 +1131,31 @@ impl App {
                     self.set_workspace(hwnd, path);
                 }
             }
-            Action::Exit => unsafe {
-                PostMessageW(hwnd.0, WM_CLOSE, 0, 0);
-            },
+            Action::Exit => hwnd.request_close(),
             Action::Link(address, what) => {
-                super::ai_provider::open_in_browser(hwnd, address);
+                hwnd.open_externally(address);
                 self.status = format!("Opened {what} in your browser");
             }
             Action::About => {
-                dialog::show_dialog(
-                    hwnd.0,
-                    "About LightLine",
-                    &format!(
-                        "LightLine {VERSION}\n\nA fast, light code editor for Windows, \
-                         written in Rust.\n\n{PROJECT}"
-                    ),
-                    dialog::DialogIcon::Info,
-                    &[dialog::BTN_OK],
+                self.ask(
+                    hwnd,
+                    Ask {
+                        title: "About LightLine".into(),
+                        message: format!(
+                            "LightLine {VERSION}\n\nA fast, light code editor for {}, \
+                             written in Rust.\n\n{PROJECT}",
+                            if cfg!(windows) {
+                                "Windows"
+                            } else if cfg!(target_os = "macos") {
+                                "macOS"
+                            } else {
+                                "Linux"
+                            }
+                        ),
+                        icon: dialog::DialogIcon::Info,
+                        buttons: &[dialog::BTN_OK],
+                        then: Then::Nothing,
+                    },
                 );
             }
             Action::Open(_) => {}
@@ -1515,7 +1535,7 @@ impl App {
         access: Option<char>,
         (x, middle): (i32, i32),
         color: u32,
-        clip: RECT,
+        clip: Rect,
     ) {
         self.label_mid(hdc, text, x, middle, color, clip);
         let Some(access) = access.filter(|_| self.menu_underlines()) else {
@@ -1532,7 +1552,7 @@ impl App {
         let y = middle + self.text_height(hdc) / 2 - self.scale(2).max(1);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left,
                 top: y,
                 right: left + width,
@@ -1626,7 +1646,7 @@ impl App {
                     let top = middle + offset - thick / 2;
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: center - half,
                             top,
                             right: center + half,
@@ -1649,7 +1669,7 @@ impl App {
     ) {
         let s = |value: i32| self.scale(value);
         let rect = panel.rect;
-        let shadow = RECT {
+        let shadow = Rect {
             left: rect.left + s(4),
             top: rect.top + s(5),
             right: rect.right + s(4),
@@ -1698,7 +1718,7 @@ impl App {
                 line.access,
                 (row.left + s(10), middle),
                 text,
-                RECT { right, ..row },
+                Rect { right, ..row },
             );
         }
     }

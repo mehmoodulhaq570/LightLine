@@ -179,16 +179,16 @@ pub(super) enum GitHit {
 }
 
 pub(super) struct GitLayout {
-    pub commit_box: RECT,
+    pub commit_box: Rect,
     /// The commit button without its ▾, and the ▾.
-    pub primary: RECT,
-    pub drop: RECT,
+    pub primary: Rect,
+    pub drop: Rect,
     /// The branch row; Pull, Push and Fetch sit at its right.
-    pub branch: RECT,
+    pub branch: Rect,
     /// Commit, Refresh and More in the header.
-    pub header: [RECT; 3],
+    pub header: [Rect; 3],
     /// Pull, Push and Fetch.
-    pub sync: [RECT; 3],
+    pub sync: [Rect; 3],
     /// The line between the branch row and the list.
     pub divider: i32,
     pub list_top: i32,
@@ -198,14 +198,14 @@ pub(super) struct GitLayout {
 /// Stage or Unstage, Discard (unstaged rows only) and Open File (not for a
 /// deleted file).
 pub(super) struct RowActions {
-    pub letter: RECT,
-    pub toggle: RECT,
-    pub discard: Option<RECT>,
-    pub open: Option<RECT>,
+    pub letter: Rect,
+    pub toggle: Rect,
+    pub discard: Option<Rect>,
+    pub open: Option<Rect>,
 }
 
 impl GitLayout {
-    pub(super) fn button(&self, button: GitButton) -> RECT {
+    pub(super) fn button(&self, button: GitButton) -> Rect {
         match button {
             GitButton::Commit => self.header[0],
             GitButton::Refresh => self.header[1],
@@ -531,7 +531,7 @@ impl App {
         let branch_bottom = branch_top + s(BRANCH_HEIGHT);
         // Header buttons, centred on the header's visible part (its top
         // SIDE_SHIFT is hidden), at the Run & Debug panel's spacing.
-        let header = [94, 65, 36].map(|offset| RECT {
+        let header = [94, 65, 36].map(|offset| Rect {
             left: right - s(offset),
             top: s(SIDE_SHIFT),
             right: right - s(offset) + s(22),
@@ -539,10 +539,10 @@ impl App {
         });
         // Fetch, Push, Pull from the right; a count widens its button.
         let mut edge = right - s(8);
-        let mut sync = [RECT::default(); 3];
+        let mut sync = [Rect::default(); 3];
         for (index, count) in [(2, 0), (1, self.git_ahead), (0, self.git_behind)] {
             let width = s(SYNC_BUTTON) + s(7) * count_digits(count);
-            sync[index] = RECT {
+            sync[index] = Rect {
                 left: edge - width,
                 top: branch_top + s(2),
                 right: edge,
@@ -551,25 +551,25 @@ impl App {
             edge -= width + s(2);
         }
         GitLayout {
-            commit_box: RECT {
+            commit_box: Rect {
                 left: box_left,
                 top,
                 right: box_right,
                 bottom: top + s(COMMIT_HEIGHT),
             },
-            primary: RECT {
+            primary: Rect {
                 left: box_left,
                 top: button_top,
                 right: box_right - s(DROP_WIDTH),
                 bottom: button_bottom,
             },
-            drop: RECT {
+            drop: Rect {
                 left: box_right - s(DROP_WIDTH),
                 top: button_top,
                 right: box_right,
                 bottom: button_bottom,
             },
-            branch: RECT {
+            branch: Rect {
                 left: box_left,
                 top: branch_top,
                 right: right - s(8),
@@ -586,19 +586,19 @@ impl App {
     pub(super) fn git_row_actions(
         &self,
         right: i32,
-        rect: RECT,
+        rect: Rect,
         change: &Change,
         staged: bool,
     ) -> RowActions {
         let size = self.scale(ROW_BUTTON);
         let letter_right = right - self.scale(8);
-        let letter = RECT {
+        let letter = Rect {
             left: letter_right - self.scale(LETTER_WIDTH),
             top: rect.top,
             right: letter_right,
             bottom: rect.bottom,
         };
-        let at = |right: i32| RECT {
+        let at = |right: i32| Rect {
             left: right - size,
             top: rect.top,
             right,
@@ -618,9 +618,9 @@ impl App {
     }
 
     /// A stash row's Bring Back button.
-    pub(super) fn stash_button(&self, right: i32, rect: RECT) -> RECT {
+    pub(super) fn stash_button(&self, right: i32, rect: Rect) -> Rect {
         let right = right - self.scale(8);
-        RECT {
+        Rect {
             left: right - self.scale(82),
             top: rect.top + self.scale(ROW_CHANGE + 2),
             right,
@@ -633,13 +633,13 @@ impl App {
     pub(super) fn git_header_actions(
         &self,
         right: i32,
-        rect: RECT,
+        rect: Rect,
         section: GitSection,
-    ) -> Vec<(GitHit, DebugGlyph, RECT)> {
+    ) -> Vec<(GitHit, DebugGlyph, Rect)> {
         let size = self.scale(ROW_BUTTON);
         let at = |index: i32| {
             let right = right - self.scale(8) - size * index;
-            RECT {
+            Rect {
                 left: right - size,
                 top: rect.top,
                 right,
@@ -664,13 +664,13 @@ impl App {
         left: i32,
         right: i32,
         list_top: i32,
-    ) -> Vec<(usize, RECT)> {
+    ) -> Vec<(usize, Rect)> {
         let mut top = list_top;
         rows.iter()
             .enumerate()
             .skip(self.panel_first)
             .map(|(index, row)| {
-                let rect = RECT {
+                let rect = Rect {
                     left,
                     top,
                     right,
@@ -763,7 +763,7 @@ impl App {
     }
 
     /// Where `hot` is, in the panel's coordinates.
-    pub(super) fn git_hot_rect(&self, hot: GitHot) -> Option<RECT> {
+    pub(super) fn git_hot_rect(&self, hot: GitHot) -> Option<Rect> {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         let layout = self.git_layout(left, right);
         match hot {
@@ -839,7 +839,7 @@ impl App {
                 self.toggle_git_menu(
                     hwnd,
                     menu,
-                    RECT {
+                    Rect {
                         top: rect.top + origin,
                         bottom: rect.bottom + origin,
                         ..rect
@@ -886,17 +886,17 @@ impl App {
             count => message.push_str(&format!(" {count} new files will be deleted.")),
         }
         message.push_str(" Git cannot recover them once discarded.");
-        if !self.confirm_git(hwnd, "Discard all changes", &message) {
-            return;
-        }
         let (untracked, tracked): (Vec<Change>, Vec<Change>) =
             unstaged.into_iter().partition(|change| change.untracked);
-        self.git_write(
+        let action = GitAction::Discard {
+            paths: tracked.into_iter().map(|change| change.path).collect(),
+            untracked: untracked.into_iter().map(|change| change.path).collect(),
+        };
+        self.confirm_git(
             hwnd,
-            GitAction::Discard {
-                paths: tracked.into_iter().map(|change| change.path).collect(),
-                untracked: untracked.into_iter().map(|change| change.path).collect(),
-            },
+            "Discard all changes",
+            &message,
+            Then::GitWrite(action),
         );
     }
 
@@ -970,8 +970,7 @@ impl App {
     }
 
     pub(super) fn git_visible_rows(&self, hwnd: Win) -> usize {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let layout = self.git_layout(self.scale(RAIL), self.sidebar_right());
         // The layout is in the panel's coordinates, which start at
         // side_origin in the window.
@@ -1048,8 +1047,8 @@ impl App {
     }
 
     /// Where the Stage button of the block starting on the row at `y` goes.
-    pub(super) fn stage_button(&self, right: i32, y: i32) -> RECT {
-        RECT {
+    pub(super) fn stage_button(&self, right: i32, y: i32) -> Rect {
+        Rect {
             left: right - self.scale(70),
             top: y,
             right: right - self.scale(18),
@@ -1118,20 +1117,21 @@ impl App {
             Some(GitRow::Change { staged, change }) if staged => {
                 self.git_write(hwnd, GitAction::Unstage(vec![change.path]));
             }
-            Some(GitRow::Change { change, .. })
-                if self.stage_conflicts_anyway(hwnd, std::slice::from_ref(&change)) =>
-            {
-                self.git_write(hwnd, GitAction::Stage(vec![change.path]));
+            Some(GitRow::Change { change, .. }) => {
+                let action = GitAction::Stage(vec![change.path.clone()]);
+                self.stage_checked(hwnd, std::slice::from_ref(&change), action);
             }
             _ => {}
         }
     }
 
-    /// Staging a conflicted file tells Git it's resolved. If it still has
-    /// conflict markers, ask first: committing them is easy to miss.
-    fn stage_conflicts_anyway(&mut self, hwnd: Win, changes: &[Change]) -> bool {
+    /// Runs `stage`, which stages `changes`. Staging a conflicted file tells
+    /// Git it's resolved, so if one still has conflict markers this asks
+    /// first: committing them is easy to miss.
+    fn stage_checked(&mut self, hwnd: Win, changes: &[Change], stage: GitAction) {
         let Some(root) = self.git_root.clone() else {
-            return true;
+            self.git_write(hwnd, stage);
+            return;
         };
         let marked: Vec<String> = changes
             .iter()
@@ -1145,7 +1145,8 @@ impl App {
             .map(|change| display_path(&change.path))
             .collect();
         if marked.is_empty() {
-            return true;
+            self.git_write(hwnd, stage);
+            return;
         }
         let message = format!(
             "{} still {} conflict markers (<<<<<<< and >>>>>>>). Staging marks the conflict \
@@ -1153,7 +1154,12 @@ impl App {
             marked.join(", "),
             if marked.len() == 1 { "has" } else { "have" }
         );
-        self.confirm_git(hwnd, "Stage with conflicts", &message)
+        self.confirm_git(
+            hwnd,
+            "Stage with conflicts",
+            &message,
+            Then::GitWrite(stage),
+        );
     }
 
     /// Makes the workspace folder a Git repository.
@@ -1193,15 +1199,13 @@ impl App {
                 display_path(&change.path)
             )
         };
-        if !self.confirm_git(hwnd, "Discard changes", &message) {
-            return;
-        }
         let (paths, untracked) = if change.untracked {
             (Vec::new(), vec![change.path])
         } else {
             (vec![change.path], Vec::new())
         };
-        self.git_write(hwnd, GitAction::Discard { paths, untracked });
+        let action = GitAction::Discard { paths, untracked };
+        self.confirm_git(hwnd, "Discard changes", &message, Then::GitWrite(action));
     }
 
     pub(super) fn git_stash(&mut self, hwnd: Win) {
@@ -1216,9 +1220,7 @@ impl App {
 
     pub(super) fn git_stage_all(&mut self, hwnd: Win) {
         let changes = self.changes.clone();
-        if self.stage_conflicts_anyway(hwnd, &changes) {
-            self.git_write(hwnd, GitAction::Stage(Vec::new()));
-        }
+        self.stage_checked(hwnd, &changes, GitAction::Stage(Vec::new()));
     }
 
     pub(super) fn git_unstage_all(&mut self, hwnd: Win) {
@@ -1261,44 +1263,48 @@ impl App {
         }
         if !self.changes.iter().any(|change| change.staged) {
             let message = "Nothing is staged. Stage every change and commit?";
-            if !self.confirm_git(hwnd, "Commit", message) {
-                return;
-            }
-            let action = GitAction::Stage(Vec::new());
-            if !self.git_write(hwnd, action) {
-                return;
-            }
-            // The commit itself waits for the stage to land; a stale index
-            // would otherwise commit an empty tree.
-            self.commit_after_stage = true;
+            self.confirm_git(hwnd, "Commit", message, Then::StageAndCommit);
             return;
         }
         self.git_write(hwnd, GitAction::Commit);
     }
 
-    fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str) -> bool {
+    /// Commit with nothing staged, answered Yes: stages everything, and the
+    /// commit itself waits for the stage to land; a stale index would
+    /// otherwise commit an empty tree.
+    pub(super) fn stage_all_and_commit(&mut self, hwnd: Win) {
+        if self.git_write(hwnd, GitAction::Stage(Vec::new())) {
+            self.commit_after_stage = true;
+        }
+    }
+
+    /// Asks a Yes/Cancel question about a Git change; `then` runs on Yes.
+    fn confirm_git(&mut self, hwnd: Win, title: &str, message: &str, then: Then) {
         self.panel_focus = true;
         hwnd.invalidate();
-        dialog::show_dialog(
-            hwnd.0,
-            title,
-            message,
-            dialog::DialogIcon::Question,
-            &[
-                dialog::DialogButton {
-                    label: "Yes",
-                    id: dialog::DLG_YES,
-                    is_default: false,
-                    is_cancel: false,
-                },
-                dialog::DialogButton {
-                    label: "Cancel",
-                    id: dialog::DLG_CANCEL,
-                    is_default: true,
-                    is_cancel: true,
-                },
-            ],
-        ) == dialog::DLG_YES
+        self.ask(
+            hwnd,
+            Ask {
+                title: title.into(),
+                message: message.into(),
+                icon: dialog::DialogIcon::Question,
+                buttons: &[
+                    dialog::DialogButton {
+                        label: "Yes",
+                        id: dialog::DLG_YES,
+                        is_default: false,
+                        is_cancel: false,
+                    },
+                    dialog::DialogButton {
+                        label: "Cancel",
+                        id: dialog::DLG_CANCEL,
+                        is_default: true,
+                        is_cancel: true,
+                    },
+                ],
+                then,
+            },
+        );
     }
 
     /// Run one write on the worker channel. Only one may be in flight: Git
@@ -1463,6 +1469,6 @@ fn stage_text(verb: &str, paths: &[PathBuf]) -> String {
     }
 }
 
-fn contains(rect: &RECT, x: i32, y: i32) -> bool {
+fn contains(rect: &Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }

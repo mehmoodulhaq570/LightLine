@@ -7,10 +7,6 @@
 
 use super::*;
 
-pub(super) const TERMINAL_TIMER: usize = 25;
-pub(super) const SCROLL_TIMER: usize = 26;
-pub(super) const HOVER_TIMER: usize = 27;
-pub(super) const POPUP_TIMER: usize = 36;
 const FRAME_MS: u32 = 16;
 /// How long Quick Open and the menus take to fade in.
 const POPUP_MS: f32 = 100.0;
@@ -31,20 +27,6 @@ pub(super) fn ease_out(t: f32) -> f32 {
 // opened. It starts partly visible, so it never feels later than a jump.
 fn popup_veil(ms: f32) -> u8 {
     ((1.0 - ease_out(ms / POPUP_MS)) * 0.6 * 255.0) as u8
-}
-
-/// Windows' "Show animations in Windows" (Accessibility > Visual effects).
-pub(super) fn system_animations() -> bool {
-    let mut on: i32 = 1;
-    let read = unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            (&mut on as *mut i32).cast(),
-            0,
-        )
-    };
-    read == 0 || on != 0
 }
 
 impl App {
@@ -71,7 +53,7 @@ impl App {
         self.popups_shown = open;
         if new != 0 && self.motion() {
             self.popup_fade = Some((Instant::now(), new));
-            hwnd.set_timer(POPUP_TIMER, FRAME_MS);
+            hwnd.set_timer(Timer::PopupFade, FRAME_MS);
         } else if self.popup_fade.is_some_and(|(_, which)| which & open == 0) {
             self.finish_popup_fade(hwnd);
         }
@@ -89,7 +71,7 @@ impl App {
     /// Shows a fading popup in full at once: its time is up, or a key came.
     pub(super) fn finish_popup_fade(&mut self, hwnd: Win) {
         if self.popup_fade.take().is_some() {
-            hwnd.kill_timer(POPUP_TIMER);
+            hwnd.kill_timer(Timer::PopupFade);
             hwnd.invalidate();
         }
     }
@@ -106,26 +88,14 @@ impl App {
             draw();
             return;
         };
-        let mut client = RECT::default();
-        unsafe { GetClientRect(self.hwnd.0, &mut client) };
-        let (width, height) = (client.right, client.bottom);
-        let under = Surface::new(hdc.0, width, height);
+        let client = self.hwnd.client_rect();
+        let under = Surface::new(hdc, client.right, client.bottom);
         if let Some(under) = &under {
-            unsafe { BitBlt(under.dc, 0, 0, width, height, hdc.0, 0, 0, SRCCOPY) };
+            under.copy_from(hdc, client, (0, 0));
         }
         draw();
         if let Some(under) = &under {
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: veil,
-                AlphaFormat: 0,
-            };
-            unsafe {
-                AlphaBlend(
-                    hdc.0, 0, 0, width, height, under.dc, 0, 0, width, height, blend,
-                )
-            };
+            hdc.blend(client, under.canvas(), veil);
         }
     }
 
@@ -151,7 +121,7 @@ impl App {
         self.terminal_was_visible = self.terminal_visible;
         if !self.motion() || self.welcome {
             self.terminal_anim = None;
-            hwnd.kill_timer(TERMINAL_TIMER);
+            hwnd.kill_timer(Timer::Terminal);
             return;
         }
         let from = if self.terminal_anim.is_some() {
@@ -163,12 +133,12 @@ impl App {
         };
         self.terminal_shown = from;
         self.terminal_anim = Some((Instant::now(), from));
-        hwnd.set_timer(TERMINAL_TIMER, FRAME_MS);
+        hwnd.set_timer(Timer::Terminal, FRAME_MS);
     }
 
     pub(super) fn advance_terminal(&mut self, hwnd: Win) {
         let Some((started, from)) = self.terminal_anim else {
-            hwnd.kill_timer(TERMINAL_TIMER);
+            hwnd.kill_timer(Timer::Terminal);
             return;
         };
         let target = if self.terminal_visible {
@@ -180,13 +150,12 @@ impl App {
         self.terminal_shown = from + ((target - from) as f32 * ease_out(t)).round() as i32;
         if t >= 1.0 {
             self.terminal_anim = None;
-            hwnd.kill_timer(TERMINAL_TIMER);
+            hwnd.kill_timer(Timer::Terminal);
         }
         // The code panes and the panel share what moved: everything between
         // the tabs and the status bar.
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
-        let area = RECT {
+        let client = hwnd.client_rect();
+        let area = Rect {
             left: self.editor_left(),
             top: self.editor_top(),
             right: client.right,
@@ -221,7 +190,7 @@ impl App {
     /// One frame of a glide: a third of what's left, at least a row.
     pub(super) fn advance_glide(&mut self, hwnd: Win) {
         let Some((pane, pending)) = self.scroll_glide else {
-            hwnd.kill_timer(SCROLL_TIMER);
+            hwnd.kill_timer(Timer::Glide);
             return;
         };
         let step = (pending.abs() + 2) / 3 * pending.signum();
@@ -231,7 +200,7 @@ impl App {
             self.stop_glide(hwnd);
         } else {
             self.scroll_glide = Some((pane, left));
-            hwnd.set_timer(SCROLL_TIMER, FRAME_MS);
+            hwnd.set_timer(Timer::Glide, FRAME_MS);
         }
     }
 
@@ -265,7 +234,7 @@ impl App {
     /// Ends a glide where it is: a key, a click or a jump takes over.
     pub(super) fn stop_glide(&mut self, hwnd: Win) {
         if self.scroll_glide.take().is_some() {
-            hwnd.kill_timer(SCROLL_TIMER);
+            hwnd.kill_timer(Timer::Glide);
         }
     }
 
@@ -281,14 +250,14 @@ impl App {
     pub(super) fn start_hot_fade(&mut self, hwnd: Win) {
         self.hot_since = Instant::now();
         if self.hot.is_some() && self.motion() {
-            hwnd.set_timer(HOVER_TIMER, FRAME_MS);
+            hwnd.set_timer(Timer::HotFade, FRAME_MS);
         }
     }
 
     pub(super) fn advance_hot_fade(&mut self, hwnd: Win) {
         self.invalidate_hot(hwnd);
         if self.hot.is_none() || self.hot_level() >= 1.0 {
-            hwnd.kill_timer(HOVER_TIMER);
+            hwnd.kill_timer(Timer::HotFade);
         }
     }
 

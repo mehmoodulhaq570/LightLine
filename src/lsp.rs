@@ -883,7 +883,11 @@ fn python_settings(interpreter: Option<&Path>) -> Value {
 
 fn venv_from_interpreter(path: &Path) -> Option<(PathBuf, String)> {
     let file = path.file_name()?.to_string_lossy();
-    if !file.eq_ignore_ascii_case("python.exe") && !file.eq_ignore_ascii_case("python") {
+    if !file.eq_ignore_ascii_case("python.exe")
+        && !file.eq_ignore_ascii_case("python")
+        // python3, python3.13
+        && (cfg!(windows) || !file.starts_with("python3"))
+    {
         return None;
     }
     let scripts_or_bin = path.parent()?;
@@ -917,9 +921,16 @@ fn not_installed(config: &ServerConfig) -> String {
     let install = match config.language {
         Language::Python => return NODE_MISSING.to_string(),
         Language::Rust => "Install it with `rustup component add rust-analyzer`",
-        Language::C => "Install LLVM, which includes it (`winget install LLVM.LLVM`)",
+        Language::C if cfg!(windows) => {
+            "Install LLVM, which includes it (`winget install LLVM.LLVM`)"
+        }
+        Language::C if cfg!(target_os = "macos") => {
+            "Install Apple's command line tools, which include it (`xcode-select --install`)"
+        }
+        Language::C => "Install it with your package manager (`sudo apt install clangd`)",
         Language::TypeScript => {
-            "Install it with `npm install -g typescript-language-server typescript`"
+            // The server uses TypeScript's own `tsserver`, which 7 dropped.
+            "Install it with `npm install -g typescript-language-server typescript@6`"
         }
         Language::Go => "Install it with `go install golang.org/x/tools/gopls@latest`",
         Language::Extension(_) => "Install it",
@@ -946,6 +957,15 @@ fn stop_message(config: &ServerConfig, error: &str, stderr: &str) -> (String, bo
     if stderr.contains("is not recognized as an internal or external command") {
         return (not_installed(config), true);
     }
+    // It has no TypeScript, or only 7 (see `not_installed`).
+    if config.language == Language::TypeScript && error.contains("valid TypeScript installation") {
+        return (
+            "The language server needs TypeScript 6 or older. Run \
+             `npm install -g typescript@6`, then restart it."
+                .into(),
+            true,
+        );
+    }
     // The first lines say what went wrong (a panic, an error); the rest is
     // usually a backtrace.
     let mut detail = stderr
@@ -965,8 +985,12 @@ fn stop_message(config: &ServerConfig, error: &str, stderr: &str) -> (String, bo
     }
 }
 
-const NODE_MISSING: &str = "Python support needs Node.js. Install it \
-     (`winget install OpenJS.NodeJS.LTS`), then restart Pyright.";
+const NODE_MISSING: &str = if cfg!(windows) {
+    "Python support needs Node.js. Install it \
+     (`winget install OpenJS.NodeJS.LTS`), then restart Pyright."
+} else {
+    "Python support needs Node.js. Install it (nodejs.org), then restart Pyright."
+};
 
 /// Supply installed MSVC/SDK headers only for files without a compilation
 /// database. Project-specific compiler commands remain authoritative.
@@ -1029,23 +1053,19 @@ fn clangd_fallback_flags() -> Vec<String> {
 
 /// Resolve a program by looking for any of `file_names` in each PATH folder.
 fn find_in_path(file_names: &[&str]) -> Option<PathBuf> {
-    find_in_path_with(&std::env::var_os("PATH")?, file_names)
+    find_in_path_with(&crate::user_path::path()?, file_names)
 }
 
 fn find_in_path_with(path_var: &std::ffi::OsStr, file_names: &[&str]) -> Option<PathBuf> {
     std::env::split_paths(path_var)
         .flat_map(|dir| file_names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| crate::workflow::is_program(candidate))
 }
 
 /// LightLine's own Pyright location, like IDEs that provision language servers
 /// for you: `%APPDATA%\LightLine\pyright`.
 fn pyright_home() -> Option<PathBuf> {
-    Some(
-        PathBuf::from(std::env::var_os("APPDATA")?)
-            .join("LightLine")
-            .join("pyright"),
-    )
+    Some(crate::settings::Settings::settings_dir()?.join("pyright"))
 }
 
 fn managed_pyright_script() -> Option<PathBuf> {
@@ -1057,8 +1077,8 @@ fn managed_pyright_script() -> Option<PathBuf> {
 }
 
 enum PyrightLaunch {
-    /// A user-installed `pyright-langserver` on PATH (run through the cmd wrapper).
-    OnPath,
+    /// A user-installed `pyright-langserver` on PATH.
+    OnPath(PathBuf),
     /// The managed copy under `%APPDATA%\LightLine\pyright`, run with Node.
     Node { script: PathBuf },
     /// Nothing installed yet, but npm and Node exist: install the managed copy.
@@ -1068,15 +1088,13 @@ enum PyrightLaunch {
 }
 
 fn resolve_pyright() -> PyrightLaunch {
-    if find_in_path(&[
+    if let Some(program) = find_in_path(&[
         "pyright-langserver.cmd",
         "pyright-langserver.exe",
         "pyright-langserver.bat",
         "pyright-langserver",
-    ])
-    .is_some()
-    {
-        return PyrightLaunch::OnPath;
+    ]) {
+        return PyrightLaunch::OnPath(program);
     }
     let node = find_in_path(&["node.exe", "node"]).is_some();
     if let Some(script) = managed_pyright_script() {
@@ -1126,11 +1144,7 @@ fn install_pyright() -> Result<PathBuf, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let output = crate::jobs::output(&mut command).map_err(|error| error.to_string())?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1148,10 +1162,11 @@ fn run_server(
     events: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) {
-    #[cfg(windows)]
+    crate::user_path::complete();
     let mut process = if config.language == Language::Python {
         match resolve_pyright() {
-            PyrightLaunch::OnPath => {
+            PyrightLaunch::OnPath(program) if cfg!(not(windows)) => ProcessCommand::new(program),
+            PyrightLaunch::OnPath(_) => {
                 let mut command = ProcessCommand::new("cmd.exe");
                 command.args(["/D", "/C", "pyright-langserver"]);
                 command
@@ -1195,7 +1210,8 @@ fn run_server(
                                 config.language,
                                 &root,
                                 format!(
-                                    "Could not set up Pyright automatically: {error}. You can still install it manually with `npm.cmd install -g pyright`."
+                                    "Could not set up Pyright automatically: {error}. You can still install it manually with `{} install -g pyright`.",
+                                    if cfg!(windows) { "npm.cmd" } else { "npm" }
                                 ),
                                 false,
                             ),
@@ -1228,25 +1244,7 @@ fn run_server(
             }
         }
     } else {
-        let prog = crate::workflow::resolve_command(&config.command)
-            .unwrap_or_else(|| config.command.clone().into());
-        ProcessCommand::new(prog)
-    };
-    #[cfg(not(windows))]
-    let mut process = if matches!(config.language, Language::Extension(_)) {
-        match extension_server(&mut config) {
-            Ok(program) => ProcessCommand::new(program),
-            Err(message) => {
-                emit(
-                    stopped(config.language, &root, message, true),
-                    &events,
-                    &wake,
-                );
-                return;
-            }
-        }
-    } else {
-        ProcessCommand::new(&config.command)
+        ProcessCommand::new(crate::workflow::tool(&config.command))
     };
     process
         .args(&config.args)
@@ -1254,15 +1252,11 @@ fn run_server(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        process.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = match process.spawn() {
+    crate::jobs::background(&mut process);
+    let (mut child, _adopted) = match process.spawn() {
         Ok(child) => {
-            crate::jobs::adopt(&child);
-            child
+            let adopted = crate::jobs::adopt(&child);
+            (child, adopted)
         }
         Err(error) => {
             let missing = error.kind() == io::ErrorKind::NotFound;
@@ -2134,13 +2128,37 @@ fn is_initialize_response(message: &Value) -> bool {
 }
 
 pub fn file_uri(path: &Path) -> String {
-    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        windows_file_uri(&path.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut uri = "file://".to_owned();
+        push_escaped(&mut uri, path.as_os_str().as_bytes());
+        uri
+    }
+}
+
+fn push_escaped(uri: &mut String, path: &[u8]) {
+    for &byte in path {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn windows_file_uri(raw: &str) -> String {
     let normalized = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
     } else if let Some(local) = raw.strip_prefix(r"\\?\") {
         local.to_owned()
     } else {
-        raw.into_owned()
+        raw.to_owned()
     };
     let mut slashes = normalized.replace('\\', "/");
     if slashes.as_bytes().get(1) == Some(&b':') {
@@ -2153,13 +2171,7 @@ pub fn file_uri(path: &Path) -> String {
         "file:///"
     };
     let mut uri = prefix.to_owned();
-    for byte in slashes.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'_' | b'.' | b'~') {
-            uri.push(byte as char);
-        } else {
-            uri.push_str(&format!("%{byte:02X}"));
-        }
-    }
+    push_escaped(&mut uri, slashes.as_bytes());
     uri
 }
 
@@ -2931,15 +2943,26 @@ fn strip_snippet(text: &str) -> String {
 /// Reverse of [`file_uri`]: turn a file:// URI back into a native path.
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut text = percent_decode(rest.as_bytes());
     // Drop the leading slash on /C:/... Windows paths.
     #[cfg(windows)]
     if text.first() == Some(&b'/') && text.get(2) == Some(&b':') && text[1].is_ascii_alphabetic() {
         text.remove(0);
     }
-    let path = String::from_utf8(text).ok()?;
-    let path = path.replace('/', std::path::MAIN_SEPARATOR_STR);
-    Some(PathBuf::from(path))
+    #[cfg(windows)]
+    {
+        let path = String::from_utf8(text).ok()?;
+        Some(PathBuf::from(path.replace('/', "\\")))
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        // `file://localhost/...` names this computer.
+        let path = text.strip_prefix(b"localhost").unwrap_or(&text);
+        path.starts_with(b"/")
+            .then(|| std::ffi::OsString::from_vec(path.to_vec()).into())
+    }
 }
 
 fn percent_decode(bytes: &[u8]) -> Vec<u8> {
@@ -3023,6 +3046,17 @@ mod tests {
         );
         assert!(missing);
         assert!(rust_message.contains("rustup component add"));
+        let typescript = server_config(Language::TypeScript, None);
+        assert!(not_installed(&typescript).contains("typescript@6"));
+        for error in [
+            "Could not find a valid TypeScript installation. Please ensure that",
+            "No other valid TypeScript installation was found. Exiting.",
+        ] {
+            let error = format!("TypeScript initialization failed: {error}");
+            let (message, missing) = stop_message(&typescript, &error, "");
+            assert!(missing);
+            assert!(message.contains("npm install -g typescript@6"), "{message}");
+        }
     }
 
     #[test]
@@ -3057,6 +3091,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("pyright-langserver.cmd");
         std::fs::write(&script, "").unwrap();
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let path_var = std::env::join_paths([&dir, &std::env::temp_dir()]).unwrap();
         assert_eq!(
             find_in_path_with(&path_var, &["pyright-langserver.cmd", "pyright-langserver"]),
@@ -3086,13 +3125,32 @@ mod tests {
     #[test]
     fn windows_paths_become_file_uris() {
         assert_eq!(
-            file_uri(Path::new(r"\\?\D:\Code Work\src\main.rs")),
+            windows_file_uri(r"\\?\D:\Code Work\src\main.rs"),
             "file:///d:/Code%20Work/src/main.rs"
         );
         assert_eq!(
-            file_uri(Path::new(r"\\server\share\main.rs")),
+            windows_file_uri(r"\\server\share\main.rs"),
             "file://server/share/main.rs"
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_paths_become_file_uris_and_come_back() {
+        use std::os::unix::ffi::OsStrExt;
+        let odd = std::ffi::OsStr::from_bytes(b"/home/me/a \\ b%\xe9.rs");
+        for (path, uri) in [
+            (Path::new("/home/me/main.rs"), "file:///home/me/main.rs"),
+            (Path::new(odd), "file:///home/me/a%20%5C%20b%25%E9.rs"),
+        ] {
+            assert_eq!(file_uri(path), uri);
+            assert_eq!(uri_to_path(uri).as_deref(), Some(path));
+        }
+        assert_eq!(
+            uri_to_path("file://localhost/a%3A.rs").as_deref(),
+            Some(Path::new("/a:.rs"))
+        );
+        assert_eq!(uri_to_path("file://elsewhere/a.rs"), None);
     }
 
     #[test]
@@ -3124,14 +3182,17 @@ mod tests {
 
     #[test]
     fn python_interpreter_settings_include_venv_details() {
-        let settings = python_settings(Some(Path::new(
-            r"D:\Projects\demo\.venv\Scripts\python.exe",
-        )));
+        let python = if cfg!(windows) {
+            r"D:\Projects\demo\.venv\Scripts\python.exe"
+        } else {
+            "/projects/demo/.venv/bin/python"
+        };
+        let settings = python_settings(Some(Path::new(python)));
         assert_eq!(
             settings
                 .pointer("/python/pythonPath")
                 .and_then(Value::as_str),
-            Some(r"D:\Projects\demo\.venv\Scripts\python.exe")
+            Some(python)
         );
         assert_eq!(
             settings.pointer("/python/venv").and_then(Value::as_str),
@@ -3611,7 +3672,7 @@ mod tests {
             (Language::TypeScript, "main.tsx", "typescriptreact"),
         ] {
             assert_eq!(
-                language.document_language_id(&file_uri(Path::new(file))),
+                language.document_language_id(&file_uri(&std::env::temp_dir().join(file))),
                 expected
             );
         }

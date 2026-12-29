@@ -74,25 +74,27 @@ pub fn is_endpoint(endpoint: &str) -> bool {
 
 /// The `claude` program: on PATH, else where its installers put it.
 pub fn find_program() -> Option<PathBuf> {
-    let names = ["claude.exe", "claude.cmd"];
-    if let Some(path) = std::env::var_os("PATH") {
+    let names: &[&str] = if cfg!(windows) {
+        &["claude.exe", "claude.cmd"]
+    } else {
+        &["claude"]
+    };
+    if let Some(path) = crate::user_path::path() {
         let found = std::env::split_paths(&path)
             .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-            .find(|candidate| candidate.is_file());
+            .find(|candidate| crate::workflow::is_program(candidate));
         if found.is_some() {
             return found;
         }
     }
-    // A program started from Explorer may not see a PATH change made
-    // since sign-in, so the installers' own folders are looked at too.
+    // A program started from Explorer, or the desktop, may not see a PATH
+    // change made since sign-in, so the installers' own folders are looked at
+    // too.
     let mut places = Vec::new();
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        places.push(
-            PathBuf::from(home)
-                .join(".local")
-                .join("bin")
-                .join("claude.exe"),
-        );
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    if let Some(home) = std::env::var_os(home) {
+        let program = Path::new(&home).join(".local").join("bin");
+        places.push(program.join(names[0]));
     }
     if let Some(appdata) = std::env::var_os("APPDATA") {
         places.push(PathBuf::from(appdata).join("npm").join("claude.cmd"));
@@ -102,11 +104,7 @@ pub fn find_program() -> Option<PathBuf> {
 
 fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     command
 }
 
@@ -122,6 +120,7 @@ pub struct Status {
 /// Finds the program and asks it for its version and whether it's signed
 /// in. Runs two short processes: call it on a worker thread.
 pub fn check() -> Result<Status, String> {
+    crate::user_path::complete();
     let program = find_program().ok_or_else(|| {
         "Claude Code isn't installed: no claude program was found on PATH.".to_string()
     })?;

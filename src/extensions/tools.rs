@@ -110,6 +110,9 @@ pub fn is_tool_extension(extension_dir: &Path) -> bool {
 /// How to get a tool's command when it isn't on PATH, for the status bar.
 pub fn install_hint(server: &str) -> Option<&'static str> {
     Some(match server {
+        "typos" if cfg!(not(windows)) => "run cargo install typos-lsp",
+        "codebook" if cfg!(not(windows)) => "run cargo install codebook-lsp",
+        "harper-ls" if cfg!(not(windows)) => "run cargo install harper-ls --locked",
         "typos" => {
             "get typos-lsp.exe from github.com/tekumara/typos-lsp/releases and put it on PATH, \
              or run cargo install typos-lsp"

@@ -17,8 +17,13 @@
 //! is refused, so a binding can never take over typing; the second key of
 //! two can be plain (`"ctrl+k z"`).
 //!
+//! On macOS Ctrl means Command and Alt means Option, in this file too; `cmd`
+//! and `option` are other names for them there. `shown_keys` writes shortcuts
+//! as macOS does. All of LightLine's own are written the Windows way in the code.
+//!
 //! Keys are Windows virtual-key numbers, but nothing here calls Windows.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 /// One key with its modifiers, as `App::key` sees it.
@@ -56,6 +61,27 @@ pub const TEMPLATE: &str = r#"// LightLine keyboard shortcuts. Save this file to
   // { "key": "ctrl+shift+r", "command": "-" }
 ]
 "#;
+
+/// The line of `TEMPLATE` that names the modifiers, and what it says on macOS.
+const MODIFIERS: (&str, &str) = (
+    "// Keys: ctrl, shift and alt with",
+    "// Option types characters, so press \"option\" with a letter, a digit or a sign
+// as Control+Option.
+// cmd+q, cmd+h, cmd+m, cmd+, and cmd+` go to the menu bar or macOS, never here.
+// Keys: cmd, shift and option with",
+);
+
+/// What a new keybindings.json holds on this system.
+pub fn template() -> String {
+    if cfg!(target_os = "macos") {
+        TEMPLATE
+            .replace(MODIFIERS.0, MODIFIERS.1)
+            .replace("\"ctrl+alt+", "\"cmd+option+")
+            .replace("ctrl+", "cmd+")
+    } else {
+        TEMPLATE.to_owned()
+    }
+}
 
 pub fn path() -> Option<PathBuf> {
     crate::settings::Settings::settings_dir().map(|dir| dir.join("keybindings.json"))
@@ -168,6 +194,8 @@ pub fn parse_chord(text: &str) -> Option<Chord> {
     if !mods.is_empty() {
         for part in mods.split('+') {
             let flag = match part {
+                "cmd" | "command" if cfg!(target_os = "macos") => &mut chord.ctrl,
+                "option" if cfg!(target_os = "macos") => &mut chord.alt,
                 "ctrl" | "control" => &mut chord.ctrl,
                 "shift" => &mut chord.shift,
                 "alt" => &mut chord.alt,
@@ -281,9 +309,298 @@ pub fn label(chord: Chord) -> String {
     text + &key
 }
 
+/// `text` with the shortcuts in it ("Settings (Ctrl+,)") written as this
+/// system writes them. Everything that shows one goes through here. On Windows
+/// and Linux that is how they are written already.
+pub fn shown_keys<'a>(text: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
+    let text = text.into();
+    if cfg!(target_os = "macos") {
+        mac_text(&text).into()
+    } else {
+        text
+    }
+}
+
+/// A shortcut's keycaps ("" between two shortcuts), as this system has them.
+/// On macOS its modifiers and its key are one: "\u{21E7}\u{2318}R".
+pub fn shown_caps(keys: Vec<Cow<'static, str>>) -> Vec<Cow<'static, str>> {
+    if !cfg!(target_os = "macos") {
+        return keys;
+    }
+    let mut caps = Vec::new();
+    for shortcut in keys.split(|key| key.is_empty()) {
+        if shortcut.is_empty() {
+            continue;
+        }
+        if !caps.is_empty() {
+            caps.push(Cow::Borrowed(""));
+        }
+        caps.push(mac_text(&shortcut.join("+")).into());
+    }
+    caps
+}
+
+/// `text` with "Ctrl+Shift+R" as "\u{21E7}\u{2318}R".
+fn mac_text(text: &str) -> String {
+    // Option doesn't open the menu bar's menus: it types characters.
+    let text = text.replace(" (Alt)", "");
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(letter) = rest.chars().next() {
+        let in_a_word = shown.ends_with(|before: char| before.is_alphanumeric() || before == '+');
+        if !in_a_word && let Some((chord, length)) = mac_chord(rest) {
+            shown.push_str(&chord);
+            rest = &rest[length..];
+        } else {
+            shown.push(letter);
+            rest = &rest[letter.len_utf8()..];
+        }
+    }
+    shown
+}
+
+/// The shortcut `text` begins with, as macOS writes it, and how long it is in
+/// `text`. What each is there: src/windows_app/platform/portable/mac_keys.rs.
+fn mac_chord(text: &str) -> Option<(String, usize)> {
+    let (mut ctrl, mut shift, mut alt) = (false, false, false);
+    let mut key = text;
+    loop {
+        let (held, rest) = if let Some(rest) = key.strip_prefix("Ctrl+") {
+            (&mut ctrl, rest)
+        } else if let Some(rest) = key.strip_prefix("Shift+") {
+            (&mut shift, rest)
+        } else if let Some(rest) = key.strip_prefix("Alt+") {
+            (&mut alt, rest)
+        } else {
+            break;
+        };
+        *held = true;
+        key = rest;
+    }
+    if !(ctrl || shift || alt) {
+        return None;
+    }
+    // A name ("PageUp") or one sign ("`").
+    let name = key.len()
+        - key
+            .trim_start_matches(|c: char| c.is_ascii_alphanumeric())
+            .len();
+    let length = match name {
+        0 => key
+            .chars()
+            .next()
+            .filter(|c| !c.is_whitespace())?
+            .len_utf8(),
+        name => name,
+    };
+    let end = text.len() - key.len() + length;
+    let key = &key[..length];
+    let (mut control, mut option, mut command) = (false, alt, ctrl);
+    let key = match (ctrl, alt, key) {
+        // Command+H hides LightLine.
+        (true, false, "H") if !shift => {
+            option = true;
+            "F"
+        }
+        (true, false, "Y") if !shift => {
+            shift = true;
+            "Z"
+        }
+        // With Command these are the system's.
+        (true, false, "`" | "Tab" | "Space") => {
+            (control, command) = (true, false);
+            key
+        }
+        // By words.
+        (true, false, "Left" | "Right" | "Backspace" | "Delete") => {
+            (option, command) = (true, false);
+            key
+        }
+        (true, false, "Home") => "Up",
+        (true, false, "End") => "Down",
+        (false, true, "F4") => {
+            (option, command) = (false, true);
+            "Q"
+        }
+        // Option alone types a character with these.
+        (false, true, key) if key.len() == 1 => {
+            control = true;
+            key
+        }
+        _ => key,
+    };
+    Some((mac_signs(control, option, shift, command, key), end))
+}
+
+/// A chord in macOS' signs and order; `key` is named as in `label`.
+fn mac_signs(control: bool, option: bool, shift: bool, command: bool, key: &str) -> String {
+    let mut chord = String::new();
+    for (held, sign) in [
+        (control, '\u{2303}'),
+        (option, '\u{2325}'),
+        (shift, '\u{21E7}'),
+        (command, '\u{2318}'),
+    ] {
+        if held {
+            chord.push(sign);
+        }
+    }
+    chord.push_str(match key {
+        "Left" => "\u{2190}",
+        "Up" => "\u{2191}",
+        "Right" => "\u{2192}",
+        "Down" => "\u{2193}",
+        "Enter" => "\u{21A9}",
+        "Tab" => "\u{21E5}",
+        "Backspace" => "\u{232B}",
+        key => key,
+    });
+    chord
+}
+
+/// A shortcut from the user's file, as this system writes it: the keys it
+/// names, where `shown_keys` says which ones do on macOS what LightLine's own
+/// Ctrl+Left does elsewhere.
+pub fn shown_chord(chord: Chord, then: Option<Chord>) -> String {
+    if !cfg!(target_os = "macos") {
+        return keys_label(chord, then);
+    }
+    match then {
+        Some(then) => format!("{} {}", mac_label(chord), mac_label(then)),
+        None => mac_label(chord),
+    }
+}
+
+fn mac_label(chord: Chord) -> String {
+    let key = label(Chord {
+        ctrl: false,
+        shift: false,
+        alt: false,
+        ..chord
+    });
+    // With Command these are the system's, and Option alone types.
+    let control_for_command = chord.ctrl && !chord.alt && matches!(&*key, "`" | "Tab" | "Space");
+    let control_too = chord.alt && !chord.ctrl && (key.len() == 1 || key == "Space");
+    mac_signs(
+        control_for_command || control_too,
+        chord.alt,
+        chord.shift,
+        chord.ctrl && !control_for_command,
+        &key,
+    )
+}
+
+/// The keys that do on this system what LightLine's own shortcut `chord` does
+/// on Windows, where they differ by more than Command for Ctrl.
+pub fn pressed_for(chord: Chord) -> Chord {
+    if cfg!(target_os = "macos") {
+        mac_pressed_for(chord)
+    } else {
+        chord
+    }
+}
+
+fn mac_pressed_for(chord: Chord) -> Chord {
+    match (chord.key, chord.ctrl, chord.shift, chord.alt) {
+        // Replace is Option+Command+F.
+        (0x48, true, false, false) => Chord {
+            key: 0x46,
+            alt: true,
+            ..chord
+        },
+        // Redo is shown as Shift+Command+Z.
+        (0x59, true, false, false) => Chord {
+            key: 0x5A,
+            shift: true,
+            ..chord
+        },
+        _ => chord,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_read_as_macos_writes_them() {
+        for (text, wanted) in [
+            ("Ctrl+S", "⌘S"),
+            ("Ctrl+Shift+R", "⇧⌘R"),
+            ("Ctrl+Alt+Up", "⌥⌘↑"),
+            ("Shift+Alt+F", "⌃⌥⇧F"),
+            ("Alt+Z", "⌃⌥Z"),
+            ("Alt+Enter: all", "⌥↩: all"),
+            ("Ctrl+H", "⌥⌘F"),
+            (
+                "Ctrl+Shift+H brings this page back.",
+                "⇧⌘H brings this page back.",
+            ),
+            ("Ctrl+Y", "⇧⌘Z"),
+            ("Ctrl+`", "⌃`"),
+            ("New Terminal (Ctrl+Shift+`)", "New Terminal (⌃⇧`)"),
+            ("Ctrl+Home", "⌘↑"),
+            ("Alt+F4", "⌘Q"),
+            ("Ctrl++", "⌘+"),
+            ("Ctrl+-", "⌘-"),
+            ("Settings (Ctrl+,)", "Settings (⌘,)"),
+            ("Go to Line (Ctrl+G, :)", "Go to Line (⌘G, :)"),
+            ("Quick Fix (Ctrl+.)", "Quick Fix (⌘.)"),
+            (
+                "Move Editor Left (Ctrl+Shift+PageUp)",
+                "Move Editor Left (⇧⌘PageUp)",
+            ),
+            ("Use Run or Ctrl+Shift+R.", "Use Run or ⇧⌘R."),
+            (
+                "Ctrl+Z undoes it, Ctrl+S saves it",
+                "⌘Z undoes it, ⌘S saves it",
+            ),
+            ("Ctrl+K Ctrl+S", "⌘K ⌘S"),
+            ("Shift+F12", "⇧F12"),
+            ("Menu (Alt)", "Menu"),
+            ("F5", "F5"),
+            ("Shift the Ctrl key", "Shift the Ctrl key"),
+            ("é Ctrl+", "é Ctrl+"),
+        ] {
+            assert_eq!(mac_text(text), wanted, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_users_own_shortcuts_are_the_keys_they_name() {
+        let written = |keys: &str| mac_label(parse_chord(keys).unwrap());
+        for (keys, wanted) in [
+            ("ctrl+left", "⌘←"),
+            ("ctrl+home", "⌘Home"),
+            ("alt+left", "⌥←"),
+            ("ctrl+alt+f", "⌥⌘F"),
+            ("alt+shift+z", "⌃⌥⇧Z"),
+            ("ctrl+shift+backspace", "⇧⌘⌫"),
+            ("ctrl+`", "⌃`"),
+            ("f6", "F6"),
+        ] {
+            assert_eq!(written(keys), wanted, "{keys}");
+            // Shown a second time, it stays.
+            assert_eq!(mac_text(wanted), wanted);
+        }
+        let pressed = |keys: &str| mac_label(mac_pressed_for(parse_chord(keys).unwrap()));
+        assert_eq!(pressed("ctrl+h"), mac_text("Ctrl+H"));
+        assert_eq!(pressed("ctrl+y"), mac_text("Ctrl+Y"));
+        assert_eq!(pressed("ctrl+shift+h"), mac_text("Ctrl+Shift+H"));
+    }
+
+    #[test]
+    fn shortcuts_stay_as_they_are_elsewhere() {
+        if !cfg!(target_os = "macos") {
+            assert!(matches!(shown_keys("Ctrl+S"), Cow::Borrowed("Ctrl+S")));
+            let keys = vec![Cow::Borrowed("Ctrl"), Cow::Borrowed("G")];
+            assert_eq!(shown_caps(keys.clone()), keys);
+            assert_eq!(template(), TEMPLATE);
+        }
+        assert!(TEMPLATE.contains(MODIFIERS.0));
+        let (_, skipped) = parse(&template()).unwrap();
+        assert!(skipped.is_empty(), "{skipped:?}");
+    }
 
     fn chord(key: u32, ctrl: bool, shift: bool, alt: bool) -> Chord {
         Chord {

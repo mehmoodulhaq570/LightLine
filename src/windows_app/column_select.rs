@@ -83,14 +83,9 @@ impl App {
         let byte = if line == cursor.line { cursor.byte } else { 0 };
         let layout = self.line_rows(hwnd, pane, line);
         let row = layout.row_of(byte);
-        let x = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), &doc.line(line)[layout.start(row)..byte]);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        };
+        let x = hwnd.measuring(Some(self.font), |hdc| {
+            self.text_width(hdc, &doc.line(line)[layout.start(row)..byte])
+        });
         Corner {
             line,
             row,
@@ -139,11 +134,8 @@ impl App {
             x: head.x,
         };
         let doc = &self.tabs[tab].document;
-        let carets: Vec<Caret> = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let carets = rows
-                .iter()
+        let carets: Vec<Caret> = hwnd.measuring(Some(self.font), |hdc| {
+            rows.iter()
                 .map(|&(line, row)| {
                     let layout = self.line_rows(hwnd, pane, line);
                     let text = doc.line(line);
@@ -153,7 +145,7 @@ impl App {
                     let at = |x: i32| {
                         doc.grapheme_position(Pos {
                             line,
-                            byte: self.nearest_byte(GdiCanvas(hdc), text, range, last, x - indent),
+                            byte: self.nearest_byte(hdc, text, range, last, x - indent),
                         })
                     };
                     let (from, to) = (at(anchor.x), at(head.x));
@@ -162,11 +154,8 @@ impl App {
                         anchor: (from != to).then_some(from),
                     }
                 })
-                .collect();
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            carets
-        };
+                .collect()
+        });
         let first = rows.iter().map(|row| row.0).min().unwrap_or(anchor.line);
         let last = rows.iter().map(|row| row.0).max().unwrap_or(anchor.line);
         // What to redraw: the old box or the carets it replaces, and the new.
@@ -240,10 +229,8 @@ impl App {
         self.find_mode = false;
         self.replace_mode = false;
         self.column_dragging = true;
-        unsafe {
-            take_keyboard(hwnd);
-            SetCapture(hwnd.0);
-        }
+        hwnd.take_keyboard();
+        hwnd.capture_mouse();
         self.select_box(hwnd, pane, anchor, corner);
     }
 
@@ -261,8 +248,7 @@ impl App {
     /// The middle button pressed: a column drag when it's on an editor's
     /// text and nothing is open over it.
     pub(super) fn middle_press(&mut self, hwnd: Win, x: i32, y: i32) {
-        let mut rect = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut rect) };
+        let rect = hwnd.client_rect();
         let bottom = rect.bottom - self.scale(STATUS) - self.terminal_panel();
         if self.welcome
             || self.quick_open

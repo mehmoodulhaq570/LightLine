@@ -394,12 +394,10 @@ impl App {
         if (target_line, target_row) == (line, row) {
             return cursor;
         }
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
+        hwnd.measuring(Some(self.font), |hdc| {
             let text = doc.line(line);
             let x = layout.indent(row, self.char_width)
-                + self.text_width(GdiCanvas(hdc), &text[layout.start(row)..byte]);
+                + self.text_width(hdc, &text[layout.start(row)..byte]);
             let target = self.line_rows(hwnd, pane, target_line);
             let target_text = doc.line(target_line);
             let range = (
@@ -407,19 +405,17 @@ impl App {
                 target.end(target_row, target_text.len()),
             );
             let byte = self.nearest_byte(
-                GdiCanvas(hdc),
+                hdc,
                 target_text,
                 range,
                 target.is_last(target_row),
                 x - target.indent(target_row, self.char_width),
             );
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
             Pos {
                 line: target_line,
                 byte,
             }
-        }
+        })
     }
 
     /// Alt+Z: turns word wrap on or off for the active tab.

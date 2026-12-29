@@ -48,7 +48,7 @@ pub(super) enum CompareAction {
 pub(super) struct CompareHeader {
     pub(super) before: String,
     pub(super) after: String,
-    pub(super) buttons: Vec<(RECT, &'static str, bool, CompareAction)>,
+    pub(super) buttons: Vec<(Rect, &'static str, bool, CompareAction)>,
 }
 
 impl App {
@@ -367,7 +367,7 @@ impl App {
         &self,
         right: i32,
         wanted: &[(&'static str, i32, bool, CompareAction)],
-    ) -> Vec<(RECT, &'static str, bool, CompareAction)> {
+    ) -> Vec<(Rect, &'static str, bool, CompareAction)> {
         let top = self.editor_top() + self.scale(6);
         let bottom = top + self.scale(26);
         let mut x = right - self.scale(16);
@@ -375,7 +375,7 @@ impl App {
             .iter()
             .rev()
             .map(|&(label, width, primary, action)| {
-                let rect = RECT {
+                let rect = Rect {
                     left: x - self.scale(width),
                     top,
                     right: x,
@@ -432,7 +432,7 @@ impl App {
         let Some(header) = self.compare_header(self.editor_right(hwnd)) else {
             return false;
         };
-        let inside = |r: &RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+        let inside = |r: &Rect| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
         let Some(&(_, _, _, action)) = header.buttons.iter().find(|(rect, ..)| inside(rect)) else {
             return false;
         };

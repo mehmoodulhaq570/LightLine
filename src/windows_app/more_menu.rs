@@ -85,9 +85,9 @@ pub(super) enum GitMenu {
 #[derive(Clone, Copy)]
 enum MenuAnchor {
     Pane(usize),
-    Git(GitMenu, RECT),
-    Debug(DebugMenu, RECT),
-    Extensions(RECT),
+    Git(GitMenu, Rect),
+    Debug(DebugMenu, Rect),
+    Extensions(Rect),
 }
 
 pub(super) struct MoreMenu {
@@ -96,8 +96,8 @@ pub(super) struct MoreMenu {
 }
 
 struct MoreLayout {
-    menu: RECT,
-    rows: Vec<(MoreAction, RECT)>,
+    menu: Rect,
+    rows: Vec<(MoreAction, Rect)>,
 }
 
 impl App {
@@ -251,7 +251,7 @@ impl App {
 
     /// Opens the Extensions ··· menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_extensions_menu(&mut self, hwnd: Win, button: RECT) {
+    pub(super) fn toggle_extensions_menu(&mut self, hwnd: Win, button: Rect) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -265,7 +265,7 @@ impl App {
 
     /// Opens a Run & Debug menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_debug_menu(&mut self, hwnd: Win, menu: DebugMenu, button: RECT) {
+    pub(super) fn toggle_debug_menu(&mut self, hwnd: Win, menu: DebugMenu, button: Rect) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -279,7 +279,7 @@ impl App {
 
     /// Opens a Source Control menu under `button` (in the window's
     /// coordinates), or closes it if it's open.
-    pub(super) fn toggle_git_menu(&mut self, hwnd: Win, menu: GitMenu, button: RECT) {
+    pub(super) fn toggle_git_menu(&mut self, hwnd: Win, menu: GitMenu, button: Rect) {
         self.more_menu = if self.more_menu.is_some() {
             None
         } else {
@@ -292,7 +292,7 @@ impl App {
     }
 
     // The button the menu hangs from, in the window.
-    fn anchor_button(&self, hwnd: Win, anchor: MenuAnchor) -> RECT {
+    fn anchor_button(&self, hwnd: Win, anchor: MenuAnchor) -> Rect {
         match anchor {
             MenuAnchor::Pane(pane) => self.pane_actions(self.pane_right(hwnd, pane)).1,
             MenuAnchor::Git(_, button)
@@ -312,8 +312,7 @@ impl App {
         let s = |value: i32| self.scale(value);
         let button = self.anchor_button(hwnd, menu.anchor);
         let actions = self.more_actions();
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let width = s(WIDTH).min(client.right - s(16));
         // Right-aligned under the button, kept inside the window.
         // A right-click's menu starts at the pointer; a button's hangs from
@@ -326,14 +325,14 @@ impl App {
         };
         let left = (from - width).clamp(s(8), (client.right - width - s(8)).max(s(8)));
         let top = button.bottom + s(2);
-        let rows: Vec<(MoreAction, RECT)> = actions
+        let rows: Vec<(MoreAction, Rect)> = actions
             .into_iter()
             .enumerate()
             .map(|(index, action)| {
                 let row_top = top + s(INSET) + s(ROW) * index as i32;
                 (
                     action,
-                    RECT {
+                    Rect {
                         left: left + s(INSET),
                         top: row_top,
                         right: left + width - s(INSET),
@@ -344,7 +343,7 @@ impl App {
             .collect();
         let bottom = rows.last().map_or(top, |(_, row)| row.bottom) + s(INSET);
         Some(MoreLayout {
-            menu: RECT {
+            menu: Rect {
                 left,
                 top,
                 right: left + width,
@@ -476,7 +475,7 @@ impl App {
                 let updates = self.extension_updates(false);
                 self.update_extensions(hwnd, updates);
             }
-            MoreAction::ExtensionsOpenFolder => self.open_extensions_folder(),
+            MoreAction::ExtensionsOpenFolder => self.open_extensions_folder(hwnd),
             MoreAction::DebugStart => self.start_debug_session(hwnd),
             MoreAction::DebugSelect => self.show_debug_config_menu(hwnd),
             MoreAction::DebugConsole => self.show_debug_console(hwnd),
@@ -500,7 +499,7 @@ impl App {
         let highlighted = self.more_menu.as_ref().and_then(|menu| menu.highlighted);
         let s = |value: i32| self.scale(value);
         let menu = layout.menu;
-        let shadow = RECT {
+        let shadow = Rect {
             left: menu.left + s(4),
             top: menu.top + s(5),
             right: menu.right + s(4),
@@ -520,6 +519,7 @@ impl App {
                 Self::rounded_fill(hdc, *row, s(ROW_ROUND), self.theme.select_bg);
             }
             let (label, shortcut) = self.more_label(*action);
+            let shortcut = &shown_keys(shortcut);
             let counted;
             let label = if *action == MoreAction::ExtensionsUpdateAll {
                 counted = format!("{label} ({})", self.extension_updates(false).len());
@@ -535,7 +535,7 @@ impl App {
                 row.left + s(10),
                 middle,
                 self.theme.text,
-                RECT {
+                Rect {
                     right: shortcut_left - s(8),
                     ..*row
                 },
@@ -550,7 +550,7 @@ fn tick(on: bool) -> &'static str {
     if on { "\u{2713}" } else { "" }
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -586,7 +586,7 @@ impl App {
             }
             (Some(git::GitRow::CommitFile { file, .. }), MoreAction::GitCopyPath) => {
                 let text = file.path.to_string_lossy().replace('\\', "/");
-                self.status = match lightline::clipboard::copy(hwnd.0, &text) {
+                self.status = match hwnd.copy_text(&text) {
                     Ok(()) => format!("Copied {text}"),
                     Err(error) => format!("Could not copy: {error}"),
                 };
@@ -626,7 +626,7 @@ impl App {
         self.toggle_git_menu(
             hwnd,
             menu,
-            RECT {
+            Rect {
                 left: x,
                 top: y,
                 right: x,

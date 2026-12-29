@@ -82,11 +82,7 @@ fn run_formatter(mut command: Command, source: &str) -> Result<String, FormatErr
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let mut child = command.spawn().map_err(|_| FormatError::NotAvailable)?;
     // npm's prettier.cmd is cmd.exe running node: killing the tree, not just
     // the child, is what stops node on a timeout.
@@ -167,11 +163,10 @@ fn tool_path(path: &Path) -> std::path::PathBuf {
     }
 }
 
-/// A command for a tool on PATH, by full path so launchers npm installs as
-/// `.cmd` files are found. A missing tool keeps its bare name, whose
-/// spawn failure then reports `NotAvailable`.
+/// A command for a tool on PATH. A missing one fails to start, which then
+/// reports `NotAvailable`.
 fn tool_command(name: &str) -> Command {
-    Command::new(crate::workflow::resolve_command(name).unwrap_or_else(|| name.into()))
+    Command::new(crate::workflow::tool(name))
 }
 
 /// Runs the project's own Prettier (`node_modules/.bin`) if it has one,
@@ -190,8 +185,11 @@ pub fn prettier_for(file: &Path) -> Option<std::path::PathBuf> {
     };
     file.ancestors()
         .skip(1)
-        .map(|folder| folder.join("node_modules").join(".bin").join(launcher))
-        .find(|candidate| candidate.is_file())
+        .find_map(|folder| {
+            let candidate = folder.join("node_modules").join(".bin").join(launcher);
+            (candidate.is_file() && crate::paths::may_run_from(folder, "node_modules"))
+                .then_some(candidate)
+        })
         .or_else(|| crate::workflow::resolve_command("prettier"))
 }
 
@@ -1103,6 +1101,9 @@ mod tests {
     // Live test: only runs if rustfmt is on PATH.
     #[test]
     fn rustfmt_formats_modern_rust_if_installed() {
+        // Its first start on a cold, busy machine can take longer than the
+        // time LightLine gives a formatter, which isn't what this tests.
+        let _ = Command::new("rustfmt").arg("--version").output();
         let source = "async fn f() { let Some(x) = g() else { return }; }";
         match RustfmtFormatter.format(source, Path::new("main.rs")) {
             Ok(formatted) => assert!(formatted.contains("let Some(x) = g() else"), "{formatted}"),
@@ -1122,7 +1123,11 @@ mod tests {
             c
         };
         #[cfg(not(windows))]
-        let mut command = Command::new("sleep").arg("30").to_owned();
+        let mut command = {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
         // Use a short timeout for the test instead of waiting 10 real seconds.
         command
             .stdin(Stdio::piped())

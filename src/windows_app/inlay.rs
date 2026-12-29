@@ -1,7 +1,7 @@
 // Inlay hints: text the language server shows inside lines without it being
 // in the file, such as a variable's type after its name. They're asked for
 // when a file's server has looked at it and after typing pauses
-// (INLAY_TIMER), never per keystroke; until new ones come, those an edit
+// (Timer::Inlay), never per keystroke; until new ones come, those an edit
 // moved go with their text.
 //
 // A hint sits before the character at its byte: the caret at that byte is
@@ -16,7 +16,6 @@ use lightline::lsp::{
 };
 use std::borrow::Cow;
 
-pub(super) const INLAY_TIMER: usize = 21;
 // How long typing must pause before hints are asked for again.
 const INLAY_DELAY_MS: u32 = 400;
 
@@ -93,7 +92,7 @@ impl App {
     /// After an edit: asks again once typing pauses.
     pub(super) fn schedule_inlay_hints(&self) {
         if self.settings.inlay_hints {
-            self.hwnd.set_timer(INLAY_TIMER, INLAY_DELAY_MS);
+            self.hwnd.set_timer(Timer::Inlay, INLAY_DELAY_MS);
         }
     }
 
@@ -149,7 +148,7 @@ impl App {
         tab.inlay_hints = placed;
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes.filter(|&pane| self.tab_for_pane(pane) == index) {
-            let area = RECT {
+            let area = Rect {
                 left: self.pane_left(hwnd, pane),
                 right: self.pane_right(hwnd, pane),
                 ..self.editor_area(hwnd, false)

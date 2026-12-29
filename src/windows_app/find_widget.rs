@@ -19,7 +19,6 @@ const SIDE_WIDTH: i32 = 96;
 /// The timer that counts a big file's matches a slice at a time. Timer
 /// messages come after keyboard input, so the find box keeps up with typing
 /// while the count catches up.
-pub(super) const FIND_COUNT_TIMER: usize = 24;
 /// Files up to this many lines are counted at once: about 3 ms for 50,000
 /// lines of code. Counting a 1M-line file took 59 ms per typed character.
 const COUNT_AT_ONCE_LINES: usize = 50_000;
@@ -117,12 +116,12 @@ fn extends(
 }
 
 pub(super) struct FindLayout {
-    card: RECT,
-    find: RECT,
-    replace: Option<RECT>,
+    card: Rect,
+    find: Rect,
+    replace: Option<Rect>,
     // Right of each field: the match count, then the Replace All hint.
-    count: RECT,
-    hint: Option<RECT>,
+    count: Rect,
+    hint: Option<Rect>,
 }
 
 impl App {
@@ -187,6 +186,30 @@ impl App {
             self.find_query.push_str(text);
         }
         self.find_query_changed(hwnd);
+    }
+
+    /// Deletes the last word of the focused field, or `all` of it: its caret is
+    /// always at the end. Selected find text goes as a whole.
+    #[cfg(target_os = "macos")]
+    pub(super) fn delete_in_find_box(&mut self, hwnd: Win, all: bool) {
+        let replacing = self.replace_mode && self.replace_field == 1;
+        let all = all || (!replacing && std::mem::take(&mut self.find_text_selected));
+        let field = if replacing {
+            &mut self.replace_query
+        } else {
+            &mut self.find_query
+        };
+        let kept = if all {
+            0
+        } else {
+            super::ai_composer::previous_word(field, field.len())
+        };
+        field.truncate(kept);
+        if replacing {
+            hwnd.invalidate();
+        } else {
+            self.find_query_changed(hwnd);
+        }
     }
 
     /// After the query changes, selects its first match from where the search
@@ -290,7 +313,7 @@ impl App {
 
     /// Counts the find box's matches: at once in a file of up to
     /// COUNT_AT_ONCE_LINES lines, else the first slice now and the rest on
-    /// FIND_COUNT_TIMER. With `seek`, the first match from there (wrapping
+    /// Timer::FindCount. With `seek`, the first match from there (wrapping
     /// round) is selected when the count reaches it.
     fn start_find_count(&mut self, seek: Option<Pos>) {
         let matcher = match self.find_matcher() {
@@ -329,17 +352,17 @@ impl App {
             self.find_counting = Some(counting);
         }
         if done {
-            self.hwnd.kill_timer(FIND_COUNT_TIMER);
+            self.hwnd.kill_timer(Timer::FindCount);
         } else {
-            self.hwnd.set_timer(FIND_COUNT_TIMER, 1);
+            self.hwnd.set_timer(Timer::FindCount, 1);
         }
     }
 
-    /// FIND_COUNT_TIMER: counts the next slice of a big file. An edit, a
+    /// Timer::FindCount: counts the next slice of a big file. An edit, a
     /// switch to another file or a closed box starts it over or ends it.
     pub(super) fn find_count_timer(&mut self, hwnd: Win) {
         let Some(mut counting) = self.find_counting.take() else {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             return;
         };
         let doc = &self.tabs[self.active].document;
@@ -347,7 +370,7 @@ impl App {
             || doc.id() != counting.document
             || doc.change_serial() != counting.serial
         {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             if self.find_mode {
                 self.update_find_count();
                 self.invalidate_find_count(hwnd);
@@ -362,7 +385,7 @@ impl App {
         }
         self.find_count = counting.counted;
         if done {
-            hwnd.kill_timer(FIND_COUNT_TIMER);
+            hwnd.kill_timer(Timer::FindCount);
             self.find_index = Some(counting.into_index());
         } else {
             self.find_counting = Some(counting);
@@ -425,7 +448,7 @@ impl App {
         }
         let rows = if self.replace_mode { 2 } else { 1 };
         let top = self.editor_top();
-        let card = RECT {
+        let card = Rect {
             left: right - width,
             top,
             right,
@@ -435,13 +458,13 @@ impl App {
         let row = |index: i32| {
             let top = card.top + s(INSET) + (s(ROW) + s(ROW_GAP)) * index;
             (
-                RECT {
+                Rect {
                     left: card.left + s(INSET),
                     top,
                     right: field_right,
                     bottom: top + s(ROW),
                 },
-                RECT {
+                Rect {
                     left: field_right + s(10),
                     top,
                     right: card.right - s(INSET),
@@ -497,7 +520,7 @@ impl App {
         };
         let s = |value: i32| self.scale(value);
         let card = layout.card;
-        let shadow = RECT {
+        let shadow = Rect {
             left: card.left + s(4),
             top: card.top + s(5),
             right: card.right + s(4),
@@ -553,7 +576,7 @@ impl App {
             let middle = (hint.top + hint.bottom) / 2;
             self.label_mid(
                 hdc,
-                "Alt+Enter: all",
+                &shown_keys("Alt+Enter: all"),
                 hint.left,
                 middle,
                 self.theme.muted,
@@ -569,7 +592,7 @@ impl App {
     pub(super) fn paint_find_field(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         text: &str,
         placeholder: &str,
         focused: bool,
@@ -583,7 +606,7 @@ impl App {
             self.theme.edge
         };
         self.panel_card(hdc, rect, s(6), edge, self.theme.editor_bg);
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(9),
             top: rect.top,
             right: text_right,
@@ -597,7 +620,7 @@ impl App {
             let half = self.text_height(hdc) / 2 + s(1);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left: inner.left - s(1),
                     top: middle - half,
                     right: inner.left + self.text_width(hdc, shown) + s(1),
@@ -616,9 +639,9 @@ impl App {
         if focused {
             let x = inner.left + self.text_width(hdc, shown);
             let half = self.text_height(hdc) / 2;
-            Self::fill(
+            self.fill_caret(
                 hdc,
-                RECT {
+                Rect {
                     left: x,
                     top: middle - half,
                     right: x + s(2).max(1),
@@ -630,7 +653,7 @@ impl App {
     }
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 

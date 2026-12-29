@@ -10,14 +10,13 @@
 use super::*;
 
 /// How long Copy shows its tick.
-pub(super) const AI_COPIED_TIMER: usize = 29;
 const COPIED_FOR_MS: u32 = 1500;
 
 /// One drawn row of the message box: where it is, and the bytes of the
 /// text on it.
 #[derive(Clone, Copy, Default)]
 pub(super) struct ComposerRow {
-    pub(super) rect: RECT,
+    pub(super) rect: Rect,
     pub(super) start: usize,
     pub(super) end: usize,
 }
@@ -277,7 +276,7 @@ impl App {
         let Some((start, end)) = self.ai_selection() else {
             return;
         };
-        match clipboard::copy(hwnd.0, &self.ai.input[start..end]) {
+        match hwnd.copy_text(&self.ai.input[start..end]) {
             Ok(()) if key == 0x58 => {
                 self.ai_delete_selection();
             }
@@ -309,14 +308,7 @@ impl App {
 
     // The width of `text` in the message box's font.
     fn ai_measure(&self, hwnd: Win, text: &str) -> i32 {
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
-            let width = self.text_width(GdiCanvas(hdc), text);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        }
+        hwnd.measuring(Some(self.ui_font), |hdc| self.text_width(hdc, text))
     }
 
     // The place in the bytes `start..end` of the box's text nearest to `x`
@@ -324,19 +316,15 @@ impl App {
     fn ai_byte_at(&self, hwnd: Win, (start, end): (usize, usize), x: i32) -> usize {
         let line = &self.ai.input[start..end];
         let mut best = (start, x.abs());
-        unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.ui_font);
+        hwnd.measuring(Some(self.ui_font), |hdc| {
             for (index, ch) in line.char_indices() {
                 let after = index + ch.len_utf8();
-                let distance = (self.text_width(GdiCanvas(hdc), &line[..after]) - x).abs();
+                let distance = (self.text_width(hdc, &line[..after]) - x).abs();
                 if distance < best.1 {
                     best = (start + after, distance);
                 }
             }
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-        }
+        });
         best.0
     }
 
@@ -357,10 +345,10 @@ impl App {
     pub(super) fn ai_click_caret(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         let at = self.ai_byte_at_point(hwnd, x, y);
         let (time, last_x, last_y) = self.ai.last_click;
-        let now = unsafe { GetMessageTime() };
+        let now = hwnd.event_time();
         let near = self.scale(4);
         let double = !extend
-            && (now.wrapping_sub(time) as u32) <= unsafe { GetDoubleClickTime() }
+            && (now.wrapping_sub(time) as u32) <= hwnd.double_click_ms()
             && (x - last_x).abs() <= near
             && (y - last_y).abs() <= near;
         // A third click starts over rather than counting as another double.
@@ -377,7 +365,7 @@ impl App {
             self.ai.anchor = Some(at);
             self.ai.caret = at;
             self.ai.selecting = true;
-            unsafe { SetCapture(hwnd.0) };
+            hwnd.capture_mouse();
         }
         hwnd.invalidate();
     }
@@ -394,11 +382,11 @@ impl App {
 
     /// Copies `text`, and shows a tick on the Copy icon for a moment.
     pub(super) fn ai_copy(&mut self, hwnd: Win, text: &str) {
-        match clipboard::copy(hwnd.0, text) {
+        match hwnd.copy_text(text) {
             Ok(()) => {
                 self.status = "Copied".into();
                 self.ai.copied = Some(text.to_string());
-                hwnd.set_timer(AI_COPIED_TIMER, COPIED_FOR_MS);
+                hwnd.set_timer(Timer::AiCopied, COPIED_FOR_MS);
             }
             Err(error) => self.status = format!("Couldn't copy: {error}"),
         }
@@ -406,7 +394,7 @@ impl App {
 
     /// The tick's time is up.
     pub(super) fn ai_copied_done(&mut self, hwnd: Win) {
-        hwnd.kill_timer(AI_COPIED_TIMER);
+        hwnd.kill_timer(Timer::AiCopied);
         if self.ai.copied.take().is_some() {
             hwnd.invalidate();
         }

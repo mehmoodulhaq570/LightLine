@@ -1,30 +1,8 @@
 use super::super::*;
-use super::{blend, process_age_ms};
+use super::blend;
 
 // The status bar names the language the way an editor does ("Rust", not "RS"),
 // falling back to the bare extension for types we have no display name for.
-// Whether all of `region` lies inside `areas`.
-fn region_within(region: HRGN, areas: &[RECT]) -> bool {
-    unsafe {
-        let allowed = CreateRectRgn(0, 0, 0, 0);
-        let outside = CreateRectRgn(0, 0, 0, 0);
-        if allowed.is_null() || outside.is_null() {
-            DeleteObject(allowed);
-            DeleteObject(outside);
-            return false;
-        }
-        for area in areas {
-            let part = CreateRectRgnIndirect(area);
-            CombineRgn(allowed, allowed, part, RGN_OR);
-            DeleteObject(part);
-        }
-        let left_over = CombineRgn(outside, region, allowed, RGN_DIFF);
-        DeleteObject(allowed);
-        DeleteObject(outside);
-        left_over == NULLREGION
-    }
-}
-
 pub(in crate::windows_app) fn language_label(path: Option<&Path>) -> String {
     let extension = path
         .and_then(Path::extension)
@@ -93,7 +71,7 @@ impl App {
     }
 
     /// Where "Ready" (and its dot) starts at the status bar's right end.
-    pub(in crate::windows_app) fn status_ready_x(&self, hdc: Dc, rect: RECT) -> i32 {
+    pub(in crate::windows_app) fn status_ready_x(&self, hdc: Dc, rect: Rect) -> i32 {
         rect.right - self.text_width(hdc, &self.status_ready_label().0) - self.scale(16 + 14)
     }
 
@@ -119,7 +97,7 @@ impl App {
     pub(in crate::windows_app) fn status_language_control(
         &self,
         hdc: Dc,
-        rect: RECT,
+        rect: Rect,
         editor_bottom: i32,
         chip_right: i32,
         branch_x: i32,
@@ -166,7 +144,7 @@ impl App {
             .max(left_bound);
         let indent_left = (mid_x + position_width).min(clip_right);
         let language_left = (indent_left + indent_width + rest_width).min(clip_right);
-        let rect_from = |left: i32, width: i32| RECT {
+        let rect_from = |left: i32, width: i32| Rect {
             left,
             top: editor_bottom,
             right: (left + width).min(clip_right),
@@ -191,7 +169,7 @@ impl App {
     pub(in crate::windows_app) fn click_status_language(
         &mut self,
         hwnd: Win,
-        rect: RECT,
+        rect: Rect,
         x: i32,
         y: i32,
     ) {
@@ -199,25 +177,15 @@ impl App {
             return;
         }
         let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
-        let (health_left, health_right, middle, ready_x) = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let c = GdiCanvas(hdc);
-            let saved = c.save();
-            c.use_font(self.small_font);
-            let left = self.status_left(GdiCanvas(hdc));
-            let (health_left, left_info_right) = (left.health_left, left.health_right);
-            let ready_x = self.status_ready_x(GdiCanvas(hdc), rect);
-            let middle = self.status_language_control(
-                GdiCanvas(hdc),
-                rect,
-                editor_bottom,
-                left_info_right,
-                ready_x,
-            );
-            c.restore(saved);
-            ReleaseDC(hwnd.0, hdc);
-            (health_left, left_info_right, middle, ready_x)
-        };
+        let (health_left, health_right, middle, ready_x) =
+            hwnd.measuring(Some(self.small_font), |c| {
+                let left = self.status_left(c);
+                let (health_left, left_info_right) = (left.health_left, left.health_right);
+                let ready_x = self.status_ready_x(c, rect);
+                let middle =
+                    self.status_language_control(c, rect, editor_bottom, left_info_right, ready_x);
+                (health_left, left_info_right, middle, ready_x)
+            });
         let (language_rect, indent_rect) = (middle.language_rect, middle.indent_rect);
         // The language server's state at the right end says what it's doing
         // and offers a restart.
@@ -239,14 +207,14 @@ impl App {
 
     // VS Code's "Open Preview to the Side" glyph: a page split in two, lines
     // of text on the left half and a magnifying glass on the right.
-    fn paint_preview_icon(&self, hdc: Dc, button: RECT) {
+    fn paint_preview_icon(&self, hdc: Dc, button: Rect) {
         let s = |value: i32| self.scale(value);
         let size = s(16);
         let x = button.left + (button.right - button.left - size) / 2;
         let y = button.top + (button.bottom - button.top - size) / 2;
         let c = hdc;
         let (color, width) = (self.theme.muted, (s(3) / 2).max(1));
-        let rect = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+        let rect = |left: i32, top: i32, right: i32, bottom: i32| Rect {
             left: x + s(left),
             top: y + s(top),
             right: x + s(right),
@@ -273,14 +241,14 @@ impl App {
         &self,
         hwnd: Win,
         hdc: Dc,
-        dirty: RECT,
-        window: RECT,
-        update: HRGN,
+        dirty: Rect,
+        window: Rect,
+        update: Option<&Damage>,
     ) -> bool {
         let pane = self.focused_pane;
         let editor_bottom = (window.bottom - self.scale(STATUS)).max(0);
         let code_bottom = editor_bottom - self.terminal_panel();
-        let bounds = RECT {
+        let bounds = Rect {
             left: self.pane_left(hwnd, pane),
             top: self.editor_top(),
             right: self.pane_right(hwnd, pane),
@@ -288,7 +256,7 @@ impl App {
         };
         // Inside the card's border and rounded corners, the scrollbar strip
         // and the split divider: what the code pane alone draws.
-        let code = RECT {
+        let code = Rect {
             left: bounds.left + self.scale(1).max(1),
             top: bounds.top,
             right: bounds.right - self.scale(SCROLLBAR),
@@ -297,23 +265,23 @@ impl App {
         let status = self.status_area(hwnd);
         // The rows a keystroke changed and the status bar have a bounding
         // box that takes in the side panel, so the region itself is checked.
-        let inside = if update.is_null() {
+        let inside = if let Some(update) = update {
+            // Not the gap below the card, which the code pane leaves alone.
+            let pane = Rect {
+                bottom: bounds.bottom - self.chrome_gap(),
+                ..bounds
+            };
+            update.within(&[pane, status])
+        } else {
             dirty.right > dirty.left
                 && dirty.left >= self.code_left(hwnd)
                 && dirty.top >= bounds.top
                 && dirty.right <= code.right
                 && dirty.bottom <= bounds.bottom
-        } else {
-            // Not the gap below the card, which the code pane leaves alone.
-            let pane = RECT {
-                bottom: bounds.bottom - self.chrome_gap(),
-                ..bounds
-            };
-            region_within(update, &[pane, status])
         };
         // Past the code's own area, the card's body, border and the divider
         // are drawn too, in the full frame's order.
-        let edges = !update.is_null() && !region_within(update, &[code, status]);
+        let edges = update.is_some_and(|update| !update.within(&[code, status]));
         // A crossfade or a diff view draws over this area differently.
         if !inside
             || self.run_choice.is_some()
@@ -364,8 +332,8 @@ impl App {
     }
 
     // The editor card: tab strip, code panes and terminal.
-    fn editor_card(&self, hwnd: Win, editor_bottom: i32) -> RECT {
-        RECT {
+    fn editor_card(&self, hwnd: Win, editor_bottom: i32) -> Rect {
+        Rect {
             left: self.editor_left(),
             top: self.chrome_top(),
             right: self.editor_right(hwnd),
@@ -376,7 +344,7 @@ impl App {
     // The editor card before anything goes in it: the rounded body first,
     // then square fills for the code and gutter below the tab strip, which
     // stay clear of the rounded corners.
-    fn paint_editor_card_body(&self, hdc: Dc, card: RECT) {
+    fn paint_editor_card_body(&self, hdc: Dc, card: Rect) {
         let radius = self.scale(CARD_RADIUS);
         let edge = self.scale(1).max(1);
         let tab_strip_bottom = self.tab_strip_bottom();
@@ -389,7 +357,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + radius,
                 top: tab_strip_bottom,
                 right: card.right - radius,
@@ -399,7 +367,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: card.left + edge,
                 top: tab_strip_bottom,
                 right: card.left + self.scale(GUTTER),
@@ -414,7 +382,7 @@ impl App {
         let divider = self.pane_divider(hwnd);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: divider - self.scale(1),
                 top: self.tab_strip_bottom(),
                 right: divider + self.scale(1),
@@ -431,10 +399,10 @@ impl App {
     // The status bar along the bottom of the window, from `editor_bottom`
     // down: background, branch, problem counts, position and the last
     // status message.
-    fn paint_status_bar(&self, hdc: Dc, rect: RECT, editor_bottom: i32) {
+    fn paint_status_bar(&self, hdc: Dc, rect: Rect, editor_bottom: i32) {
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: editor_bottom,
                 right: rect.right,
@@ -450,7 +418,7 @@ impl App {
         );
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 left: 0,
                 top: editor_bottom,
                 right: rect.right,
@@ -461,7 +429,7 @@ impl App {
         let c = hdc;
         c.use_font(self.small_font);
         // The status bar's contents; its background is filled above.
-        if c.visible(RECT {
+        if c.visible(Rect {
             left: 0,
             top: editor_bottom,
             right: rect.right,
@@ -469,13 +437,13 @@ impl App {
         }) {
             // Durable repository health stays on the left; editor-specific
             // details sit on the right beside the Ready indicator.
-            let bar = RECT {
+            let bar = Rect {
                 top: editor_bottom,
                 ..rect
             };
             let middle = (bar.top + bar.bottom) / 2;
             let icon = self.scale(14);
-            let icon_at = |x: i32| RECT {
+            let icon_at = |x: i32| Rect {
                 left: x,
                 right: x + icon,
                 ..bar
@@ -573,7 +541,7 @@ impl App {
                     left_info_right,
                     ready_x,
                 );
-                let label_clip = RECT {
+                let label_clip = Rect {
                     left: line.mid_x,
                     top: editor_bottom,
                     right: line.clip_right,
@@ -618,7 +586,7 @@ impl App {
                     .any(|word| lower.contains(word));
                     self.label_mid(
                         hdc,
-                        message,
+                        &shown_keys(message),
                         left,
                         middle,
                         if failed {
@@ -626,7 +594,7 @@ impl App {
                         } else {
                             self.theme.muted
                         },
-                        RECT {
+                        Rect {
                             left,
                             top: editor_bottom,
                             right,
@@ -646,1082 +614,984 @@ impl App {
         self.arm_recovery();
         self.sync_terminal_motion(hwnd);
         self.sync_popup_fade(hwnd);
-        unsafe {
-            // The update region itself, read before BeginPaint validates it.
-            let update = CreateRectRgn(0, 0, 0, 0);
-            let region = if update.is_null() {
-                ERROR
-            } else {
-                GetUpdateRgn(hwnd.0, update, 0)
-            };
-            let has_update = region == SIMPLEREGION || region == COMPLEXREGION;
-            let mut ps = PAINTSTRUCT::default();
-            let window_dc = BeginPaint(hwnd.0, &mut ps);
-            // Nothing to redraw (an empty update region): the whole frame's
-            // logic would run only to be clipped away.
-            if region == NULLREGION {
-                DeleteObject(update);
-                EndPaint(hwnd.0, &ps);
-                return;
-            }
-            let mut rect = RECT::default();
-            GetClientRect(hwnd.0, &mut rect);
-            // Only the invalid area is drawn and copied to the screen: a caret
-            // blink used to redraw the whole window twice a second. The rest
-            // of the backbuffer still holds the last frame. A new backbuffer
-            // is blank, so it is drawn in full.
-            let mut dirty = ps.rcPaint;
-            let mut fresh = false;
-            if self
-                .backbuffer
-                .as_ref()
-                .is_none_or(|buffer| buffer.width != rect.right || buffer.height != rect.bottom)
-            {
-                self.backbuffer = Surface::new(window_dc, rect.right, rect.bottom);
-                self.transition = None;
-                hwnd.kill_timer(3);
-                dirty = rect;
-                fresh = true;
-            }
-            // Rows a wheel scroll moved in the backbuffer since the last
-            // paint (scroll_blit.rs), which go to the screen with this frame.
-            let moved = self.blitted.take().filter(|_| !fresh);
-            let hdc = self
-                .backbuffer
-                .as_ref()
-                .map_or(window_dc, |buffer| buffer.dc);
-            // The backbuffer's DC outlives this paint, so its clip is undone
-            // before the frame is copied out. It's the update region itself,
-            // not its bounding box: typing redraws the editor and the status
-            // bar, whose box would cover nearly the whole window. The sections
-            // it misses are skipped below (`shows`).
-            let c = GdiCanvas(hdc);
-            let clip_state = SaveDC(hdc);
-            if has_update && !fresh {
-                SelectClipRgn(hdc, update);
-            } else {
-                IntersectClipRect(hdc, dirty.left, dirty.top, dirty.right, dirty.bottom);
-            }
-            // Kept for the fast path's check below, then freed.
-            let fast_region = if has_update && !fresh {
-                update
-            } else {
-                null_mut()
-            };
-            let free_update = || {
-                if !update.is_null() {
-                    DeleteObject(update);
-                }
-            };
-            // Whether any of `area` is being redrawn.
-            let shows = |area: RECT| RectVisible(hdc, &area) != 0;
-            let present = |hdc: HDC| {
-                RestoreDC(hdc, clip_state);
-                if hdc != window_dc {
-                    match moved {
-                        // BeginPaint's DC draws only inside the update region,
-                        // which leaves out most of the moved rows. A window DC
-                        // copies them and what was drawn in one go: copying
-                        // each separately sent most of the pane twice.
-                        Some(moved) => {
-                            let both = RECT {
-                                left: dirty.left.min(moved.left),
-                                top: dirty.top.min(moved.top),
-                                right: dirty.right.max(moved.right),
-                                bottom: dirty.bottom.max(moved.bottom),
-                            };
-                            let screen = GetDC(hwnd.0);
-                            BitBlt(
-                                screen,
-                                both.left,
-                                both.top,
-                                both.right - both.left,
-                                both.bottom - both.top,
-                                hdc,
-                                both.left,
-                                both.top,
-                                SRCCOPY,
-                            );
-                            ReleaseDC(hwnd.0, screen);
-                        }
-                        None => {
-                            BitBlt(
-                                window_dc,
-                                dirty.left,
-                                dirty.top,
-                                dirty.right - dirty.left,
-                                dirty.bottom - dirty.top,
-                                hdc,
-                                dirty.left,
-                                dirty.top,
-                                SRCCOPY,
-                            );
-                        }
-                    }
-                }
-            };
-            let old_font = SelectObject(hdc, self.font);
-            SelectObject(hdc, self.ui_font);
-            SetBkMode(hdc, TRANSPARENT as i32);
-            if self.welcome {
-                self.paint_welcome(hwnd, c, rect);
-                self.paint_hot_tip(c, hwnd);
-                self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
-                self.paint_run_configurations(hwnd, c);
-                self.paint_ai_provider(hwnd, c);
-                self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
-                SelectObject(hdc, old_font);
-                present(hdc);
-                EndPaint(hwnd.0, &ps);
-                free_update();
-                return;
-            }
-            let fast = self.paint_code_area_only(hwnd, c, dirty, rect, fast_region);
-            free_update();
-            if fast {
-                SelectObject(hdc, old_font);
-                present(hdc);
-                EndPaint(hwnd.0, &ps);
-                return;
-            }
-            let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
-            let code_bottom = editor_bottom - self.terminal_panel();
-            let editor_left = self.editor_left();
-            let gap = self.chrome_gap();
-            let chrome_top = self.chrome_top();
-            let tab_strip_bottom = self.tab_strip_bottom();
-            let card_bottom = editor_bottom - gap;
-            let card_radius = self.scale(CARD_RADIUS);
-            let selection_bg = self.theme.select_bg;
-            // The backdrop the cards float on. The rail stays flush to the
-            // window edge; only the side panel and editor become cards.
-            Self::fill(c, rect, self.theme.shell_bg);
-            Self::fill(
+        let Some(mut paint) = Paint::begin(hwnd) else {
+            return;
+        };
+        let window = hwnd.client_rect();
+        // Only the invalid area is drawn and copied to the screen: a caret
+        // blink used to redraw the whole window twice a second. The rest of
+        // the backbuffer still holds the last frame. A new backbuffer is
+        // blank, so it is drawn in full.
+        let fresh = self.backbuffer.as_ref().is_none_or(|buffer| {
+            buffer.width() != window.right || buffer.height() != window.bottom
+        });
+        if fresh {
+            self.backbuffer = Surface::new(paint.canvas(), window.right, window.bottom);
+            self.transition = None;
+            hwnd.kill_timer(Timer::Crossfade);
+        }
+        // Rows a wheel scroll moved in the backbuffer since the last paint
+        // (scroll_blit.rs), which go to the screen with this frame.
+        let moved = self.blitted.take().filter(|_| !fresh);
+        let c = self
+            .backbuffer
+            .as_ref()
+            .map_or(paint.canvas(), Surface::canvas);
+        // The sections the clip misses are skipped below (`shows`).
+        let dirty = paint.clip(c, fresh.then_some(window));
+        let old_font = c.swap_font(self.ui_font);
+        self.draw_frame(
+            hwnd,
+            &Frame {
                 c,
-                RECT {
-                    left: 0,
-                    top: 0,
-                    right: self.scale(RAIL),
-                    bottom: editor_bottom,
-                },
-                self.theme.rail_bg,
-            );
-            // Dedicated workbench header: brand at left, command center in the
-            // middle, and the native window controls remain in the OS frame.
-            Self::fill(
-                c,
-                RECT {
-                    left: 0,
-                    top: 0,
-                    right: rect.right,
-                    bottom: chrome_top,
-                },
-                self.theme.tab_bg,
-            );
-            Self::fill(
-                c,
-                RECT {
-                    left: 0,
-                    top: chrome_top - self.scale(1).max(1),
-                    right: rect.right,
-                    bottom: chrome_top,
-                },
-                self.theme.edge,
-            );
-            let header = RECT {
+                window,
+                dirty,
+                update: paint.update(),
+            },
+        );
+        c.use_font(old_font);
+        paint.finish(c, dirty, moved);
+    }
+
+    /// Draws one frame into `frame.c`, clipped to what is being redrawn:
+    /// the Welcome page, the code area alone when only it changed, or the
+    /// whole window. `paint` above does the platform's part around it.
+    fn draw_frame(&mut self, hwnd: Win, frame: &Frame) {
+        let (c, rect, dirty) = (frame.c, frame.window, frame.dirty);
+        // Whether any of `area` is being redrawn.
+        let shows = |area: Rect| c.visible(area);
+        if self.welcome {
+            self.paint_welcome(hwnd, c, rect);
+            self.paint_hot_tip(c, hwnd);
+            self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
+            self.paint_run_configurations(hwnd, c);
+            self.paint_ai_provider(hwnd, c);
+            self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
+            return;
+        }
+        if self.paint_code_area_only(hwnd, c, dirty, rect, frame.update) {
+            return;
+        }
+        let editor_bottom = (rect.bottom - self.scale(STATUS)).max(0);
+        let code_bottom = editor_bottom - self.terminal_panel();
+        let editor_left = self.editor_left();
+        let gap = self.chrome_gap();
+        let chrome_top = self.chrome_top();
+        let tab_strip_bottom = self.tab_strip_bottom();
+        let card_bottom = editor_bottom - gap;
+        let card_radius = self.scale(CARD_RADIUS);
+        let selection_bg = self.theme.select_bg;
+        // The backdrop the cards float on. The rail stays flush to the
+        // window edge; only the side panel and editor become cards.
+        Self::fill(c, rect, self.theme.shell_bg);
+        Self::fill(
+            c,
+            Rect {
+                left: 0,
+                top: 0,
+                right: self.scale(RAIL),
+                bottom: editor_bottom,
+            },
+            self.theme.rail_bg,
+        );
+        // Dedicated workbench header: brand at left, command center in the
+        // middle, and the native window controls remain in the OS frame.
+        Self::fill(
+            c,
+            Rect {
                 left: 0,
                 top: 0,
                 right: rect.right,
                 bottom: chrome_top,
-            };
-            if shows(header) {
-                self.paint_brand(c, chrome_top);
-                self.paint_menu_titles(c, hwnd);
-                self.paint_title_controls(c, hwnd, chrome_top);
-            }
-            if self.sidebar_width > 0 {
-                let panel = RECT {
-                    left: self.scale(RAIL) + gap,
-                    top: chrome_top,
-                    right: self.sidebar_right(),
-                    bottom: card_bottom,
-                };
-                self.panel_card(
-                    c,
-                    panel,
-                    card_radius,
-                    self.theme.card_edge,
-                    self.theme.sidebar_bg,
-                );
-            }
-            let editor_card = self.editor_card(hwnd, editor_bottom);
-            self.paint_editor_card_body(c, editor_card);
-            let c = GdiCanvas(hdc);
-            // Tab strip rides the card's rounded top, so it is drawn as a
-            // rounded fill clipped to the strip's height.
-            Self::rounded_fill(
-                c,
-                RECT {
-                    left: editor_left + self.scale(1).max(1),
-                    top: chrome_top + self.scale(1).max(1),
-                    right: editor_card.right - self.scale(1).max(1),
-                    bottom: tab_strip_bottom + card_radius,
-                },
-                card_radius,
-                self.theme.tab_bg,
-            );
-            c.fill(
-                RECT {
-                    left: editor_left + self.scale(1).max(1),
-                    top: tab_strip_bottom - card_radius,
-                    right: editor_card.right - self.scale(1).max(1),
-                    bottom: tab_strip_bottom,
-                },
-                self.theme.tab_bg,
-            );
-            // The breadcrumbs sit on the editor's own background; a line
-            // under the tab strip, which the active tab covers, as VS Code.
-            Self::fill(
-                c,
-                RECT {
-                    left: editor_left + self.scale(1).max(1),
-                    top: tab_strip_bottom,
-                    right: editor_card.right - self.scale(1).max(1),
-                    bottom: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT),
-                },
-                self.theme.editor_bg,
-            );
-            Self::fill(
-                c,
-                RECT {
-                    left: editor_left + self.scale(1).max(1),
-                    top: tab_strip_bottom - self.scale(1).max(1),
-                    right: editor_card.right - self.scale(1).max(1),
-                    bottom: tab_strip_bottom,
-                },
-                self.theme.edge,
-            );
-            // Tabs and breadcrumbs: a syntax or gutter update doesn't reach them.
-            if shows(RECT {
-                left: editor_left,
+            },
+            self.theme.tab_bg,
+        );
+        Self::fill(
+            c,
+            Rect {
+                left: 0,
+                top: chrome_top - self.scale(1).max(1),
+                right: rect.right,
+                bottom: chrome_top,
+            },
+            self.theme.edge,
+        );
+        let header = Rect {
+            left: 0,
+            top: 0,
+            right: rect.right,
+            bottom: chrome_top,
+        };
+        if shows(header) {
+            self.paint_brand(c, chrome_top);
+            self.paint_menu_titles(c, hwnd);
+            self.paint_title_controls(c, hwnd, chrome_top);
+        }
+        if self.sidebar_width > 0 {
+            let panel = Rect {
+                left: self.scale(RAIL) + gap,
                 top: chrome_top,
-                right: editor_card.right,
-                bottom: self.editor_top(),
-            }) {
-                for pane in 0..if self.split_visible { 2 } else { 1 } {
-                    let left = self.pane_left(hwnd, pane);
-                    let right = self.pane_right(hwnd, pane);
-                    // Both glyphs below are centered inside the rects the mouse
-                    // handler tests, so the control a click lands on is the control
-                    // actually drawn there.
-                    let (split_rect, more_rect) = self.pane_actions(right);
-                    let tab_index = self.tab_for_pane(pane);
-                    // No file is open: no "Editor > Untitled" path, no controls.
-                    if self.tabs[tab_index].is_placeholder() {
-                        continue;
-                    }
-                    let path_part = self.tabs[tab_index]
-                        .display_path()
-                        .and_then(Path::parent)
-                        .and_then(Path::file_name)
-                        .map(|part| part.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "Editor".into());
-                    let crumb_middle = tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT) / 2;
-                    c.use_font(self.small_font);
-                    self.label_mid(
-                        c,
-                        &format!("{}  \u{203a}  {}", path_part, self.tab_label(tab_index)),
-                        left + self.scale(18),
-                        crumb_middle,
-                        if pane == self.focused_pane {
-                            self.theme.text
-                        } else {
-                            self.theme.muted
-                        },
-                        RECT {
-                            left,
-                            top: tab_strip_bottom,
-                            right: split_rect.left - self.scale(6),
-                            bottom: self.editor_top(),
-                        },
-                    );
-                    c.use_font(self.ui_font);
-                    for (rect, glyph) in [
-                        (split_rect, DebugGlyph::SplitEditor),
-                        (more_rect, DebugGlyph::More),
-                    ] {
-                        self.glyph_in(c, glyph, self.theme.muted, rect, self.scale(16));
-                    }
-                    if self.split_visible && pane == self.focused_pane {
-                        Self::fill(
-                            c,
-                            RECT {
-                                left,
-                                top: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT - 2),
-                                right,
-                                bottom: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT),
-                            },
-                            self.theme.blue,
-                        );
-                    }
+                right: self.sidebar_right(),
+                bottom: card_bottom,
+            };
+            self.panel_card(
+                c,
+                panel,
+                card_radius,
+                self.theme.card_edge,
+                self.theme.sidebar_bg,
+            );
+        }
+        let editor_card = self.editor_card(hwnd, editor_bottom);
+        self.paint_editor_card_body(c, editor_card);
+        // Tab strip rides the card's rounded top, so it is drawn as a
+        // rounded fill clipped to the strip's height.
+        Self::rounded_fill(
+            c,
+            Rect {
+                left: editor_left + self.scale(1).max(1),
+                top: chrome_top + self.scale(1).max(1),
+                right: editor_card.right - self.scale(1).max(1),
+                bottom: tab_strip_bottom + card_radius,
+            },
+            card_radius,
+            self.theme.tab_bg,
+        );
+        c.fill(
+            Rect {
+                left: editor_left + self.scale(1).max(1),
+                top: tab_strip_bottom - card_radius,
+                right: editor_card.right - self.scale(1).max(1),
+                bottom: tab_strip_bottom,
+            },
+            self.theme.tab_bg,
+        );
+        // The breadcrumbs sit on the editor's own background; a line
+        // under the tab strip, which the active tab covers, as VS Code.
+        Self::fill(
+            c,
+            Rect {
+                left: editor_left + self.scale(1).max(1),
+                top: tab_strip_bottom,
+                right: editor_card.right - self.scale(1).max(1),
+                bottom: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT),
+            },
+            self.theme.editor_bg,
+        );
+        Self::fill(
+            c,
+            Rect {
+                left: editor_left + self.scale(1).max(1),
+                top: tab_strip_bottom - self.scale(1).max(1),
+                right: editor_card.right - self.scale(1).max(1),
+                bottom: tab_strip_bottom,
+            },
+            self.theme.edge,
+        );
+        // Tabs and breadcrumbs: a syntax or gutter update doesn't reach them.
+        if shows(Rect {
+            left: editor_left,
+            top: chrome_top,
+            right: editor_card.right,
+            bottom: self.editor_top(),
+        }) {
+            for pane in 0..if self.split_visible { 2 } else { 1 } {
+                let left = self.pane_left(hwnd, pane);
+                let right = self.pane_right(hwnd, pane);
+                // Both glyphs below are centered inside the rects the mouse
+                // handler tests, so the control a click lands on is the control
+                // actually drawn there.
+                let (split_rect, more_rect) = self.pane_actions(right);
+                let tab_index = self.tab_for_pane(pane);
+                // No file is open: no "Editor > Untitled" path, no controls.
+                if self.tabs[tab_index].is_placeholder() {
+                    continue;
                 }
-                let tab_width = self.scale(TAB_WIDTH);
-                for slot in 0..self.visible_tab_count(hwnd) {
-                    let index = self.tab_first + slot;
-                    if index >= self.tabs.len() {
-                        break;
-                    }
-                    if self.tabs[index].is_placeholder() {
-                        continue;
-                    }
-                    let left = editor_left + slot as i32 * tab_width;
-                    if left >= editor_card.right {
-                        break;
-                    }
-                    let bounds = RECT {
-                        left,
-                        top: chrome_top,
-                        right: (left + tab_width).min(editor_card.right),
-                        bottom: tab_strip_bottom,
-                    };
-                    if index != self.active && self.hot == Some(Hot::Tab(slot)) {
-                        let lit = self.hot_color(self.theme.tab_bg, hover_fill());
-                        Self::fill(c, bounds, lit);
-                    }
-                    if index == self.active {
-                        Self::fill(c, bounds, self.theme.editor_bg);
-                        Self::fill(
-                            c,
-                            RECT {
-                                left,
-                                top: chrome_top,
-                                right: bounds.right,
-                                bottom: chrome_top + self.scale(2),
-                            },
-                            self.theme.violet,
-                        );
-                    }
-                    let use_theme = self.has_extension("material-icon-theme");
-                    match self.tabs[index].display_path() {
-                        Some(path) => {
-                            if !self.icons.draw_for_path(
-                                GdiCanvas(hdc),
-                                path,
-                                false,
-                                false,
-                                use_theme,
-                                left + self.scale(11),
-                                chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
-                                self.scale(18),
-                            ) {
-                                self.draw_vector_file(
-                                    c,
-                                    path,
-                                    left + self.scale(11),
-                                    chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
-                                    self.scale(18),
-                                );
-                            }
-                        }
-                        None => {
-                            if !self.icons.draw_generic(
-                                GdiCanvas(hdc),
-                                GenericIcon::File,
-                                left + self.scale(11),
-                                chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
-                                self.scale(18),
-                            ) {
-                                self.draw_vector_file(
-                                    c,
-                                    std::path::Path::new("untitled"),
-                                    left + self.scale(11),
-                                    chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
-                                    self.scale(18),
-                                );
-                            }
-                        }
-                    }
-                    let label = self.tab_label(index);
-                    let label_color = if index == self.active {
+                let path_part = self.tabs[tab_index]
+                    .display_path()
+                    .and_then(Path::parent)
+                    .and_then(Path::file_name)
+                    .map(|part| part.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Editor".into());
+                let crumb_middle = tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT) / 2;
+                c.use_font(self.small_font);
+                self.label_mid(
+                    c,
+                    &format!("{}  \u{203a}  {}", path_part, self.tab_label(tab_index)),
+                    left + self.scale(18),
+                    crumb_middle,
+                    if pane == self.focused_pane {
                         self.theme.text
                     } else {
                         self.theme.muted
-                    };
-                    let clip = RECT {
-                        left: left + self.scale(37),
-                        top: chrome_top,
-                        right: (left + tab_width - self.scale(30)).min(editor_card.right),
-                        bottom: tab_strip_bottom,
-                    };
-                    let shown = fit_with_ellipsis(c, &label, clip.right - clip.left);
-                    c.text(
-                        clip.left,
-                        chrome_top + (self.scale(TAB_HEIGHT) - self.text_height(c)) / 2,
-                        None,
-                        label_color,
-                        &shown,
-                        clip,
-                    );
-                    self.glyph_in(
+                    },
+                    Rect {
+                        left,
+                        top: tab_strip_bottom,
+                        right: split_rect.left - self.scale(6),
+                        bottom: self.editor_top(),
+                    },
+                );
+                c.use_font(self.ui_font);
+                for (rect, glyph) in [
+                    (split_rect, DebugGlyph::SplitEditor),
+                    (more_rect, DebugGlyph::More),
+                ] {
+                    self.glyph_in(c, glyph, self.theme.muted, rect, self.scale(16));
+                }
+                if self.split_visible && pane == self.focused_pane {
+                    Self::fill(
                         c,
-                        DebugGlyph::Close,
-                        if index == self.active {
-                            self.theme.text
-                        } else {
-                            self.theme.muted
+                        Rect {
+                            left,
+                            top: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT - 2),
+                            right,
+                            bottom: tab_strip_bottom + self.scale(BREADCRUMB_HEIGHT),
                         },
-                        RECT {
-                            left: left + tab_width - self.scale(30),
-                            top: chrome_top,
-                            right: left + tab_width - self.scale(8),
-                            bottom: tab_strip_bottom,
-                        },
-                        self.scale(14),
+                        self.theme.blue,
                     );
                 }
-                // The active file's action button: run it, or preview Markdown.
-                if let Some(action) = self.shown_file_action(hwnd) {
-                    let button = self.file_action_rect(hwnd);
-                    match action {
-                        FileAction::PreviewMarkdown => {
-                            // Highlighted while the preview is open, like a toggle.
-                            if self.preview_beside().is_some() {
-                                let size = self.scale(26);
-                                let left = button.left + (button.right - button.left - size) / 2;
-                                let top = button.top + (button.bottom - button.top - size) / 2;
-                                Self::rounded_fill(
-                                    c,
-                                    RECT {
-                                        left,
-                                        top,
-                                        right: left + size,
-                                        bottom: top + size,
-                                    },
-                                    self.scale(5),
-                                    self.theme.select_bg,
-                                );
-                            }
-                            self.paint_preview_icon(c, button);
-                        }
-                        FileAction::Run => {
-                            self.glyph_in(
+            }
+            let tab_width = self.scale(TAB_WIDTH);
+            for slot in 0..self.visible_tab_count(hwnd) {
+                let index = self.tab_first + slot;
+                if index >= self.tabs.len() {
+                    break;
+                }
+                if self.tabs[index].is_placeholder() {
+                    continue;
+                }
+                let left = editor_left + slot as i32 * tab_width;
+                if left >= editor_card.right {
+                    break;
+                }
+                let bounds = Rect {
+                    left,
+                    top: chrome_top,
+                    right: (left + tab_width).min(editor_card.right),
+                    bottom: tab_strip_bottom,
+                };
+                if index != self.active && self.hot == Some(Hot::Tab(slot)) {
+                    let lit = self.hot_color(self.theme.tab_bg, hover_fill());
+                    Self::fill(c, bounds, lit);
+                }
+                if index == self.active {
+                    Self::fill(c, bounds, self.theme.editor_bg);
+                    Self::fill(
+                        c,
+                        Rect {
+                            left,
+                            top: chrome_top,
+                            right: bounds.right,
+                            bottom: chrome_top + self.scale(2),
+                        },
+                        self.theme.violet,
+                    );
+                }
+                let use_theme = self.has_extension("material-icon-theme");
+                match self.tabs[index].display_path() {
+                    Some(path) => {
+                        if !self.icons.draw_for_path(
+                            c,
+                            path,
+                            false,
+                            false,
+                            use_theme,
+                            left + self.scale(11),
+                            chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
+                            self.scale(18),
+                        ) {
+                            self.draw_vector_file(
                                 c,
-                                DebugGlyph::Start,
-                                self.theme.green,
-                                button,
+                                path,
+                                left + self.scale(11),
+                                chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
+                                self.scale(18),
+                            );
+                        }
+                    }
+                    None => {
+                        if !self.icons.draw_generic(
+                            c,
+                            GenericIcon::File,
+                            left + self.scale(11),
+                            chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
+                            self.scale(18),
+                        ) {
+                            self.draw_vector_file(
+                                c,
+                                std::path::Path::new("untitled"),
+                                left + self.scale(11),
+                                chrome_top + (self.scale(TAB_HEIGHT) - self.scale(18)) / 2,
                                 self.scale(18),
                             );
                         }
                     }
                 }
-                self.paint_run_choice_button(hwnd, c);
+                let label = self.tab_label(index);
+                let label_color = if index == self.active {
+                    self.theme.text
+                } else {
+                    self.theme.muted
+                };
+                let clip = Rect {
+                    left: left + self.scale(37),
+                    top: chrome_top,
+                    right: (left + tab_width - self.scale(30)).min(editor_card.right),
+                    bottom: tab_strip_bottom,
+                };
+                let shown = fit_with_ellipsis(c, &label, clip.right - clip.left);
+                c.text(
+                    clip.left,
+                    chrome_top + (self.scale(TAB_HEIGHT) - self.text_height(c)) / 2,
+                    None,
+                    label_color,
+                    &shown,
+                    clip,
+                );
+                self.glyph_in(
+                    c,
+                    DebugGlyph::Close,
+                    if index == self.active {
+                        self.theme.text
+                    } else {
+                        self.theme.muted
+                    },
+                    Rect {
+                        left: left + tab_width - self.scale(30),
+                        top: chrome_top,
+                        right: left + tab_width - self.scale(8),
+                        bottom: tab_strip_bottom,
+                    },
+                    self.scale(14),
+                );
             }
+            // The active file's action button: run it, or preview Markdown.
+            if let Some(action) = self.shown_file_action(hwnd) {
+                let button = self.file_action_rect(hwnd);
+                match action {
+                    FileAction::PreviewMarkdown => {
+                        // Highlighted while the preview is open, like a toggle.
+                        if self.preview_beside().is_some() {
+                            let size = self.scale(26);
+                            let left = button.left + (button.right - button.left - size) / 2;
+                            let top = button.top + (button.bottom - button.top - size) / 2;
+                            Self::rounded_fill(
+                                c,
+                                Rect {
+                                    left,
+                                    top,
+                                    right: left + size,
+                                    bottom: top + size,
+                                },
+                                self.scale(5),
+                                self.theme.select_bg,
+                            );
+                        }
+                        self.paint_preview_icon(c, button);
+                    }
+                    FileAction::Run => {
+                        self.glyph_in(
+                            c,
+                            DebugGlyph::Start,
+                            self.theme.green,
+                            button,
+                            self.scale(18),
+                        );
+                    }
+                }
+            }
+            self.paint_run_choice_button(hwnd, c);
+        }
 
-            // The search box (Ctrl+P), in the title bar.
-            let command_rect = self.command_center_rect(hwnd);
-            if command_rect.right > command_rect.left && shows(command_rect) {
-                self.paint_command_center(c, hwnd);
-            }
-            if shows(RECT {
-                left: 0,
-                top: chrome_top,
-                right: self.scale(RAIL),
-                bottom: editor_bottom,
-            }) {
-                let c = GdiCanvas(hdc);
-                let rail_state = c.save();
-                c.set_origin(0, chrome_top);
-                self.paint_rail(c, editor_bottom - chrome_top);
-                c.restore(rail_state);
-            }
-            if shows(RECT {
+        // The search box (Ctrl+P), in the title bar.
+        let command_rect = self.command_center_rect(hwnd);
+        if command_rect.right > command_rect.left && shows(command_rect) {
+            self.paint_command_center(c, hwnd);
+        }
+        if shows(Rect {
+            left: 0,
+            top: chrome_top,
+            right: self.scale(RAIL),
+            bottom: editor_bottom,
+        }) {
+            let rail_state = c.save();
+            c.set_origin(0, chrome_top);
+            self.paint_rail(c, editor_bottom - chrome_top);
+            c.restore(rail_state);
+        }
+        if shows(Rect {
+            left: self.scale(RAIL) + gap,
+            top: chrome_top,
+            right: self.sidebar_right(),
+            bottom: card_bottom,
+        }) {
+            let sidebar_state = c.save();
+            // Clip the side panel to its card so its contents cannot spill
+            // into the gap between the cards.
+            c.clip(Rect {
                 left: self.scale(RAIL) + gap,
                 top: chrome_top,
                 right: self.sidebar_right(),
                 bottom: card_bottom,
-            }) {
-                let c = GdiCanvas(hdc);
-                let sidebar_state = c.save();
-                // Clip the side panel to its card so its contents cannot spill
-                // into the gap between the cards.
-                c.clip(RECT {
-                    left: self.scale(RAIL) + gap,
-                    top: chrome_top,
-                    right: self.sidebar_right(),
-                    bottom: card_bottom,
-                });
-                // The panel's header is laid out 40 px tall; drawn from
-                // side_origin, the clip above hides its top 5 px.
-                c.set_origin(0, self.side_origin());
-                let sidebar_bottom = card_bottom - self.side_origin();
-                if self.sidebar_width > 0 && self.side_view != SideView::Files {
-                    self.paint_side_panel(c, self.sidebar_right(), sidebar_bottom);
+            });
+            // The panel's header is laid out 40 px tall; drawn from
+            // side_origin, the clip above hides its top 5 px.
+            c.set_origin(0, self.side_origin());
+            let sidebar_bottom = card_bottom - self.side_origin();
+            if self.sidebar_width > 0 && self.side_view != SideView::Files {
+                self.paint_side_panel(c, self.sidebar_right(), sidebar_bottom);
+            }
+            if self.sidebar_width > 0 && self.side_view == SideView::Files {
+                if let Some(root) = self.workspace_root.clone()
+                    && !self.directory_cache.contains_key(&root)
+                {
+                    self.load_directory(&root);
                 }
-                if self.sidebar_width > 0 && self.side_view == SideView::Files {
-                    if let Some(root) = self.workspace_root.clone()
-                        && !self.directory_cache.contains_key(&root)
-                    {
-                        self.load_directory(&root);
-                    }
-                    let sidebar_clip = RECT {
+                let sidebar_clip = Rect {
+                    left: self.scale(RAIL),
+                    top: 0,
+                    right: editor_left,
+                    bottom: sidebar_bottom,
+                };
+                Self::label(
+                    c,
+                    "EXPLORER",
+                    self.scale(RAIL + 16),
+                    self.scale(11),
+                    self.theme.muted,
+                    sidebar_clip,
+                );
+                // Collapse all subfolders icon at top right
+                let collapse_all_rect = Rect {
+                    left: editor_left - self.scale(48),
+                    top: self.scale(10),
+                    right: editor_left - self.scale(28),
+                    bottom: self.scale(30),
+                };
+                self.draw_collapse_all_icon(c, collapse_all_rect, self.theme.muted);
+                // Collapse sidebar button at top right
+                let collapse_rect = Rect {
+                    left: editor_left - self.scale(26),
+                    top: self.scale(10),
+                    right: editor_left - self.scale(6),
+                    bottom: self.scale(30),
+                };
+                self.draw_close_icon(c, collapse_rect, self.theme.muted);
+                Self::fill(
+                    c,
+                    Rect {
                         left: self.scale(RAIL),
-                        top: 0,
+                        top: self.scale(39),
                         right: editor_left,
-                        bottom: sidebar_bottom,
+                        bottom: self.scale(40),
+                    },
+                    self.theme.edge,
+                );
+                if let Some(root) = &self.workspace_root {
+                    let root_name = root
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| display_path(root));
+                    let root_expanded = self.expanded_dirs.contains(root);
+                    // The workspace row: 40 to EXPLORER_TOP, centred on 52.
+                    let root_middle = self.scale(52);
+                    self.chevron(c, self.scale(RAIL + 16), root_middle, root_expanded);
+                    let root_clip = Rect {
+                        left: self.scale(RAIL + 28),
+                        top: self.scale(40),
+                        right: editor_left - self.scale(96),
+                        bottom: self.scale(EXPLORER_TOP),
                     };
-                    Self::label(
+                    self.label_mid(
                         c,
-                        "EXPLORER",
-                        self.scale(RAIL + 16),
-                        self.scale(11),
-                        self.theme.muted,
-                        sidebar_clip,
+                        &root_name,
+                        self.scale(RAIL + 28),
+                        root_middle,
+                        self.theme.text,
+                        root_clip,
                     );
-                    // Collapse all subfolders icon at top right
-                    let collapse_all_rect = RECT {
-                        left: editor_left - self.scale(48),
-                        top: self.scale(10),
-                        right: editor_left - self.scale(28),
-                        bottom: self.scale(30),
+                    // Toolbar action buttons on the workspace header
+                    let s = |v: i32| self.scale(v);
+                    let btn_y = root_middle - s(10);
+                    let btn_h = s(20);
+
+                    // New File button
+                    let rect_file = Rect {
+                        left: editor_left - s(92),
+                        top: btn_y,
+                        right: editor_left - s(72),
+                        bottom: btn_y + btn_h,
                     };
-                    self.draw_collapse_all_icon(c, collapse_all_rect, self.theme.muted);
-                    // Collapse sidebar button at top right
-                    let collapse_rect = RECT {
-                        left: editor_left - self.scale(26),
-                        top: self.scale(10),
-                        right: editor_left - self.scale(6),
-                        bottom: self.scale(30),
+                    self.draw_new_file_icon(c, rect_file, self.theme.muted);
+
+                    // New Folder button
+                    let rect_folder = Rect {
+                        left: editor_left - s(70),
+                        top: btn_y,
+                        right: editor_left - s(50),
+                        bottom: btn_y + btn_h,
                     };
-                    self.draw_close_icon(c, collapse_rect, self.theme.muted);
-                    Self::fill(
-                        c,
-                        RECT {
-                            left: self.scale(RAIL),
-                            top: self.scale(39),
-                            right: editor_left,
-                            bottom: self.scale(40),
-                        },
-                        self.theme.edge,
-                    );
-                    if let Some(root) = &self.workspace_root {
-                        let root_name = root
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| display_path(root));
-                        let root_expanded = self.expanded_dirs.contains(root);
-                        // The workspace row: 40 to EXPLORER_TOP, centred on 52.
-                        let root_middle = self.scale(52);
-                        self.chevron(c, self.scale(RAIL + 16), root_middle, root_expanded);
-                        let root_clip = RECT {
-                            left: self.scale(RAIL + 28),
-                            top: self.scale(40),
-                            right: editor_left - self.scale(96),
-                            bottom: self.scale(EXPLORER_TOP),
+                    self.draw_new_folder_icon(c, rect_folder, self.theme.muted);
+
+                    // Refresh button
+                    let rect_refresh = Rect {
+                        left: editor_left - s(48),
+                        top: btn_y,
+                        right: editor_left - s(28),
+                        bottom: btn_y + btn_h,
+                    };
+                    self.draw_refresh_icon(c, rect_refresh, self.theme.muted);
+
+                    // Close Workspace button
+                    let rect_close = Rect {
+                        left: editor_left - s(26),
+                        top: btn_y,
+                        right: editor_left - s(6),
+                        bottom: btn_y + btn_h,
+                    };
+                    self.draw_close_icon(c, rect_close, self.theme.muted);
+
+                    let input_is_new = self
+                        .explorer_input
+                        .as_ref()
+                        .is_some_and(|inp| !inp.is_rename);
+                    if let Some(input) = &self.explorer_input
+                        && !input.is_rename
+                    {
+                        let top = self.scale(EXPLORER_TOP);
+                        let input_rect = Rect {
+                            left: self.scale(RAIL + 20),
+                            top,
+                            right: editor_left - self.scale(8),
+                            bottom: top + self.scale(EXPLORER_ROW - 2),
                         };
-                        self.label_mid(
+                        self.panel_card(
                             c,
-                            &root_name,
-                            self.scale(RAIL + 28),
-                            root_middle,
-                            self.theme.text,
-                            root_clip,
+                            input_rect,
+                            self.scale(4),
+                            self.theme.blue,
+                            ui(16, 26, 48),
                         );
-                        // Toolbar action buttons on the workspace header
-                        let s = |v: i32| self.scale(v);
-                        let btn_y = root_middle - s(10);
-                        let btn_h = s(20);
+                        if input.is_folder {
+                            if !self.icons.draw_generic(
+                                c,
+                                GenericIcon::FolderOpen,
+                                self.scale(RAIL + 25),
+                                top + self.scale(2),
+                                self.scale(18),
+                            ) {
+                                self.draw_vector_folder(
+                                    c,
+                                    self.scale(RAIL + 25),
+                                    top + self.scale(2),
+                                    self.scale(18),
+                                    true,
+                                );
+                            }
+                        } else {
+                            if !self.icons.draw_generic(
+                                c,
+                                GenericIcon::File,
+                                self.scale(RAIL + 25),
+                                top + self.scale(2),
+                                self.scale(18),
+                            ) {
+                                self.draw_vector_file(
+                                    c,
+                                    std::path::Path::new(&input.buffer),
+                                    self.scale(RAIL + 25),
+                                    top + self.scale(2),
+                                    self.scale(18),
+                                );
+                            }
+                        }
+                        let text_x = self.scale(RAIL + 49);
+                        Self::label(
+                            c,
+                            &input.buffer,
+                            text_x,
+                            top + self.scale(1),
+                            self.theme.text,
+                            input_rect,
+                        );
+                        let text_w = self.text_width(c, &input.buffer);
+                        let caret_x = text_x + text_w;
+                        if caret_x < input_rect.right - self.scale(4) {
+                            self.fill_caret(
+                                c,
+                                Rect {
+                                    left: caret_x,
+                                    top: top + self.scale(3),
+                                    right: caret_x + self.scale(2),
+                                    bottom: top + self.scale(EXPLORER_ROW - 5),
+                                },
+                                self.theme.text,
+                            );
+                        }
+                    }
 
-                        // New File button
-                        let rect_file = RECT {
-                            left: editor_left - s(92),
-                            top: btn_y,
-                            right: editor_left - s(72),
-                            bottom: btn_y + btn_h,
-                        };
-                        self.draw_new_file_icon(c, rect_file, self.theme.muted);
+                    let row_offset = if input_is_new { 1 } else { 0 };
 
-                        // New Folder button
-                        let rect_folder = RECT {
-                            left: editor_left - s(70),
-                            top: btn_y,
-                            right: editor_left - s(50),
-                            bottom: btn_y + btn_h,
-                        };
-                        self.draw_new_folder_icon(c, rect_folder, self.theme.muted);
-
-                        // Refresh button
-                        let rect_refresh = RECT {
-                            left: editor_left - s(48),
-                            top: btn_y,
-                            right: editor_left - s(28),
-                            bottom: btn_y + btn_h,
-                        };
-                        self.draw_refresh_icon(c, rect_refresh, self.theme.muted);
-
-                        // Close Workspace button
-                        let rect_close = RECT {
-                            left: editor_left - s(26),
-                            top: btn_y,
-                            right: editor_left - s(6),
-                            bottom: btn_y + btn_h,
-                        };
-                        self.draw_close_icon(c, rect_close, self.theme.muted);
-
-                        let input_is_new = self
-                            .explorer_input
-                            .as_ref()
-                            .is_some_and(|inp| !inp.is_rename);
-                        if let Some(input) = &self.explorer_input
-                            && !input.is_rename
+                    for (row, item) in self
+                        .explorer_rows()
+                        .iter()
+                        .enumerate()
+                        .skip(self.explorer_first_row)
+                    {
+                        let top = self.scale(
+                            EXPLORER_TOP
+                                + (row + row_offset - self.explorer_first_row) as i32
+                                    * EXPLORER_ROW,
+                        );
+                        if top >= sidebar_bottom - self.scale(38) {
+                            break;
+                        }
+                        let is_being_renamed = self.explorer_input.as_ref().is_some_and(|inp| {
+                            inp.is_rename && inp.old_path.as_deref() == Some(&item.entry.path)
+                        });
+                        let selected = self.selected_explorer_path.as_deref()
+                            == Some(&item.entry.path)
+                            || self
+                                .doc()
+                                .path
+                                .as_deref()
+                                .is_some_and(|path| path == item.entry.path);
+                        if !selected
+                            && self.hot == Some(Hot::Explorer(row - self.explorer_first_row))
                         {
-                            let top = self.scale(EXPLORER_TOP);
-                            let input_rect = RECT {
-                                left: self.scale(RAIL + 20),
+                            Self::rounded_fill(
+                                c,
+                                Rect {
+                                    left: self.scale(RAIL + 7),
+                                    top,
+                                    right: editor_left - self.scale(8),
+                                    bottom: top + self.scale(EXPLORER_ROW - 2),
+                                },
+                                self.scale(ROW_ROUND),
+                                self.hot_color(self.theme.sidebar_bg, hover_fill()),
+                            );
+                        }
+                        if selected || is_being_renamed {
+                            let sel_rect = Rect {
+                                left: self.scale(RAIL + 7),
                                 top,
                                 right: editor_left - self.scale(8),
                                 bottom: top + self.scale(EXPLORER_ROW - 2),
                             };
                             self.panel_card(
                                 c,
-                                input_rect,
-                                self.scale(4),
-                                self.theme.blue,
-                                ui(16, 26, 48),
+                                sel_rect,
+                                self.scale(ROW_ROUND),
+                                if is_being_renamed {
+                                    self.theme.blue
+                                } else {
+                                    ui(48, 84, 156)
+                                },
+                                if is_being_renamed {
+                                    ui(16, 26, 48)
+                                } else {
+                                    ui(26, 44, 90)
+                                },
                             );
-                            if input.is_folder {
-                                if !self.icons.draw_generic(
-                                    GdiCanvas(hdc),
-                                    GenericIcon::FolderOpen,
-                                    self.scale(RAIL + 25),
+                        }
+                        let name = item
+                            .entry
+                            .path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy();
+                        // Draw subtle vertical indent guidelines for nested levels
+                        for d in 0..item.depth.min(6) {
+                            let guide_x = self.scale(RAIL + 23 + d as i32 * 14 + 5);
+                            Self::fill(
+                                c,
+                                Rect {
+                                    left: guide_x,
+                                    top,
+                                    right: guide_x + 1.max(self.scale(1)),
+                                    bottom: top + self.scale(EXPLORER_ROW),
+                                },
+                                ui(38, 52, 78),
+                            );
+                        }
+
+                        let left = self.scale(RAIL + 23 + item.depth.min(6) as i32 * 14);
+                        if item.entry.is_dir {
+                            self.chevron(
+                                c,
+                                left + self.scale(5),
+                                top + self.scale(EXPLORER_ROW / 2),
+                                item.expanded,
+                            );
+                        }
+                        if !self.icons.draw_for_path(
+                            c,
+                            &item.entry.path,
+                            item.entry.is_dir,
+                            item.expanded,
+                            self.has_extension("material-icon-theme"),
+                            left + self.scale(12),
+                            top + self.scale(2),
+                            self.scale(18),
+                        ) {
+                            if item.entry.is_dir {
+                                self.draw_vector_folder(
+                                    c,
+                                    left + self.scale(12),
                                     top + self.scale(2),
                                     self.scale(18),
-                                ) {
-                                    self.draw_vector_folder(
-                                        c,
-                                        self.scale(RAIL + 25),
-                                        top + self.scale(2),
-                                        self.scale(18),
-                                        true,
-                                    );
-                                }
+                                    item.expanded,
+                                );
                             } else {
-                                if !self.icons.draw_generic(
-                                    GdiCanvas(hdc),
-                                    GenericIcon::File,
-                                    self.scale(RAIL + 25),
+                                self.draw_vector_file(
+                                    c,
+                                    &item.entry.path,
+                                    left + self.scale(12),
                                     top + self.scale(2),
                                     self.scale(18),
-                                ) {
-                                    self.draw_vector_file(
-                                        c,
-                                        std::path::Path::new(&input.buffer),
-                                        self.scale(RAIL + 25),
-                                        top + self.scale(2),
-                                        self.scale(18),
-                                    );
-                                }
+                                );
                             }
-                            let text_x = self.scale(RAIL + 49);
+                        }
+                        if is_being_renamed {
+                            let input_buf = self
+                                .explorer_input
+                                .as_ref()
+                                .map(|i| i.buffer.as_str())
+                                .unwrap_or("");
+                            let text_x = left + self.scale(36);
+                            let text_clip = Rect {
+                                left: text_x,
+                                top,
+                                right: editor_left - self.scale(10),
+                                bottom: top + self.scale(EXPLORER_ROW),
+                            };
                             Self::label(
                                 c,
-                                &input.buffer,
+                                input_buf,
                                 text_x,
                                 top + self.scale(1),
                                 self.theme.text,
-                                input_rect,
+                                text_clip,
                             );
-                            let text_w = self.text_width(c, &input.buffer);
+                            let text_w = self.text_width(c, input_buf);
                             let caret_x = text_x + text_w;
-                            if caret_x < input_rect.right - self.scale(4) {
-                                Self::fill(
+                            if caret_x < text_clip.right {
+                                self.fill_caret(
                                     c,
-                                    RECT {
+                                    Rect {
                                         left: caret_x,
-                                        top: top + self.scale(3),
+                                        top: top + self.scale(1),
                                         right: caret_x + self.scale(2),
-                                        bottom: top + self.scale(EXPLORER_ROW - 5),
+                                        bottom: top + self.scale(EXPLORER_ROW - 1),
                                     },
                                     self.theme.text,
                                 );
                             }
-                        }
-
-                        let row_offset = if input_is_new { 1 } else { 0 };
-
-                        for (row, item) in self
-                            .explorer_rows()
-                            .iter()
-                            .enumerate()
-                            .skip(self.explorer_first_row)
-                        {
-                            let top = self.scale(
-                                EXPLORER_TOP
-                                    + (row + row_offset - self.explorer_first_row) as i32
-                                        * EXPLORER_ROW,
-                            );
-                            if top >= sidebar_bottom - self.scale(38) {
-                                break;
-                            }
-                            let is_being_renamed =
-                                self.explorer_input.as_ref().is_some_and(|inp| {
-                                    inp.is_rename
-                                        && inp.old_path.as_deref() == Some(&item.entry.path)
-                                });
-                            let selected = self.selected_explorer_path.as_deref()
-                                == Some(&item.entry.path)
-                                || self
-                                    .doc()
-                                    .path
-                                    .as_deref()
-                                    .is_some_and(|path| path == item.entry.path);
-                            if !selected
-                                && self.hot == Some(Hot::Explorer(row - self.explorer_first_row))
-                            {
-                                Self::rounded_fill(
-                                    c,
-                                    RECT {
-                                        left: self.scale(RAIL + 7),
-                                        top,
-                                        right: editor_left - self.scale(8),
-                                        bottom: top + self.scale(EXPLORER_ROW - 2),
-                                    },
-                                    self.scale(ROW_ROUND),
-                                    self.hot_color(self.theme.sidebar_bg, hover_fill()),
-                                );
-                            }
-                            if selected || is_being_renamed {
-                                let sel_rect = RECT {
-                                    left: self.scale(RAIL + 7),
-                                    top,
-                                    right: editor_left - self.scale(8),
-                                    bottom: top + self.scale(EXPLORER_ROW - 2),
-                                };
-                                self.panel_card(
-                                    c,
-                                    sel_rect,
-                                    self.scale(ROW_ROUND),
-                                    if is_being_renamed {
-                                        self.theme.blue
-                                    } else {
-                                        ui(48, 84, 156)
-                                    },
-                                    if is_being_renamed {
-                                        ui(16, 26, 48)
-                                    } else {
-                                        ui(26, 44, 90)
-                                    },
-                                );
-                            }
-                            let name = item
-                                .entry
-                                .path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy();
-                            // Draw subtle vertical indent guidelines for nested levels
-                            for d in 0..item.depth.min(6) {
-                                let guide_x = self.scale(RAIL + 23 + d as i32 * 14 + 5);
-                                Self::fill(
-                                    c,
-                                    RECT {
-                                        left: guide_x,
-                                        top,
-                                        right: guide_x + 1.max(self.scale(1)),
-                                        bottom: top + self.scale(EXPLORER_ROW),
-                                    },
-                                    ui(38, 52, 78),
-                                );
-                            }
-
-                            let left = self.scale(RAIL + 23 + item.depth.min(6) as i32 * 14);
-                            if item.entry.is_dir {
-                                self.chevron(
-                                    c,
-                                    left + self.scale(5),
-                                    top + self.scale(EXPLORER_ROW / 2),
-                                    item.expanded,
-                                );
-                            }
-                            if !self.icons.draw_for_path(
-                                GdiCanvas(hdc),
-                                &item.entry.path,
-                                item.entry.is_dir,
-                                item.expanded,
-                                self.has_extension("material-icon-theme"),
-                                left + self.scale(12),
-                                top + self.scale(2),
-                                self.scale(18),
-                            ) {
-                                if item.entry.is_dir {
-                                    self.draw_vector_folder(
-                                        c,
-                                        left + self.scale(12),
-                                        top + self.scale(2),
-                                        self.scale(18),
-                                        item.expanded,
-                                    );
+                        } else {
+                            Self::label(
+                                c,
+                                &name,
+                                left + self.scale(36),
+                                top + self.scale(1),
+                                if selected {
+                                    self.theme.text
+                                } else if item.entry.is_dir {
+                                    self.theme.muted
                                 } else {
-                                    self.draw_vector_file(
-                                        c,
-                                        &item.entry.path,
-                                        left + self.scale(12),
-                                        top + self.scale(2),
-                                        self.scale(18),
-                                    );
-                                }
-                            }
-                            if is_being_renamed {
-                                let input_buf = self
-                                    .explorer_input
-                                    .as_ref()
-                                    .map(|i| i.buffer.as_str())
-                                    .unwrap_or("");
-                                let text_x = left + self.scale(36);
-                                let text_clip = RECT {
-                                    left: text_x,
+                                    ui(185, 205, 230)
+                                },
+                                Rect {
+                                    left: left + self.scale(36),
                                     top,
                                     right: editor_left - self.scale(10),
                                     bottom: top + self.scale(EXPLORER_ROW),
-                                };
-                                Self::label(
-                                    c,
-                                    input_buf,
-                                    text_x,
-                                    top + self.scale(1),
-                                    self.theme.text,
-                                    text_clip,
-                                );
-                                let text_w = self.text_width(c, input_buf);
-                                let caret_x = text_x + text_w;
-                                if caret_x < text_clip.right {
-                                    Self::fill(
-                                        c,
-                                        RECT {
-                                            left: caret_x,
-                                            top: top + self.scale(1),
-                                            right: caret_x + self.scale(2),
-                                            bottom: top + self.scale(EXPLORER_ROW - 1),
-                                        },
-                                        self.theme.text,
-                                    );
-                                }
-                            } else {
-                                Self::label(
-                                    c,
-                                    &name,
-                                    left + self.scale(36),
-                                    top + self.scale(1),
-                                    if selected {
-                                        self.theme.text
-                                    } else if item.entry.is_dir {
-                                        self.theme.muted
-                                    } else {
-                                        ui(185, 205, 230)
-                                    },
-                                    RECT {
-                                        left: left + self.scale(36),
-                                        top,
-                                        right: editor_left - self.scale(10),
-                                        bottom: top + self.scale(EXPLORER_ROW),
-                                    },
-                                );
-                            }
-                        }
-                    } else {
-                        Self::label(
-                            c,
-                            "No folder opened",
-                            self.scale(RAIL + 16),
-                            self.scale(49),
-                            self.theme.text,
-                            sidebar_clip,
-                        );
-                        Self::label(
-                            c,
-                            "Open a folder to see its files here.",
-                            self.scale(RAIL + 16),
-                            self.scale(73),
-                            self.theme.muted,
-                            sidebar_clip,
-                        );
-                        let button = self.open_folder_button();
-                        if button.right > button.left {
-                            Self::rounded_fill(c, button, self.scale(6), self.theme.select_bg);
-                            let label = "Open Folder (Ctrl+Shift+O)";
-                            let width = self.text_width(c, label);
-                            self.label_mid(
-                                c,
-                                label,
-                                button.left + ((button.right - button.left - width) / 2).max(0),
-                                (button.top + button.bottom) / 2,
-                                self.theme.text,
-                                button,
+                                },
                             );
                         }
                     }
-                }
-                c.restore(sidebar_state);
-            }
-            if self.showing_diff() {
-                self.paint_diff(c, editor_left, editor_card.right, code_bottom);
-            } else {
-                let divider = if self.split_visible {
-                    self.pane_divider(hwnd)
                 } else {
-                    editor_card.right
-                };
+                    Self::label(
+                        c,
+                        "No folder opened",
+                        self.scale(RAIL + 16),
+                        self.scale(49),
+                        self.theme.text,
+                        sidebar_clip,
+                    );
+                    Self::label(
+                        c,
+                        "Open a folder to see its files here.",
+                        self.scale(RAIL + 16),
+                        self.scale(73),
+                        self.theme.muted,
+                        sidebar_clip,
+                    );
+                    let button = self.open_folder_button();
+                    if button.right > button.left {
+                        Self::rounded_fill(c, button, self.scale(6), self.theme.select_bg);
+                        let label = &shown_keys("Open Folder (Ctrl+Shift+O)");
+                        let width = self.text_width(c, label);
+                        self.label_mid(
+                            c,
+                            label,
+                            button.left + ((button.right - button.left - width) / 2).max(0),
+                            (button.top + button.bottom) / 2,
+                            self.theme.text,
+                            button,
+                        );
+                    }
+                }
+            }
+            c.restore(sidebar_state);
+        }
+        if self.showing_diff() {
+            self.paint_diff(c, editor_left, editor_card.right, code_bottom);
+        } else {
+            let divider = if self.split_visible {
+                self.pane_divider(hwnd)
+            } else {
+                editor_card.right
+            };
+            self.paint_code_pane(
+                c,
+                hwnd,
+                0,
+                Rect {
+                    left: editor_left,
+                    top: self.editor_top(),
+                    right: divider,
+                    bottom: code_bottom,
+                },
+                selection_bg,
+            );
+            if self.split_visible {
                 self.paint_code_pane(
                     c,
                     hwnd,
-                    0,
-                    RECT {
-                        left: editor_left,
+                    1,
+                    Rect {
+                        left: divider,
                         top: self.editor_top(),
-                        right: divider,
+                        right: editor_card.right,
                         bottom: code_bottom,
                     },
                     selection_bg,
                 );
-                if self.split_visible {
-                    self.paint_code_pane(
-                        c,
-                        hwnd,
-                        1,
-                        RECT {
-                            left: divider,
-                            top: self.editor_top(),
-                            right: editor_card.right,
-                            bottom: code_bottom,
-                        },
-                        selection_bg,
-                    );
-                    self.paint_pane_divider(c, hwnd, code_bottom);
-                }
+                self.paint_pane_divider(c, hwnd, code_bottom);
             }
-            self.paint_search_preview(
+        }
+        self.paint_search_preview(
+            c,
+            self.pane_left(hwnd, self.focused_pane),
+            self.pane_right(hwnd, self.focused_pane),
+            code_bottom,
+        );
+        if self.terminal_panel() > 0
+            && shows(Rect {
+                left: editor_left,
+                top: code_bottom,
+                right: editor_card.right,
+                bottom: card_bottom,
+            })
+        {
+            self.paint_terminal(hwnd, c, editor_left, editor_card.right, card_bottom);
+        }
+        // Card borders go on last: the interior fills above are square, so
+        // drawing the outlines now is what keeps the rounded corners and
+        // the 1px edge from being painted over.
+        if self.sidebar_width > 0 {
+            self.card_outline(
                 c,
-                self.pane_left(hwnd, self.focused_pane),
-                self.pane_right(hwnd, self.focused_pane),
-                code_bottom,
-            );
-            if self.terminal_panel() > 0
-                && shows(RECT {
-                    left: editor_left,
-                    top: code_bottom,
-                    right: editor_card.right,
-                    bottom: card_bottom,
-                })
-            {
-                self.paint_terminal(hwnd, c, editor_left, editor_card.right, card_bottom);
-            }
-            // Card borders go on last: the interior fills above are square, so
-            // drawing the outlines now is what keeps the rounded corners and
-            // the 1px edge from being painted over.
-            if self.sidebar_width > 0 {
-                self.card_outline(
-                    c,
-                    RECT {
-                        left: self.scale(RAIL) + gap,
-                        top: chrome_top,
-                        right: self.sidebar_right(),
-                        bottom: card_bottom,
-                    },
-                    card_radius,
-                    self.theme.card_edge,
-                );
-            }
-            self.card_outline(c, editor_card, card_radius, self.theme.card_edge);
-            if self.ai_assistant_visible {
-                let ai_card = RECT {
-                    left: editor_card.right + gap,
+                Rect {
+                    left: self.scale(RAIL) + gap,
                     top: chrome_top,
-                    right: rect.right - gap,
+                    right: self.sidebar_right(),
                     bottom: card_bottom,
-                };
-                if shows(ai_card) {
-                    self.paint_ai_assistant(c, ai_card);
-                    self.card_outline(c, ai_card, card_radius, self.theme.card_edge);
-                }
+                },
+                card_radius,
+                self.theme.card_edge,
+            );
+        }
+        self.card_outline(c, editor_card, card_radius, self.theme.card_edge);
+        if self.ai_assistant_visible {
+            let ai_card = Rect {
+                left: editor_card.right + gap,
+                top: chrome_top,
+                right: rect.right - gap,
+                bottom: card_bottom,
+            };
+            if shows(ai_card) {
+                self.paint_ai_assistant(c, ai_card);
+                self.card_outline(c, ai_card, card_radius, self.theme.card_edge);
             }
-            self.paint_status_bar(c, rect, editor_bottom);
-            if let Some(transition) = &self.transition {
-                let elapsed = transition.started.elapsed().as_millis();
-                if elapsed < TRANSITION_MS
-                    && transition.left == editor_left
-                    && transition.top == self.editor_top()
-                    && transition.previous_frame.width == rect.right - editor_left
-                    && transition.previous_frame.height == editor_bottom - self.editor_top()
-                {
-                    let left = editor_left;
-                    let top = self.editor_top();
-                    let width = (rect.right - left).max(0);
-                    let height = (editor_bottom - top).max(0);
-                    AlphaBlend(
-                        hdc,
+        }
+        self.paint_status_bar(c, rect, editor_bottom);
+        if let Some(transition) = &self.transition {
+            let elapsed = transition.started.elapsed().as_millis();
+            if elapsed < TRANSITION_MS
+                && transition.left == editor_left
+                && transition.top == self.editor_top()
+                && transition.previous_frame.width() == rect.right - editor_left
+                && transition.previous_frame.height() == editor_bottom - self.editor_top()
+            {
+                let left = editor_left;
+                let top = self.editor_top();
+                let width = (rect.right - left).max(0);
+                let height = (editor_bottom - top).max(0);
+                c.blend(
+                    Rect {
                         left,
                         top,
-                        width,
-                        height,
-                        transition.previous_frame.dc,
-                        0,
-                        0,
-                        width,
-                        height,
-                        BLENDFUNCTION {
-                            BlendOp: AC_SRC_OVER as u8,
-                            BlendFlags: 0,
-                            SourceConstantAlpha: ((TRANSITION_MS - elapsed) * 255 / TRANSITION_MS)
-                                as u8,
-                            AlphaFormat: 0,
-                        },
-                    );
-                } else {
-                    self.transition = None;
-                    hwnd.kill_timer(3);
-                }
+                        right: left + width,
+                        bottom: top + height,
+                    },
+                    transition.previous_frame.canvas(),
+                    ((TRANSITION_MS - elapsed) * 255 / TRANSITION_MS) as u8,
+                );
+            } else {
+                self.transition = None;
+                hwnd.kill_timer(Timer::Crossfade);
             }
-            c.use_font(self.ui_font);
-            self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
-            self.paint_find_widget(c, hwnd);
-            self.paint_rename_box(c, hwnd);
-            self.paint_signature(c, hwnd);
-            self.paint_code_actions(c, hwnd);
-            self.paint_hover_card(c, rect, editor_bottom);
-            self.paint_completion(c, rect, editor_bottom);
-            self.faded(c, motion::POPUP_CONTEXT, || {
-                self.paint_editor_context_menu(c, hwnd)
-            });
-            self.paint_git_card(c, hwnd);
-            self.paint_more_menu(c, hwnd);
-            self.paint_run_choice_list(hwnd, c);
-            self.paint_run_configurations(hwnd, c);
-            self.paint_ai_provider(hwnd, c);
-            self.paint_hot_tip(c, hwnd);
-            self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
-            SelectObject(hdc, old_font);
-            present(hdc);
-            EndPaint(hwnd.0, &ps);
         }
+        c.use_font(self.ui_font);
+        self.faded(c, motion::POPUP_QUICK, || self.paint_quick_open(c, rect));
+        self.paint_find_widget(c, hwnd);
+        self.paint_rename_box(c, hwnd);
+        self.paint_signature(c, hwnd);
+        self.paint_code_actions(c, hwnd);
+        self.paint_hover_card(c, rect, editor_bottom);
+        self.paint_completion(c, rect, editor_bottom);
+        self.faded(c, motion::POPUP_CONTEXT, || {
+            self.paint_editor_context_menu(c, hwnd)
+        });
+        self.paint_git_card(c, hwnd);
+        self.paint_more_menu(c, hwnd);
+        self.paint_run_choice_list(hwnd, c);
+        self.paint_run_configurations(hwnd, c);
+        self.paint_ai_provider(hwnd, c);
+        self.paint_hot_tip(c, hwnd);
+        self.faded(c, motion::POPUP_MENU, || self.paint_menu_bar(c, hwnd));
     }
 
     // The Explorer's header buttons, centred in their rects.
-    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_file_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFile, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_new_folder_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::NewFolder, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_refresh_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Refresh, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_close_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::Close, color, rect, self.scale(16));
     }
 
-    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: Dc, rect: RECT, color: u32) {
+    pub(in crate::windows_app) fn draw_collapse_all_icon(&self, hdc: Dc, rect: Rect, color: u32) {
         self.glyph_in(hdc, DebugGlyph::CollapseAll, color, rect, self.scale(16));
     }
 }
@@ -1732,17 +1602,17 @@ pub(in crate::windows_app) struct StatusMiddle {
     pub clip_right: i32,
     pub position: String,
     pub indent: String,
-    pub indent_rect: RECT,
+    pub indent_rect: Rect,
     pub indent_from_file: bool,
     pub rest: String,
     pub rest_x: i32,
-    pub language_rect: RECT,
+    pub language_rect: Rect,
 }
 
 /// Shortens `text` to fit `max` pixels in the canvas's current font,
 /// ending in "…" when something was cut, so a long name never runs under a
 /// button beside it.
-fn fit_with_ellipsis(c: GdiCanvas, text: &str, max: i32) -> String {
+fn fit_with_ellipsis(c: Dc, text: &str, max: i32) -> String {
     const ELLIPSIS: &str = "\u{2026}";
     if c.measure(None, text).0 <= max {
         return text.to_string();
@@ -1758,14 +1628,11 @@ mod fit_tests {
 
     #[test]
     fn a_long_name_is_cut_with_dots_and_a_short_one_is_not() {
-        unsafe {
-            let hdc = GetDC(null_mut());
-            let c = GdiCanvas(hdc);
+        measuring(None, |c| {
             let long = fit_with_ellipsis(c, "ARCHITECTURE-of-the-whole-thing.md", 100);
             assert!(long.ends_with('\u{2026}'));
             assert!(c.measure(None, &long).0 <= 100);
             assert_eq!(fit_with_ellipsis(c, "a.md", 100), "a.md");
-            ReleaseDC(null_mut(), hdc);
-        }
+        });
     }
 }

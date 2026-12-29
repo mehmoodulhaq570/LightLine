@@ -146,21 +146,16 @@ impl App {
     }
 
     // Above the caret's line, or below it at the top of the editor.
-    fn signature_layout(&self, hwnd: Win) -> Option<RECT> {
+    fn signature_layout(&self, hwnd: Win) -> Option<Rect> {
         let card = self.signature.as_ref()?;
         if self.welcome || self.doc().id() != card.document {
             return None;
         }
         let s = |value: i32| self.scale(value);
         let area = self.editor_area(hwnd, false);
-        let width = unsafe {
-            let hdc = GetDC(hwnd.0);
-            let old = GdiCanvas(hdc).swap_font(self.font);
-            let width = self.text_width(GdiCanvas(hdc), &card.help.label);
-            GdiCanvas(hdc).use_font(old);
-            ReleaseDC(hwnd.0, hdc);
-            width
-        };
+        let width = hwnd.measuring(Some(self.font), |hdc| {
+            self.text_width(hdc, &card.help.label)
+        });
         let width = (width + s(PADDING) * 2).min(area.right - area.left - s(16));
         let height = self.line_height + s(PADDING) * 2;
         let left = (card.x - s(PADDING))
@@ -172,7 +167,7 @@ impl App {
         } else {
             card.y + self.line_height + s(4)
         };
-        Some(RECT {
+        Some(Rect {
             left,
             top,
             right: left + width,
@@ -196,7 +191,7 @@ impl App {
         let previous = hdc.swap_font(self.font);
         let label = &card.help.label;
         let (start, end) = card.help.active.unwrap_or((label.len(), label.len()));
-        let clip = RECT {
+        let clip = Rect {
             left: outer.left + s(PADDING),
             right: outer.right - s(PADDING),
             ..outer
@@ -221,7 +216,7 @@ impl App {
             let y = top + self.line_height - s(2);
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left,
                     top: y,
                     right,

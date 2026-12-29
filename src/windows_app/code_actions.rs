@@ -272,7 +272,7 @@ impl App {
     }
 
     // The list, under the caret or above it at the bottom of the editor.
-    fn code_action_layout(&self, hwnd: Win) -> Option<RECT> {
+    fn code_action_layout(&self, hwnd: Win) -> Option<Rect> {
         let menu = self.code_actions.as_ref()?;
         if self.welcome || self.doc().id() != menu.document {
             return None;
@@ -289,7 +289,7 @@ impl App {
         } else {
             (menu.y - self.line_height - height - s(2)).max(area.top)
         };
-        Some(RECT {
+        Some(Rect {
             left,
             top,
             right: left + width,
@@ -314,7 +314,7 @@ impl App {
         for (row, index) in (menu.first..end).enumerate() {
             let action = &menu.actions[index];
             let top = outer.top + s(PADDING) + row as i32 * s(ROW);
-            let line = RECT {
+            let line = Rect {
                 left: outer.left + s(4),
                 top,
                 right: outer.right - s(4),
@@ -327,7 +327,7 @@ impl App {
             let tag = kind_tag(&action.kind);
             let tag_width = if tag.is_empty() { 0 } else { s(80) };
             let text_left = line.left + s(10);
-            let text = RECT {
+            let text = Rect {
                 left: text_left,
                 top,
                 right: line.right - s(10) - tag_width,

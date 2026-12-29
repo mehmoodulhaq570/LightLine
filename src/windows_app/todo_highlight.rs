@@ -14,7 +14,6 @@ use lightline::syntax::{Color, Span};
 pub(super) const FIND_TODOS: u8 = 71;
 
 /// Counting the markers for the scrollbar waits for typing to pause.
-pub(super) const TODO_TIMER: usize = 28;
 const COUNT_DELAY_MS: u32 = 300;
 
 /// A file's lines with a marker, as last counted: for the document's
@@ -131,8 +130,8 @@ impl App {
     /// Draws tab `pane`'s markers on its scrollbar `track`, a short bar in
     /// the marker's colour at its line's height. When the file changed
     /// since they were counted, they're counted again once typing pauses
-    /// (TODO_TIMER); until then the last count shows.
-    pub(super) fn paint_todo_marks(&self, hdc: Dc, hwnd: Win, pane: usize, track: RECT) {
+    /// (Timer::Todo); until then the last count shows.
+    pub(super) fn paint_todo_marks(&self, hdc: Dc, hwnd: Win, pane: usize, track: Rect) {
         if !self.settings.todo_highlight {
             return;
         }
@@ -143,7 +142,7 @@ impl App {
             .as_ref()
             .is_some_and(|lines| (lines.serial, lines.colored) == self.todo_key(index));
         if !current {
-            hwnd.set_timer(TODO_TIMER, COUNT_DELAY_MS);
+            hwnd.set_timer(Timer::Todo, COUNT_DELAY_MS);
         }
         let Some(lines) = counted.as_ref() else {
             return;
@@ -156,7 +155,7 @@ impl App {
             let y = track.top + (line as i64 * height / total) as i32;
             Self::fill(
                 hdc,
-                RECT {
+                Rect {
                     left,
                     top: y.min(track.bottom - thick),
                     right,
@@ -167,10 +166,10 @@ impl App {
         }
     }
 
-    /// TODO_TIMER: counts the markers of the files shown again, and redraws
+    /// Timer::Todo: counts the markers of the files shown again, and redraws
     /// a scrollbar whose marks changed.
     pub(super) fn todo_timer(&mut self, hwnd: Win) {
-        hwnd.kill_timer(TODO_TIMER);
+        hwnd.kill_timer(Timer::Todo);
         let panes = if self.split_visible { 0..2 } else { 0..1 };
         for pane in panes {
             let index = self.tab_for_pane(pane);

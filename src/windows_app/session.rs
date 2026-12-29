@@ -2,9 +2,8 @@ use super::*;
 
 /// A document with more lines than this has its text copied for a session
 /// snapshot this many lines at a time, a slice per tick of
-/// RECOVERY_COPY_TIMER, so typing never waits for the whole copy.
+/// Timer::RecoveryCopy, so typing never waits for the whole copy.
 pub(super) const RECOVERY_COPY_LINES: usize = 50_000;
-pub(super) const RECOVERY_COPY_TIMER: usize = 33;
 
 type RecoveryTabKey = (Option<PathBuf>, u64, bool, bool, bool, [EditorView; 2]);
 
@@ -14,6 +13,20 @@ pub(super) struct RecoveryKey {
     active: usize,
     ai_width: Option<i32>,
     tabs: Vec<RecoveryTabKey>,
+}
+
+/// The file or folder LightLine was started with. Finder on an old macOS (`mac`)
+/// names the process first: `-psn_0_12345`.
+pub(super) fn start_argument(
+    arguments: impl Iterator<Item = std::ffi::OsString>,
+    mac: bool,
+) -> Option<PathBuf> {
+    let of_finder =
+        |argument: &std::ffi::OsString| mac && argument.as_encoded_bytes().starts_with(b"-psn_");
+    arguments
+        .skip(1)
+        .find(|argument| !of_finder(argument))
+        .map(PathBuf::from)
 }
 
 impl App {
@@ -94,6 +107,11 @@ impl App {
     // Writes a snapshot now and waits for it, without dialogs: for the crash
     // handler, which can't show LightLine's own UI.
     pub(super) fn save_recovery_now(&self) -> Result<(), String> {
+        // The work on disk is still being offered or opened, and the editor
+        // is empty: what is there stays.
+        if self.restoring {
+            return Ok(());
+        }
         workflow::queue_session(self.capture_session(true), true)
     }
 
@@ -119,7 +137,7 @@ impl App {
     // timer at all.
     pub(super) fn arm_recovery(&self) {
         if !self.recovery_armed.replace(true) {
-            self.hwnd.set_timer(RECOVERY_TIMER, 5000);
+            self.hwnd.set_timer(Timer::Recovery, 5000);
         }
     }
 
@@ -152,7 +170,7 @@ impl App {
             .map(|tab| tab.document.id())
             .collect();
         if !self.recovery_copies.is_empty() {
-            self.hwnd.set_timer(RECOVERY_COPY_TIMER, USER_TIMER_MINIMUM);
+            self.hwnd.set_timer(Timer::RecoveryCopy, timers::SOONEST_MS);
             return;
         }
         self.queue_recovery();
@@ -166,7 +184,7 @@ impl App {
         }
     }
 
-    /// RECOVERY_COPY_TIMER: copies the next slice of the first document in
+    /// Timer::RecoveryCopy: copies the next slice of the first document in
     /// `recovery_copies`; once none is left, queues the snapshot.
     pub(super) fn recovery_copy_timer(&mut self) {
         while let Some(&doc_id) = self.recovery_copies.first() {
@@ -188,8 +206,88 @@ impl App {
             self.recovery_copies.remove(0);
             return;
         }
-        self.hwnd.kill_timer(RECOVERY_COPY_TIMER);
+        self.hwnd.kill_timer(Timer::RecoveryCopy);
         self.queue_recovery();
+    }
+
+    /// At startup: reopens the last session, or opens `arg` (the file or
+    /// folder LightLine was started with) instead. Unsaved work from the
+    /// last session is offered either way: asked first, and the session
+    /// (then `arg`) opens once it's answered.
+    pub(super) fn start_session(&mut self, hwnd: Win, arg: Option<PathBuf>) {
+        let session = workflow::load_session();
+        if session.tabs.iter().any(|tab| tab.recovery.is_some()) {
+            self.ask(
+                hwnd,
+                Ask {
+                    title: "Recover unsaved work".into(),
+                    message: "LightLine found unsaved work from your previous session. Restore \
+                              it? Original files will remain unchanged until you save."
+                        .into(),
+                    icon: dialog::DialogIcon::Question,
+                    buttons: &[
+                        dialog::DialogButton {
+                            label: "Restore",
+                            id: dialog::DLG_YES,
+                            is_default: true,
+                            is_cancel: true,
+                        },
+                        dialog::DialogButton {
+                            label: "Discard",
+                            id: dialog::DLG_NO,
+                            is_default: false,
+                            is_cancel: false,
+                        },
+                    ],
+                    then: Then::Recover {
+                        session: Box::new(session),
+                        arg,
+                    },
+                },
+            );
+            // `restoring` stays on until the answer: nothing may snapshot
+            // the empty editor over the saved session meanwhile.
+            return;
+        }
+        match arg {
+            Some(path) => self.open_start_path(hwnd, path),
+            None => self.restore_session(hwnd, session),
+        }
+        self.restoring = false;
+    }
+
+    /// The Recover unsaved work question was answered: the session opens,
+    /// with its unsaved work or without, then `arg`.
+    pub(super) fn recover_answered(
+        &mut self,
+        hwnd: Win,
+        answer: isize,
+        mut session: workflow::Session,
+        arg: Option<PathBuf>,
+    ) {
+        if answer == dialog::DLG_NO {
+            for tab in &mut session.tabs {
+                tab.recovery = None;
+            }
+            session
+                .tabs
+                .retain(|tab| tab.path.as_ref().is_some_and(|p| p.is_file()));
+        }
+        self.restore_session(hwnd, session);
+        if let Some(path) = arg {
+            self.open_start_path(hwnd, path);
+        }
+        self.restoring = false;
+    }
+
+    // A folder (Explorer's "Open with LightLine", `lightline .`) becomes the
+    // workspace; anything else opens as a file.
+    pub(super) fn open_start_path(&mut self, hwnd: Win, path: PathBuf) {
+        if path.is_dir() {
+            self.set_workspace(hwnd, path);
+        } else {
+            self.open(hwnd, Some(path));
+        }
     }
 
     // Reopen the last session: the workspace, and a tab for every file that
@@ -198,39 +296,8 @@ impl App {
     // others are read when first shown (Tab::unloaded). Reading them all
     // first made startup wait for every tab: with 20 tabs the window took
     // twice as long to respond.
-    pub(super) fn restore_session(&mut self, hwnd: Win) {
-        let mut session = workflow::load_session();
+    fn restore_session(&mut self, hwnd: Win, session: workflow::Session) {
         self.ai_user_width = session.ai_width.map(|width| width as i32);
-        if session.tabs.iter().any(|tab| tab.recovery.is_some()) {
-            let answer = dialog::show_dialog(
-                hwnd.0,
-                "Recover unsaved work",
-                "LightLine found unsaved work from your previous session. Restore it? Original files will remain unchanged until you save.",
-                dialog::DialogIcon::Question,
-                &[
-                    dialog::DialogButton {
-                        label: "Restore",
-                        id: dialog::DLG_YES,
-                        is_default: true,
-                        is_cancel: true,
-                    },
-                    dialog::DialogButton {
-                        label: "Discard",
-                        id: dialog::DLG_NO,
-                        is_default: false,
-                        is_cancel: false,
-                    },
-                ],
-            );
-            if answer == dialog::DLG_NO {
-                for tab in &mut session.tabs {
-                    tab.recovery = None;
-                }
-                session
-                    .tabs
-                    .retain(|tab| tab.path.as_ref().is_some_and(|p| p.is_file()));
-            }
-        }
         if session.root.is_none() && session.tabs.is_empty() {
             return;
         }
@@ -335,5 +402,24 @@ impl App {
         };
         self.restoring = false;
         hwnd.invalidate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finders_own_argument_is_no_file() {
+        let started = |arguments: &[&str], mac| {
+            start_argument(arguments.iter().map(std::ffi::OsString::from), mac)
+        };
+        let file = Some(PathBuf::from("a.rs"));
+        assert_eq!(started(&["lightline"], true), None);
+        assert_eq!(started(&["lightline", "a.rs"], true), file);
+        assert_eq!(started(&["lightline", "-psn_0_1"], true), None);
+        assert_eq!(started(&["lightline", "-psn_0_1", "a.rs"], true), file);
+        let named = Some(PathBuf::from("-psn_0_1"));
+        assert_eq!(started(&["lightline", "-psn_0_1"], false), named);
     }
 }

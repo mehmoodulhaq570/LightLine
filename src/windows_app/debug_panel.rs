@@ -102,13 +102,13 @@ pub(super) enum DebugTone {
 }
 
 pub(super) struct DebugLayout {
-    pub more: RECT,
+    pub more: Rect,
     /// The launch bar (or, during a session, the toolbar's frame).
-    pub bar: RECT,
-    pub go: RECT,
-    pub pick: RECT,
-    pub tools: [RECT; 6],
-    pub state: RECT,
+    pub bar: Rect,
+    pub go: Rect,
+    pub pick: Rect,
+    pub tools: [Rect; 6],
+    pub state: Rect,
     pub divider: i32,
     pub list_top: i32,
 }
@@ -125,7 +125,7 @@ pub(super) enum DebugHit {
     Nothing,
 }
 
-fn contains(rect: &RECT, x: i32, y: i32) -> bool {
+fn contains(rect: &Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -137,17 +137,17 @@ impl App {
 
     pub(super) fn debug_panel_layout(&self, left: i32, right: i32) -> DebugLayout {
         let s = |value: i32| self.scale(value);
-        let bar = RECT {
+        let bar = Rect {
             left: left + s(12),
             top: s(BAR_TOP),
             right: right - s(12),
             bottom: s(BAR_TOP + BAR_HEIGHT),
         };
-        let go = RECT {
+        let go = Rect {
             right: bar.left + s(GO_WIDTH),
             ..bar
         };
-        let pick = RECT {
+        let pick = Rect {
             left: go.right,
             ..bar
         };
@@ -158,7 +158,7 @@ impl App {
                 // A gap with a line in it between stepping and the session.
                 x += s(7);
             }
-            let rect = RECT {
+            let rect = Rect {
                 left: x,
                 top: middle - s(TOOL_HEIGHT) / 2,
                 right: x + s(TOOL_WIDTH),
@@ -168,14 +168,14 @@ impl App {
             rect
         });
         let state_top = bar.bottom + s(6);
-        let state = RECT {
+        let state = Rect {
             left: bar.left,
             top: state_top,
             right: bar.right,
             bottom: state_top + s(STATE_HEIGHT),
         };
         DebugLayout {
-            more: RECT {
+            more: Rect {
                 left: right - s(36),
                 top: s(SIDE_SHIFT),
                 right: right - s(14),
@@ -192,20 +192,13 @@ impl App {
     }
 
     /// Where the status line's link is, if it has one.
-    pub(super) fn debug_link_rect(&self, layout: &DebugLayout, hdc: Option<Dc>) -> Option<RECT> {
+    pub(super) fn debug_link_rect(&self, layout: &DebugLayout, hdc: Option<Dc>) -> Option<Rect> {
         let link = self.debug_status().link?;
         let width = match hdc {
             Some(hdc) => self.text_width(hdc, link),
-            None => unsafe {
-                let hdc = GetDC(null_mut());
-                let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                let width = self.text_width(GdiCanvas(hdc), link);
-                GdiCanvas(hdc).use_font(old);
-                ReleaseDC(null_mut(), hdc);
-                width
-            },
+            None => measuring(Some(self.ui_font), |hdc| self.text_width(hdc, link)),
         };
-        Some(RECT {
+        Some(Rect {
             left: layout.state.right - width,
             ..layout.state
         })
@@ -228,7 +221,9 @@ impl App {
             detail: detail.to_owned(),
             link,
         };
-        let adapter = state.config.map_or("LLDB", DebugConfig::adapter_name);
+        let adapter = state
+            .config
+            .map_or(lightline::debug::NATIVE_NAME, DebugConfig::adapter_name);
         if self.debug.is_some() && state.running {
             return status(DebugTone::Running, "Running", adapter, None);
         }
@@ -270,12 +265,20 @@ impl App {
                 Some("Show Details"),
             );
         }
-        if state.status.contains("debugpy is not installed") {
+        if state.status.contains(lightline::debug::DEBUGPY_MISSING) {
             return status(
                 DebugTone::Failed,
-                "debugpy is not installed",
+                lightline::debug::DEBUGPY_MISSING,
                 "",
                 Some("Install"),
+            );
+        }
+        if lightline::debug::asks_for_codelldb(&state.status) {
+            return status(
+                DebugTone::Failed,
+                "No debugger for Rust",
+                "",
+                Some("Download"),
             );
         }
         let idle = matches!(
@@ -444,7 +447,7 @@ impl App {
         left: i32,
         right: i32,
         list_top: i32,
-    ) -> Vec<(usize, RECT)> {
+    ) -> Vec<(usize, Rect)> {
         let height = self.scale(DEBUG_ROW);
         // A list that shrank under the scroll position still shows its end.
         (self.debug_first.min(count.saturating_sub(1))..count)
@@ -453,7 +456,7 @@ impl App {
                 let top = list_top + height * shown as i32;
                 (
                     index,
-                    RECT {
+                    Rect {
                         left,
                         top,
                         right,
@@ -465,10 +468,10 @@ impl App {
     }
 
     /// The square button at the right end of a row, `slot` buttons in.
-    pub(super) fn debug_row_button(&self, rect: RECT, slot: i32) -> RECT {
+    pub(super) fn debug_row_button(&self, rect: Rect, slot: i32) -> Rect {
         let size = self.scale(22);
         let right = rect.right - self.scale(8) - size * slot;
-        RECT {
+        Rect {
             left: right - size,
             top: rect.top,
             right,
@@ -477,10 +480,10 @@ impl App {
     }
 
     /// Where a breakpoint row's line number ends and its ✕ sits.
-    pub(super) fn debug_breakpoint_remove(&self, rect: RECT, hdc: Dc, line: usize) -> RECT {
+    pub(super) fn debug_breakpoint_remove(&self, rect: Rect, hdc: Dc, line: usize) -> Rect {
         let number = self.text_width(hdc, &(line + 1).to_string());
         let right = rect.right - self.scale(8) - number - self.scale(6);
-        RECT {
+        Rect {
             left: right - self.scale(22),
             top: rect.top,
             right,
@@ -522,14 +525,9 @@ impl App {
             }
             DebugRow::Frame(frame) => DebugHit::Frame(*frame),
             DebugRow::Breakpoint { tab, line } => {
-                let remove = unsafe {
-                    let hdc = GetDC(null_mut());
-                    let old = GdiCanvas(hdc).swap_font(self.ui_font);
-                    let rect = self.debug_breakpoint_remove(rect, GdiCanvas(hdc), *line);
-                    GdiCanvas(hdc).use_font(old);
-                    ReleaseDC(null_mut(), hdc);
-                    rect
-                };
+                let remove = measuring(Some(self.ui_font), |hdc| {
+                    self.debug_breakpoint_remove(rect, hdc, *line)
+                });
                 if contains(&remove, x, y) {
                     DebugHit::RemoveBreakpoint {
                         tab: *tab,
@@ -591,7 +589,7 @@ impl App {
     }
 
     /// Where `hot` is, in the panel's coordinates.
-    pub(super) fn debug_hot_rect(&self, hot: DebugHot) -> Option<RECT> {
+    pub(super) fn debug_hot_rect(&self, hot: DebugHot) -> Option<Rect> {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         let layout = self.debug_panel_layout(left, right);
         match hot {
@@ -624,8 +622,7 @@ impl App {
 
     /// How many rows fit below the status line.
     pub(super) fn debug_visible_rows(&self, hwnd: Win) -> usize {
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let layout = self.debug_panel_layout(self.scale(RAIL), self.sidebar_right());
         let available =
             (client.bottom - self.scale(STATUS) - self.side_origin() - layout.list_top).max(0);
@@ -672,7 +669,7 @@ impl App {
         let (left, right) = (self.scale(RAIL), self.sidebar_right());
         let layout = self.debug_panel_layout(left, right);
         let origin = self.side_origin();
-        let in_window = |rect: RECT| RECT {
+        let in_window = |rect: Rect| Rect {
             top: rect.top + origin,
             bottom: rect.bottom + origin,
             ..rect
@@ -705,6 +702,9 @@ impl App {
             }
             DebugButton::Link => match self.debug_status().link {
                 Some("Install") => self.install_debugpy(hwnd),
+                Some("Download") => {
+                    self.download_debugger(hwnd, "CodeLLDB", lightline::debug::download_codelldb)
+                }
                 Some(_) => self.show_debug_console(hwnd),
                 None => {}
             },
@@ -728,7 +728,7 @@ impl App {
         self.toggle_debug_menu(
             hwnd,
             DebugMenu::Config,
-            RECT {
+            Rect {
                 top: layout.pick.top + origin,
                 bottom: layout.pick.bottom + origin,
                 ..layout.pick

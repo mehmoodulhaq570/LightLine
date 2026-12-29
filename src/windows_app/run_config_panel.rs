@@ -44,17 +44,21 @@ impl App {
             let compiler = workflow::detect_c_compiler(cpp)
                 .ok_or_else(|| super::panels::c_compiler_missing(cpp))?;
             let folder = file.parent().ok_or("The file has no parent directory")?;
+            let folder = folder.to_path_buf();
             let output_dir =
                 lightline::runner::build_output_dir(&file).map_err(|e| e.to_string())?;
             let mut name = file.file_stem().ok_or("Invalid filename")?.to_os_string();
-            name.push(".exe");
+            name.push(std::env::consts::EXE_SUFFIX);
             let output = output_dir.join(name);
+            let mut arguments: Vec<std::ffi::OsString> =
+                vec![file.into(), "-o".into(), output.clone().into()];
+            arguments.extend(lightline::runner::c_link_options());
             return Ok(RunPlan {
-                cwd: folder.to_path_buf(),
+                cwd: folder,
                 commands: vec![
                     RunCommand {
                         program: workflow::resolve_command(compiler).ok_or("Compiler not found")?,
-                        arguments: vec![file.into(), "-o".into(), output.clone().into()],
+                        arguments,
                     },
                     RunCommand {
                         program: output,
@@ -70,6 +74,9 @@ impl App {
         let Some(root) = self.run_configuration_root() else {
             return false;
         };
+        // Where to save, or File changed on disk, is being asked: the run
+        // starts once it's saved, so it's handled, and isn't an error yet.
+        let mut waiting = false;
         let result = (|| {
             let saved = Configurations::load(&root)?;
             let Some(config) = saved.active() else {
@@ -77,7 +84,15 @@ impl App {
             };
             // A background save, of this tab or the entry's, finishes first.
             self.finish_background_save(hwnd);
-            if self.doc().is_dirty() && !self.tab().read_only() && !self.save(hwnd, false) {
+            let again: AfterSave = Box::new(|app, hwnd| {
+                app.run_selected_configuration(hwnd);
+            });
+            if self.doc().is_dirty() && !self.tab().read_only() && !self.save_then(hwnd, again) {
+                if self.awaiting_answer() {
+                    waiting = true;
+                    self.status = "Save the file before running this configuration".into();
+                    return Ok(None);
+                }
                 return Err("Save the file before running this configuration".into());
             }
             // Keep unsaved editor changes out of the launch, including an entry tab.
@@ -107,9 +122,12 @@ impl App {
                 }
             };
             config.apply(&root, &mut plan)?;
-            let command = plan.powershell_command_with_environment(&config.environment)?;
+            let command = plan.shell_command_with_environment(&config.environment)?;
             Ok(Some((plan.cwd, command, config.name.clone())))
         })();
+        if waiting {
+            return true;
+        }
         match result {
             Ok(None) => false,
             Ok(Some((cwd, command, name))) => {

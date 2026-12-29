@@ -358,23 +358,12 @@ impl App {
     pub(super) fn workspace_symbol_label(&self, found: &WorkspaceSymbol) -> String {
         let place = lsp::uri_to_path(&found.uri)
             .map(|path| {
-                let path = path.display().to_string();
-                // Within the workspace, relative to it. Windows paths differ
-                // in case (servers send the drive letter in lowercase).
-                let root = self
+                // Within the workspace, relative to it.
+                let inside = self
                     .workspace_root
                     .as_deref()
-                    .map(|root| display_path(root).trim_end_matches('\\').to_owned());
-                match root {
-                    Some(root)
-                        if path.len() > root.len()
-                            && path.is_char_boundary(root.len())
-                            && path[..root.len()].eq_ignore_ascii_case(&root) =>
-                    {
-                        path[root.len()..].trim_start_matches('\\').to_owned()
-                    }
-                    _ => path,
-                }
+                    .and_then(|root| repo_relative(&path, root));
+                inside.unwrap_or(path).display().to_string()
             })
             .unwrap_or_default();
         format!(

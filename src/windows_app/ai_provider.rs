@@ -188,39 +188,24 @@ impl ProviderCard {
 }
 
 struct Layout {
-    card: RECT,
-    close: RECT,
-    rows: [RECT; PROVIDERS.len()],
-    url: Option<RECT>,
-    key: Option<RECT>,
-    key_page: Option<RECT>,
-    key_note: Option<RECT>,
-    remove_key: Option<RECT>,
-    model: RECT,
-    model_rows: Vec<RECT>,
-    status: RECT,
-    check: RECT,
-    cancel: RECT,
-    save: RECT,
+    card: Rect,
+    close: Rect,
+    rows: [Rect; PROVIDERS.len()],
+    url: Option<Rect>,
+    key: Option<Rect>,
+    key_page: Option<Rect>,
+    key_note: Option<Rect>,
+    remove_key: Option<Rect>,
+    model: Rect,
+    model_rows: Vec<Rect>,
+    status: Rect,
+    check: Rect,
+    cancel: Rect,
+    save: Rect,
 }
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
-}
-
-pub(super) fn open_in_browser(hwnd: Win, address: &str) {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    let (operation, target) = (wide("open"), wide(address));
-    unsafe {
-        ShellExecuteW(
-            hwnd.0,
-            operation.as_ptr(),
-            target.as_ptr(),
-            null(),
-            null(),
-            SW_SHOWNORMAL,
-        );
-    }
 }
 
 impl App {
@@ -264,7 +249,7 @@ impl App {
         self.panel_focus = false;
         self.pending_high_surrogate = None;
         self.provider_check_if_ready(hwnd);
-        take_keyboard(hwnd);
+        hwnd.take_keyboard();
         hwnd.invalidate();
     }
 
@@ -543,10 +528,10 @@ impl App {
                     .as_ref()
                     .and_then(|card| PROVIDERS[card.choice].key_page);
                 if let Some(page) = page {
-                    open_in_browser(hwnd, page);
+                    hwnd.open_externally(page);
                     self.status = format!("Opened {page} in your browser");
                 } else {
-                    open_in_browser(hwnd, OLLAMA_DOWNLOAD);
+                    hwnd.open_externally(OLLAMA_DOWNLOAD);
                     self.status = format!("Opened {OLLAMA_DOWNLOAD} in your browser");
                 }
             }
@@ -596,8 +581,7 @@ impl App {
 
     fn provider_layout(&self, hwnd: Win, card: &ProviderCard) -> Layout {
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         let remote = card.remote();
         let mut height = s(80) + PROVIDERS.len() as i32 * s(38) + s(14);
         if card.choice == OTHER {
@@ -610,7 +594,7 @@ impl App {
         let width = s(580).min((client.right - s(24)).max(s(320)));
         let left = (client.right - width) / 2;
         let top = ((client.bottom - height) / 2).max(self.chrome_top() + s(8));
-        let card_rect = RECT {
+        let card_rect = Rect {
             left,
             top,
             right: left + width,
@@ -620,14 +604,14 @@ impl App {
         let inner_right = card_rect.right - s(22);
         let rows = std::array::from_fn(|i| {
             let y = top + s(80) + i as i32 * s(38);
-            RECT {
+            Rect {
                 left: inner_left,
                 top: y,
                 right: inner_right,
                 bottom: y + s(34),
             }
         });
-        let field = |y: i32| RECT {
+        let field = |y: i32| Rect {
             left: inner_left,
             top: y + s(22),
             right: inner_right,
@@ -644,21 +628,21 @@ impl App {
             let rect = field(y);
             key = Some(rect);
             if PROVIDERS[card.choice].key_page.is_some() {
-                key_page = Some(RECT {
+                key_page = Some(Rect {
                     left: inner_right - s(110),
                     top: y,
                     right: inner_right,
                     bottom: y + s(20),
                 });
             }
-            let note = RECT {
+            let note = Rect {
                 left: inner_left,
                 top: rect.bottom + s(6),
                 right: inner_right,
                 bottom: rect.bottom + s(28),
             };
             if card.key_source == Some(KeySource::Saved) {
-                remove_key = Some(RECT {
+                remove_key = Some(Rect {
                     left: inner_right - s(130),
                     ..note
                 });
@@ -667,7 +651,7 @@ impl App {
             y += s(90);
         } else if card.choice == 0 || card.choice == CLAUDE_CODE {
             // Ollama and Claude Code: where to get them, in place of "Get a key".
-            key_page = Some(RECT {
+            key_page = Some(Rect {
                 left: inner_right - s(110),
                 top: y,
                 right: inner_right,
@@ -676,14 +660,14 @@ impl App {
         }
         let model = field(y);
         y += s(68);
-        let status = RECT {
+        let status = Rect {
             left: inner_left,
             top: y,
             right: inner_right,
             bottom: y + s(56),
         };
         let buttons_top = card_rect.bottom - s(22) - s(34);
-        let button = |left: i32, right: i32| RECT {
+        let button = |left: i32, right: i32| Rect {
             left,
             top: buttons_top,
             right,
@@ -697,7 +681,7 @@ impl App {
             let first = card.model_first.min(models.len().saturating_sub(1));
             (first..models.len().min(first + MODEL_ROWS))
                 .enumerate()
-                .map(|(row, _)| RECT {
+                .map(|(row, _)| Rect {
                     left: model.left,
                     top: model.bottom + s(4) + row as i32 * s(30),
                     right: model.right,
@@ -709,7 +693,7 @@ impl App {
         };
         Layout {
             card: card_rect,
-            close: RECT {
+            close: Rect {
                 left: card_rect.right - s(48),
                 top: top + s(14),
                 right: card_rect.right - s(16),
@@ -779,18 +763,13 @@ impl App {
         let hit = self.provider_hit(hwnd, x, y);
         let text = matches!(hit, Some(Hit::Url | Hit::Key));
         let link = matches!(hit, Some(Hit::KeyPage | Hit::RemoveKey));
-        unsafe {
-            SetCursor(LoadCursorW(
-                null_mut(),
-                if text {
-                    IDC_IBEAM
-                } else if link {
-                    IDC_HAND
-                } else {
-                    IDC_ARROW
-                },
-            ));
-        }
+        hwnd.set_cursor(if text {
+            Cursor::Text
+        } else if link {
+            Cursor::Hand
+        } else {
+            Cursor::Arrow
+        });
         if let Some(card) = &mut self.ai_provider
             && card.hover != hit
         {
@@ -906,7 +885,7 @@ impl App {
                         text.pop();
                     }
                 } else if ctrl && key == 0x56 {
-                    if let Ok(Some(clip)) = clipboard::paste(hwnd.0) {
+                    if let Ok(Some(clip)) = hwnd.paste_text() {
                         text.extend(clip.trim().chars().filter(|ch| !ch.is_control()));
                         while text.len() > limit {
                             text.pop();
@@ -980,14 +959,11 @@ impl App {
         let layout = self.provider_layout(hwnd, card);
         let s = |v| self.scale(v);
         let theme = &self.theme;
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-            hdc.use_font(self.ui_font);
-        }
+        let client = hwnd.client_rect();
+        hdc.use_font(self.ui_font);
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 top: self.chrome_top(),
                 ..client
             },
@@ -1009,7 +985,7 @@ impl App {
             left,
             layout.card.top + s(46),
             theme.muted,
-            RECT {
+            Rect {
                 right: layout.card.right - s(60),
                 ..layout.card
             },
@@ -1046,7 +1022,7 @@ impl App {
             let middle = (row.top + row.bottom) / 2;
             // Fractional sizes keep the circle round at 125% and 150%.
             let unit = s(100) as f32 / 100.0;
-            super::image_view::smooth_radio(
+            smooth_radio(
                 hdc,
                 (row.left + s(19)) as f32,
                 middle as f32,
@@ -1066,7 +1042,7 @@ impl App {
                 note_left,
                 middle - self.text_height(hdc) / 2,
                 theme.muted,
-                RECT {
+                Rect {
                     left: note_left,
                     right: row.right - s(10),
                     ..row
@@ -1074,7 +1050,7 @@ impl App {
             );
         }
 
-        let field_label = |text: &str, field: RECT| {
+        let field_label = |text: &str, field: Rect| {
             Self::label(
                 hdc,
                 text,
@@ -1128,12 +1104,15 @@ impl App {
                     "Using {} \u{00b7} paste a key to save one instead",
                     ai::key_variable(&card.endpoint())
                 ),
-                None => "Paste your API key (Ctrl+V)".to_string(),
+                None => shown_keys("Paste your API key (Ctrl+V)").into_owned(),
             };
             self.provider_field(hdc, key, &dots, &placeholder, card.focus == Focus::Key);
         }
         if let Some(note) = layout.key_note {
-            let text = format!("Kept in Windows Credential Manager and sent only to {host}.");
+            let text = format!(
+                "Kept in {} and sent only to {host}.",
+                lightline::credentials::STORE
+            );
             let right = layout.remove_key.map_or(note.right, |r| r.left - s(8));
             self.label_ellipsis(
                 hdc,
@@ -1141,7 +1120,7 @@ impl App {
                 note.left,
                 note.top,
                 theme.muted,
-                RECT { right, ..note },
+                Rect { right, ..note },
             );
         }
         if let Some(remove) = layout.remove_key {
@@ -1193,7 +1172,7 @@ impl App {
             } else {
                 theme.muted
             },
-            RECT {
+            Rect {
                 right: layout.model.right - s(30),
                 ..layout.model
             },
@@ -1299,7 +1278,7 @@ impl App {
 
         // The open model list goes over everything below the field.
         if !layout.model_rows.is_empty() {
-            let list = RECT {
+            let list = Rect {
                 top: layout.model_rows[0].top - s(2),
                 bottom: layout.model_rows[layout.model_rows.len() - 1].bottom + s(2),
                 ..layout.model
@@ -1314,7 +1293,7 @@ impl App {
                 if selected || card.hover == Some(Hit::ModelRow(index)) {
                     Self::fill(
                         hdc,
-                        RECT {
+                        Rect {
                             left: rect.left + s(2),
                             right: rect.right - s(2),
                             ..rect
@@ -1332,14 +1311,14 @@ impl App {
                     rect.left + s(10),
                     (rect.top + rect.bottom) / 2 - self.text_height(hdc) / 2,
                     theme.text,
-                    RECT {
+                    Rect {
                         right: rect.right - s(10),
                         ..rect
                     },
                 );
             }
             if models.len() > MODEL_ROWS {
-                let track = RECT {
+                let track = Rect {
                     left: list.right - s(6),
                     top: list.top + s(4),
                     right: list.right - s(3),
@@ -1351,7 +1330,7 @@ impl App {
                 let top = track.top + (height - thumb) * card.model_first as i32 / max_first;
                 Self::rounded_fill(
                     hdc,
-                    RECT {
+                    Rect {
                         top,
                         bottom: top + thumb,
                         ..track
@@ -1364,7 +1343,7 @@ impl App {
     }
 
     // A one-line text field with the caret at the end while focused.
-    fn provider_field(&self, hdc: Dc, rect: RECT, text: &str, placeholder: &str, focused: bool) {
+    fn provider_field(&self, hdc: Dc, rect: Rect, text: &str, placeholder: &str, focused: bool) {
         let s = |v| self.scale(v);
         self.panel_card(
             hdc,
@@ -1377,7 +1356,7 @@ impl App {
             },
             self.theme.editor_bg,
         );
-        let inner = RECT {
+        let inner = Rect {
             left: rect.left + s(10),
             top: rect.top,
             right: rect.right - s(10),
@@ -1395,9 +1374,9 @@ impl App {
         }
         if focused {
             let caret = (inner.left + self.text_width(hdc, text)).min(inner.right - s(2));
-            Self::fill(
+            self.fill_caret(
                 hdc,
-                RECT {
+                Rect {
                     left: caret,
                     top: middle - s(9),
                     right: caret + s(1).max(1),
@@ -1408,7 +1387,7 @@ impl App {
         }
     }
 
-    fn provider_button(&self, hdc: Dc, rect: RECT, label: &str, focused: bool, hovered: bool) {
+    fn provider_button(&self, hdc: Dc, rect: Rect, label: &str, focused: bool, hovered: bool) {
         let s = |v| self.scale(v);
         self.panel_card(
             hdc,

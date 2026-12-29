@@ -2,7 +2,7 @@
 use super::*;
 use lightline::run_config::{Configuration, Configurations};
 
-fn contains(rect: RECT, x: i32, y: i32) -> bool {
+fn contains(rect: Rect, x: i32, y: i32) -> bool {
     x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
 }
 
@@ -181,12 +181,12 @@ impl RunConfigPanel {
 }
 
 struct Layout {
-    card: RECT,
-    list: RECT,
-    body: RECT,
-    fields: [RECT; 6],
-    buttons: [(usize, RECT); 5],
-    footer: RECT,
+    card: Rect,
+    list: Rect,
+    body: Rect,
+    fields: [Rect; 6],
+    buttons: [(usize, Rect); 5],
+    footer: Rect,
 }
 
 impl App {
@@ -236,34 +236,31 @@ impl App {
 
     fn run_config_layout(&self, hwnd: Win) -> Layout {
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-        }
+        let client = hwnd.client_rect();
         let width = s(860).min((client.right - s(24)).max(s(300)));
         let height = s(680).min((client.bottom - s(90)).max(s(250)));
         let left = (client.right - width) / 2;
         let top = ((client.bottom - height) / 2).max(s(WORKBENCH_HEADER));
-        let card = RECT {
+        let card = Rect {
             left,
             top,
             right: left + width,
             bottom: top + height,
         };
         let divider = left + (width / 4).clamp(s(130), s(220));
-        let footer = RECT {
+        let footer = Rect {
             left: divider + s(18),
             top: card.bottom - s(90),
             right: card.right - s(20),
             bottom: card.bottom - s(16),
         };
-        let list = RECT {
+        let list = Rect {
             left: left + s(16),
             top: top + s(108),
             right: divider - s(12),
             bottom: card.bottom - s(20),
         };
-        let body = RECT {
+        let body = Rect {
             left: divider + s(18),
             top: top + s(70),
             right: card.right - s(20),
@@ -273,7 +270,7 @@ impl App {
         let fields = std::array::from_fn(|i| {
             let offset = if i == 5 { 328 } else { i as i32 * 58 };
             let y = body.top + s(25) + s(offset) - scroll;
-            RECT {
+            Rect {
                 left: body.left,
                 top: y,
                 right: body.right,
@@ -283,7 +280,7 @@ impl App {
         let buttons = [
             (
                 1,
-                RECT {
+                Rect {
                     left: list.left,
                     top: top + s(66),
                     right: list.left + s(74),
@@ -292,7 +289,7 @@ impl App {
             ),
             (
                 2,
-                RECT {
+                Rect {
                     left: list.right - s(76),
                     top: top + s(66),
                     right: list.right,
@@ -301,7 +298,7 @@ impl App {
             ),
             (
                 9,
-                RECT {
+                Rect {
                     left: footer.right - s(248),
                     top: footer.bottom - s(34),
                     right: footer.right - s(158),
@@ -310,7 +307,7 @@ impl App {
             ),
             (
                 10,
-                RECT {
+                Rect {
                     left: footer.right - s(148),
                     top: footer.bottom - s(34),
                     right: footer.right,
@@ -319,7 +316,7 @@ impl App {
             ),
             (
                 11,
-                RECT {
+                Rect {
                     left: card.right - s(48),
                     top: top + s(14),
                     right: card.right - s(16),
@@ -460,13 +457,13 @@ impl App {
             } else if ctrl && (key == 0x43 || key == 0x58) {
                 let selection = field.selection();
                 if !selection.is_empty() {
-                    let _ = clipboard::copy(hwnd.0, &field.text[selection]);
+                    let _ = hwnd.copy_text(&field.text[selection]);
                     if key == 0x58 {
                         field.replace("");
                     }
                 }
             } else if ctrl && key == 0x56 {
-                if let Ok(Some(text)) = clipboard::paste(hwnd.0) {
+                if let Ok(Some(text)) = hwnd.paste_text() {
                     let text = text.replace("\r\n", "\n").replace('\r', "\n");
                     field.replace(&if index >= 4 {
                         text
@@ -588,12 +585,12 @@ impl App {
         &self,
         hwnd: Win,
         field: &Field,
-        rect: RECT,
+        rect: Rect,
         multiline: bool,
         active: bool,
-        point: POINT,
+        point: Point,
     ) -> usize {
-        let POINT { x, y } = point;
+        let Point { x, y } = point;
         let line_height = self.scale(21).max(1);
         let visible = ((rect.bottom - rect.top - self.scale(12)) / line_height).max(1) as usize;
         let cursor_line = field.text[..field.cursor]
@@ -606,37 +603,34 @@ impl App {
             0
         };
         let row = first + ((y - rect.top - self.scale(7)).max(0) / line_height) as usize;
-        let dc = unsafe { GetDC(hwnd.0) };
-        let previous = GdiCanvas(dc).swap_font(self.ui_font);
-        let caret_width =
-            self.text_width(GdiCanvas(dc), &field.text[field.line_start()..field.cursor]);
-        let offset = if active {
-            (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
-        } else {
-            0
-        };
-        let mut start = 0;
-        let mut result = field.text.len();
-        for (line_index, line) in field.text.split('\n').enumerate() {
-            if line_index == row {
-                let position = (x - rect.left - self.scale(10) + offset).max(0);
-                result = start + line.len();
-                let mut previous_width = 0;
-                for (byte, ch) in line.char_indices() {
-                    let width = self.text_width(GdiCanvas(dc), &line[..byte + ch.len_utf8()]);
-                    if position < (previous_width + width) / 2 {
-                        result = start + byte;
-                        break;
+        hwnd.measuring(Some(self.ui_font), |dc| {
+            let caret_width = self.text_width(dc, &field.text[field.line_start()..field.cursor]);
+            let offset = if active {
+                (caret_width - (rect.right - rect.left - self.scale(24))).max(0)
+            } else {
+                0
+            };
+            let mut start = 0;
+            let mut result = field.text.len();
+            for (line_index, line) in field.text.split('\n').enumerate() {
+                if line_index == row {
+                    let position = (x - rect.left - self.scale(10) + offset).max(0);
+                    result = start + line.len();
+                    let mut previous_width = 0;
+                    for (byte, ch) in line.char_indices() {
+                        let width = self.text_width(dc, &line[..byte + ch.len_utf8()]);
+                        if position < (previous_width + width) / 2 {
+                            result = start + byte;
+                            break;
+                        }
+                        previous_width = width;
                     }
-                    previous_width = width;
+                    break;
                 }
-                break;
+                start += line.len() + 1;
             }
-            start += line.len() + 1;
-        }
-        GdiCanvas(dc).use_font(previous);
-        unsafe { ReleaseDC(hwnd.0, dc) };
-        result
+            result
+        })
     }
 
     pub(super) fn run_config_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool, drag: bool) {
@@ -665,9 +659,7 @@ impl App {
             panel.scroll = ((y - layout.body.top - grab) * (full - page) / (page - thumb).max(1))
                 .clamp(0, full - page);
             self.dragging = true;
-            unsafe {
-                SetCapture(hwnd.0);
-            }
+            hwnd.capture_mouse();
             self.refresh(hwnd);
             return;
         }
@@ -709,7 +701,7 @@ impl App {
                     layout.fields[index],
                     index >= 4,
                     panel.focus == index + 3,
-                    POINT { x, y },
+                    Point { x, y },
                 );
                 let panel = self.run_config_panel.as_mut().unwrap();
                 panel.focus = index + 3;
@@ -717,9 +709,7 @@ impl App {
                 if !drag {
                     panel.fields[index].anchor.get_or_insert(position);
                     self.dragging = true;
-                    unsafe {
-                        SetCapture(hwnd.0);
-                    }
+                    hwnd.capture_mouse();
                 }
                 self.refresh(hwnd);
             }
@@ -736,12 +726,7 @@ impl App {
         let field = contains(layout.body, x, y)
             && layout.fields.iter().any(|r| contains(*r, x, y))
             && self.run_config_panel.as_ref().is_some_and(|p| p.enabled());
-        unsafe {
-            SetCursor(LoadCursorW(
-                null_mut(),
-                if field { IDC_IBEAM } else { IDC_ARROW },
-            ));
-        }
+        hwnd.set_cursor(if field { Cursor::Text } else { Cursor::Arrow });
         if let Some(panel) = &mut self.run_config_panel
             && panel.hover != hover
         {
@@ -762,13 +747,12 @@ impl App {
         };
         let layout = self.run_config_layout(hwnd);
         let s = |v| self.scale(v);
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd.0, &mut client) };
+        let client = hwnd.client_rect();
         hdc.use_font(self.ui_font);
         // Cover the workbench with its own palette; no native window or controls.
         Self::fill(
             hdc,
-            RECT {
+            Rect {
                 top: self.chrome_top(),
                 ..client
             },
@@ -795,7 +779,7 @@ impl App {
             layout.card.left + s(22),
             layout.card.top + s(47),
             self.theme.muted,
-            RECT {
+            Rect {
                 right: layout.card.right - s(60),
                 ..layout.card
             },
@@ -847,7 +831,7 @@ impl App {
             if y >= layout.list.bottom {
                 break;
             }
-            let rect = RECT {
+            let rect = Rect {
                 top: y,
                 bottom: y + s(32),
                 ..layout.list
@@ -920,7 +904,7 @@ impl App {
                 self.theme.editor_bg,
             );
             let field = &panel.fields[index];
-            let inner = RECT {
+            let inner = Rect {
                 left: rect.left + s(10),
                 top: rect.top + s(7),
                 right: rect.right - s(10),
@@ -961,7 +945,7 @@ impl App {
                         let to = selection.end.saturating_sub(start).min(line.len());
                         Self::fill(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: x + self.text_width(hdc, &line[..from]),
                                 top: y,
                                 right: x + self.text_width(hdc, &line[..to]),
@@ -984,9 +968,9 @@ impl App {
                     );
                     if active && row == cursor_line {
                         let caret = x + self.text_width(hdc, &line[..field.cursor - start]);
-                        Self::fill(
+                        self.fill_caret(
                             hdc,
-                            RECT {
+                            Rect {
                                 left: caret,
                                 top: y,
                                 right: caret + s(1).max(1),
@@ -1045,7 +1029,7 @@ impl App {
             );
             Self::label(
                 hdc,
-                "Tab to move · Ctrl+S to save · Esc to close",
+                &shown_keys("Tab to move · Ctrl+S to save · Esc to close"),
                 layout.footer.left,
                 layout.footer.top + s(23),
                 self.theme.muted,
@@ -1053,7 +1037,7 @@ impl App {
             );
         }
         if self.scale(420) > layout.body.bottom - layout.body.top {
-            let track = RECT {
+            let track = Rect {
                 left: layout.card.right - s(12),
                 top: layout.body.top,
                 right: layout.card.right - s(8),
@@ -1066,7 +1050,7 @@ impl App {
             let top = track.top + panel.scroll * (page - thumb) / (full - page).max(1);
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     top,
                     bottom: top + thumb,
                     ..track

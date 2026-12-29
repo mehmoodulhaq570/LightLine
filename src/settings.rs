@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::extensions::language_servers::ServerCommand;
@@ -143,7 +144,7 @@ impl Default for Settings {
             smooth_scrolling: false,
             animations: true,
             parse_limit_kb: 4096,
-            default_terminal_profile: ShellKind::PowerShell,
+            default_terminal_profile: ShellKind::default(),
             markdown_load_remote_images: false,
             ai_project_access: AiProjectAccess::Ask,
             ai_include_open_file: true,
@@ -163,9 +164,36 @@ impl Default for Settings {
     }
 }
 
+/// `%APPDATA%\LightLine`.
+#[cfg(windows)]
+fn own_folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var("APPDATA").map(|base| PathBuf::from(base).join("LightLine"))
+}
+
+/// `~/Library/Application Support/LightLine`.
+#[cfg(target_os = "macos")]
+fn own_folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let home = var("HOME").filter(|home| !home.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Application Support/LightLine"))
+}
+
+/// `$XDG_CONFIG_HOME/lightline`, which is `~/.config/lightline` unless it's
+/// set. The standard says to ignore a relative one.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn own_folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let configured = var("XDG_CONFIG_HOME").map(PathBuf::from);
+    let base = match configured.filter(|path| path.is_absolute()) {
+        Some(path) => path,
+        None => PathBuf::from(var("HOME").filter(|home| !home.is_empty())?).join(".config"),
+    };
+    Some(base.join("lightline"))
+}
+
 impl Settings {
+    /// LightLine's own folder: settings, the session, extensions and all else
+    /// it keeps for the user.
     pub fn settings_dir() -> Option<PathBuf> {
-        std::env::var_os("APPDATA").map(|base| PathBuf::from(base).join("LightLine"))
+        own_folder(|name| std::env::var_os(name))
     }
 
     pub fn settings_path() -> Option<PathBuf> {
@@ -409,13 +437,7 @@ impl Settings {
             .or_else(|| value.get("terminalShell"))
             .and_then(|v| v.as_str())
         {
-            let lower = s.trim().to_ascii_lowercase();
-            settings.default_terminal_profile = match lower.as_str() {
-                "cmd" | "command prompt" | "commandprompt" => ShellKind::CommandPrompt,
-                "bash" | "gitbash" | "git bash" => ShellKind::GitBash,
-                "wsl" => ShellKind::Wsl,
-                _ => ShellKind::PowerShell,
-            };
+            settings.default_terminal_profile = ShellKind::from_setting(s);
         }
         // {"lua-language-server": {"command": "...", "args": [...]}} or
         // {"TOML": "taplo lsp stdio"}.
@@ -635,7 +657,7 @@ impl Settings {
         );
         obj.insert(
             "terminalDefaultProfile".into(),
-            serde_json::Value::String(self.default_terminal_profile.name().to_string()),
+            serde_json::Value::String(self.default_terminal_profile.setting().to_string()),
         );
         if !self.language_servers.is_empty() {
             let servers: serde_json::Map<String, serde_json::Value> = self
@@ -822,6 +844,50 @@ fn parse_hex_color(hex: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
+    fn folder_with(vars: &[(&str, &str)]) -> Option<PathBuf> {
+        own_folder(|name| {
+            let (_, value) = vars.iter().find(|(known, _)| *known == name)?;
+            Some(OsString::from(value))
+        })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_folder_is_in_appdata() {
+        let folder = folder_with(&[("APPDATA", r"C:\Users\me\AppData\Roaming")]);
+        assert_eq!(
+            folder,
+            Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\LightLine"))
+        );
+        assert_eq!(folder_with(&[]), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_folder_is_in_application_support() {
+        let folder = folder_with(&[("HOME", "/Users/me")]);
+        assert_eq!(
+            folder,
+            Some("/Users/me/Library/Application Support/LightLine".into())
+        );
+        assert_eq!(folder_with(&[("HOME", "")]), None);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn the_folder_follows_xdg() {
+        let home = ("HOME", "/home/me");
+        let usual = Some(PathBuf::from("/home/me/.config/lightline"));
+        assert_eq!(folder_with(&[home]), usual);
+        assert_eq!(folder_with(&[home, ("XDG_CONFIG_HOME", "")]), usual);
+        assert_eq!(folder_with(&[home, ("XDG_CONFIG_HOME", "conf")]), usual);
+        assert_eq!(
+            folder_with(&[home, ("XDG_CONFIG_HOME", "/conf")]),
+            Some("/conf/lightline".into())
+        );
+        assert_eq!(folder_with(&[]), None);
+    }
+
     #[test]
     fn default_settings_have_expected_values() {
         let s = Settings::default();
@@ -832,7 +898,7 @@ mod tests {
         assert!(s.bracket_matching);
         assert!(!s.format_on_save);
         assert_eq!(s.parse_limit_kb, 4096);
-        assert_eq!(s.default_terminal_profile, ShellKind::PowerShell);
+        assert_eq!(s.default_terminal_profile, ShellKind::default());
     }
 
     #[test]

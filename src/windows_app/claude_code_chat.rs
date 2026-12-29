@@ -7,7 +7,7 @@
 //! A new chat, another provider or another folder ends it; another model
 //! starts it again with `--resume`, so the conversation carries on. So does
 //! the next question after the program was stopped for being idle
-//! (CLAUDE_IDLE_TIMER), or after a kept chat was opened again: the session
+//! (Timer::ClaudeIdle), or after a kept chat was opened again: the session
 //! id is kept with the chat (chat_store).
 
 use super::ai_chat::{ANSWER_FLUSH, AiEvent, ChatEntry};
@@ -21,7 +21,6 @@ use std::sync::Mutex;
 
 /// One-shot: the program has been idle this long since its last answer,
 /// so it's stopped; the conversation stays, for `--resume`.
-pub(super) const CLAUDE_IDLE_TIMER: usize = 34;
 const CLAUDE_IDLE_MS: u32 = 10 * 60 * 1000;
 
 // Debug builds take LIGHTLINE_CLAUDE_IDLE_MS, so live checks needn't wait
@@ -409,7 +408,7 @@ struct Reader {
 
 impl Reader {
     fn wake(&self) {
-        self.waker.wake(AI_EVENT_MESSAGE);
+        self.waker.wake(Wake::Ai);
     }
 
     fn send(&self, event: AiEvent) {
@@ -709,7 +708,7 @@ impl App {
             move |event| reader.event(event),
             move |errors| {
                 let _ = exit_tx.send(AiEvent::Claude(generation, ClaudeNews::Exited(errors)));
-                waker.wake(AI_EVENT_MESSAGE);
+                waker.wake(Wake::Ai);
             },
         )
         .map_err(|error| {
@@ -748,7 +747,7 @@ impl App {
             self.claude_not_sent(hwnd, question, error);
             return;
         }
-        hwnd.kill_timer(CLAUDE_IDLE_TIMER);
+        hwnd.kill_timer(Timer::ClaudeIdle);
         let prompt = question.prompt.clone();
         self.ai.entries.push(question);
         let mut answer = ChatEntry::new(Role::Assistant, String::new(), String::new());
@@ -775,7 +774,7 @@ impl App {
                     "Couldn't send the question to Claude Code: {error}"
                 )),
             ));
-            hwnd.waker().wake(AI_EVENT_MESSAGE);
+            hwnd.waker().wake(Wake::Ai);
         }
         hwnd.invalidate();
     }
@@ -823,14 +822,14 @@ impl App {
     /// CLAUDE_IDLE_MS (one-shot; a question in between disarms it).
     pub(super) fn claude_idle_arm(&self, hwnd: Win) {
         if self.ai.claude.is_some() {
-            hwnd.set_timer(CLAUDE_IDLE_TIMER, idle_ms());
+            hwnd.set_timer(Timer::ClaudeIdle, idle_ms());
         }
     }
 
-    /// CLAUDE_IDLE_TIMER: ends the idle program, keeping the conversation:
+    /// Timer::ClaudeIdle: ends the idle program, keeping the conversation:
     /// the next question starts it again with `--resume`.
     pub(super) fn claude_idle_done(&mut self, hwnd: Win) {
-        hwnd.kill_timer(CLAUDE_IDLE_TIMER);
+        hwnd.kill_timer(Timer::ClaudeIdle);
         if self.ai.request.is_none() && self.ai.claude_ask.is_none() {
             self.ai.claude = None;
         }
@@ -878,7 +877,7 @@ impl App {
             Err(error) => {
                 self.ai.claude = None;
                 let _ = self.ai.tx.send(AiEvent::Done(id, Err(error)));
-                hwnd.waker().wake(AI_EVENT_MESSAGE);
+                hwnd.waker().wake(Wake::Ai);
             }
         }
     }
@@ -957,7 +956,7 @@ impl App {
                         }
                     }
                     let _ = self.ai.tx.send(AiEvent::Done(*id, Err(message)));
-                    hwnd.waker().wake(AI_EVENT_MESSAGE);
+                    hwnd.waker().wake(Wake::Ai);
                 }
             }
         }
@@ -969,6 +968,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(windows)]
     #[test]
     fn steps_name_paths_inside_the_folder_relative_to_it() {
         let folder = Path::new(r"C:\work");
@@ -1029,7 +1029,9 @@ mod tests {
 
     #[test]
     fn tool_lines_name_the_tool_what_it_got_and_what_came_of_it() {
-        let folder = Path::new(r"C:\work");
+        let root = if cfg!(windows) { r"C:\work" } else { "/work" };
+        let folder = Path::new(root);
+        let inside = |name: &str| folder.join(name).to_string_lossy().into_owned();
         let tool = |name: &str, input: Value, output: &str, error: bool| {
             finished_step(name, &input, folder, output, error, None)
                 .tool
@@ -1037,7 +1039,7 @@ mod tests {
         };
         let read = tool(
             "Read",
-            json!({"file_path": r"C:\work\calc.js"}),
+            json!({"file_path": inside("calc.js")}),
             "     1\u{2192}function add(a, b) {\n     2\u{2192}  return a - b;\n\n<system-reminder>x</system-reminder>",
             false,
         );
@@ -1047,7 +1049,7 @@ mod tests {
         );
         let grep = tool(
             "Grep",
-            json!({"pattern": "fn report", "path": r"C:\work\src"}),
+            json!({"pattern": "fn report", "path": inside("src")}),
             "src/report.rs\n",
             false,
         );

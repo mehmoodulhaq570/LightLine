@@ -90,20 +90,6 @@ pub(super) fn stopped_note(server: &str, message: &str) -> String {
     }
 }
 
-// Asks before downloading a checker's program, as for Pyright.
-fn ask_to_download(hwnd: Win, release: &tool_download::Release) -> bool {
-    let intro = format!(
-        "{} checks your files with {}, which isn't installed.",
-        release.server, release.command
-    );
-    super::server_setup::ask_to_download(
-        hwnd,
-        &format!("Set up {}", release.server),
-        &intro,
-        release,
-    )
-}
-
 // The LSP language a tool's server runs as: registered by the server's
 // name, with each file's own language id.
 fn tool_language(tool: &Tool) -> LspLanguage {
@@ -209,7 +195,7 @@ impl App {
             }
             if self.client_for(language, &root).is_none() {
                 let waker = hwnd.waker();
-                let wake = Arc::new(move || waker.wake(super::language::LSP_EVENT_MESSAGE));
+                let wake = Arc::new(move || waker.wake(Wake::Language));
                 self.lsp.push(LspClient::start(
                     language,
                     root.clone(),
@@ -368,10 +354,23 @@ impl App {
             if self.tools_downloading.contains(server) {
                 return;
             }
-            if ask_to_download(hwnd, &release) {
-                self.download_tool(hwnd, release);
-                return;
-            }
+            // Asked once a session; if it isn't downloaded, the status
+            // says why the checker stopped, as before.
+            let intro = format!(
+                "{} checks your files with {}, which isn't installed.",
+                release.server, release.command
+            );
+            let title = format!("Set up {}", release.server);
+            let note = stopped_note(server, &message);
+            self.ask_to_download(
+                hwnd,
+                &title,
+                &intro,
+                release,
+                super::server_setup::DownloadFor::Tool,
+                Some(note),
+            );
+            return;
         }
         self.status = stopped_note(server, &message);
     }
@@ -494,9 +493,10 @@ mod tests {
                    Install it, or set its command under \"languageServers\" in settings.json.";
         assert_eq!(
             stopped_note("typos", lsp),
-            "typos needs `typos-lsp` to check files: get typos-lsp.exe from \
-             github.com/tekumara/typos-lsp/releases and put it on PATH, or run cargo install \
-             typos-lsp"
+            format!(
+                "typos needs `typos-lsp` to check files: {}",
+                tools::install_hint("typos").unwrap()
+            )
         );
         // Anything else is said as the server said it.
         assert_eq!(stopped_note("typos", "it crashed"), "it crashed");

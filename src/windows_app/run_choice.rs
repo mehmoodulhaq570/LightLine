@@ -5,7 +5,7 @@ use lightline::run_config::Configurations;
 pub(super) type ShownName = (PathBuf, Option<(std::time::SystemTime, u64)>, String);
 
 impl App {
-    pub(super) fn run_choice_rect(&self, hwnd: Win) -> Option<RECT> {
+    pub(super) fn run_choice_rect(&self, hwnd: Win) -> Option<Rect> {
         if self.welcome || self.run_configuration_root().is_none() {
             return None;
         }
@@ -18,7 +18,7 @@ impl App {
             .saturating_sub(self.tab_first)
             .min(self.visible_tab_count(hwnd));
         (left > self.editor_left() + tabs as i32 * self.scale(TAB_WIDTH) + self.scale(8)).then_some(
-            RECT {
+            Rect {
                 left,
                 right,
                 top: button.top + self.scale(5),
@@ -27,23 +27,20 @@ impl App {
         )
     }
 
-    fn run_choice_rows(&self, hwnd: Win) -> Vec<RECT> {
+    fn run_choice_rows(&self, hwnd: Win) -> Vec<Rect> {
         let Some((saved, _, first)) = &self.run_choice else {
             return Vec::new();
         };
         let Some(button) = self.run_choice_rect(hwnd) else {
             return Vec::new();
         };
-        let mut client = RECT::default();
-        unsafe {
-            GetClientRect(hwnd.0, &mut client);
-        }
+        let client = hwnd.client_rect();
         let row = self.scale(32).max(1);
         let count = ((client.bottom - button.bottom - self.scale(28)) / row).clamp(1, 8) as usize;
         let width = self.scale(260).min(client.right - self.scale(16));
         let left = (button.right - width).max(self.scale(8));
         (0..count.min(saved.configurations.len() + 2 - first))
-            .map(|i| RECT {
+            .map(|i| Rect {
                 left,
                 right: left + width,
                 top: button.bottom + self.scale(6) + i as i32 * row,
@@ -201,7 +198,7 @@ impl App {
             button.left + self.scale(9),
             (button.top + button.bottom) / 2,
             self.theme.text,
-            RECT {
+            Rect {
                 right: button.right - self.scale(24),
                 ..button
             },
@@ -210,7 +207,7 @@ impl App {
             hdc,
             DebugGlyph::ChevronDown,
             self.theme.muted,
-            RECT {
+            Rect {
                 left: button.right - self.scale(24),
                 right: button.right - self.scale(4),
                 ..button
@@ -260,6 +257,6 @@ impl App {
     }
 }
 
-fn contains(r: RECT, x: i32, y: i32) -> bool {
+fn contains(r: Rect, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }

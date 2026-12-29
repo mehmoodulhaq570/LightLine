@@ -9,15 +9,15 @@ use super::*;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, PanicHookInfo, catch_unwind};
 
-// Set once a message handler has panicked: every later message goes to
-// Windows' default handling, so nothing else runs on the damaged state while
+// Set once a message handler has panicked: every later event is
+// left to the system, so nothing else runs on the damaged state while
 // the closing notice is up.
 static CRASHED: AtomicBool = AtomicBool::new(false);
 
 /// Debug builds only: posting this makes the window's handler panic, to
 /// check this path in the running app.
-#[cfg(debug_assertions)]
-pub(super) const CRASH_TEST_MESSAGE: u32 = WM_APP + 99;
+#[cfg(all(debug_assertions, windows))]
+pub(super) const CRASH_TEST_MESSAGE: u32 = events::APP_MESSAGE + 99;
 
 fn log_path() -> Option<PathBuf> {
     lightline::settings::Settings::settings_dir().map(|dir| dir.join("crash.log"))
@@ -98,41 +98,39 @@ fn format_utc(seconds: u64) -> String {
     )
 }
 
-/// Runs a window message's handler; if it panics, saves unsaved work for
-/// recovery, tells the user, and closes LightLine.
-pub(super) fn guard(
-    hwnd: Win,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    handle: impl FnOnce() -> LRESULT,
-) -> LRESULT {
-    if CRASHED.load(Ordering::Relaxed) {
-        return unsafe { DefWindowProcW(hwnd.0, msg, wparam, lparam) };
-    }
-    match catch_unwind(AssertUnwindSafe(handle)) {
-        Ok(result) => result,
-        Err(_) => {
-            CRASHED.store(true, Ordering::Relaxed);
-            close_after_crash(hwnd)
-        }
-    }
+/// Whether an event's handler has panicked: nothing else may run then.
+pub(super) fn crashed() -> bool {
+    CRASHED.load(Ordering::Relaxed)
 }
 
-fn close_after_crash(hwnd: Win) -> ! {
+/// Runs an event's handler. None when it panicked (or an earlier one did):
+/// then `last_words` is what's left to do.
+pub(super) fn guard<T>(handle: impl FnOnce() -> T) -> Option<T> {
+    if crashed() {
+        return None;
+    }
+    let result = catch_unwind(AssertUnwindSafe(handle)).ok();
+    if result.is_none() {
+        CRASHED.store(true, Ordering::Relaxed);
+    }
+    result
+}
+
+/// After a panic: saves unsaved work for recovery, and answers what to tell
+/// the user before LightLine closes.
+pub(super) fn last_words(app: Option<&RefCell<App>>) -> String {
     // Unwinding dropped the handler's borrow of the app, unless an outer
     // handler (one running a dialog) still holds it.
-    let ptr = unsafe { GetWindowLongPtrW(hwnd.0, GWLP_USERDATA) as *const RefCell<App> };
-    let saved = !ptr.is_null()
-        && catch_unwind(AssertUnwindSafe(|| {
-            unsafe { &*ptr }
-                .try_borrow()
+    let saved = app.is_some_and(|app| {
+        catch_unwind(AssertUnwindSafe(|| {
+            app.try_borrow()
                 .ok()
                 .is_some_and(|app| app.save_recovery_now().is_ok())
         }))
-        .unwrap_or(false);
+        .unwrap_or(false)
+    });
     let log = log_path().map_or_else(|| "crash.log".into(), |path| path.display().to_string());
-    let message = format!(
+    format!(
         "LightLine ran into a problem and has to close.\n\n{}\n\nDetails were written to {log}",
         if saved {
             "Your unsaved work was kept: LightLine offers it back when it starts again."
@@ -140,16 +138,7 @@ fn close_after_crash(hwnd: Win) -> ! {
             "Unsaved work from the last few seconds may be lost; anything older is \
              offered back when LightLine starts again."
         }
-    );
-    unsafe {
-        MessageBoxW(
-            hwnd.0,
-            wide(&message).as_ptr(),
-            wide("LightLine").as_ptr(),
-            MB_OK | MB_ICONERROR,
-        );
-    }
-    std::process::exit(1);
+    )
 }
 
 #[cfg(test)]

@@ -148,47 +148,27 @@ impl App {
     /// The status bar's ".editorconfig" was clicked: a menu of the rules
     /// that apply, and a way to open the file they come from.
     pub(super) fn show_editorconfig_rules(&mut self, hwnd: Win, x: i32, y: i32) {
-        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-            TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu,
-        };
         let Some(rules) = self.editorconfig_for(self.active) else {
             return;
         };
         let Some((file, headers)) = rules.source.clone() else {
             return;
         };
-        let chosen = unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            let title = format!("From .editorconfig  {}", headers.join(", "));
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&title).as_ptr());
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            for (key, value) in &rules.shown {
-                let line = format!("{key} = {value}");
-                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&line).as_ptr());
-            }
-            AppendMenuW(menu, MF_SEPARATOR, 0, null());
-            AppendMenuW(menu, MF_STRING, 1, wide("Open .editorconfig").as_ptr());
-            let mut point = POINT { x, y };
-            ClientToScreen(hwnd.0, &mut point);
-            let chosen = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
-                point.x,
-                point.y,
-                0,
-                hwnd.0,
-                null(),
-            );
-            DestroyMenu(menu);
-            chosen
-        };
-        if chosen == 1 {
-            self.open(hwnd, Some(file));
+        let mut items = vec![
+            MenuItem::Note(format!("From .editorconfig  {}", headers.join(", "))),
+            MenuItem::Separator,
+        ];
+        for (key, value) in &rules.shown {
+            items.push(MenuItem::Note(format!("{key} = {value}")));
         }
+        items.push(MenuItem::Separator);
+        items.push(MenuItem::command(1, "Open .editorconfig"));
+        let popup = Popup {
+            items,
+            x,
+            y,
+            place: MenuPlace::Above,
+        };
+        self.popup(hwnd, popup, |app, hwnd, _| app.open(hwnd, Some(file)));
     }
 }

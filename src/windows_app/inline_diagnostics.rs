@@ -54,7 +54,7 @@ impl App {
         more: usize,
         current: bool,
         (after, y, right): (i32, i32, i32),
-        clip: RECT,
+        clip: Rect,
     ) -> i32 {
         let s = |value: i32| self.scale(value);
         let x = after + s(28);
@@ -75,7 +75,7 @@ impl App {
             let dot_top = y + (self.line_height - dot) / 2;
             Self::rounded_fill(
                 hdc,
-                RECT {
+                Rect {
                     left: x,
                     top: dot_top,
                     right: x + dot,
@@ -98,14 +98,14 @@ impl App {
         } else {
             blend(self.theme.editor_bg, tone, 0.8)
         };
-        let row_clip = RECT { right, ..clip };
+        let row_clip = Rect { right, ..clip };
         self.label_ellipsis(
             hdc,
             &message,
             text_x,
             text_top,
             color,
-            RECT {
+            Rect {
                 right: message_right,
                 ..row_clip
             },

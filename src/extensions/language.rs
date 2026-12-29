@@ -313,6 +313,13 @@ enum Compiler {
 }
 
 fn find_compiler() -> Option<Compiler> {
+    // `gcc` there is clang under another name.
+    if cfg!(target_os = "macos") {
+        return crate::workflow::command_available("clang").then_some(Compiler::Gnu {
+            c: "clang",
+            cpp: "clang++",
+        });
+    }
     if let Some(tool) = find_msvc_tools::find_tool(std::env::consts::ARCH, "cl.exe") {
         return Some(Compiler::Msvc(tool));
     }
@@ -360,17 +367,21 @@ fn compile(compiler: &Compiler, name: &str, src: &Path, out: &Path) -> Result<()
             command
         }
         Compiler::Gnu { c, cpp } => {
-            let mut command = Command::new(if cpp_scanner { cpp } else { c });
+            let compiler = if cpp_scanner { cpp } else { c };
+            let mut command = Command::new(crate::workflow::program_named(compiler));
             command.args(["-shared", "-O2", "-fPIC"]);
             command.arg("-I").arg(src);
             if cpp_scanner {
                 command.args(["-x", "c"]).arg(&parser);
                 command.args(["-x", "c++"]).args(scanner.iter());
-                command.arg("-static-libstdc++");
+                if cfg!(windows) {
+                    // MinGW's libraries aren't where Windows looks for them.
+                    command.arg("-static-libstdc++");
+                }
             } else {
                 command.arg(&parser).args(scanner.iter());
             }
-            if *c == "gcc" {
+            if cfg!(windows) && *c == "gcc" {
                 command.arg("-static-libgcc");
             }
             command.arg("-o").arg(&library);
@@ -378,11 +389,7 @@ fn compile(compiler: &Compiler, name: &str, src: &Path, out: &Path) -> Result<()
         }
     };
     command.current_dir(&work);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    crate::jobs::background(&mut command);
     let result = crate::jobs::output(&mut command)
         .map_err(|error| format!("could not run the C compiler: {error}"))
         .and_then(|output| {
@@ -755,7 +762,10 @@ mod tests {
         for grammar in [
             "[grammars.\"../x\"]\nrepository = \"r\"\nrev = \"c\"",
             "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"../up\"",
+            // Elsewhere "C:" is a folder name like any other.
+            #[cfg(windows)]
             "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"C:/abs\"",
+            "[grammars.x]\nrepository = \"r\"\nrev = \"c\"\npath = \"/abs\"",
         ] {
             write(
                 &dir.join("extension.toml"),
@@ -1034,9 +1044,7 @@ commit = "a2861e88a730287a60c11ea9299c033c7d076e30"
     fn cached_json_grammar() -> Option<PathBuf> {
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("USERPROFILE").map(|home| Path::new(&home).join(".cargo"))
-            })?;
+            .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))?;
         fs::read_dir(cargo_home.join("registry").join("src"))
             .ok()?
             .flatten()

@@ -33,7 +33,7 @@ impl App {
             start_x: x,
             moved: false,
         });
-        unsafe { SetCapture(hwnd.0) };
+        hwnd.capture_mouse();
     }
 
     pub(super) fn tab_drag_move(&mut self, hwnd: Win, x: i32) {
@@ -41,7 +41,7 @@ impl App {
             return;
         };
         if !drag.moved {
-            let threshold = unsafe { GetSystemMetrics(SM_CXDRAG) }.max(1);
+            let threshold = drag_distance();
             if (x - drag.start_x).abs() < threshold {
                 return;
             }
@@ -111,7 +111,7 @@ impl App {
     }
 
     fn invalidate_tab_strip(&self, hwnd: Win) {
-        let strip = RECT {
+        let strip = Rect {
             left: self.editor_left(),
             top: self.chrome_top(),
             right: self.editor_right(hwnd),

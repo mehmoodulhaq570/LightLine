@@ -1,161 +1,48 @@
-// Drawing through a small interface instead of GDI calls spread over the
-// UI, so the Linux and macOS versions can draw the same UI with their own
-// backend (docs/port/PLAN.md, Step 1).
-//
-// The interface has no "selected pen" state: each call says what it draws
-// with. `GdiCanvas` is a copyable wrapper around the device context, the
-// same size as the HDC callers passed before, and caches brushes so a fill
-// costs no more GDI calls than it did.
-//
-// `font: None` draws with the font already selected in the context. That
-// keeps callers that still select fonts themselves working while they move
-// over; it goes away by Step 1.4.
+// The Windows side of drawing: `GdiCanvas` draws what `lightline::canvas`
+// describes with GDI. It is a copyable wrapper around the device context, the
+// same size as an HDC, and caches brushes so a fill costs no more GDI calls
+// than one made by hand.
 
-use super::*;
-
-/// What every platform's drawing surface offers. Colors are 0x00BBGGRR.
-pub(super) trait Canvas: Copy {
-    type Font: Copy;
-    /// What `save` hands back for `restore`.
-    type Saved;
-
-    /// Remembers the clip and drawing state, for `restore`.
-    fn save(self) -> Self::Saved;
-
-    /// Puts back the state `save` remembered.
-    fn restore(self, saved: Self::Saved);
-
-    /// Narrows the clip to `rect`, until `restore`.
-    fn clip(self, rect: RECT);
-
-    /// Draws from here on with (`x`, `y`) where (0, 0) was, until
-    /// `restore`. Absolute, not added to an earlier origin.
-    fn set_origin(self, x: i32, y: i32);
-
-    /// Whether any of `rect` is inside the clip.
-    fn visible(self, rect: RECT) -> bool;
-
-    /// Whether all of `rect` is inside the clip.
-    fn fully_visible(self, rect: RECT) -> bool;
-
-    /// Makes `font` the one `None` draws and measures with. A bridge for
-    /// callers that still pass `None`; it goes away by Step 1.4.
-    fn use_font(self, font: Self::Font);
-
-    /// Like `use_font`, and returns the font it replaced so a caller can
-    /// put it back with `use_font`.
-    fn swap_font(self, font: Self::Font) -> Self::Font;
-
-    /// Text no longer fills its background. A bridge like `use_font`: the
-    /// other backends draw text over what is there anyway.
-    fn transparent_text(self);
-
-    /// Adds `pixels` between letters of the text drawn from here on, until
-    /// set back to 0.
-    fn letter_spacing(self, pixels: i32);
-
-    /// The height `text` takes in `font` when wrapped at word breaks to
-    /// `width` pixels.
-    fn wrapped_height(self, font: Option<Self::Font>, text: &str, width: i32) -> i32;
-
-    /// Draws `text` in `color`, wrapped at word breaks to fit `rect`'s width,
-    /// from its top left.
-    fn wrapped_text(self, rect: RECT, font: Option<Self::Font>, color: u32, text: &str);
-
-    /// Fills `rect` with `color`.
-    fn fill(self, rect: RECT, color: u32);
-
-    /// Fills `rect` with `color`, its corners rounded by `radius`
-    /// (the ellipse's width and height, as GDI's `RoundRect` takes it).
-    fn rounded_fill(self, rect: RECT, radius: i32, color: u32);
-
-    /// Draws `text` with its top left at `x`, `y`, cut off outside `clip`.
-    fn text(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str, clip: RECT);
-
-    /// `text` for text already in UTF-16, as laid-out Markdown keeps it.
-    fn text_wide(
-        self,
-        x: i32,
-        y: i32,
-        font: Option<Self::Font>,
-        color: u32,
-        text: &[u16],
-        clip: RECT,
-    );
-
-    /// Draws `text` with its top left at `x`, `y`, cut off only by the clip.
-    fn text_unclipped(self, x: i32, y: i32, font: Option<Self::Font>, color: u32, text: &str);
-
-    /// A line from `from` to `to`, `width` pixels wide, without its last
-    /// pixel (as GDI's `LineTo` draws it).
-    fn line(self, from: (i32, i32), to: (i32, i32), color: u32, width: i32);
-
-    /// Joined lines through `points`, `width` pixels wide, without the last
-    /// pixel (as GDI's `Polyline` draws it).
-    fn polyline(self, points: &[(i32, i32)], color: u32, width: i32);
-
-    /// The outline of `rect`, `width` pixels wide, inside it.
-    fn stroke_rect(self, rect: RECT, color: u32, width: i32);
-
-    /// The dotted outline of `rect`, `width` pixels wide, inside it.
-    fn dotted_rect(self, rect: RECT, color: u32, width: i32);
-
-    /// The outline of `rect` with corners rounded by an ellipse `corner`
-    /// pixels across, `width` pixels wide (GDI's `RoundRect`).
-    fn stroke_round_rect(self, rect: RECT, corner: i32, color: u32, width: i32);
-
-    /// The outline of the ellipse inside `rect`, `width` pixels wide.
-    fn stroke_ellipse(self, rect: RECT, color: u32, width: i32);
-
-    /// The ellipse inside `rect`, filled with `fill` and outlined with
-    /// `stroke` (color, width), either of which may be left out.
-    fn ellipse(self, rect: RECT, fill: Option<u32>, stroke: Option<(u32, i32)>);
-
-    /// The polygon through `points`, filled and outlined as `ellipse`.
-    fn shape(self, points: &[POINT], fill: Option<u32>, stroke: Option<(u32, i32)>);
-
-    /// The part of the ellipse inside `rect` from the ray through `start`
-    /// counterclockwise to the ray through `end` (GDI's `Arc`).
-    fn arc(self, rect: RECT, start: (i32, i32), end: (i32, i32), color: u32, width: i32);
-
-    /// The same part as `arc`, closed through the centre, filled and
-    /// outlined as `ellipse` (GDI's `Pie`).
-    fn pie(
-        self,
-        rect: RECT,
-        start: (i32, i32),
-        end: (i32, i32),
-        fill: Option<u32>,
-        stroke: Option<(u32, i32)>,
-    );
-
-    /// Fills the polygon through `points` with `color`, without an outline.
-    fn polygon(self, points: &[POINT], color: u32);
-
-    /// The width and height of `text` drawn in one line.
-    fn measure(self, font: Option<Self::Font>, text: &str) -> (i32, i32);
-
-    /// `measure` for text already in UTF-16.
-    fn measure_wide(self, font: Option<Self::Font>, text: &[u16]) -> (i32, i32);
-
-    /// How wide each start of `text` is: `widths[byte]` for every byte
-    /// offset 0..=len (inside a character, the width before it), with a
-    /// tab as `tab` spaces. Empty if the backend can't measure.
-    fn prefix_widths(self, font: Option<Self::Font>, text: &str, tab: usize) -> Vec<i32>;
-
-    /// The byte length of the longest start of `text` at most `budget`
-    /// pixels wide, ending on a whole character.
-    fn fitting_prefix(self, font: Option<Self::Font>, text: &str, budget: i32) -> usize;
-}
+use super::sys::*;
+use crate::windows_app::*;
+pub(in crate::windows_app) use lightline::canvas::Canvas;
 
 /// What drawing code is handed: the canvas of the platform being built.
 /// An alias rather than a generic, so it costs nothing and needs no type
 /// parameters through the UI.
-pub(super) type Dc = GdiCanvas;
+pub(in crate::windows_app) type Dc = GdiCanvas;
+
+/// Runs `f` with a canvas to measure with outside a paint, `font` (if any)
+/// being the one `None` measures with. Nothing drawn on it is shown.
+pub(in crate::windows_app) fn measuring<T>(font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    measuring_for(null_mut(), font, f)
+}
+
+impl Win {
+    /// `measuring`, for the screen this window is on.
+    pub(in crate::windows_app) fn measuring<T>(
+        self,
+        font: Option<HFONT>,
+        f: impl FnOnce(Dc) -> T,
+    ) -> T {
+        measuring_for(self.0, font, f)
+    }
+}
+
+fn measuring_for<T>(window: HWND, font: Option<HFONT>, f: impl FnOnce(Dc) -> T) -> T {
+    let hdc = GdiCanvas(unsafe { GetDC(window) });
+    let old = font.map(|font| hdc.swap_font(font));
+    let result = f(hdc);
+    if let Some(old) = old {
+        hdc.use_font(old);
+    }
+    unsafe { ReleaseDC(window, hdc.0) };
+    result
+}
 
 /// The Windows canvas: GDI on a device context, usually the backbuffer's.
 #[derive(Clone, Copy)]
-pub(super) struct GdiCanvas(pub(super) HDC);
+pub(in crate::windows_app) struct GdiCanvas(pub(in crate::windows_app) HDC);
 
 /// Up to this many solid brushes stay alive for reuse. A theme uses a few
 /// dozen colors; blends and hover tints add more, so the oldest go first.
@@ -281,7 +168,7 @@ impl Canvas for GdiCanvas {
         unsafe { RestoreDC(self.0, saved) };
     }
 
-    fn clip(self, rect: RECT) {
+    fn clip(self, rect: Rect) {
         unsafe { IntersectClipRect(self.0, rect.left, rect.top, rect.right, rect.bottom) };
     }
 
@@ -289,14 +176,44 @@ impl Canvas for GdiCanvas {
         unsafe { SetViewportOrgEx(self.0, x, y, null_mut()) };
     }
 
-    fn visible(self, rect: RECT) -> bool {
-        unsafe { RectVisible(self.0, &rect) != 0 }
+    fn visible(self, rect: Rect) -> bool {
+        unsafe { RectVisible(self.0, rect.win32()) != 0 }
     }
 
-    fn fully_visible(self, rect: RECT) -> bool {
+    fn clip_bounds(self) -> Rect {
+        let mut bounds = Rect::default();
+        unsafe { GetClipBox(self.0, bounds.win32_mut()) };
+        bounds
+    }
+
+    fn blend(self, dest: Rect, source: Self, alpha: u8) {
+        let (width, height) = (dest.right - dest.left, dest.bottom - dest.top);
+        unsafe {
+            AlphaBlend(
+                self.0,
+                dest.left,
+                dest.top,
+                width,
+                height,
+                source.0,
+                0,
+                0,
+                width,
+                height,
+                BLENDFUNCTION {
+                    BlendOp: AC_SRC_OVER as u8,
+                    BlendFlags: 0,
+                    SourceConstantAlpha: alpha,
+                    AlphaFormat: 0,
+                },
+            );
+        }
+    }
+
+    fn fully_visible(self, rect: Rect) -> bool {
         unsafe {
             let clip = CreateRectRgn(0, 0, 0, 0);
-            let wanted = CreateRectRgnIndirect(&rect);
+            let wanted = CreateRectRgnIndirect(rect.win32());
             let whole = match GetClipRgn(self.0, clip) {
                 // No clip region: everything is drawn.
                 0 => true,
@@ -323,7 +240,7 @@ impl Canvas for GdiCanvas {
 
     fn wrapped_height(self, font: Option<HFONT>, text: &str, width: i32) -> i32 {
         let chars: Vec<u16> = text.encode_utf16().collect();
-        let mut rect = RECT {
+        let mut rect = Rect {
             left: 0,
             top: 0,
             right: width,
@@ -334,14 +251,35 @@ impl Canvas for GdiCanvas {
                 self.0,
                 chars.as_ptr(),
                 chars.len() as i32,
-                &mut rect,
+                rect.win32_mut(),
                 DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
             );
         });
         rect.bottom
     }
 
-    fn wrapped_text(self, rect: RECT, font: Option<HFONT>, color: u32, text: &str) {
+    // DrawTextW, unlike ExtTextOutW, moves pairs such as "Ye" closer together.
+    fn label(self, rect: Rect, font: Option<HFONT>, color: u32, text: &str, centered: bool) {
+        let chars: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = rect;
+        let place = if centered {
+            DT_CENTER
+        } else {
+            DT_LEFT | DT_END_ELLIPSIS
+        };
+        self.with_font(font, || unsafe {
+            SetTextColor(self.0, color);
+            DrawTextW(
+                self.0,
+                chars.as_ptr(),
+                chars.len() as i32,
+                rect.win32_mut(),
+                place | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+        });
+    }
+
+    fn wrapped_text(self, rect: Rect, font: Option<HFONT>, color: u32, text: &str) {
         let chars: Vec<u16> = text.encode_utf16().collect();
         let mut rect = rect;
         self.with_font(font, || unsafe {
@@ -350,7 +288,7 @@ impl Canvas for GdiCanvas {
                 self.0,
                 chars.as_ptr(),
                 chars.len() as i32,
-                &mut rect,
+                rect.win32_mut(),
                 DT_WORDBREAK | DT_NOPREFIX,
             );
         });
@@ -360,11 +298,11 @@ impl Canvas for GdiCanvas {
         unsafe { SetBkMode(self.0, TRANSPARENT as i32) };
     }
 
-    fn fill(self, rect: RECT, color: u32) {
-        unsafe { FillRect(self.0, &rect, brush(color)) };
+    fn fill(self, rect: Rect, color: u32) {
+        unsafe { FillRect(self.0, rect.win32(), brush(color)) };
     }
 
-    fn rounded_fill(self, rect: RECT, radius: i32, color: u32) {
+    fn rounded_fill(self, rect: Rect, radius: i32, color: u32) {
         unsafe {
             let old_brush = SelectObject(self.0, brush(color));
             let old_pen = SelectObject(self.0, GetStockObject(NULL_PEN));
@@ -382,12 +320,94 @@ impl Canvas for GdiCanvas {
         }
     }
 
-    fn text(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &str, clip: RECT) {
+    // GradientFill only paints rectangles, so the rounded corners come from
+    // clipping to a round-rect region for the duration of the fill.
+    fn gradient(self, rect: Rect, radius: i32, top: u32, bottom: u32) {
+        // Colors pack as 0x00BBGGRR; TRIVERTEX wants 16-bit channels.
+        let vertex = |x, y, color: u32| TRIVERTEX {
+            x,
+            y,
+            Red: (color & 0xff) as u16 * 257,
+            Green: ((color >> 8) & 0xff) as u16 * 257,
+            Blue: ((color >> 16) & 0xff) as u16 * 257,
+            Alpha: 0,
+        };
+        let vertices = [
+            vertex(rect.left, rect.top, top),
+            vertex(rect.right, rect.bottom, bottom),
+        ];
+        let mesh = GRADIENT_RECT {
+            UpperLeft: 0,
+            LowerRight: 1,
+        };
+        unsafe {
+            let region = CreateRoundRectRgn(
+                rect.left,
+                rect.top,
+                rect.right + 1,
+                rect.bottom + 1,
+                radius,
+                radius,
+            );
+            if region.is_null() {
+                self.fill(rect, top);
+                return;
+            }
+            // Within whatever clip is already set (the part of the window
+            // being repainted, an enclosing card), and put back afterwards:
+            // replacing the clip, then clearing it, left the rest of the
+            // frame unclipped.
+            let saved = SaveDC(self.0);
+            ExtSelectClipRgn(self.0, region, RGN_AND);
+            GradientFill(
+                self.0,
+                vertices.as_ptr(),
+                vertices.len() as u32,
+                std::ptr::from_ref(&mesh).cast(),
+                1,
+                GRADIENT_FILL_RECT_V,
+            );
+            RestoreDC(self.0, saved);
+            DeleteObject(region);
+        }
+    }
+
+    fn pixels(self, x: i32, y: i32, width: i32, pixels: &[u32]) {
+        if width <= 0 {
+            return;
+        }
+        let rows = pixels.len() as i32 / width;
+        unsafe {
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = width;
+            info.bmiHeader.biHeight = -rows;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            SetDIBitsToDevice(
+                self.0,
+                x,
+                y,
+                width as u32,
+                rows as u32,
+                0,
+                0,
+                0,
+                rows as u32,
+                pixels.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+            );
+        }
+    }
+
+    fn text(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &str, clip: Rect) {
         let chars: Vec<u16> = text.encode_utf16().collect();
         self.text_wide(x, y, font, color, &chars, clip);
     }
 
-    fn text_wide(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &[u16], clip: RECT) {
+    fn text_wide(self, x: i32, y: i32, font: Option<HFONT>, color: u32, text: &[u16], clip: Rect) {
         self.with_font(font, || unsafe {
             SetTextColor(self.0, color);
             ExtTextOutW(
@@ -395,7 +415,7 @@ impl Canvas for GdiCanvas {
                 x,
                 y,
                 ETO_CLIPPED,
-                &clip,
+                clip.win32(),
                 text.as_ptr(),
                 text.len() as u32,
                 null(),
@@ -430,13 +450,13 @@ impl Canvas for GdiCanvas {
         });
     }
 
-    fn stroke_rect(self, rect: RECT, color: u32, width: i32) {
+    fn stroke_rect(self, rect: Rect, color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             Rectangle(self.0, rect.left, rect.top, rect.right, rect.bottom);
         });
     }
 
-    fn dotted_rect(self, rect: RECT, color: u32, width: i32) {
+    fn dotted_rect(self, rect: Rect, color: u32, width: i32) {
         unsafe {
             let old_pen = SelectObject(self.0, styled_pen(color, width, true));
             let old_brush = SelectObject(self.0, GetStockObject(NULL_BRUSH));
@@ -446,7 +466,7 @@ impl Canvas for GdiCanvas {
         }
     }
 
-    fn stroke_round_rect(self, rect: RECT, corner: i32, color: u32, width: i32) {
+    fn stroke_round_rect(self, rect: Rect, corner: i32, color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             RoundRect(
                 self.0,
@@ -460,28 +480,28 @@ impl Canvas for GdiCanvas {
         });
     }
 
-    fn stroke_ellipse(self, rect: RECT, color: u32, width: i32) {
+    fn stroke_ellipse(self, rect: Rect, color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             Ellipse(self.0, rect.left, rect.top, rect.right, rect.bottom);
         });
     }
 
-    fn ellipse(self, rect: RECT, fill: Option<u32>, stroke: Option<(u32, i32)>) {
+    fn ellipse(self, rect: Rect, fill: Option<u32>, stroke: Option<(u32, i32)>) {
         self.with_paint(fill, stroke, || unsafe {
             Ellipse(self.0, rect.left, rect.top, rect.right, rect.bottom);
         });
     }
 
-    fn shape(self, points: &[POINT], fill: Option<u32>, stroke: Option<(u32, i32)>) {
+    fn shape(self, points: &[Point], fill: Option<u32>, stroke: Option<(u32, i32)>) {
         if points.is_empty() {
             return;
         }
         self.with_paint(fill, stroke, || unsafe {
-            Polygon(self.0, points.as_ptr(), points.len() as i32);
+            Polygon(self.0, points.as_ptr().cast(), points.len() as i32);
         });
     }
 
-    fn arc(self, rect: RECT, start: (i32, i32), end: (i32, i32), color: u32, width: i32) {
+    fn arc(self, rect: Rect, start: (i32, i32), end: (i32, i32), color: u32, width: i32) {
         self.with_pen(color, width, || unsafe {
             Arc(
                 self.0,
@@ -499,7 +519,7 @@ impl Canvas for GdiCanvas {
 
     fn pie(
         self,
-        rect: RECT,
+        rect: Rect,
         start: (i32, i32),
         end: (i32, i32),
         fill: Option<u32>,
@@ -520,11 +540,11 @@ impl Canvas for GdiCanvas {
         });
     }
 
-    fn polygon(self, points: &[POINT], color: u32) {
+    fn polygon(self, points: &[Point], color: u32) {
         unsafe {
             let old_brush = SelectObject(self.0, brush(color));
             let old_pen = SelectObject(self.0, GetStockObject(NULL_PEN));
-            Polygon(self.0, points.as_ptr(), points.len() as i32);
+            Polygon(self.0, points.as_ptr().cast(), points.len() as i32);
             SelectObject(self.0, old_pen);
             SelectObject(self.0, old_brush);
         }
@@ -536,11 +556,28 @@ impl Canvas for GdiCanvas {
     }
 
     fn measure_wide(self, font: Option<HFONT>, text: &[u16]) -> (i32, i32) {
-        let mut size = SIZE::default();
+        let mut size = Size::default();
         self.with_font(font, || unsafe {
-            GetTextExtentPoint32W(self.0, text.as_ptr(), text.len() as i32, &mut size);
+            GetTextExtentPoint32W(self.0, text.as_ptr(), text.len() as i32, size.win32_mut());
         });
         (size.cx, size.cy)
+    }
+
+    fn unit_widths(self, font: Option<HFONT>, text: &[u16]) -> Vec<i32> {
+        let mut widths = vec![0; text.len()];
+        let mut size = Size::default();
+        self.with_font(font, || unsafe {
+            GetTextExtentExPointW(
+                self.0,
+                text.as_ptr(),
+                text.len() as i32,
+                0,
+                null_mut(),
+                widths.as_mut_ptr(),
+                size.win32_mut(),
+            );
+        });
+        widths
     }
 
     fn prefix_widths(self, font: Option<HFONT>, text: &str, tab: usize) -> Vec<i32> {
@@ -560,7 +597,7 @@ impl Canvas for GdiCanvas {
             return before.iter().map(|_| 0).collect();
         }
         let mut extents = vec![0i32; units.len()];
-        let mut size = SIZE::default();
+        let mut size = Size::default();
         let measured = self.with_font(font, || unsafe {
             GetTextExtentExPointW(
                 self.0,
@@ -569,7 +606,7 @@ impl Canvas for GdiCanvas {
                 0,
                 null_mut(),
                 extents.as_mut_ptr(),
-                &mut size,
+                size.win32_mut(),
             )
         });
         if measured == 0 {
@@ -584,7 +621,7 @@ impl Canvas for GdiCanvas {
     fn fitting_prefix(self, font: Option<HFONT>, text: &str, budget: i32) -> usize {
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mut fit = 0i32;
-        let mut size = SIZE::default();
+        let mut size = Size::default();
         let measured = self.with_font(font, || unsafe {
             GetTextExtentExPointW(
                 self.0,
@@ -593,7 +630,7 @@ impl Canvas for GdiCanvas {
                 budget.max(0),
                 &mut fit,
                 null_mut(),
-                &mut size,
+                size.win32_mut(),
             )
         });
         if measured == 0 {

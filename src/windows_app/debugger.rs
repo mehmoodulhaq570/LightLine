@@ -4,7 +4,8 @@ use lightline::debug::{Adapter as DebugAdapter, LaunchRequest as DebugLaunchRequ
 use serde_json::Value;
 use std::process::{Command as ProcessCommand, Stdio};
 
-pub(super) const DEBUG_EVENT_MESSAGE: u32 = WM_APP + 9;
+/// The command's id in `QUICK_COMMANDS`; not offered on Windows.
+pub(super) const DOWNLOAD_CODELLDB: u8 = 94;
 
 // What the Run & Debug panel launches. Chosen from the active file unless the
 // user picks one from the configuration dropdown.
@@ -24,7 +25,7 @@ impl DebugConfig {
 
     pub(super) fn adapter_name(self) -> &'static str {
         match self {
-            DebugConfig::RustWorkspace => "LLDB",
+            DebugConfig::RustWorkspace => lightline::debug::NATIVE_NAME,
             DebugConfig::PythonFile => "debugpy",
         }
     }
@@ -35,15 +36,29 @@ fn is_python_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("py") || ext.eq_ignore_ascii_case("pyw"))
 }
 
-// The PowerShell line that starts what debugpy's runInTerminal request asks
-// for, typed into the Output session so the program's input() and prints use
-// the same panel as Run Python File.
+// The line that starts what debugpy's runInTerminal request asks for, typed
+// into the Output session so the program's input() and prints use the same
+// panel as Run Python File. In the language of `shell`: PowerShell's or sh's.
 pub(super) fn debug_terminal_command(
+    shell: ShellKind,
     args: &[String],
     cwd: Option<&Path>,
     env: &[(String, Option<String>)],
-) -> Option<String> {
-    let (program, rest) = args.split_first()?;
+) -> Result<String, &'static str> {
+    let (program, rest) = args
+        .split_first()
+        .ok_or("The debugger asked to run an empty command")?;
+    if shell != ShellKind::PowerShell {
+        let command = debug_sh_command(args, cwd, env);
+        // Typed, one of these is a key: quotes don't keep a line break or
+        // Ctrl+C from the shell. Windows allows none in a path.
+        if command.contains(char::is_control) {
+            return Err(
+                "Can't debug this: its path or a setting has a line break or another control character",
+            );
+        }
+        return Ok(command);
+    }
     let mut statements = Vec::new();
     if let Some(cwd) = cwd {
         statements.push(format!(
@@ -68,7 +83,35 @@ pub(super) fn debug_terminal_command(
         run.push_str(&terminal::powershell_literal(arg));
     }
     statements.push(run);
-    Some(statements.join("; "))
+    Ok(statements.join("; "))
+}
+
+// `env` sets the variables for this program alone.
+fn debug_sh_command(
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &[(String, Option<String>)],
+) -> String {
+    use lightline::terminal::sh_literal;
+    let mut command = String::new();
+    if let Some(cwd) = cwd {
+        command = format!("cd {} && ", sh_literal(&display_path(cwd)));
+    }
+    command.push_str("env");
+    // Options come first.
+    for (name, _) in env.iter().filter(|(_, value)| value.is_none()) {
+        command.push_str(&format!(" -u {}", sh_literal(name)));
+    }
+    for (name, value) in env {
+        if let Some(value) = value {
+            command.push_str(&format!(" {}", sh_literal(&format!("{name}={value}"))));
+        }
+    }
+    for arg in args {
+        command.push(' ');
+        command.push_str(&sh_literal(arg));
+    }
+    command
 }
 
 impl App {
@@ -144,11 +187,14 @@ impl App {
     // Launches the active Python file under debugpy with the interpreter
     // Run Python File would use. There is no build step.
     fn start_python_debug(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.start_python_debug(hwnd))) {
+            return;
+        }
         if !Tab::is_python(self.doc()) {
             self.debug_not_started(hwnd, "Open a Python file to debug it");
             return;
         }
-        if !self.save_if_dirty(hwnd) {
+        if !self.save_if_dirty(hwnd, Box::new(|app, hwnd| app.start_python_debug(hwnd))) {
             self.debug_not_started(hwnd, "Save the Python file before debugging it");
             return;
         }
@@ -189,9 +235,51 @@ impl App {
         hwnd.invalidate();
     }
 
+    /// Gets a debugger LightLine downloads itself, on a worker.
+    pub(super) fn download_debugger(
+        &mut self,
+        hwnd: Win,
+        name: &'static str,
+        download: fn() -> Result<(), String>,
+    ) {
+        if self.debugger_downloading {
+            return;
+        }
+        self.debugger_downloading = true;
+        let tx = self.worker_tx.clone();
+        std::thread::spawn(move || {
+            tx.send(WorkerMessage::DebuggerDownloaded(name, download()));
+        });
+        self.debugger_note(hwnd, format!("Downloading {name}..."));
+    }
+
+    // In the panel too, unless it shows a session.
+    fn debugger_note(&mut self, hwnd: Win, message: String) {
+        if self.debug.is_none() {
+            self.debug_not_started(hwnd, &message);
+        } else {
+            self.status = message;
+            hwnd.invalidate();
+        }
+    }
+
+    pub(super) fn debugger_downloaded(
+        &mut self,
+        hwnd: Win,
+        name: &str,
+        result: Result<(), String>,
+    ) {
+        self.debugger_downloading = false;
+        let message = match result {
+            Ok(()) => format!("{name} is ready: press F5 to debug"),
+            Err(error) => format!("Couldn't get {name}: {error}"),
+        };
+        self.debugger_note(hwnd, message);
+    }
+
     fn start_debug_client(&mut self, hwnd: Win, request: DebugLaunchRequest) {
         let waker = hwnd.waker();
-        let wake = Arc::new(move || waker.wake(DEBUG_EVENT_MESSAGE));
+        let wake = Arc::new(move || waker.wake(Wake::Debugger));
         let events = self.debug_event_tx.clone();
         self.debug_console.clear();
         self.debug = Some(DebugClient::start(request, events, wake));
@@ -200,6 +288,9 @@ impl App {
     // Builds the workspace, then launches it under lldb-dap (see
     // debug_build_finished) with the breakpoints set across all open tabs.
     fn start_rust_debug(&mut self, hwnd: Win) {
+        if !self.path_known(hwnd, Box::new(|app, hwnd| app.start_rust_debug(hwnd))) {
+            return;
+        }
         // The build reads the files from disk.
         self.finish_background_save(hwnd);
         // The workspace when it's a Cargo project, else the active file's.
@@ -354,9 +445,15 @@ impl App {
                     self.debug_state.children.insert(reference, variables);
                 }
                 DebugEvent::RunInTerminal { args, cwd, env } => {
-                    match debug_terminal_command(&args, cwd.as_deref(), &env) {
-                        Some(command) => self.run_in_terminal(hwnd, &command),
-                        None => self.status = "The debugger asked to run an empty command".into(),
+                    let shell = ShellKind::for_commands();
+                    match debug_terminal_command(shell, &args, cwd.as_deref(), &env) {
+                        Ok(command) => self.run_in_terminal(hwnd, &command),
+                        Err(error) if args.is_empty() => self.status = error.into(),
+                        Err(error) => {
+                            // The debugger waits for a program that never comes.
+                            self.debug_stop(hwnd);
+                            self.debug_not_started(hwnd, error);
+                        }
                     }
                 }
                 DebugEvent::Output { category, text } => {
@@ -462,7 +559,10 @@ impl App {
                     .is_some_and(|open| Self::same_path(open, &file));
                 // A background save of the file, in any tab, finishes first.
                 self.finish_background_save(hwnd);
-                if editing && self.doc().is_dirty() && !self.save(hwnd, false) {
+                let saved = file.clone();
+                let again: AfterSave =
+                    Box::new(move |app, hwnd| app.launch_python_debug(hwnd, saved));
+                if editing && self.doc().is_dirty() && !self.save_then(hwnd, again) {
                     self.debug_not_started(hwnd, "Save the Python file before debugging it");
                     return;
                 }
@@ -539,11 +639,7 @@ fn build_debug_binary(cargo: &Path, root: &Path) -> Result<PathBuf, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    lightline::jobs::background(&mut command);
     let output = lightline::jobs::output(&mut command)
         .map_err(|error| format!("Could not run cargo build: {error}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -626,7 +722,8 @@ mod tests {
             ("BAD; Remove-Item x".to_string(), Some("x".to_string())),
         ];
         let cwd = Path::new(r"C:\work dir");
-        let command = debug_terminal_command(&args, Some(cwd), &env).unwrap();
+        let command =
+            debug_terminal_command(ShellKind::PowerShell, &args, Some(cwd), &env).unwrap();
         assert_eq!(
             command,
             "Set-Location -LiteralPath 'C:\\work dir' -ErrorAction Stop; \
@@ -651,7 +748,30 @@ mod tests {
 
     #[test]
     fn run_in_terminal_command_needs_a_program() {
-        assert!(debug_terminal_command(&[], None, &[]).is_none());
+        for shell in [ShellKind::PowerShell, ShellKind::Sh] {
+            assert!(debug_terminal_command(shell, &[], None, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn run_in_terminal_command_for_sh() {
+        let args = ["/usr/bin/python3".to_string(), "it's a.py".to_string()];
+        let env = [
+            ("PYTHONUNBUFFERED".to_string(), Some("1 2".to_string())),
+            ("OLD_VAR".to_string(), None),
+        ];
+        let command =
+            debug_terminal_command(ShellKind::Sh, &args, Some(Path::new("/work dir")), &env);
+        assert_eq!(
+            command.unwrap(),
+            r"cd '/work dir' && env -u 'OLD_VAR' 'PYTHONUNBUFFERED=1 2' '/usr/bin/python3' 'it'\''s a.py'"
+        );
+        for typed in ["a\rrm x", "a\n.py", "\u{3}", "\u{1b}[A", "\u{7f}"] {
+            let args = ["python3".to_string(), typed.to_string()];
+            assert!(debug_terminal_command(ShellKind::Sh, &args, None, &[]).is_err());
+            let folder = Some(Path::new(typed));
+            assert!(debug_terminal_command(ShellKind::Sh, &args[..1], folder, &[]).is_err());
+        }
     }
 
     #[test]

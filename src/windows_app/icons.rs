@@ -1,51 +1,41 @@
 use super::builtin_icons::BuiltinIcon;
-use super::canvas::Dc;
+use super::platform::{AppIcon, Dc, IconPage};
 use lightline::icon_theme::IconTheme;
 use resvg::{tiny_skia, usvg};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
-use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const LIGHTLINE_ICON: &[u8] = include_bytes!("../../assets/lightline.ico");
 // The sizes assets/lightline.ico holds (the title bar draws one of them 1:1).
 const BRAND_SIZES: [i32; 5] = [16, 24, 32, 48, 64];
+// How wide and high a page of icons is, unless one icon is bigger.
+const PAGE_SIDE: i32 = 256;
 
 pub(super) struct AppIcons {
-    pub(super) small: HICON,
-    pub(super) large: HICON,
+    /// For the title bar Windows would draw.
+    #[cfg(windows)]
+    pub(super) small: AppIcon,
+    pub(super) large: AppIcon,
     // The welcome screen draws the mark far larger than the title bar does;
     // upscaling the 32px icon there is visibly soft, so keep a 64px copy.
-    pub(super) hero: HICON,
+    pub(super) hero: AppIcon,
 }
 
 impl AppIcons {
     pub(super) fn new() -> Option<Self> {
-        let small = IconSet::load_ico(LIGHTLINE_ICON, 16);
-        let large = IconSet::load_ico(LIGHTLINE_ICON, 32);
-        let hero = IconSet::load_ico(LIGHTLINE_ICON, 64);
-        if small.is_null() || large.is_null() || hero.is_null() {
-            for icon in [small, large, hero] {
-                if !icon.is_null() {
-                    unsafe { DestroyIcon(icon) };
-                }
-            }
-            return None;
-        }
-        Some(Self { small, large, hero })
+        Some(Self {
+            #[cfg(windows)]
+            small: app_icon(16)?,
+            large: app_icon(32)?,
+            hero: app_icon(64)?,
+        })
     }
 }
 
-impl Drop for AppIcons {
-    fn drop(&mut self) {
-        unsafe {
-            DestroyIcon(self.small);
-            DestroyIcon(self.large);
-            DestroyIcon(self.hero);
-        }
-    }
+/// LightLine's mark, from the entry of its .ico file nearest to `size`.
+fn app_icon(size: i32) -> Option<AppIcon> {
+    AppIcon::new(ico_entry(LIGHTLINE_ICON, size)?, size)
 }
 
 // Chrome UI (the welcome screen, the Extensions panel, the explorer's
@@ -410,106 +400,6 @@ struct Slot {
     y: i32,
 }
 
-/// A 32bpp DIB section that icons are rasterized straight into, side by
-/// side, and drawn from with AlphaBlend. Each icon used to be its own HICON:
-/// the three GDI objects that took cost ~0.9 M cycles an icon, two thirds of
-/// what the flat layout's 28 glyphs added to the first frame.
-struct AtlasPage {
-    dc: HDC,
-    bitmap: HBITMAP,
-    old: HGDIOBJ,
-    bits: *mut u8,
-    side: i32,
-    // The next free spot: left to right, then a row down.
-    x: i32,
-    y: i32,
-    row: i32,
-}
-
-const PAGE_SIDE: i32 = 256;
-
-impl AtlasPage {
-    fn new(side: i32) -> Option<Self> {
-        unsafe {
-            let mut bmi: BITMAPINFO = std::mem::zeroed();
-            bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
-            bmi.bmiHeader.biWidth = side;
-            bmi.bmiHeader.biHeight = -side;
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = BI_RGB;
-            let mut bits: *mut core::ffi::c_void = null_mut();
-            let bitmap =
-                CreateDIBSection(null_mut(), &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bitmap.is_null() || bits.is_null() {
-                if !bitmap.is_null() {
-                    DeleteObject(bitmap);
-                }
-                return None;
-            }
-            let dc = CreateCompatibleDC(null_mut());
-            if dc.is_null() {
-                DeleteObject(bitmap);
-                return None;
-            }
-            let old = SelectObject(dc, bitmap);
-            Some(Self {
-                dc,
-                bitmap,
-                old,
-                bits: bits.cast(),
-                side,
-                x: 0,
-                y: 0,
-                row: 0,
-            })
-        }
-    }
-
-    // A free `size`-pixel square, if one is left.
-    fn place(&mut self, size: i32) -> Option<(i32, i32)> {
-        if self.x + size > self.side {
-            self.x = 0;
-            self.y += self.row;
-            self.row = 0;
-        }
-        if size > self.side || self.y + size > self.side {
-            return None;
-        }
-        let at = (self.x, self.y);
-        self.x += size;
-        self.row = self.row.max(size);
-        Some(at)
-    }
-
-    // Copies `pixels` (premultiplied BGRA, `size` square) to (x, y).
-    fn write(&self, (x, y): (i32, i32), size: i32, pixels: &[u8]) {
-        let row_bytes = (size * 4) as usize;
-        // GDI may still be reading this bitmap for a batched AlphaBlend.
-        unsafe { GdiFlush() };
-        for row in 0..size as usize {
-            let offset = (((y as usize + row) * self.side as usize) + x as usize) * 4;
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    pixels.as_ptr().add(row * row_bytes),
-                    self.bits.add(offset),
-                    row_bytes,
-                );
-            }
-        }
-    }
-}
-
-impl Drop for AtlasPage {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.old);
-            DeleteObject(self.bitmap);
-            DeleteDC(self.dc);
-        }
-    }
-}
-
 pub(super) struct IconSet {
     // An installed icon-theme extension (e.g. Material Icon Theme), loaded
     // from %APPDATA%\LightLine\extensions\material-icon-theme if installed
@@ -523,10 +413,10 @@ pub(super) struct IconSet {
     // at the size it's drawn, never stretched; None marks an SVG that
     // didn't rasterize, so it isn't tried again on every paint.
     slots: RefCell<HashMap<(AtlasKey, i32), Option<Slot>>>,
-    pages: RefCell<Vec<AtlasPage>>,
+    pages: RefCell<Vec<IconPage>>,
     // The LightLine mark for the title bar, at one of the sizes the .ico
     // holds, so it's drawn 1:1 and never stretched (stretching blurred it).
-    brand: RefCell<Option<(i32, HICON)>>,
+    brand: RefCell<Option<(i32, AppIcon)>>,
 }
 
 impl IconSet {
@@ -542,43 +432,27 @@ impl IconSet {
         }
     }
 
-    /// Draws the LightLine mark with its left edge at `x`, centred on
-    /// `middle`, at the size the icon file holds nearest to `wanted`.
-    /// Returns the size drawn.
-    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
-        let size = BRAND_SIZES
-            .iter()
-            .copied()
+    /// The size of the LightLine mark that `draw_brand` draws for `wanted`:
+    /// the one the icon file holds nearest to it.
+    pub(super) fn brand_size(wanted: i32) -> i32 {
+        BRAND_SIZES
+            .into_iter()
             .min_by_key(|size| (size - wanted).abs())
-            .unwrap_or(32);
+            .unwrap_or(32)
+    }
+
+    /// Draws the LightLine mark with its left edge at `x`, centred on
+    /// `middle`. Returns the size drawn.
+    pub(super) fn draw_brand(&self, hdc: Dc, x: i32, middle: i32, wanted: i32) -> i32 {
+        let size = Self::brand_size(wanted);
         let mut brand = self.brand.borrow_mut();
-        let icon = match *brand {
-            Some((known, icon)) if known == size => icon,
-            _ => {
-                if let Some((_, old)) = brand.take() {
-                    unsafe { DestroyIcon(old) };
-                }
-                let icon = Self::load_ico(LIGHTLINE_ICON, size);
-                if icon.is_null() {
-                    return 0;
-                }
-                *brand = Some((size, icon));
-                icon
-            }
-        };
-        unsafe {
-            DrawIconEx(
-                hdc.0,
-                x,
-                middle - size / 2,
-                icon,
-                size,
-                size,
-                0,
-                null_mut(),
-                DI_NORMAL,
-            );
+        if brand.as_ref().is_none_or(|(known, _)| *known != size) {
+            *brand = app_icon(size).map(|icon| (size, icon));
         }
+        let Some((_, icon)) = &*brand else {
+            return 0;
+        };
+        icon.draw(hdc, x, middle - size / 2, size);
         size
     }
 
@@ -612,26 +486,7 @@ impl IconSet {
         let Some(page) = pages.get(slot.page) else {
             return false;
         };
-        unsafe {
-            AlphaBlend(
-                hdc.0,
-                x,
-                y,
-                size,
-                size,
-                page.dc,
-                slot.x,
-                slot.y,
-                size,
-                size,
-                BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                },
-            ) != 0
-        }
+        page.draw(hdc, (slot.x, slot.y), size, (x, y))
     }
 
     // Puts `pixels` in the atlas, on a new page when the last one is full.
@@ -641,7 +496,7 @@ impl IconSet {
         let (page, at) = match spot {
             Some(at) => (pages.len() - 1, at),
             None => {
-                let mut page = AtlasPage::new(PAGE_SIDE.max(size))?;
+                let mut page = IconPage::new(PAGE_SIDE.max(size))?;
                 let at = page.place(size)?;
                 pages.push(page);
                 (pages.len() - 1, at)
@@ -809,66 +664,45 @@ impl IconSet {
         }
         Some(bgra)
     }
-
-    pub(super) fn load_ico(data: &[u8], size: i32) -> HICON {
-        if data.len() < 6 || data[0..4] != [0, 0, 1, 0] {
-            return null_mut();
-        }
-        let count = u16::from_le_bytes([data[4], data[5]]) as usize;
-        let mut best: Option<(i32, usize, usize)> = None;
-        for index in 0..count {
-            let start = 6 + index * 16;
-            if start + 16 > data.len() {
-                break;
-            }
-            let width = if data[start] == 0 {
-                256
-            } else {
-                data[start] as i32
-            };
-            let length =
-                u32::from_le_bytes(data[start + 8..start + 12].try_into().unwrap()) as usize;
-            let offset =
-                u32::from_le_bytes(data[start + 12..start + 16].try_into().unwrap()) as usize;
-            if offset
-                .checked_add(length)
-                .is_none_or(|end| end > data.len())
-            {
-                continue;
-            }
-            let score = (width - size).abs();
-            if best.is_none_or(|(best_score, _, _)| score < best_score) {
-                best = Some((score, offset, length));
-            }
-        }
-        let Some((_, offset, length)) = best else {
-            return null_mut();
-        };
-        unsafe {
-            CreateIconFromResourceEx(
-                data.as_ptr().add(offset),
-                length as u32,
-                1,
-                0x0003_0000,
-                size,
-                size,
-                0,
-            )
-        }
-    }
 }
 
-impl Drop for IconSet {
-    fn drop(&mut self) {
-        if let Some((_, icon)) = self.brand.borrow_mut().take() {
-            unsafe { DestroyIcon(icon) };
+/// The picture in the .ico file `data` whose size is nearest to `size`.
+fn ico_entry(data: &[u8], size: i32) -> Option<&[u8]> {
+    if data.len() < 6 || data[0..4] != [0, 0, 1, 0] {
+        return None;
+    }
+    let count = u16::from_le_bytes([data[4], data[5]]) as usize;
+    let mut best: Option<(i32, usize, usize)> = None;
+    for index in 0..count {
+        let start = 6 + index * 16;
+        if start + 16 > data.len() {
+            break;
+        }
+        let width = if data[start] == 0 {
+            256
+        } else {
+            data[start] as i32
+        };
+        let length = u32::from_le_bytes(data[start + 8..start + 12].try_into().unwrap()) as usize;
+        let offset = u32::from_le_bytes(data[start + 12..start + 16].try_into().unwrap()) as usize;
+        if offset
+            .checked_add(length)
+            .is_none_or(|end| end > data.len())
+        {
+            continue;
+        }
+        let score = (width - size).abs();
+        if best.is_none_or(|(best_score, _, _)| score < best_score) {
+            best = Some((score, offset, length));
         }
     }
+    let (_, offset, length) = best?;
+    Some(&data[offset..offset + length])
 }
 
 #[cfg(test)]
 mod icon_tests {
-    use super::super::canvas::GdiCanvas;
+    use super::super::platform::measuring;
     use super::*;
 
     // Each of LightLine's own extension tiles draws, at 100%, 125% and 200%,
@@ -941,7 +775,6 @@ mod icon_tests {
 
     #[test]
     fn all_builtin_icons_rasterize_cleanly() {
-        let hdc = unsafe { GetDC(null_mut()) };
         let all_icons = [
             BuiltinIcon::Folder,
             BuiltinIcon::FolderOpen,
@@ -975,24 +808,23 @@ mod icon_tests {
         }
         // And they draw from the atlas, at two sizes, onto a real DC.
         let icons = IconSet::new(96, 100);
-        for icon_kind in all_icons {
-            assert!(icons.draw_builtin(GdiCanvas(hdc), icon_kind, 0, 0, 18));
-            assert!(icons.draw_builtin(GdiCanvas(hdc), icon_kind, 0, 0, 24));
-        }
-        assert!(icons.draw_glyph(GdiCanvas(hdc), DebugGlyph::Close, 0xffffff, 0, 0, 300));
+        measuring(None, |canvas| {
+            for icon_kind in all_icons {
+                assert!(icons.draw_builtin(canvas, icon_kind, 0, 0, 18));
+                assert!(icons.draw_builtin(canvas, icon_kind, 0, 0, 24));
+            }
+            assert!(icons.draw_glyph(canvas, DebugGlyph::Close, 0xffffff, 0, 0, 300));
+        });
         assert!(
             icons.pages.borrow().len() >= 2,
             "a 300 px glyph gets a page of its own"
         );
-        unsafe { ReleaseDC(null_mut(), hdc) };
     }
 
     #[test]
     fn lightline_app_icon_loads_at_ui_sizes() {
         for size in [16, 24, 32, 48, 64] {
-            let icon = IconSet::load_ico(LIGHTLINE_ICON, size);
-            assert!(!icon.is_null(), "failed to load {size}px app icon");
-            unsafe { DestroyIcon(icon) };
+            assert!(app_icon(size).is_some(), "failed to load {size}px app icon");
         }
         assert!(AppIcons::new().is_some());
     }
