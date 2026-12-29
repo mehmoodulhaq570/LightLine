@@ -5,7 +5,6 @@
 
 use super::sys::*;
 use crate::windows_app::*;
-use std::sync::Arc;
 // Named, since GDI+ has a Rect of its own.
 use lightline::geometry::Rect;
 use windows_sys::Win32::Graphics::GdiPlus::*;
@@ -498,35 +497,36 @@ impl Drop for AppIcon {
 }
 
 /// The fonts SVG text (a badge's label) is drawn with: a few standard Windows
-/// fonts, loaded once. Without any, resvg silently drops all text; scanning
-/// every installed font instead would stall the first SVG for a long time.
-pub(in crate::windows_app) fn svg_fonts() -> Arc<resvg::usvg::fontdb::Database> {
-    static FONTS: std::sync::OnceLock<Arc<resvg::usvg::fontdb::Database>> =
-        std::sync::OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut fonts = resvg::usvg::fontdb::Database::new();
-            let folder = std::env::var_os("WINDIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-                .join("Fonts");
-            for file in [
-                "verdana.ttf",
-                "verdanab.ttf",
-                "arial.ttf",
-                "arialbd.ttf",
-                "segoeui.ttf",
-                "segoeuib.ttf",
-                "tahoma.ttf",
-                "times.ttf",
-                "consola.ttf",
-            ] {
-                let _ = fonts.load_font_file(folder.join(file));
-            }
-            fonts.set_sans_serif_family("Arial");
-            fonts.set_serif_family("Times New Roman");
-            fonts.set_monospace_family("Consolas");
-            Arc::new(fonts)
-        })
-        .clone()
+/// fonts, loaded once, when a picture first has text. Without any, resvg
+/// silently drops all text; scanning every installed font instead would stall
+/// the first SVG for a long time.
+pub(in crate::windows_app) fn svg_fonts() -> &'static resvg::usvg::FontdbResolver {
+    static FONTS: std::sync::LazyLock<resvg::usvg::FontdbResolver> =
+        std::sync::LazyLock::new(|| {
+            resvg::usvg::FontdbResolver::new(|| {
+                let mut fonts = resvg::usvg::fontdb::Database::new();
+                let folder = std::env::var_os("WINDIR")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+                    .join("Fonts");
+                for file in [
+                    "verdana.ttf",
+                    "verdanab.ttf",
+                    "arial.ttf",
+                    "arialbd.ttf",
+                    "segoeui.ttf",
+                    "segoeuib.ttf",
+                    "tahoma.ttf",
+                    "times.ttf",
+                    "consola.ttf",
+                ] {
+                    let _ = fonts.load_font_file(folder.join(file));
+                }
+                fonts.set_sans_serif_family("Arial");
+                fonts.set_serif_family("Times New Roman");
+                fonts.set_monospace_family("Consolas");
+                fonts
+            })
+        });
+    &FONTS
 }

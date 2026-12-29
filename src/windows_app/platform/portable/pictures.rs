@@ -4,9 +4,9 @@ use super::fonts::opened_files;
 pub(in crate::windows_app) use lightline::skia_canvas::{
     AppIcon, IconPage, Picture, smooth_pill, smooth_radio,
 };
-use resvg::usvg::fontdb::Database;
+use resvg::usvg::{FontdbResolver, fontdb::Database};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::LazyLock;
 
 /// A decoded picture handed from a worker to the window.
 pub(in crate::windows_app) struct SentPicture(pub(in crate::windows_app) Picture);
@@ -33,12 +33,12 @@ const COMMON: &[&str] = if cfg!(target_os = "macos") {
 };
 
 /// The fonts SVG text (a badge's label) is drawn with: LightLine's own two
-/// and a few common ones, loaded once. Without any, resvg silently drops all
-/// text; reading every installed font instead would stall the first SVG.
-pub(in crate::windows_app) fn svg_fonts() -> Arc<Database> {
-    static FONTS: OnceLock<Arc<Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
+/// and a few common ones, loaded once, when a picture first has text. Without
+/// any, resvg silently drops all text; reading every installed font instead
+/// would stall the first SVG.
+pub(in crate::windows_app) fn svg_fonts() -> &'static FontdbResolver {
+    static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
+        FontdbResolver::new(|| {
             let mut fonts = Database::new();
             let files = opened_files();
             // The family of the first file, as its name for "sans-serif" and
@@ -61,7 +61,8 @@ pub(in crate::windows_app) fn svg_fonts() -> Arc<Database> {
             if let Some(code) = code {
                 fonts.set_monospace_family(code);
             }
-            Arc::new(fonts)
+            fonts
         })
-        .clone()
+    });
+    &FONTS
 }
