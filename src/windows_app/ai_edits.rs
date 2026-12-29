@@ -162,6 +162,16 @@ impl App {
                 );
                 return false;
             }
+            // A folder may have become a link since it was proposed.
+            let inside = self
+                .workspace_root
+                .as_deref()
+                .is_none_or(|root| ai_tools::stays_inside(root, &proposal.path));
+            if !inside {
+                let why = "it would be outside the project";
+                self.set_proposal_status(entry, file, ProposalStatus::Stale(why.into()));
+                return false;
+            }
             if let Some(folder) = proposal.path.parent() {
                 let _ = std::fs::create_dir_all(folder);
             }

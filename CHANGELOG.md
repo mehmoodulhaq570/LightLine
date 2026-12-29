@@ -35,6 +35,17 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 
 #### Fixed
 
+- **Enter in a question is for the button you moved to.** In LightLine's own questions, Tab or an arrow key moved the ring to another button, but Enter still chose the first one: moving to **Cancel** in "Delete this file?" and pressing Enter deleted it.
+- **Two crashes in the editor.** One came when completions arrived after you had clicked into the other half of a split editor, the other when you typed with several carets in a file that had become shorter on disk. A completion list also closes now when you click elsewhere or switch tabs; before, choosing from it could change the wrong place.
+- **Harper, Codebook, Taplo and Gleam follow your edits.** These language servers want the whole text at every change and got only the changed part, so their problems vanished or were in the wrong place, and formatting could bring back old text.
+- **An accepted AI completion and Discard Hunk reach the language server.** Before, a rename or quick fix right after one of them could change the wrong lines.
+- **Late changes from a language server.** A refactoring whose answer comes after you typed on is refused instead of being made in the wrong place.
+- **Stage Hunk and Discard Hunk.** Stage Hunk in the editor's right-click menu always failed; it works now and keeps the file's line endings. Staging one change of several, there or in Source Control, could put it at the wrong line when other changes above it added or removed lines. Discard Hunk puts back lines missing at the end of a file in the right place.
+- **A wrong color in `settings.json` or a theme no longer stops LightLine from starting.** A color such as `红色` made it close at once.
+- **Settings and run configurations are saved in one step,** so a full disk or a crash can't leave half a file. Local History never offers half a version either.
+- **Extensions never ask for a password.** Installing one whose repository is gone could open a sign-in window on some systems and wait for it.
+- **API keys on Linux and macOS.** AI: Choose Provider now keeps the key you enter, in the desktop's keyring or the Keychain. It was dropped without a word, so services that need a key didn't work there.
+- **The AI Assistant sees names with their capitals,** so a new file it proposes goes into `Components` and not into a new `components` beside it. It also can't create a file through a link that leads out of the project.
 - **No line left behind when scrolling with the mouse wheel.** At some window sizes, a wheel scroll left a thin line across the code, or took away the bottom edge of the code area after scrolling up, until something else redrew it. The bottom edge now stays where it belongs.
 - **Typing with AltGr.** On keyboard layouts that use AltGr (German, French, Polish, Spanish and others), characters such as `@`, `{`, `}`, `[`, `]`, `\`, `~`, `€` and `ą`, `ś`, `ż` are now typed. Before, they were dropped, and some ran a shortcut instead: on a Polish keyboard AltGr+A selected everything and AltGr+S saved, and on a German one AltGr+0 reset the zoom.
 - **Edits from a language server in the right order.** When a server sends several edits starting at the same place, they're now applied in the order it sent them, as the protocol requires. Before, two imports added at the top of a file could land swapped, and an insertion just before a replaced piece of text could be deleted with it. This affected Format Document, Rename and quick fixes.

@@ -1694,6 +1694,44 @@ fn keep_permissions(file: &fs::File, replaced: &fs::Metadata) {
     let _ = file.set_permissions(fs::Permissions::from_mode(mode));
 }
 
+/// Writes a small file of LightLine's own (settings, run configurations): the
+/// file is the old one or the new one, also after a full disk or a crash. A
+/// link stays a link.
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let target = resolve_links(path);
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = target.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(bytes)?;
+        if let Ok(old) = fs::metadata(&target) {
+            let _ = file.set_permissions(old.permissions());
+        }
+        file.sync_all()?;
+        drop(file);
+        // Another program (a virus scanner, the search indexer) can hold the
+        // old file open for a moment; that passes, so try again shortly.
+        let mut attempt = 0;
+        loop {
+            match replace_file(&temporary, &target) {
+                Err(error)
+                    if cfg!(windows)
+                        && attempt < 5
+                        && matches!(error.raw_os_error(), Some(5 | 32)) =>
+                {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                result => break result,
+            }
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
 /// Moves `from` over `to` in one step: `to` is the old file or the new one,
 /// never part of either.
 #[cfg(windows)]
@@ -1738,6 +1776,27 @@ pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_whole_write_replaces_the_file_and_leaves_nothing_else() {
+        let folder = std::env::temp_dir().join(format!("lightline-whole-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.json");
+        write_whole(&path, b"{}").unwrap();
+        write_whole(&path, b"{\"a\": 1}").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"{\"a\": 1}");
+        #[cfg(unix)]
+        {
+            let link = folder.join("link.json");
+            std::os::unix::fs::symlink("settings.json", &link).unwrap();
+            write_whole(&link, b"[]").unwrap();
+            assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+            assert_eq!(fs::read(&path).unwrap(), b"[]");
+            fs::remove_file(&link).unwrap();
+        }
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        fs::remove_dir_all(&folder).unwrap();
+    }
     #[test]
     fn movement_deletion_and_undo_preserve_complete_graphemes() {
         for grapheme in ["e\u{301}", "👩‍💻", "🇵🇰", "👍🏽", "क्‍ष"] {

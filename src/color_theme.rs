@@ -194,6 +194,9 @@ pub struct Rgba {
 
 fn parse_rgba(hex: &str) -> Option<Rgba> {
     let hex = hex.strip_prefix('#').unwrap_or(hex);
+    if !hex.is_ascii() {
+        return None;
+    }
     match hex.len() {
         8 => Some(Rgba {
             r: u8::from_str_radix(&hex[0..2], 16).ok()?,

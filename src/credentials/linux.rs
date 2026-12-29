@@ -1,7 +1,7 @@
 //! Linux: the Secret Service (GNOME Keyring, KWallet, KeePassXC).
 
-use secret_service::EncryptionType;
 use secret_service::blocking::SecretService;
+use secret_service::{EncryptionType, Error};
 use std::collections::HashMap;
 use std::io;
 
@@ -33,7 +33,13 @@ pub(super) fn read(target: &str, user: &str) -> Option<String> {
 pub(super) fn write(target: &str, user: &str, secret: &str) -> io::Result<()> {
     (|| {
         let service = connect()?;
-        let store = service.get_any_collection()?;
+        // Only the default store lasts: without one, `get_any_collection` would
+        // take "session", which is forgotten at logout. The desktop asks for a
+        // password for the new one.
+        let store = match service.get_default_collection() {
+            Err(Error::NoResult) => service.create_collection("Default", "default")?,
+            store => store?,
+        };
         if store.is_locked()? {
             store.unlock()?;
         }

@@ -146,6 +146,8 @@ pub(super) enum WorkerMessage {
     ToolDownloaded(String, Result<PathBuf, String>),
     // Help → Check for Updates: GitHub's latest release (updates.rs).
     UpdateChecked(Result<lightline::updates::Release, String>),
+    /// The provider card's API key is in the system's store, or why not.
+    ApiKeySaved(u64, Result<(), String>),
     /// The new setup, downloaded and checked: its path, and the version.
     UpdateDownloaded(Result<(std::path::PathBuf, String), String>),
     // The user's shell has said its PATH, or won't (App::path_known).
@@ -2988,6 +2990,8 @@ impl App {
             return;
         }
         self.clear_hover(hwnd);
+        // It was for the place in the file shown before.
+        self.dismiss_completion(hwnd);
         self.keep_active_tab_visible(hwnd);
         self.find_mode = false;
         self.replace_mode = false;
@@ -3838,6 +3842,7 @@ impl App {
                 .selection_anchor
                 .map(|anchor| tab.document.clamp(anchor));
             view.first_line = view.first_line.min(last_page);
+            view.extra.clear();
         }
         if let Some(syntax) = &mut tab.syntax {
             syntax.invalidate_from(0);
@@ -3929,9 +3934,25 @@ impl App {
                         needs_refresh = true;
                     }
                     // A preview with no tab open on its file reads the disk
-                    // again; one with a tab follows that tab's reload.
+                    // again; one with a tab follows that tab, and a save of
+                    // LightLine's own is no news to it.
+                    let shown = self
+                        .tabs
+                        .iter()
+                        .filter_map(|tab| tab.markdown.as_ref())
+                        .any(|preview| Self::same_path(&preview.source, &path));
+                    let in_a_tab = shown
+                        && self.tabs.iter().any(|tab| {
+                            !tab.unloaded
+                                && tab.markdown.is_none()
+                                && tab
+                                    .document
+                                    .path
+                                    .as_deref()
+                                    .is_some_and(|p| Self::same_path(p, &path))
+                        });
                     for preview in self.tabs.iter().filter_map(|tab| tab.markdown.as_ref()) {
-                        if Self::same_path(&preview.source, &path) {
+                        if !in_a_tab && Self::same_path(&preview.source, &path) {
                             preview.invalidate();
                             needs_refresh = true;
                         }
@@ -4161,7 +4182,15 @@ impl App {
         let Some(path) = self.doc().path.clone() else {
             return;
         };
-        match workflow::stage_hunk(&root, &path, &hunk) {
+        let Some(relative) = repo_relative(&path, &root) else {
+            return;
+        };
+        if self.doc().is_dirty() {
+            self.status = "Save the file first: Git stages what is saved".into();
+            self.refresh(hwnd);
+            return;
+        }
+        match workflow::stage_hunk(&root, &relative, &hunk) {
             Ok(()) => {
                 self.status = format!("Staged hunk at line {}", hunk.buffer_start + 1);
                 self.refresh_git();
@@ -4185,54 +4214,59 @@ impl App {
         };
         let end_line = hunk.buffer_start + hunk.buffer_len;
 
-        let (actual_start, actual_end, replacement) = if hunk.buffer_len == 0 {
-            let text = if hunk.head_lines.is_empty() {
-                String::new()
+        let (actual_start, actual_end, replacement) =
+            if hunk.buffer_len == 0 && hunk.buffer_start >= total_lines {
+                // Lines missing after the last one: there is no line to put them
+                // before.
+                let text = format!("\n{}", hunk.head_lines.join("\n"));
+                (doc.end(), doc.end(), text)
+            } else if hunk.buffer_len == 0 {
+                let text = if hunk.head_lines.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}\n", hunk.head_lines.join("\n"))
+                };
+                (start, start, text)
+            } else if hunk.head_lines.is_empty() {
+                if end_line < total_lines {
+                    (
+                        start,
+                        Pos {
+                            line: end_line,
+                            byte: 0,
+                        },
+                        String::new(),
+                    )
+                } else if hunk.buffer_start > 0 {
+                    let prev_line = hunk.buffer_start - 1;
+                    (
+                        Pos {
+                            line: prev_line,
+                            byte: doc.line(prev_line).len(),
+                        },
+                        doc.end(),
+                        String::new(),
+                    )
+                } else {
+                    (Pos::default(), doc.end(), String::new())
+                }
             } else {
-                format!("{}\n", hunk.head_lines.join("\n"))
+                let text = hunk.head_lines.join("\n");
+                if end_line < total_lines {
+                    (
+                        start,
+                        Pos {
+                            line: end_line,
+                            byte: 0,
+                        },
+                        format!("{text}\n"),
+                    )
+                } else {
+                    (start, doc.end(), text)
+                }
             };
-            (start, start, text)
-        } else if hunk.head_lines.is_empty() {
-            if end_line < total_lines {
-                (
-                    start,
-                    Pos {
-                        line: end_line,
-                        byte: 0,
-                    },
-                    String::new(),
-                )
-            } else if hunk.buffer_start > 0 {
-                let prev_line = hunk.buffer_start - 1;
-                (
-                    Pos {
-                        line: prev_line,
-                        byte: doc.line(prev_line).len(),
-                    },
-                    doc.end(),
-                    String::new(),
-                )
-            } else {
-                (Pos::default(), doc.end(), String::new())
-            }
-        } else {
-            let text = hunk.head_lines.join("\n");
-            if end_line < total_lines {
-                (
-                    start,
-                    Pos {
-                        line: end_line,
-                        byte: 0,
-                    },
-                    format!("{text}\n"),
-                )
-            } else {
-                (start, doc.end(), text)
-            }
-        };
 
-        self.doc_mut()
-            .replace(actual_start, actual_end, &replacement);
+        self.replace_range(actual_start, actual_end, &replacement);
         self.view_mut().cursor = self.doc().clamp(actual_start);
         self.view_mut().selection_anchor = None;
         self.start_gutter_diff();
@@ -4322,8 +4356,7 @@ impl App {
             && self.active == ghost.tab
             && self.view().cursor == ghost.pos
         {
-            let end = self.doc_mut().replace(ghost.pos, ghost.pos, &ghost.text);
-            self.view_mut().cursor = end;
+            self.replace_range(ghost.pos, ghost.pos, &ghost.text);
             self.view_mut().selection_anchor = None;
             self.start_gutter_diff();
             self.status = "Accepted inline completion".into();

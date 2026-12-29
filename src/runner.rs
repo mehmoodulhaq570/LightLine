@@ -152,13 +152,15 @@ fn normal_path(path: &Path) -> PathBuf {
     }
 }
 
+// The nearest folder above `file` with one of `markers`, whose commands are
+// then run: not one that another user put into a folder everyone shares.
 fn nearest(file: &Path, markers: &[&str]) -> Option<PathBuf> {
     file.parent()?
         .ancestors()
         .find(|directory| {
-            markers
-                .iter()
-                .any(|marker| directory.join(marker).is_file())
+            markers.iter().any(|marker| {
+                directory.join(marker).is_file() && crate::paths::may_run_from(directory, marker)
+            })
         })
         .map(Path::to_path_buf)
 }

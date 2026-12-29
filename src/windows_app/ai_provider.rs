@@ -144,6 +144,8 @@ pub(super) struct ProviderCard {
     hover: Option<Hit>,
     /// Save & Connect pressed before the check finished: save once it passes.
     save_when_passed: bool,
+    /// The key is being saved.
+    saving: bool,
     message: Option<String>,
 }
 
@@ -232,6 +234,7 @@ impl App {
             focus: Focus::List,
             hover: None,
             save_when_passed: false,
+            saving: false,
             message: None,
         };
         card.key_source = ai::find_key(&card.endpoint()).map(|(_, source)| source);
@@ -423,17 +426,61 @@ impl App {
             hwnd.invalidate();
             return;
         };
+        let key = card.key.trim().to_string();
+        if card.saving {
+            return;
+        }
+        if card.remote() && !key.is_empty() {
+            // On a worker: Linux' keyring can ask for its password first.
+            card.saving = true;
+            card.message = Some("Saving the API key...".into());
+            let (endpoint, generation) = (card.endpoint(), card.generation);
+            let tx = self.worker_tx.clone();
+            std::thread::spawn(move || {
+                let saved = ai::save_key(&endpoint, &key).map_err(|error| error.to_string());
+                tx.send(WorkerMessage::ApiKeySaved(generation, saved));
+            });
+            hwnd.invalidate();
+            return;
+        }
+        self.provider_connect(hwnd, model);
+    }
+
+    /// The API key of the card's `generation` is saved, or couldn't be.
+    pub(super) fn provider_key_saved(
+        &mut self,
+        hwnd: Win,
+        generation: u64,
+        saved: Result<(), String>,
+    ) {
+        let Some(card) = &mut self.ai_provider else {
+            return;
+        };
+        card.saving = false;
+        // Another service or key was chosen meanwhile.
+        if card.generation != generation {
+            card.message = None;
+            hwnd.invalidate();
+            return;
+        }
+        if let Err(error) = saved {
+            card.message = Some(format!("Couldn't save the API key: {error}"));
+            hwnd.invalidate();
+            return;
+        }
+        card.message = None;
+        if let Some(model) = card.model.clone() {
+            self.provider_connect(hwnd, model);
+        }
+    }
+
+    // The card's service and `model` are the ones to use from now on.
+    fn provider_connect(&mut self, hwnd: Win, model: String) {
+        let Some(card) = &mut self.ai_provider else {
+            return;
+        };
         let endpoint = card.endpoint();
         let host = ai::host(&endpoint);
-        let key = card.key.trim().to_string();
-        if card.remote() && !key.is_empty() {
-            #[cfg(windows)]
-            if let Err(error) = ai::save_key(&endpoint, &key) {
-                card.message = Some(format!("Couldn't save the API key: {error}"));
-                hwnd.invalidate();
-                return;
-            }
-        }
         let models = card.models().to_vec();
         let remote = card.remote();
         let claude_code = card.choice == CLAUDE_CODE;
@@ -492,13 +539,10 @@ impl App {
             return;
         };
         let endpoint = card.endpoint();
-        #[cfg(windows)]
-        {
-            card.message = Some(match ai::remove_key(&endpoint) {
-                Ok(_) => format!("Removed the saved key for {}.", ai::host(&endpoint)),
-                Err(error) => format!("Couldn't remove the key: {error}"),
-            });
-        }
+        card.message = Some(match ai::remove_key(&endpoint) {
+            Ok(_) => format!("Removed the saved key for {}.", ai::host(&endpoint)),
+            Err(error) => format!("Couldn't remove the key: {error}"),
+        });
         card.key_source = ai::find_key(&endpoint).map(|(_, source)| source);
         card.check = Check::Idle;
         card.generation += 1;

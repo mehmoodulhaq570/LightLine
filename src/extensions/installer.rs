@@ -264,6 +264,8 @@ fn git(args: &[&std::ffi::OsStr], git_url: &str) -> Result<(), String> {
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
+        // Empty, so that SSH_ASKPASS, which some desktops set, isn't used.
+        .env("GIT_ASKPASS", "")
         .stdin(std::process::Stdio::null());
     crate::jobs::background(&mut command);
     let output =

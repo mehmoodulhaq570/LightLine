@@ -7,6 +7,19 @@ use crate::windows_app::platform::{FileFilter, Pick};
 use rfd::{AsyncFileDialog, FileHandle};
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+/// How a file dialog ended.
+#[derive(Debug)]
+pub(super) struct Picked {
+    /// Which one: `Host::picking`.
+    pub(super) number: u64,
+    /// Empty when it was cancelled, or there was none to show.
+    pub(super) paths: Vec<PathBuf>,
+    /// Faster than anybody cancels: the system showed none.
+    pub(super) at_once: bool,
+}
 
 /// Shows a file dialog. What was picked, or nothing when it was cancelled,
 /// comes as `Message::Picked`.
@@ -38,10 +51,19 @@ fn wait_for<T>(
     dialog: impl Future<Output = T> + Send + 'static,
     files: impl FnOnce(T) -> Vec<FileHandle> + Send + 'static,
 ) {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let number = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    host(|host| host.picking = Some(number));
     std::thread::spawn(move || {
+        let asked = Instant::now();
         let picked = files(pollster::block_on(dialog));
         let paths: Vec<PathBuf> = picked.into_iter().map(|file| file.path().into()).collect();
-        send(Message::Picked(paths));
+        let at_once = paths.is_empty() && asked.elapsed() < Duration::from_millis(300);
+        send(Message::Picked(Picked {
+            number,
+            paths,
+            at_once,
+        }));
     });
 }
 

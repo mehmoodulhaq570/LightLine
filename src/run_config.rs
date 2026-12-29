@@ -87,7 +87,8 @@ impl Configurations {
         // Never silently replace a malformed hand-edited configuration file.
         Self::load(root)?;
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(path, text).map_err(|e| format!("Could not save run configurations: {e}"))
+        crate::document::write_whole(&path, text.as_bytes())
+            .map_err(|e| format!("Could not save run configurations: {e}"))
     }
 
     pub fn active(&self) -> Option<&Configuration> {

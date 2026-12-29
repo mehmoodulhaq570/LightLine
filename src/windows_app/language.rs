@@ -744,7 +744,16 @@ impl App {
                         continue;
                     };
                     let index = self.tab_for_pane(request.pane);
-                    if self.tabs[index].lsp_language != Some(language)
+                    // The list is made and shown for the file in front.
+                    let here = index == self.active
+                        && self.focused_pane == request.pane
+                        && self
+                            .doc()
+                            .path
+                            .as_deref()
+                            .is_some_and(|path| lsp::file_uri(path) == request.uri);
+                    if !here
+                        || self.tabs[index].lsp_language != Some(language)
                         || self.tabs[index].lsp_version != version
                     {
                         continue;
@@ -1706,7 +1715,9 @@ impl App {
     }
 
     pub(super) fn dismiss_completion(&mut self, hwnd: Win) {
-        let had = self.completion.take().is_some() || self.completion_request.take().is_some();
+        self.snippet_wait = None;
+        let requested = self.completion_request.take().is_some();
+        let had = self.completion.take().is_some() || requested;
         if had {
             hwnd.invalidate();
         }
@@ -1793,18 +1804,21 @@ pub(super) fn shift_diagnostics(
 }
 
 // The folder of the Cargo workspace `file`'s package belongs to, or of the
-// package itself when it is in none.
+// package itself when it is in none. rust-analyzer runs the build scripts it
+// finds there, so a Cargo.toml that another user put above doesn't count.
 fn cargo_root(file: &Path) -> Option<PathBuf> {
+    let trusted = |folder: &Path| lightline::paths::may_run_from(folder, "Cargo.toml");
     let package = file
         .ancestors()
         .skip(1)
         .take(10)
-        .find(|folder| folder.join("Cargo.toml").is_file())?;
+        .find(|folder| folder.join("Cargo.toml").is_file() && trusted(folder))?;
     let workspace = package.ancestors().take(10).find(|folder| {
         std::fs::read_to_string(folder.join("Cargo.toml"))
             .ok()
             .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
             .is_some_and(|manifest| manifest.contains_key("workspace"))
+            && trusted(folder)
     });
     Some(workspace.unwrap_or(package).to_path_buf())
 }

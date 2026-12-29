@@ -252,6 +252,8 @@ pub struct TextEdit {
 #[derive(Clone, Debug)]
 pub struct FileEdit {
     pub uri: String,
+    /// Which version of the open file the edits are for, if the server says.
+    pub version: Option<i32>,
     pub edits: Vec<TextEdit>,
 }
 
@@ -617,6 +619,54 @@ struct Pending {
     // id for running one; nothing waits for their answers.
     server_commands: Vec<String>,
     next_command_id: u64,
+    // Set for a server that takes only whole documents (harper-ls, taplo):
+    // the text of each open one, by uri, kept here so the editor still sends
+    // only what changed.
+    whole_texts: Option<HashMap<String, String>>,
+    // The one of them that changed since the server last got it, and its
+    // version. It's sent once no more changes wait: an edit at a hundred
+    // carets is a hundred changes.
+    unsent: Option<(String, i32)>,
+}
+
+// Whether the server's initialize answer asks for the whole text at every
+// change: textDocumentSync is 1, by itself or as `change`.
+fn wants_whole_text(message: &Value) -> bool {
+    let sync = message.pointer("/result/capabilities/textDocumentSync");
+    sync.and_then(|sync| sync.as_u64().or_else(|| sync.get("change")?.as_u64())) == Some(1)
+}
+
+// Sends the whole text that changed, if one did.
+fn send_whole_text(stdin: &mut impl io::Write, pending: &mut Pending) -> io::Result<()> {
+    let Some((uri, version)) = pending.unsent.take() else {
+        return Ok(());
+    };
+    let Some(text) = pending.whole_texts.as_ref().and_then(|t| t.get(&uri)) else {
+        return Ok(());
+    };
+    let message = json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+        "textDocument":{"uri":uri,"version":version},
+        "contentChanges":[{"text":text}]
+    }});
+    write_packet(stdin, &message)
+}
+
+// Makes one change in `text`, whose lines end with \n.
+fn change_text(text: &mut String, range: Range, new: &str) {
+    let offset = |position: Position| {
+        let start = match position.line as usize {
+            0 => 0,
+            line => match text.match_indices('\n').nth(line - 1) {
+                Some((at, _)) => at + 1,
+                None => return text.len(),
+            },
+        };
+        let line = text[start..].split('\n').next().unwrap_or_default();
+        start + utf16_to_byte(line, position.character)
+    };
+    let start = offset(range.start);
+    let end = offset(range.end).max(start);
+    text.replace_range(start..end, new);
 }
 
 fn hover_request(id: u64, hover: &PendingHover) -> Value {
@@ -1423,6 +1473,7 @@ fn run_server(
                             .collect()
                     })
                     .unwrap_or_default();
+                pending.whole_texts = wants_whole_text(&message).then(HashMap::new);
                 if let Some(error) = message.get("error") {
                     failure = Some(format!(
                         "{} initialization failed: {error}",
@@ -1776,9 +1827,26 @@ fn run_server(
         }
         // Sleep until a command or a server message arrives, or the next
         // hover retry is due.
-        let next = match hover_retries.iter().map(|(due, _, _)| *due).min() {
-            Some(due) => commands.recv_timeout(due.saturating_duration_since(Instant::now())),
-            None => commands
+        let queued = match pending.unsent {
+            Some(_) => match commands.try_recv() {
+                Ok(input) => Some(input),
+                Err(_) => {
+                    if send_whole_text(&mut stdin, &mut pending).is_err() {
+                        failure = Some(format!("Could not write to {}", config.display_name));
+                        break;
+                    }
+                    None
+                }
+            },
+            None => None,
+        };
+        let retry = hover_retries.iter().map(|(due, _, _)| *due).min();
+        let next = match (queued, retry) {
+            (Some(input), _) => Ok(input),
+            (None, Some(due)) => {
+                commands.recv_timeout(due.saturating_duration_since(Instant::now()))
+            }
+            (None, None) => commands
                 .recv()
                 .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
         };
@@ -1854,8 +1922,17 @@ fn send_command(
     command: Command,
     pending: &mut Pending,
 ) -> io::Result<()> {
+    // What else is asked is about the text as it is now.
+    let more = matches!((&command, &pending.unsent),
+        (Command::Change { uri, .. }, Some((unsent, _))) if uri == unsent);
+    if !more {
+        send_whole_text(stdin, pending)?;
+    }
     let message = match command {
         Command::Open { uri, text, version } => {
+            if let Some(texts) = &mut pending.whole_texts {
+                texts.insert(uri.clone(), text.clone());
+            }
             json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":config.language.document_language_id(&uri),"version":version,"text":text}}})
         }
         Command::Change {
@@ -1864,12 +1941,24 @@ fn send_command(
             range,
             text,
         } => {
+            let whole = pending
+                .whole_texts
+                .as_mut()
+                .and_then(|texts| texts.get_mut(&uri));
+            if let Some(whole) = whole {
+                change_text(whole, range, &text);
+                pending.unsent = Some((uri, version));
+                return Ok(());
+            }
             json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":version},"contentChanges":[{"range":{"start":{"line":range.start.line,"character":range.start.character},"end":{"line":range.end.line,"character":range.end.character}},"text":text}]}})
         }
         Command::Save { uri } => {
             json!({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}})
         }
         Command::Close { uri } => {
+            if let Some(texts) = &mut pending.whole_texts {
+                texts.remove(&uri);
+            }
             json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}})
         }
         Command::Hover {
@@ -2371,12 +2460,13 @@ fn parse_rename(message: &Value) -> Result<Vec<FileEdit>, String> {
 // `documentChanges`, which may also create, rename or delete files.
 fn parse_workspace_edit(result: &Value) -> Result<Vec<FileEdit>, String> {
     let mut files: Vec<FileEdit> = Vec::new();
-    let mut add = |uri: &str, edits: &[Value]| {
+    let mut add = |uri: &str, version: Option<i32>, edits: &[Value]| {
         let edits = edits.iter().filter_map(parse_text_edit);
         match files.iter_mut().find(|file| file.uri == uri) {
             Some(file) => file.edits.extend(edits),
             None => files.push(FileEdit {
                 uri: uri.to_owned(),
+                version,
                 edits: edits.collect(),
             }),
         }
@@ -2392,13 +2482,17 @@ fn parse_workspace_edit(result: &Value) -> Result<Vec<FileEdit>, String> {
                 change.pointer("/textDocument/uri").and_then(Value::as_str),
                 change.get("edits").and_then(Value::as_array),
             ) {
-                add(uri, edits);
+                let version = change.pointer("/textDocument/version");
+                let version = version
+                    .and_then(Value::as_i64)
+                    .map(|version| version as i32);
+                add(uri, version, edits);
             }
         }
     } else if let Some(changes) = result.get("changes").and_then(Value::as_object) {
         for (uri, edits) in changes {
             if let Some(edits) = edits.as_array() {
-                add(uri, edits);
+                add(uri, None, edits);
             }
         }
     }
@@ -3178,6 +3272,33 @@ mod tests {
         assert!(is_initialize_response(
             &json!({"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}})
         ));
+    }
+
+    #[test]
+    fn a_server_that_takes_whole_texts_gets_them() {
+        let answer =
+            |sync: Value| json!({"id":1,"result":{"capabilities":{"textDocumentSync":sync}}});
+        assert!(wants_whole_text(&answer(json!(1))));
+        assert!(wants_whole_text(&answer(
+            json!({"openClose":true,"change":1})
+        )));
+        assert!(!wants_whole_text(&answer(json!(2))));
+        assert!(!wants_whole_text(&answer(json!({"change":2}))));
+        assert!(!wants_whole_text(
+            &json!({"id":1,"result":{"capabilities":{}}})
+        ));
+
+        let at = |line, character| Position { line, character };
+        let mut text = String::from("a\u{1f980}b\nsecond\n");
+        let mut change = |start, end, new: &str| {
+            change_text(&mut text, Range { start, end }, new);
+            text.clone()
+        };
+        // The crab is two UTF-16 units.
+        assert_eq!(change(at(0, 3), at(0, 4), "c"), "a\u{1f980}c\nsecond\n");
+        assert_eq!(change(at(0, 3), at(1, 3), "x\ny"), "a\u{1f980}x\nyond\n");
+        assert_eq!(change(at(2, 0), at(2, 0), "end"), "a\u{1f980}x\nyond\nend");
+        assert_eq!(change(at(9, 0), at(9, 0), "!"), "a\u{1f980}x\nyond\nend!");
     }
 
     #[test]

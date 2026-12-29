@@ -189,11 +189,39 @@ fn own_folder(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(base.join("lightline"))
 }
 
+#[cfg(unix)]
+fn make_private(folder: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    match std::fs::metadata(folder) {
+        Ok(found) if found.permissions().mode() & 0o077 != 0 => {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+        }
+        Ok(_) => Ok(()),
+        Err(_) => {
+            // The folders above it (~/.config) are everyone's to make.
+            if let Some(above) = folder.parent() {
+                std::fs::create_dir_all(above)?;
+            }
+            std::fs::DirBuilder::new().mode(0o700).create(folder)
+        }
+    }
+}
+
 impl Settings {
     /// LightLine's own folder: settings, the session, extensions and all else
     /// it keeps for the user.
     pub fn settings_dir() -> Option<PathBuf> {
         own_folder(|name| std::env::var_os(name))
+    }
+
+    /// Makes LightLine's own folder one that only this user can open, once at
+    /// the start: it holds copies of the user's files (Local History), unsaved
+    /// text and chats. Windows' profile folders are private already.
+    #[cfg(unix)]
+    pub fn keep_private() {
+        if let Some(folder) = Self::settings_dir() {
+            let _ = make_private(&folder);
+        }
     }
 
     pub fn settings_path() -> Option<PathBuf> {
@@ -232,7 +260,8 @@ impl Settings {
             Err(e) => return Err(format!("Could not read settings.json: {e}")),
         };
         let json = self.merged_json(existing.as_deref())?;
-        std::fs::write(&path, json).map_err(|e| format!("Could not write settings: {e}"))
+        crate::document::write_whole(&path, json.as_bytes())
+            .map_err(|e| format!("Could not write settings: {e}"))
     }
 
     /// The settings file's text `existing` with these settings written over
@@ -831,7 +860,7 @@ const OWN_KEYS: &[&str] = &[
 /// COLORREF (0x00BBGGRR).
 fn parse_hex_color(hex: &str) -> Option<u32> {
     let hex = hex.strip_prefix('#').unwrap_or(hex);
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
@@ -849,6 +878,31 @@ mod tests {
             let (_, value) = vars.iter().find(|(known, _)| *known == name)?;
             Some(OsString::from(value))
         })
+    }
+
+    #[test]
+    fn a_colour_that_is_none_is_left_out() {
+        assert_eq!(parse_hex_color("#1c2b3f"), Some(0x003f_2b1c));
+        // Six bytes, but not six digits.
+        assert_eq!(parse_hex_color("\u{7ea2}\u{8272}"), None);
+        assert_eq!(parse_hex_color("#12345"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lightlines_folder_is_this_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let above = std::env::temp_dir().join(format!("lightline-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&above);
+        let folder = above.join("config").join("lightline");
+        let mode = || std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777;
+        make_private(&folder).unwrap();
+        assert_eq!(mode(), 0o700);
+        // One that an earlier version made.
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        make_private(&folder).unwrap();
+        assert_eq!(mode(), 0o700);
+        std::fs::remove_dir_all(&above).unwrap();
     }
 
     #[cfg(windows)]

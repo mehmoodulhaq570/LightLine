@@ -356,6 +356,15 @@ impl App {
             || self.keymap.starts.contains(&held)
     }
 
+    /// Whether the held keys do something of the user's own. A key that was
+    /// only turned off doesn't: with AltGr its character is still typed.
+    pub(super) fn keybinding_does(&self, key: u32) -> bool {
+        let held = self.held_chord(key);
+        self.pending_chord.is_some()
+            || self.keymap.starts.contains(&held)
+            || matches!(self.keymap.get(held), Some(Some(_)))
+    }
+
     fn held_chord(&self, key: u32) -> Chord {
         Chord {
             key,
