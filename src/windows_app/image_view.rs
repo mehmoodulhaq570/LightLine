@@ -54,11 +54,11 @@ fn middle_crop(width: i32, height: i32, to_width: i32, to_height: i32) -> (i32, 
 /// draws shapes: SVG scripts and links are never run or followed.
 pub(super) fn load_svg(bytes: &[u8], density: f32) -> Option<Picture> {
     use resvg::{tiny_skia, usvg};
-    let options = usvg::Options {
-        fontdb: svg_fonts(),
-        ..usvg::Options::default()
+    let resolvers = usvg::Resolvers {
+        font: svg_fonts(),
+        ..usvg::Resolvers::default()
     };
-    let tree = usvg::Tree::from_data(bytes, &options).ok()?;
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).ok()?;
     let size = tree.size();
     let width = (size.width() * density).ceil().clamp(1.0, 4096.0) as u32;
     let height = (size.height() * density).ceil().clamp(1.0, 4096.0) as u32;
@@ -147,5 +147,35 @@ mod thumbnail_tests {
         assert_eq!(middle_crop(48, 32, 24, 16), (0, 0, 48, 32));
         // A one-pixel line still gives a pixel.
         assert_eq!(middle_crop(1, 1000, 24, 16), (0, 499, 1, 1));
+    }
+}
+
+#[cfg(test)]
+mod svg_text_tests {
+    use super::svg_fonts;
+    use resvg::{tiny_skia, usvg};
+
+    // resvg leaves text out without a word when it finds no font.
+    #[test]
+    fn a_badge_shows_its_label() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20">
+            <text x="4" y="15" font-size="14" font-family="Verdana,DejaVu Sans">build</text>
+        </svg>"##;
+        let covered = |font: &dyn usvg::FontResolver| {
+            let resolvers = usvg::Resolvers {
+                font,
+                ..usvg::Resolvers::default()
+            };
+            let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).unwrap();
+            let mut pixmap = tiny_skia::Pixmap::new(80, 20).unwrap();
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::identity(),
+                &mut pixmap.as_mut(),
+            );
+            pixmap.pixels().iter().filter(|p| p.alpha() > 0).count()
+        };
+        assert!(covered(svg_fonts()) > 50);
+        assert_eq!(covered(&usvg::FontdbResolver::default()), 0);
     }
 }

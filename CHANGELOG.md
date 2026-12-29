@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Linux through Wine, documented.** The README and User Guide now say that the Windows `lightline.exe` runs on Linux under Wine, how to set it up, and what doesn't work there yet (the terminal and language servers). It isn't officially supported.
 - **Code is drawn once.** Each line used to be drawn in the plain text color and then again, piece by piece, in its syntax colors. Now each piece is drawn once, in its own color, so colored text no longer has a faint edge of the plain color around it, and redrawing a line takes fewer drawing calls.
+- **SVG pictures.** The library that draws SVG pictures and icons (resvg) is updated to 0.51, which fixes several drawing mistakes in gradients, masks, markers and filters. The fonts for text in SVG pictures are now read only when a picture has text.
 
 #### Performance
 

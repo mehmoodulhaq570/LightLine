@@ -651,7 +651,12 @@ impl IconSet {
     // AlphaBlend's AC_SRC_ALPHA wants.
     fn rasterize(svg_bytes: &[u8], size: i32) -> Option<Vec<u8>> {
         let size = size.max(1) as u32;
-        let tree = usvg::Tree::from_data(svg_bytes, &usvg::Options::default()).ok()?;
+        let tree = usvg::Tree::from_data(
+            svg_bytes,
+            &usvg::Options::default(),
+            &usvg::Resolvers::default(),
+        )
+        .ok()?;
         let mut pixmap = tiny_skia::Pixmap::new(size, size)?;
         let tree_size = tree.size();
         let scale = (size as f32 / tree_size.width().max(1.0))
@@ -766,7 +771,11 @@ mod icon_tests {
         ];
         for glyph in glyphs {
             let svg = glyph.svg("#aac8fa");
-            let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default());
+            let tree = usvg::Tree::from_data(
+                svg.as_bytes(),
+                &usvg::Options::default(),
+                &usvg::Resolvers::default(),
+            );
             assert!(tree.is_ok(), "{glyph:?} does not parse: {svg}");
             let drawn = tree.unwrap().root().has_children();
             assert!(drawn, "{glyph:?} draws nothing");
