@@ -1,6 +1,6 @@
 # LightLine on Linux and macOS
 
-LightLine also runs natively on Linux and macOS. **These versions are a preview: they aren't part of a release yet,** and they have been tested by scripts on virtual machines more than by people. The Windows version stays the one that is released.
+LightLine also runs natively on Linux and macOS. **These versions are a preview:** releases have them from v0.23.0 on, but they have been tested by scripts on virtual machines more than by people, and the macOS app isn't signed by Apple yet. If something doesn't work, please [open an issue](https://github.com/mehmoodulhaq570/LightLine/issues/new).
 
 The editor is the same on all three systems, so the [User Guide](USER_GUIDE.md) applies. This page says what is different.
 
@@ -11,20 +11,7 @@ The editor is the same on all three systems, so the [User Guide](USER_GUIDE.md) 
 
 ## Getting it
 
-### Build it yourself
-
-You need [Rust](https://rustup.rs) and a C compiler (`gcc` or `clang` on Linux; on macOS run `xcode-select --install`).
-
-```bash
-git clone https://github.com/mehmoodulhaq570/LightLine.git
-cd LightLine
-RUSTFLAGS="--cfg port_ui" cargo build --release
-./target/release/lightline
-```
-
-### Test packages
-
-The **Build exe** workflow on GitHub also packs LightLine for Linux and macOS. Its packages are kept for seven days, and you have to be signed in to GitHub to download them: open the [latest runs](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/build.yml), choose one, and look under **Artifacts**.
+Download one of these from the [releases](https://github.com/mehmoodulhaq570/LightLine/releases), v0.23.0 or later (its pre-releases have them too):
 
 | Package | For |
 | --- | --- |
@@ -35,7 +22,22 @@ The **Build exe** workflow on GitHub also packs LightLine for Linux and macOS. I
 
 **Linux** needs X11 or Wayland and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36). The file dialogs come from `xdg-desktop-portal`, which GNOME, KDE and others install.
 
-**macOS** 11 or later. The app isn't signed by Apple, so macOS refuses to open it the first time. Go to **System Settings → Privacy & Security**, find LightLine near the bottom, and choose **Open Anyway**. Only do that for a package you got from this project's own runs.
+**macOS** 11 or later. The app isn't signed by Apple, so macOS refuses to open it the first time. Go to **System Settings → Privacy & Security**, find LightLine near the bottom, and choose **Open Anyway**. Only do that for a file you got from this project's releases.
+
+To check a download first, compare it with the release's `SHA256SUMS.txt`: `sha256sum <file>` on Linux, `shasum -a 256 <file>` on macOS.
+
+**To update,** choose **Help → Check for Updates...**, which says which file to get, or download the new one as before. Settings and history stay.
+
+### Build it yourself
+
+You need [Rust](https://rustup.rs) and a C compiler (`gcc` or `clang` on Linux; on macOS run `xcode-select --install`).
+
+```bash
+git clone https://github.com/mehmoodulhaq570/LightLine.git
+cd LightLine
+cargo build --release
+./target/release/lightline
+```
 
 ## Shortcuts on macOS
 
@@ -77,7 +79,6 @@ On **macOS**, Command is what `Ctrl` is elsewhere: `Ctrl+P` is ⌘P. LightLine's
 
 - **Screen readers** get nothing yet. (On Windows they get the window, but not its text.)
 - **Voice typing** in the AI Assistant is Windows only.
-- **Checking for updates** knows only the Windows downloads.
 - **Linux:**
   - Copying and pasting on GNOME's Wayland desktop goes through XWayland, which has to be there.
   - Touch screens don't scroll or click.

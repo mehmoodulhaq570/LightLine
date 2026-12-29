@@ -51,7 +51,7 @@ The binary crate (`src/main.rs` and `src/windows_app/`) is the whole UI. `src/ma
 | Area | Direction | Status in v0.8.0 |
 | --- | --- | --- |
 | Primary language | Rust for the core, editor, UI, services, and performance-critical code | Stable principle |
-| Target platform | Windows 10 and 11, x64 and ARM64 | In use. Native Linux and macOS versions exist as a [preview](LINUX_MACOS.md), not released yet; Windows keeps GDI |
+| Target platform | Windows 10 and 11, x64 and ARM64 | In use. Native Linux and macOS versions are released as a [preview](LINUX_MACOS.md); Windows keeps GDI |
 | UI | Self-drawn through Win32, no GUI toolkit | In use. GPUI was the first candidate and was not adopted |
 | Rendering | GDI into a persistent backbuffer; redraw only the invalid region; scroll by moving rows in the backbuffer | In use on Windows. Linux and macOS draw with `tiny-skia` and `cosmic-text` into the same kind of backbuffer, shown through shared memory (`softbuffer` on Linux, IOSurfaces on macOS) |
 | Text buffer | One `String` per line (`Vec<String>`), files up to 128 MB | In use. Benchmarked up to 121 MiB ([results](TEXT_MODEL_BENCHMARK.md)): kept, because typing costs about 1 µs at every size. If line-splitting edits in very large files need to get faster, chunk the lines rather than switch to a byte rope |
@@ -192,7 +192,7 @@ Background work runs on threads that wake the window with a posted message; ther
 
 ## macOS support
 
-**Status: built, together with Linux, and not released.** [LightLine on Linux and macOS](LINUX_MACOS.md) says how to try it, [docs/port/HANDOVER.md](port/HANDOVER.md) what is left to do, and [docs/port/PROGRESS.md](port/PROGRESS.md) how it was built and what was measured.
+**Status: built, together with Linux, and released as a preview.** [LightLine on Linux and macOS](LINUX_MACOS.md) says how to get it, [docs/port/HANDOVER.md](port/HANDOVER.md) what is left to do, and [docs/port/PROGRESS.md](port/PROGRESS.md) how it was built and what was measured.
 
 **Approach: everything is still painted by LightLine itself, on a layer for each system.** The editor asks for a window, a canvas or a dialog under the same names everywhere (`src/windows_app/platform/`). Windows answers with the Win32 and GDI calls it always made, so nothing changed there:
 

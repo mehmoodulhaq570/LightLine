@@ -6,18 +6,32 @@
 #[cfg(target_os = "linux")]
 const OF_THE_APPIMAGE: [&str; 4] = ["ARGV0", "APPDIR", "APPIMAGE", "OWD"];
 
+/// The AppImage this was started from.
+#[cfg(target_os = "linux")]
+static THE_APPIMAGE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 /// Keeps what an AppImage's runtime set from the programs LightLine starts.
 /// At the very start: the environment can only be changed safely while there
 /// is one thread.
 #[cfg(target_os = "linux")]
 pub(super) fn leave_appimage() {
-    if std::env::var_os("APPIMAGE").is_none() {
+    let Some(image) = std::env::var_os("APPIMAGE") else {
         return;
-    }
+    };
+    let _ = THE_APPIMAGE.set(image.into());
     for name in OF_THE_APPIMAGE {
         // SAFETY: no other thread runs yet.
         unsafe { std::env::remove_var(name) };
     }
+}
+
+/// The AppImage LightLine runs from, if it does: the file that a new version
+/// replaces. The program itself is then in a folder that ends with it.
+pub(in crate::windows_app) fn appimage() -> Option<&'static std::path::Path> {
+    #[cfg(target_os = "linux")]
+    return THE_APPIMAGE.get().map(|path| path.as_path());
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 /// Whether the desktop lets things move on screen.

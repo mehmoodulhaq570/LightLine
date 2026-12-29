@@ -2,13 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-LightLine is a native code editor in Rust (no Electron, no GUI toolkit) for Windows, with Linux and macOS as an unreleased preview. It draws every pixel itself: through Win32 + GDI on Windows, tiny-skia elsewhere. The product's differentiator is speed, so **performance ranks above features**: startup time, idle wakeups, and typing/scroll paint cost are treated as constraints on every change (see "Decision rules" in `docs/TECHNICAL_DIRECTION.md`).
+LightLine is a native code editor in Rust (no Electron, no GUI toolkit) for Windows, with Linux and macOS as a preview. It draws every pixel itself: through Win32 + GDI on Windows, tiny-skia elsewhere. The product's differentiator is speed, so **performance ranks above features**: startup time, idle wakeups, and typing/scroll paint cost are treated as constraints on every change (see "Decision rules" in `docs/TECHNICAL_DIRECTION.md`).
 
 ## Commands
 
 **Build on GitHub, not on the dev PC** (it is short on RAM and disk). Locally run only `cargo fmt --check`; push a branch and open a PR so CI builds, tests and runs Clippy. For an `.exe` to try, run `gh workflow run build.yml --ref <branch>`. Merging and releasing still wait for the maintainer. The commands below are for CI and for when a local build is asked for.
 
-On Windows: the Rust toolchain and the Visual Studio C++ Build Tools. On Linux and macOS the UI builds only with `RUSTFLAGS="--cfg port_ui"`; without it the binary is an empty stand-in. CI pins Rust 1.98.0 and runs on Windows x64 and ARM64 (`rust.yml`), Linux and macOS (`portable.yml`, `linux-app.yml`).
+On Windows: the Rust toolchain and the Visual Studio C++ Build Tools. On Linux a C compiler, on macOS the Xcode command line tools. CI pins Rust 1.98.0 and runs on Windows x64 and ARM64 (`rust.yml`), Linux and macOS (`portable.yml`, `linux-app.yml`).
 
 ```powershell
 cargo run                                  # debug build; debug-only test hooks are compiled in
@@ -107,7 +107,7 @@ When driving the app live:
   4. Run the Release workflow (`gh workflow run release.yml -f version=X.Y.Z`), or comment `/release X.Y.Z` on an issue.
 
   The workflow:
-  - tests and builds x64 and ARM64;
+  - tests and builds Windows x64 and ARM64, and Linux and macOS (`packages.yml`);
   - publishes the GitHub release, using the version's `CHANGELOG.md` section as the description (it fails if that section is missing);
   - commits the Scoop manifest update (`bucket/lightline.json`) to `main`. Pull after a release.
   - when `WINGET_ENABLED` is `true`, sends the version to winget (`LightLine.LightLine`) as a PR to `microsoft/winget-pkgs`. The first version goes in by hand with `installer/winget/make_manifests.py`.

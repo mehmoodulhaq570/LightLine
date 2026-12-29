@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- **LightLine for Linux and macOS, in preview.** Native versions with the same editor, terminal, language servers, Git, Run and Debug. Linux: an AppImage or a `.tar.gz` for x64. macOS 11 and later: a `.dmg` for Apple Silicon or Intel; it isn't signed by Apple yet, so the first start needs **Open Anyway** in System Settings. Check for Updates says which file to get. See [LightLine on Linux and macOS](docs/LINUX_MACOS.md) for shortcuts and known gaps.
 - **Auto-import from completions.** Choosing a suggestion for a name from another module or package also adds the `use`, `import` or `#include` line it needs, as the language server says. Works with rust-analyzer, Pyright, gopls, clangd and typescript-language-server. One Ctrl+Z takes back the name and its import. With TypeScript and JavaScript the import arrives a moment after the name, as its own undo step, and is skipped if you've typed on by then.
 - **Tests for the shared parts of edits across files.** Unit tests cover how `workspace_edit.rs` counts places and files ("1 file", "3 files") and which name it shows for a file.
 

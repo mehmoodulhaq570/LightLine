@@ -57,7 +57,7 @@ use lightline::keybindings::{shown_caps, shown_keys};
 use platform::{
     ALL_FILES, AppIcon, COMMAND_IS_CONTROL, Canvas, Cursor, Damage, Dc, Face, FileFilter,
     FontHandle, MenuItem, MenuPlace, Paint, Pick, Picture, Popup, REVEAL_LABEL, SentPicture, Show,
-    Shown, Surface, Waker, Win, accessibility, default_code_family, drag_distance,
+    Shown, Surface, Waker, Win, accessibility, appimage, default_code_family, drag_distance,
     family_installed, font_metrics, free_font, installed_families, local_minutes, make_font,
     measuring, process_age_ms, shell_text, smooth_pill, smooth_radio, start_voice_typing,
     svg_fonts, system_animations, usable,
