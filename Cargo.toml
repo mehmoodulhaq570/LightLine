@@ -81,7 +81,7 @@ image = { version = "0.25.10", default-features = false, features = [
 # Unpacking downloaded tools; the network client and the pictures use it too.
 flate2 = "1.1.10"
 libc = "0.2.189"
-notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9.0.1", default-features = false, features = ["macos_fsevent"] }
 # The window, the clipboard and the file dialogs
 # (src/windows_app/platform/portable).
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
