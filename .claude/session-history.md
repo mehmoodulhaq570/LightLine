@@ -1006,3 +1006,10 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 - Found on the way, for Windows too: AI files lost their capitals and the debugpy Install link never showed (#274); the install hint gave TypeScript 7, which has no `tsserver` (#276); a crash during "Recover unsaved work" lost what it offered (#271).
 - Independent reviews of the window, tools and macOS code found what CI couldn't: lost work when the desktop goes, programs run from a relative PATH entry, `ARGV0` from the AppImage breaking rustup under zsh.
 - #247 (the maintainer's): double-click selects the word, the Markdown preview follows outside edits. Brought up to date with the port.
+
+## Before v0.23.0 (2026-12-29, PRs #280–#286)
+
+- Merged the open updates (#280, #281, #283), resvg 0.51 with its new font API (#285, replacing #282), and #284 from outside.
+- #286, two commits. Linux and macOS in releases: `packages.yml` for both `build.yml` and `release.yml`, no `--cfg port_ui`, Check for Updates names each system's file. And about 30 fixes from four reviews of the whole editor, reviewed twice themselves.
+- Worth remembering: `git diff` counts a hunk's new lines as if those above were applied, and `git apply --unidiff-zero` starts looking there. One hunk staged alone went to the wrong line in 17 of 30 cases, without an error (`workflow.rs`, `alone`).
+- Speed against v0.22.0: run 52596971657, no slowdown. The exe is about 2% bigger, from resvg's new filter library.
