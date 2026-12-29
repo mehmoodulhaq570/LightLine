@@ -1,57 +1,56 @@
 # LightLine session notes
 
-Updated 2026-12-28 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2026-12-29 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
 
-## Linux/macOS port (start here)
+## Now (start here)
 
-The plan is `docs/port/PLAN.md`; the maintainer said "go" with permissions P1–P8, and asked Claude to keep going step by step without waiting for a command each time. Progress, with numbers for every PR, is in `docs/port/PROGRESS.md`; its first section, "The idea in plain words", explains the adapter (plug and socket). Nothing is released.
+**The Linux/macOS port is finished and merged (#224–#278, 2026-12-28).** LightLine runs natively on Windows, Linux and macOS from one codebase. Nothing is released; Linux and macOS are a preview behind `--cfg port_ui`.
 
-Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
-- CI is green;
-- screenshots are identical;
-- stale pixels after scrolling are no more than on the base;
-- `perf.yml` shows no slowdown;
-- the review is clean;
-- the exe size is within ±1%.
+Read these instead of old notes:
+- `docs/port/HANDOVER.md`: what is left for the maintainer (hand tests per system, Apple signing, how to release) and what is worth doing next.
+- `docs/port/PROGRESS.md`: every PR, and all the numbers. `STEP3.md` and `STEP6.md` beside it say why things are as they are, with known gaps.
+- `docs/LINUX_MACOS.md`: the page for users.
+- `CLAUDE.md`, "The platform layer": the rules for new code.
 
-**Done and merged:**
-- Step 0: the experiments and the screenshot check.
-- Step 1: Canvas (#228–#238).
-- Step 2.1: input (#239–#241).
-- Step 2.2: the window, redraw, timers, `Waker`, and the paint entry (#242–#245).
-- Step 2.3: dialogs that don't block (#248–#254). `App::ask(hwnd, Ask { .., then: Then })` in `ask.rs` shows the dialog and returns at once. The answer comes back as DIALOG_ANSWER_MESSAGE (WM_APP+14), and `answered` runs the `Then`. While a dialog is up, window.rs handles only the answer and WM_PAINT. Background wakes are kept in `missed_wakes` and sent again afterwards. Close and save prompts go on through `close_from`/`closing_answered` (`Closing::Window | Workspace`, `close_confirmed`).
+**Waiting for the maintainer:**
+- Trying the packages by hand, Windows first: Open and Save As, closing with unsaved new files, the Explorer's right-click menu. Packages of `fba7c90`: run 52389803515, kept until 2027-01-04; after that run `build.yml` again.
+- When to release. Unreleased on `main` for Windows: see `CHANGELOG.md`. It names no Linux or macOS on purpose, since that section becomes the next release's description; the text for them is in HANDOVER.md.
+- The macOS identifier `io.github.mehmoodulhaq570.lightline`, before the first macOS release.
+- Closing PR #246 (an old version of these notes) and deleting merged `claude/port-*` and `claude/fix-*` branches on GitHub: the proxy refuses it to Claude (HTTP 403).
 
-**2.3j, merged as #254:**
-- "File changed on disk" while saving asks (`ask_keep_own_version`, `Then::SaveOverDisk`).
-- Callers pass what to do once saved: `save_then(hwnd, after)` and `save_if_dirty(hwnd, again)`. After Overwrite, Run, Debug and similar commands run again, and closing goes on (`overwrite_confirmed` makes the second save skip the question).
-- `show_dialog` and its nested message loop are removed.
-- A review found one bug, fixed in ff7a6c3: a run configuration showed a false error after Overwrite. While asking it now returns "handled".
-- Not tried in the real app: Ctrl+S, Run and closing a tab on a file another program changed or deleted.
+**Decided on 2026-12-28:**
+- macOS starts in about 0.2 s on GitHub's Mac, over the bar of 1.5 times Windows. An empty AppKit app needs as long, so the maintainer accepted it.
+- The server list fetched from GitHub (`registry/servers.toml`) can't change how LightLine starts a server it knows: that comes from the built-in copy and needs a release.
+- Screen readers on Linux and macOS wait for #173, whose tree has only the window so far.
 
-**Next:**
-- Step 2 is merged (up to #261). Now Step 3, by `docs/port/STEP3.md`; PROGRESS.md has a row for each part.
-- On 2026-12-28 the maintainer approved an overnight run through all steps, with parallel branches and worktrees where parts are independent: merge each PR once every check passes, find the cause of any failure, and plan before anything unsure.
-- Give each worktree its own `CARGO_TARGET_DIR`: sharing one mixes up their builds of the library.
+**Known, not fixed:**
+- Double-clicking the right half of a word's last letter selects what comes after the word: a click counts for the nearest gap, and `word_around` (`ai_composer.rs`) looks at the character after it. In the editor since #247, and in the AI question box before.
+- The `tools` job in `portable.yml` can hit GitHub's limit of 60 anonymous lookups an hour ("extension lookups ... used up"). Run it again.
 
-**PR #246** (`claude/port-session-notes`, an older version of this section) is out of date; this file replaces it. It can be closed once the maintainer agrees.
+## Working on it in the cloud
 
-**Branches:** about 34 merged or superseded `claude/` branches are still on GitHub. The proxy here refuses branch deletion (HTTP 403), so the maintainer deletes them with `git push origin --delete …`.
+**What a PR needs before Claude merges it** (PLAN §1b): CI green, 39 identical views with no more stale pixels than the base, no slowdown in `perf.yml`, the exe's size within ±1%, and a clean review (perf-guard too, for painting or input).
 
-**Local checks** (in the cloud container): the Bash hook blocks any command whose text contains a cargo build, test or clippy command, even inside a heredoc, so write notes and PR bodies with Write or Edit. Clippy runs only in CI, so watch for lints such as `let_and_return`. Run:
-- `CARGO_INCREMENTAL=0 cargo check -q --locked --target x86_64-pc-windows-gnu --all-targets` (needs `apt-get install gcc-mingw-w64-x86-64` and `rustup target add x86_64-pc-windows-gnu`);
+**CI:**
+- A PR that conflicts with `main` starts no checks: only GitGuardian shows up.
+- macOS runners are scarce. A job that waits about 15 minutes is cancelled ("completed cancelled", no steps). Queue few at a time and re-run once. Good enough when the same library code passed on a Mac elsewhere; a failed job never is.
+- Artifacts can't be downloaded here. The app checks print their pictures into the log as `PNG <name> <base64>` lines.
+- `perf.yml` runs five rounds, so single runs differ by up to 10%. Compare the rounds in pairs, or the two builds in turn on one runner.
+- Only workflows that `main` knows can be dispatched. To measure something once, replace `perf.yml` on a throwaway branch.
+
+**Tools:** `tools/linux_check.py` and `mac_check.py` drive LightLine, `linux_perf.py` and `mac_perf.py` measure it, `check_pins.py` compares pinned downloads with GitHub's digests.
+
+**Local checks:** the Bash hook blocks any command whose text has a cargo build, test or clippy command in it, even inside a heredoc: write such files with Write or Edit. Clippy and the tests run only in CI. Give each worktree its own `CARGO_TARGET_DIR`.
+- Windows: `CARGO_INCREMENTAL=0 cargo check --locked --target x86_64-pc-windows-gnu --all-targets` (needs `gcc-mingw-w64-x86-64` and the rustup target).
+- Linux: the same without `--target`, with `RUSTFLAGS="--cfg port_ui"`.
+- macOS: `--target aarch64-apple-darwin`, with a stand-in C compiler on PATH that only makes empty objects.
 - `cargo fmt --check`.
 
-**The per-PR routine:**
-1. Restart the branch from `origin/main` after the previous merge, and update PROGRESS.md.
-2. Open the PR with `gh api repos/mehmoodulhaq570/LightLine/pulls` and `-F body=@file`.
-3. Run `perf.yml` on the branch (`gh api -X POST …/actions/workflows/perf.yml/dispatches -f ref=<branch>`). For exe size, run `build.yml` on the branch and on `main`.
-4. Subscribe to the PR, and start a correctness review agent (plus perf-guard when the change touches paint or input).
-5. When the checks finish, read the pixels log (`^\| [a-z]|Wheel`) and the perf log (`^(rust|markdown) (release|new) \{'wakeups`).
-6. Squash-merge with `gh api -X PUT …/pulls/N/merge -f merge_method=squash -f sha=<head>`.
+**Merging:** `gh api -X PUT repos/{owner}/{repo}/pulls/N/merge -f merge_method=squash -f sha=<head>`. After a squash, a branch that was stacked on it conflicts with `main` although it has everything: prove that `git diff <squashed head> origin/main` is empty, then `git merge -s ours origin/main`.
 
 ## Where things stand
 
-- **v0.18.0 released 2026-12-15** (Latest; installer, Check for Updates, streamed-code speedup, security updates). v0.18.0-rc.1 stays as a pre-release. Scoop is on 0.18.0. Unreleased on `main`: #186 (outline/indents) and #187 (keybindings.json).
+- **v0.22.0 released 2026-12-27** (Latest).
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
@@ -63,7 +62,7 @@ Claude merges its own `claude/port-*` PRs when they meet PLAN §1b:
 - Idle wakeups are 0/s in both (2026-12-25). The old 5-10/s was Windows' UAC Input Indicator thread on the hidden desktop; the script now skips it.
 - Markdown code-block typing: #207's coloring costs ~0.7 M cycles (~0.2 ms)/key in a 6 KB block (A/B on v0.20.0, 2026-12-25). Accepted, not fixed.
 
-## Next (start here)
+## Next, from before the port (not checked since 2026-12-16)
 
 1. #507383 passed validation (`Azure-Pipeline-Passed`, `Validation-Completed`, 2026-12-16); waiting for a moderator. Reply to moderator questions (show the maintainer any comment first).
 2. After it merges: maintainer creates a `public_repo` token as secret `WINGET_TOKEN` and sets variable `WINGET_ENABLED=true`; from then release.yml's winget job (komac) sends each release.
