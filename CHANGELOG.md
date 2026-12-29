@@ -44,6 +44,8 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **The window keeps drawing behind Open, Save and folder dialogs.** Moving one of them, or a right-click menu in the Explorer, no longer leaves blank areas in LightLine's window until it closes.
 - **The caret after a question asked while you were in another program.** When LightLine asked something while another program was in front, the caret could stay hidden after you answered, until you switched away and back. It now shows right away.
 - **Recovered work survives a second crash.** If LightLine crashed while "Recover unsaved work" was still open, the work it was offering was replaced by an empty editor. It is now offered again at the next start.
+- **Double-click selects the word.** Double-clicking a word in the editor now selects the whole word, with the caret at its end.
+- **Markdown preview follows outside edits.** When another program changes a Markdown file, its open preview updates, even when no tab is open on the file itself.
 
 ## [v0.22.0] - 2026-12-27
 

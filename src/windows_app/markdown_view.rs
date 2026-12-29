@@ -1390,6 +1390,11 @@ impl App {
         }) {
             Some(index) => index,
             None => {
+                // Watched so an edit made outside LightLine shows even with
+                // no tab open on the file itself.
+                if let Some(watcher) = &self.watcher {
+                    watcher.watch_file(source.clone());
+                }
                 self.tabs.push(Tab::new_markdown_preview(source.clone()));
                 self.tabs.len() - 1
             }
