@@ -61,6 +61,11 @@ Left:
 
 ## Worth doing next
 
+- **Ask before trusting a folder.** Opening a Python file runs the project's own `.venv` through Pyright, and a Rust one its build scripts, as on Windows. A question for each new folder, as VS Code has, would make opening a stranger's project safe.
+- **One kind of request for the editor.** Completions, renames and code actions each check by hand whether file, version and pane are still the same. One type that carries them, and a pretend language server to test late answers with, would keep the mistakes fixed in v0.23.0 from coming back.
+- **Mixed line endings.** Undoing or replacing several lines in a file with both kinds of endings gives them all the usual one.
+- **Settings changed twice.** Changing a setting in LightLine overwrites what another program or a second window changed in `settings.json` since it was read.
+- **X11 with 30-bit color:** the window stays empty.
 - **Screen readers.** AccessKit works on all three systems, but on Windows LightLine shows only its window so far (#173). The editor's text should come first, then all three at once.
 - **Text without composition on macOS** (emoji picker, dictation): winit drops it. Either a fix there, or replacing `insertText:` in its view.
 - **Pyright** installs through npm without pinned hashes, on every system. The other npm servers have lockfiles (`registry/npm`).

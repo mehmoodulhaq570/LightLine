@@ -9,9 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.23.0-rc.1] - 2026-12-29
+
+### Highlights
+
+- **LightLine for Linux and macOS,** in preview: the same editor, terminal, language servers, Git, Run and Debug.
+- **Auto-import:** choosing a completion adds the import it needs.
+- **Safer everyday edits:** Enter in a question answers with the button you moved to, one staged change goes to its own line, and two crashes are fixed.
+- **AltGr typing** works on German, French, Polish, Spanish and other keyboards.
+
+Pre-release, to try the Linux and macOS versions on real computers before v0.23.0. Scoop and Check for Updates stay on v0.22.0.
+
 #### Added
 
-- **LightLine for Linux and macOS, in preview.** Native versions with the same editor, terminal, language servers, Git, Run and Debug. Linux: an AppImage or a `.tar.gz` for x64. macOS 11 and later: a `.dmg` for Apple Silicon or Intel; it isn't signed by Apple yet, so the first start needs **Open Anyway** in System Settings. Check for Updates says which file to get. See [LightLine on Linux and macOS](docs/LINUX_MACOS.md) for shortcuts and known gaps.
+- **LightLine for Linux and macOS, in preview.** Native versions with the same editor, terminal, language servers, Git, Run and Debug. Linux: an AppImage or a `.tar.gz` for x64. macOS 11 and later: a `.dmg` for Apple Silicon or Intel; it isn't signed by Apple yet, so the first start needs **Open Anyway** in System Settings. Check for Updates says which file to get. See [LightLine on Linux and macOS](https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/LINUX_MACOS.md) for shortcuts and known gaps.
 - **Auto-import from completions.** Choosing a suggestion for a name from another module or package also adds the `use`, `import` or `#include` line it needs, as the language server says. Works with rust-analyzer, Pyright, gopls, clangd and typescript-language-server. One Ctrl+Z takes back the name and its import. With TypeScript and JavaScript the import arrives a moment after the name, as its own undo step, and is skipped if you've typed on by then.
 - **Tests for the shared parts of edits across files.** Unit tests cover how `workspace_edit.rs` counts places and files ("1 file", "3 files") and which name it shows for a file.
 
@@ -23,14 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Performance
 
-Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, release builds, taking turns (speed check run 52146417131). No slowdown found. Typing costs a little less CPU, but the ranges of the two builds overlap, so treat that as a small gain at most.
+Compared with v0.22.0 on one GitHub Windows runner, release builds taking turns (speed check run 52596971657). Nothing got slower beyond the spread between runs; typing in Markdown costs a little less.
 
-| Median (min–max) | v0.22.0 | This change |
+| Median (min–max) | v0.22.0 | v0.23.0-rc.1 |
 | --- | --- | --- |
-| Startup, Rust file (20 launches) | 30.8 ms | 30.6 ms |
-| Startup, Markdown file (20 launches) | 28.6 ms | 29.0 ms |
-| Typing in Rust, CPU cycles per key (5 runs) | 6.1 M (5.0–6.5) | 5.4 M (5.2–6.4) |
-| Typing in a Markdown code block, cycles per key (5 runs) | 3.3 M (3.2–3.9) | 3.2 M (3.0–3.6) |
+| Startup, Rust file (20 launches) | 25.4 ms (25.0–28.2) | 25.4 ms (24.9–27.6) |
+| Startup, Markdown file (20 launches) | 24.1 ms (23.8–25.7) | 24.2 ms (23.8–26.4) |
+| Typing in Rust, CPU cycles per key (5 runs) | 4.5 M (4.4–5.1) | 4.4 M (4.4–4.5) |
+| Typing in a Markdown code block, cycles per key (5 runs) | 2.4 M (2.4–2.5) | 2.2 M (2.2–2.2) |
 | Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
 
 #### Fixed
@@ -60,6 +71,10 @@ Drawing each line once, compared with v0.22.0 on one GitHub Windows runner, rele
 - **Recovered work survives a second crash.** If LightLine crashed while "Recover unsaved work" was still open, the work it was offering was replaced by an empty editor. It is now offered again at the next start.
 - **Double-click selects the word.** Double-clicking a word in the editor now selects the whole word, with the caret at its end.
 - **Markdown preview follows outside edits.** When another program changes a Markdown file, its open preview updates, even when no tab is open on the file itself.
+
+**Thanks** to @73anthonyL for the `workspace_edit.rs` tests (#284).
+
+**Downloads:** Windows: `lightline-setup.exe` (installer) or `lightline.exe` (portable), and ARM64 versions of both; ZIPs. Linux (x64): `lightline-linux-x64.AppImage` or `.tar.gz`. macOS 11 or later: `lightline-macos-arm64.dmg` (Apple Silicon) or `lightline-macos-x64.dmg` (Intel). Nothing is signed yet: check the file against `SHA256SUMS.txt` first. Then, on Windows, choose **More info** → **Run anyway** if SmartScreen warns; on macOS, **System Settings → Privacy & Security → Open Anyway**.
 
 ## [v0.22.0] - 2026-12-27
 

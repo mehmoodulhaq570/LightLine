@@ -4,28 +4,28 @@ Updated 2026-12-29 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Now (start here)
 
-**The Linux/macOS port is finished and merged (#224–#278, 2026-12-28).** LightLine runs natively on Windows, Linux and macOS from one codebase. Nothing is released; Linux and macOS are a preview.
+**v0.23.0-rc.1 is the pre-release with Linux and macOS (2026-12-29).** The maintainer chose to stop there: they try it on real computers, and the full release waits for their go. Nothing else is needed before it unless they find something.
+
+**When they say go for v0.23.0:**
+1. In `CHANGELOG.md` rename the section `v0.23.0-rc.1` to `v0.23.0` with the new date, drop its "Pre-release, to try..." line, and add what changed since. Set the version in `Cargo.toml` and run `cargo check`.
+2. Merge, run the Release workflow, check the ten files and `SHA256SUMS.txt`.
+3. Post the answer on issue #35 and close it. The maintainer approved this text on 2026-12-29, for after a full release with macOS: "LightLine now has a native macOS version, in v0.23.0: a .dmg for Apple Silicon and one for Intel, macOS 11 or later. It is a preview and not signed by Apple yet, so the first start needs System Settings, Privacy & Security, Open Anyway. If something doesn't work, please open a new issue. Warm regards"
 
 Read these instead of old notes:
-- `docs/port/HANDOVER.md`: what is left for the maintainer (hand tests per system, Apple signing, how to release) and what is worth doing next.
-- `docs/port/PROGRESS.md`: every PR, and all the numbers. `STEP3.md` and `STEP6.md` beside it say why things are as they are, with known gaps.
+- `docs/port/HANDOVER.md`: hand tests per system, Apple signing, what is worth doing next.
+- `docs/port/PROGRESS.md`, `STEP3.md`, `STEP6.md`: how the port was built, with the numbers.
 - `docs/LINUX_MACOS.md`: the page for users.
 - `CLAUDE.md`, "The platform layer": the rules for new code.
 
-**Waiting for the maintainer:**
-- Trying the packages by hand, Windows first: Open and Save As, closing with unsaved new files, the Explorer's right-click menu. Packages of `fba7c90`: run 52389803515, kept until 2027-01-04; after that run `build.yml` again.
-- When to release. Unreleased on `main` for Windows: see `CHANGELOG.md`. It names no Linux or macOS on purpose, since that section becomes the next release's description; the text for them is in HANDOVER.md.
-- The macOS identifier `io.github.mehmoodulhaq570.lightline`, before the first macOS release.
-- Closing PR #246 (an old version of these notes) and deleting merged `claude/port-*` and `claude/fix-*` branches on GitHub: the proxy refuses it to Claude (HTTP 403).
-
-**Decided on 2026-12-28:**
+**Decided:**
+- The macOS identifier is `io.github.mehmoodulhaq570.lightline` (2026-12-29). It can't change after the first release with macOS.
 - macOS starts in about 0.2 s on GitHub's Mac, over the bar of 1.5 times Windows. An empty AppKit app needs as long, so the maintainer accepted it.
 - The server list fetched from GitHub (`registry/servers.toml`) can't change how LightLine starts a server it knows: that comes from the built-in copy and needs a release.
 - Screen readers on Linux and macOS wait for #173, whose tree has only the window so far.
 
-**Known, not fixed:**
-- Double-clicking the right half of a word's last letter selects what comes after the word: a click counts for the nearest gap, and `word_around` (`ai_composer.rs`) looks at the character after it. In the editor since #247, and in the AI question box before.
-- The `tools` job in `portable.yml` can hit GitHub's limit of 60 anonymous lookups an hour ("extension lookups ... used up"). Run it again.
+**Left for the maintainer:** deleting merged `claude/port-*` and `claude/fix-*` branches on GitHub; the proxy refuses it to Claude (HTTP 403).
+
+**Known, not fixed:** the `tools` job in `portable.yml` can hit GitHub's limit of 60 anonymous lookups an hour ("extension lookups ... used up"). Run it again.
 
 ## Working on it in the cloud
 
@@ -33,7 +33,7 @@ Read these instead of old notes:
 
 **CI:**
 - A PR that conflicts with `main` starts no checks: only GitGuardian shows up.
-- macOS runners are scarce. A job that waits about 15 minutes is cancelled ("completed cancelled", no steps). Queue few at a time and re-run once. Good enough when the same library code passed on a Mac elsewhere; a failed job never is.
+- macOS runners are scarce. A job that waits about 15 minutes is cancelled ("completed cancelled", no steps). Queue few at a time and re-run them until they get a Mac. Good enough when the same library code passed on a Mac elsewhere; a failed job never is.
 - Artifacts can't be downloaded here. The app checks print their pictures into the log as `PNG <name> <base64>` lines.
 - `perf.yml` runs five rounds, so single runs differ by up to 10%. Compare the rounds in pairs, or the two builds in turn on one runner.
 - Only workflows that `main` knows can be dispatched. To measure something once, replace `perf.yml` on a throwaway branch.
@@ -43,14 +43,14 @@ Read these instead of old notes:
 **Local checks:** the Bash hook blocks any command whose text has a cargo build, test or clippy command in it, even inside a heredoc: write such files with Write or Edit. Clippy and the tests run only in CI. Give each worktree its own `CARGO_TARGET_DIR`.
 - Windows: `CARGO_INCREMENTAL=0 cargo check --locked --target x86_64-pc-windows-gnu --all-targets` (needs `gcc-mingw-w64-x86-64` and the rustup target).
 - Linux: the same without `--target`.
-- macOS: `--target aarch64-apple-darwin`, with a stand-in C compiler on PATH that only makes empty objects.
+- macOS: `--target aarch64-apple-darwin --lib --bins --tests`, with a stand-in C compiler that only makes empty objects. Name it in `CC_aarch64_apple_darwin` (and `AR_...`), not as `cc` on PATH, which this computer's own build scripts use too.
 - `cargo fmt --check`.
 
 **Merging:** `gh api -X PUT repos/{owner}/{repo}/pulls/N/merge -f merge_method=squash -f sha=<head>`. After a squash, a branch that was stacked on it conflicts with `main` although it has everything: prove that `git diff <squashed head> origin/main` is empty, then `git merge -s ours origin/main`.
 
 ## Where things stand
 
-- **v0.22.0 released 2026-12-27** (Latest).
+- **v0.22.0 released 2026-12-27** (Latest); v0.23.0-rc.1 is a pre-release.
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
