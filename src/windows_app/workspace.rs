@@ -510,6 +510,17 @@ impl App {
                     {
                         tab.document.path = Some(new_path.join(rel));
                     }
+                    if let Some(preview) = &mut tab.markdown
+                        && let Ok(rel) = preview.source.strip_prefix(old_path)
+                    {
+                        // Joined with nothing, the new name would end with a
+                        // separator.
+                        preview.source = if rel.as_os_str().is_empty() {
+                            new_path.clone()
+                        } else {
+                            new_path.join(rel)
+                        };
+                    }
                 }
                 self.directory_cache.remove(parent);
                 self.directory_requests.remove(parent);

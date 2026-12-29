@@ -101,6 +101,19 @@ pub(super) fn word_around(text: &str, at: usize) -> (usize, usize) {
     (start, end)
 }
 
+/// The word a double-click means that landed on the gap at `at`. A click
+/// counts for the nearest gap, so one on the right half of a word's last
+/// letter lands after the word.
+pub(super) fn word_clicked(text: &str, at: usize) -> (usize, usize) {
+    let is_word = |ch: &char| ch.is_alphanumeric() || *ch == '_';
+    let before = text[..at].chars().next_back().filter(is_word);
+    let after = text[at..].chars().next().filter(is_word);
+    match (before, after) {
+        (Some(last), None) => word_around(text, at - last.len_utf8()),
+        _ => word_around(text, at),
+    }
+}
+
 impl App {
     /// The selected bytes of the message box, start first; None when
     /// nothing is selected.
@@ -354,7 +367,7 @@ impl App {
         // A third click starts over rather than counting as another double.
         self.ai.last_click = if double { (0, 0, 0) } else { (now, x, y) };
         if double {
-            let (start, end) = word_around(&self.ai.input, at);
+            let (start, end) = word_clicked(&self.ai.input, at);
             self.ai.anchor = Some(start);
             self.ai.caret = end;
         } else if extend {
@@ -440,6 +453,11 @@ mod tests {
         // Letters beyond ASCII count as a word.
         assert_eq!(word_around(text, 15), (15, 18));
         assert_eq!(word_around(text, text.len()), (text.len(), text.len()));
+        // On the right half of a last letter.
+        assert_eq!(word_clicked(text, 3), (0, 3));
+        assert_eq!(word_clicked("foo i", 5), (4, 5));
+        assert_eq!(word_clicked("a  b", 2), (2, 3));
+        assert_eq!(word_clicked("", 0), (0, 0));
     }
 
     #[test]

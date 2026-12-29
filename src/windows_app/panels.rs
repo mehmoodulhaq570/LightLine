@@ -1236,6 +1236,9 @@ impl App {
                     hwnd.invalidate();
                 }
                 WorkerMessage::UpdateChecked(result) => self.update_checked(hwnd, result),
+                WorkerMessage::ApiKeySaved(generation, saved) => {
+                    self.provider_key_saved(hwnd, generation, saved)
+                }
                 WorkerMessage::UpdateDownloaded(result) => self.update_downloaded(hwnd, result),
                 WorkerMessage::ExtensionList(result) => {
                     self.extension_lists_pending = self.extension_lists_pending.saturating_sub(1);

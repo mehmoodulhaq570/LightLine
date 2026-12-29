@@ -572,8 +572,9 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
                         | WM_LBUTTONDOWN
                         | WM_LBUTTONUP
                         | WM_RBUTTONDOWN
-                        // A file may be open now.
+                        // A file may be open now, or another tab shown.
                         | SHOW_ASKED_MESSAGE
+                        | DIALOG_ANSWER_MESSAGE
                 );
                 app.after_event(win, moves_caret);
             }

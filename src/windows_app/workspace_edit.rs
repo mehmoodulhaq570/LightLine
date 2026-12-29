@@ -63,6 +63,27 @@ impl App {
         language: LspLanguage,
         save_active: bool,
     ) -> Result<Applied, String> {
+        // Places in a text that was edited since would be the wrong ones.
+        let outdated = files.iter().find(|file| {
+            file.version.is_some_and(|version| {
+                self.open_tab_for_uri(&file.uri).is_some_and(|index| {
+                    let tab = &self.tabs[index];
+                    // A checker such as typos counts for itself.
+                    let current = if tab.lsp_language == Some(language) {
+                        tab.lsp_version
+                    } else {
+                        tab.tools_version
+                    };
+                    // Not every server counts; 0 says nothing.
+                    version > 0 && version < current
+                })
+            })
+        });
+        if let Some(file) = outdated {
+            let name = lsp::uri_to_path(&file.uri).map(|path| display_name(&path));
+            let name = name.unwrap_or_else(|| file.uri.clone());
+            return Err(format!("{name} was edited meanwhile, so try again"));
+        }
         let files = files
             .into_iter()
             .map(|file| (file.uri, Edits::Server(file.edits)))
@@ -188,6 +209,10 @@ impl App {
         // replace_range edits the active tab.
         self.active = index;
         let mut views = self.tab().views.clone();
+        for view in &mut views {
+            // Only the main caret is moved along below.
+            view.extra.clear();
+        }
         self.doc_mut().begin_group();
         for (start, end, text) in resolved {
             self.replace_range(start, end, &text);

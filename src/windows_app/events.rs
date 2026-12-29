@@ -310,10 +310,16 @@ impl App {
     pub(super) fn alt_key_pressed(&mut self, hwnd: Win, key: u32, repeat: bool) -> bool {
         self.finish_popup_fade(hwnd);
         let shift = self.modifiers.shift;
+        if key != VK_MENU as u32 {
+            self.menu_alt_interrupted();
+        }
         // The menu bar (menu_bar.rs): Alt held underlines the access letters
         // (not again on auto-repeat), Alt+F, Alt+E... open menus.
         if key == VK_MENU as u32 {
-            if !repeat {
+            if shift || self.modifiers.control {
+                // Shift+Alt switches the keyboard's layout on many desktops.
+                self.menu_alt_interrupted();
+            } else if !repeat {
                 self.menu_alt_down(hwnd);
             }
         } else if self.has_keybinding(key) {

@@ -37,8 +37,8 @@ pub(in crate::windows_app) struct Win {
 pub(super) enum Message {
     Wake(Wake),
     Timer(Timer),
-    /// The file dialog is done.
-    Picked(Vec<std::path::PathBuf>),
+    /// A file dialog is done.
+    Picked(super::files::Picked),
     /// The other fonts are loaded.
     Fonts,
     /// The system asks LightLine to end (SIGTERM and its like).
@@ -90,6 +90,8 @@ pub(super) struct Host {
     /// App has a file dialog or a menu to show.
     pub(super) show_asked: bool,
     pub(super) close_asked: bool,
+    /// The number of the file dialog that App waits for.
+    pub(super) picking: Option<u64>,
     /// The window fills a screen of its own (macOS).
     pub(super) full_screen: bool,
     started: Instant,
@@ -185,6 +187,7 @@ impl Win {
             answer: None,
             show_asked: false,
             close_asked: false,
+            picking: None,
             full_screen: false,
             started: Instant::now(),
             cursor: None,

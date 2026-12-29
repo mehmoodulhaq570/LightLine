@@ -72,7 +72,7 @@ On **macOS**, Command is what `Ctrl` is elsewhere: `Ctrl+P` is ⌘P. LightLine's
 | Capitals in file names | `Main.rs` and `main.rs` are two files | One file, as on Windows |
 | Window buttons and menus | LightLine's own, as on Windows | The system's three buttons, and a small menu bar beside LightLine's menus |
 
-- **Programs from other people's folders:** LightLine doesn't start a program because it lies in the folder you opened. A `.venv` or `node_modules` above that folder counts only if it belongs to you or the system.
+- **Programs from other people's folders:** what lies above the folder you opened (a `.venv`, `node_modules`, `package.json` or `Cargo.toml`) counts only if it belongs to you or the system. The folder you open itself is trusted, as on Windows: its language server may run the project's `.venv` or its build scripts, so open only projects you trust.
 - **What LightLine starts ends with it,** also when it crashes.
 
 ## Known gaps

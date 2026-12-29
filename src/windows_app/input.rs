@@ -81,6 +81,16 @@ impl App {
         // AltGr+Q is `@` on a German keyboard and AltGr+A is `ą` on a Polish
         // one: typed text (WM_CHAR), not Ctrl+Q or Ctrl+A.
         if ctrl && alt && self.replayed_modifiers.is_none() && self.modifiers.altgr_text {
+            // A shortcut of the user's own wins, and its character isn't
+            // typed.
+            if self.run_config_panel.is_none()
+                && self.ai_provider.is_none()
+                && self.keybinding_does(key)
+                && self.keybinding_key(hwnd, key)
+            {
+                self.chord_ate_char = true;
+                return true;
+            }
             return false;
         }
         if self.menu_bar_key(hwnd, key, ctrl) {
@@ -1590,6 +1600,8 @@ impl App {
 
     pub(super) fn mouse_click(&mut self, hwnd: Win, x: i32, y: i32, extend: bool) {
         self.stop_glide(hwnd);
+        // The list belongs to where the caret was.
+        self.dismiss_completion(hwnd);
         if self.problem_focus {
             self.problem_focus = false;
             self.invalidate_problems(hwnd);
@@ -2235,7 +2247,8 @@ impl App {
         if double {
             // Select the word under the click, caret at its end.
             let pos = self.doc().clamp(pos);
-            let (start, end) = super::ai_composer::word_around(self.doc().line(pos.line), pos.byte);
+            let (start, end) =
+                super::ai_composer::word_clicked(self.doc().line(pos.line), pos.byte);
             self.move_cursor(
                 Pos {
                     line: pos.line,

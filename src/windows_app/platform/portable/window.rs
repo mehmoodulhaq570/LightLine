@@ -11,6 +11,7 @@ use super::win::{Message, Win, arrived, dpi_of, host, send, set_loop};
 use crate::windows_app::events::{EatenText, Modifiers};
 use crate::windows_app::platform::{Show, Shown};
 use crate::windows_app::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -30,6 +31,7 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     #[cfg(target_os = "linux")]
     super::system::leave_appimage();
     crash::install_hook();
+    lightline::settings::Settings::keep_private();
     open_fonts();
     let mut builder = EventLoop::<Message>::with_user_event();
     #[cfg(target_os = "macos")]
@@ -48,7 +50,16 @@ pub(in crate::windows_app) fn run() -> io::Result<()> {
     super::check::listen();
     signals::listen();
     let mut running = Running::default();
-    let ended = events.run_app(&mut running);
+    // LightLine's own handlers are guarded one by one. This is for a panic in
+    // winit itself, between them.
+    let ended = catch_unwind(AssertUnwindSafe(|| events.run_app(&mut running)));
+    let Ok(ended) = ended else {
+        eprintln!(
+            "{}",
+            crash::last_words(running.app.as_ref().map(|(app, _)| app))
+        );
+        std::process::exit(1);
+    };
     // App's fonts and pictures go before the window they were for.
     running.app = None;
     Win::close();
@@ -270,6 +281,26 @@ impl Running {
                 }
             })
         });
+    }
+
+    /// Composed text goes where the caret is now: the one before it is often
+    /// typed in the same moment, and only a paint tells where that put the
+    /// caret.
+    fn follow_caret(&mut self) {
+        let Some(at) = self
+            .app
+            .as_ref()
+            .map(|(app, _)| app.borrow().typing_at.get())
+        else {
+            return;
+        };
+        let moved = host(|host| {
+            let composing = host.composing.as_ref()?;
+            (composing.at != at).then(|| (composing.text.clone(), composing.cursor))
+        });
+        if let Some((text, cursor)) = moved.flatten() {
+            self.compose(&text, cursor);
+        }
     }
 
     fn mouse_moved(&mut self) {
@@ -583,6 +614,18 @@ impl Running {
     /// LightLine asks about unsaved work.
     fn close_requested(&mut self) {
         if self.waiting() {
+            // The desktop's file dialog can end without an answer (its
+            // portal was restarted), and then LightLine would wait forever.
+            // Elsewhere it is part of the program and always answers.
+            let given_up = cfg!(target_os = "linux")
+                && host(|host| host.picking.take().is_some()) == Some(true);
+            if given_up {
+                self.handle(|app, win| {
+                    app.shown(win, Shown::Picked(Vec::new()));
+                    After::Event
+                });
+                return;
+            }
             self.overlay(|overlay, _| Did::Answered(overlay.cancelled()));
         } else {
             host(|host| host.close_asked = true);
@@ -650,11 +693,31 @@ impl ApplicationHandler<Message> for Running {
                 app.timer_due(win, timer);
                 After::Event
             }),
-            Message::Picked(paths) => {
+            Message::Picked(picked) => {
                 #[cfg(target_os = "macos")]
                 super::mac::edit_menu(false);
+                // One that LightLine stopped waiting for answers nothing.
+                let expected = host(|host| {
+                    let expected = host.picking == Some(picked.number);
+                    if expected {
+                        host.picking = None;
+                    }
+                    expected
+                });
+                if expected != Some(true) {
+                    return;
+                }
+                let none_shown = picked.at_once && cfg!(target_os = "linux");
                 self.handle(|app, win| {
-                    app.shown(win, Shown::Picked(paths));
+                    app.shown(win, Shown::Picked(picked.paths));
+                    if none_shown {
+                        app.error(
+                            win,
+                            &"This desktop has no file dialog that LightLine can show. Install \
+                              xdg-desktop-portal with the part for your desktop, such as \
+                              xdg-desktop-portal-gtk, and sign in again.",
+                        );
+                    }
                     After::Event
                 });
             }
@@ -718,6 +781,7 @@ impl ApplicationHandler<Message> for Running {
                     app.paint(win);
                     After::Nothing
                 });
+                self.follow_caret();
                 if !std::mem::replace(&mut self.fonts_asked, true) {
                     #[cfg(target_os = "macos")]
                     super::mac::after_first_paint();

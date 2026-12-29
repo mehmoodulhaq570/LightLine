@@ -335,7 +335,8 @@ impl Dialog {
             VK_TAB if shift => self.focus = (self.focus + count - 1) % count,
             VK_LEFT | VK_UP => self.focus = (self.focus + count - 1) % count,
             VK_TAB | VK_RIGHT | VK_DOWN => self.focus = (self.focus + 1) % count,
-            VK_RETURN => return Some(self.buttons[self.default_index].id),
+            // The default button has the focus at first.
+            VK_RETURN => return Some(self.buttons[self.focus].id),
             VK_ESCAPE => return Some(self.cancelled),
             _ => {}
         }
@@ -592,9 +593,11 @@ mod tests {
         assert_eq!(dialog.key(VK_ESCAPE as u32, false), Some(DLG_CANCEL));
         assert_eq!(dialog.key(VK_TAB as u32, false), None);
         assert_eq!(dialog.focus, 1);
+        assert_eq!(dialog.key(VK_RETURN as u32, false), Some(DLG_NO));
         dialog.key(VK_TAB as u32, true);
         dialog.key(VK_LEFT as u32, false);
         assert_eq!(dialog.focus, 2, "round from the first to the last");
+        assert_eq!(dialog.key(VK_RETURN as u32, false), Some(DLG_CANCEL));
         dialog.key(VK_RIGHT as u32, false);
         assert_eq!(dialog.focus, 0);
     }

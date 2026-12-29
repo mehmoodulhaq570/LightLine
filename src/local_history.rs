@@ -198,16 +198,35 @@ fn write_version(root: &Path, path: &Path, bytes: &[u8], saved_ms: u64) -> io::R
     // Two saves in the same millisecond each get their own name.
     let mut stamp = saved_ms;
     loop {
+        // Written under a name that isn't a version's yet: when LightLine
+        // ends in the middle of it, half a file isn't offered as the newest.
+        let part = folder.join(format!("{stamp}.part"));
         let file = folder.join(format!("{stamp}.ver"));
-        match fs::OpenOptions::new()
+        let mut out = match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&file)
+            .open(&part)
         {
-            Ok(mut out) => return io::Write::write_all(&mut out, bytes),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => stamp += 1,
+            Ok(out) => out,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                stamp += 1;
+                continue;
+            }
             Err(error) => return Err(error),
+        };
+        if file.exists() {
+            drop(out);
+            let _ = fs::remove_file(&part);
+            stamp += 1;
+            continue;
         }
+        let written = io::Write::write_all(&mut out, bytes);
+        drop(out);
+        return written
+            .and_then(|()| fs::rename(&part, &file))
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&part);
+            });
     }
 }
 

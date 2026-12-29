@@ -244,40 +244,65 @@ impl Outcome {
 /// The project as one question sees it.
 pub struct Project {
     root: PathBuf,
-    /// Open files with unsaved edits, by lowercase relative path: these are
+    /// Open files with unsaved edits, by the key of their name: these are
     /// read from the editor's text rather than from disk.
     edited: HashMap<String, String>,
     problems: Vec<Problem>,
-    /// The files that may be read, with their lowercase relative paths,
-    /// listed the first time a tool needs them.
+    /// The files that may be read, with their names, listed the first time a
+    /// tool needs them.
     files: OnceLock<Vec<(PathBuf, String)>>,
     /// What the model proposed this question, by key.
     proposals: Mutex<HashMap<String, FileProposal>>,
 }
 
-// `path` relative to `root`, lowercase, with `/`: the key paths are looked
-// up by. None outside `root`.
-fn key(root: &Path, path: &Path) -> Option<String> {
+// `path` relative to `root`, with `/` and its capitals: what the model sees
+// and asks for. None outside `root`.
+fn name(root: &Path, path: &Path) -> Option<String> {
     let plain = |path: &Path| {
         let text = path.to_string_lossy();
         let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_string();
         PathBuf::from(text)
     };
     let relative = plain(path).strip_prefix(plain(root)).ok()?.to_path_buf();
-    Some(
-        relative
-            .to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase(),
-    )
+    Some(crate::paths::with_slashes(&relative))
 }
 
-// What the model wrote for a path, as a key: `asked_name`, lowercase.
-fn asked_key(asked: &str) -> String {
-    asked_name(asked).to_ascii_lowercase()
+// What a name is looked up by: Linux tells capitals from small letters.
+fn key(name: &str) -> String {
+    if cfg!(target_os = "linux") {
+        name.to_owned()
+    } else {
+        name.to_ascii_lowercase()
+    }
 }
 
-// The same as a name: `/` between folders, no leading `./` or `/`.
+// Whether the file `name` is in the folder `folder`, which ends with `/`.
+fn is_under(name: &str, folder: &str) -> bool {
+    name.get(..folder.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(folder))
+}
+
+/// Whether a file made at `path` would be in `root`, and not in its .git:
+/// a folder in the project may be a link that leads elsewhere.
+pub fn stays_inside(root: &Path, path: &Path) -> bool {
+    let Ok(root) = std::fs::canonicalize(root) else {
+        return false;
+    };
+    path.ancestors()
+        .skip(1)
+        .find(|folder| std::fs::symlink_metadata(folder).is_ok())
+        .and_then(|folder| std::fs::canonicalize(folder).ok())
+        .is_some_and(|folder| {
+            folder.strip_prefix(&root).is_ok_and(|rest| {
+                !rest
+                    .components()
+                    .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+            })
+        })
+}
+
+// What the model wrote for a path, as a name: `/` between folders, no
+// leading `./` or `/`.
 fn asked_name(asked: &str) -> String {
     let mut text = asked.trim().replace('\\', "/");
     while let Some(rest) = text.strip_prefix("./") {
@@ -360,7 +385,7 @@ impl Project {
     pub fn new(root: PathBuf, edited: Vec<(PathBuf, String)>, problems: Vec<Problem>) -> Self {
         let edited = edited
             .into_iter()
-            .filter_map(|(path, text)| Some((key(&root, &path)?, text)))
+            .filter_map(|(path, text)| Some((key(&name(&root, &path)?), text)))
             .collect();
         Self {
             root,
@@ -376,15 +401,15 @@ impl Project {
             crate::workflow::workspace_files(&self.root)
                 .into_iter()
                 .filter(|path| !looks_secret(path))
-                .filter_map(|path| Some((key(&self.root, &path)?, path)))
-                .map(|(key, path)| (path, key))
+                .filter_map(|path| Some((name(&self.root, &path)?, path)))
+                .map(|(name, path)| (path, name))
                 .collect()
         })
     }
 
     // The readable file the model means by `asked`.
     fn find(&self, asked: &str) -> Result<(PathBuf, String), Outcome> {
-        let wanted = asked_key(asked);
+        let wanted = asked_name(asked);
         let shown = wanted.clone();
         if looks_secret(Path::new(&wanted)) {
             return Err(Outcome::error(
@@ -392,10 +417,16 @@ impl Project {
                 format!("Not allowed: {shown}"),
             ));
         }
+        // That very name, or else the one that differs only in capitals.
         self.files()
             .iter()
-            .find(|(_, key)| *key == wanted)
-            .map(|(path, key)| (path.clone(), key.clone()))
+            .find(|(_, name)| *name == wanted)
+            .or_else(|| {
+                self.files()
+                    .iter()
+                    .find(|(_, name)| name.eq_ignore_ascii_case(&wanted))
+            })
+            .map(|(path, name)| (path.clone(), name.clone()))
             .ok_or_else(|| {
                 Outcome::error(
                     format!(
@@ -442,7 +473,7 @@ impl Project {
                 );
             }
         };
-        let under = input_str(input, "path").map(|path| format!("{}/", asked_key(path)));
+        let under = input_str(input, "path").map(|path| format!("{}/", asked_name(path)));
         let readable: std::collections::HashSet<&str> =
             self.files().iter().map(|(_, key)| key.as_str()).collect();
         let hits =
@@ -450,11 +481,11 @@ impl Project {
         let mut lines = Vec::new();
         let mut files = std::collections::HashSet::new();
         for hit in hits {
-            let Some(key) = key(&self.root, &hit.path) else {
+            let Some(key) = name(&self.root, &hit.path) else {
                 continue;
             };
             if !readable.contains(key.as_str())
-                || under.as_ref().is_some_and(|under| !key.starts_with(under))
+                || under.as_ref().is_some_and(|under| !is_under(&key, under))
             {
                 continue;
             }
@@ -489,14 +520,14 @@ impl Project {
     }
 
     fn list(&self, input: &Value) -> Outcome {
-        let under = input_str(input, "path").map(asked_key);
+        let under = input_str(input, "path").map(asked_name);
         let pattern = input_str(input, "pattern");
         let prefix = under.as_ref().map(|under| format!("{under}/"));
         let mut keys: Vec<&str> = self
             .files()
             .iter()
             .map(|(_, key)| key.as_str())
-            .filter(|key| prefix.as_ref().is_none_or(|prefix| key.starts_with(prefix)))
+            .filter(|key| prefix.as_ref().is_none_or(|prefix| is_under(key, prefix)))
             .filter(|key| {
                 pattern.is_none_or(|pattern| {
                     let name = key.rsplit('/').next().unwrap_or(key);
@@ -537,7 +568,7 @@ impl Project {
     // unsaved edits, else the file's first MAX_FILE_BYTES. The bool says
     // whether that's all of it.
     fn text_of(&self, path: &Path, key: &str) -> Result<(String, bool), Outcome> {
-        if let Some(text) = self.edited.get(key) {
+        if let Some(text) = self.edited.get(&self::key(key)) {
             return Ok((text.clone(), true));
         }
         use std::io::Read;
@@ -560,8 +591,19 @@ impl Project {
         Ok((String::from_utf8_lossy(&bytes).replace("\r\n", "\n"), whole))
     }
 
-    fn proposal_for(&self, key: &str) -> Option<FileProposal> {
-        self.proposals.lock().ok()?.get(key).cloned()
+    // What was proposed for `asked`: under that very name, or one that differs
+    // only in capitals, unless the project has a file with that name.
+    fn proposal_for(&self, asked: &str) -> Option<FileProposal> {
+        let asked = asked_name(asked);
+        let proposals = self.proposals.lock().ok()?;
+        if let Some(proposal) = proposals.get(&key(&asked)) {
+            return Some(proposal.clone());
+        }
+        let own = self.files().iter().any(|(_, name)| *name == asked);
+        let mut others = proposals.values();
+        others
+            .find(|other| !own && other.name.eq_ignore_ascii_case(&asked))
+            .cloned()
     }
 
     fn read(&self, input: &Value) -> Outcome {
@@ -569,12 +611,9 @@ impl Project {
             return Outcome::error("read_file needs a path.", "Read without a path");
         };
         // A file with proposals reads as proposed, new files included.
-        let proposed = self.proposal_for(&asked_key(asked));
+        let proposed = self.proposal_for(asked);
         let (path, key, text) = match proposed {
-            Some(proposal) => {
-                let key = asked_key(asked);
-                (proposal.path, key, proposal.proposed)
-            }
+            Some(proposal) => (proposal.path, proposal.name, proposal.proposed),
             None => {
                 let (path, key) = match self.find(asked) {
                     Ok(found) => found,
@@ -650,7 +689,7 @@ impl Project {
 
     // Records `proposal` and reports it.
     fn proposed(&self, proposal: FileProposal, summary: String) -> Outcome {
-        let key = asked_key(&proposal.name);
+        let key = key(&proposal.name);
         if let Ok(mut proposals) = self.proposals.lock() {
             proposals.insert(key, proposal.clone());
         }
@@ -681,11 +720,11 @@ impl Project {
         if find.is_empty() {
             return Outcome::error("find can't be empty.", "Edit with nothing to find");
         }
-        let earlier = self.proposal_for(&asked_key(asked));
+        let earlier = self.proposal_for(asked);
         let (path, key, base, original, mut edits, new_file) = match earlier {
             Some(earlier) => (
                 earlier.path,
-                asked_key(asked),
+                earlier.name,
                 earlier.proposed,
                 earlier.original,
                 earlier.edits,
@@ -759,7 +798,8 @@ impl Project {
                 "New file without path or content",
             );
         };
-        let (name, key) = (asked_name(asked), asked_key(asked));
+        let name = asked_name(asked);
+        let key = name.to_ascii_lowercase();
         let bad = key.is_empty()
             || key.contains(':')
             || asked.trim().starts_with(['/', '\\'])
@@ -778,7 +818,15 @@ impl Project {
         let path = self
             .root
             .join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if path.exists() || self.proposal_for(&key).is_some() {
+        // A link that leads nowhere is there as well.
+        let taken = std::fs::symlink_metadata(&path).is_ok();
+        if !taken && !stays_inside(&self.root, &path) {
+            return Outcome::error(
+                format!("{asked} can't be created: its folder is a link out of the project."),
+                format!("Not allowed: {asked}"),
+            );
+        }
+        if taken || self.proposal_for(&name).is_some() {
             return Outcome::error(
                 format!("{name} already exists; use propose_edit to change it."),
                 format!("Already exists: {name}"),
@@ -808,13 +856,17 @@ impl Project {
     }
 
     fn problems(&self, input: &Value) -> Outcome {
-        let only = input_str(input, "path").map(asked_key);
+        let only = input_str(input, "path").map(asked_name);
         let mut lines = Vec::new();
         for problem in &self.problems {
-            let Some(key) = key(&self.root, &problem.path) else {
+            let Some(key) = name(&self.root, &problem.path) else {
                 continue;
             };
-            if only.as_ref().is_some_and(|only| *only != key) || looks_secret(&problem.path) {
+            if only
+                .as_ref()
+                .is_some_and(|only| !only.eq_ignore_ascii_case(&key))
+                || looks_secret(&problem.path)
+            {
                 continue;
             }
             let message = problem.message.lines().next().unwrap_or("").trim();
@@ -1167,6 +1219,72 @@ mod tests {
             );
             assert!(refused.is_error, "{bad} was allowed");
         }
+    }
+
+    #[test]
+    fn names_keep_their_capitals() {
+        let folder = Folder::new("capitals");
+        folder.write("src/Components/Button.tsx", "export const Button = 1;\n");
+        let project = project(&folder);
+        let listed = run(&project, "list_files", json!({"path": "SRC"}));
+        assert_eq!(listed.content, "src/Components/Button.tsx");
+        let found = run(&project, "search", json!({"query": "export"}));
+        assert!(found.content.starts_with("src/Components/Button.tsx:1:"));
+        let read = run(
+            &project,
+            "read_file",
+            json!({"path": "src/components/button.tsx"}),
+        );
+        assert!(
+            read.content
+                .starts_with("src/Components/Button.tsx (1 lines)")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_differ_only_in_capitals_are_two_files() {
+        let folder = Folder::new("two");
+        folder.write("xt_DSCP.c", "big\n");
+        let small = folder.write("xt_dscp.c", "small\n");
+        let project = Project::new(
+            folder.0.clone(),
+            vec![(small, "edited\n".into())],
+            Vec::new(),
+        );
+        let edit = json!({"path": "xt_DSCP.c", "find": "big", "replace": "BIG"});
+        assert!(!run(&project, "propose_edit", edit).is_error);
+        for (name, text) in [("xt_DSCP.c", "1| BIG"), ("xt_dscp.c", "1| edited")] {
+            let read = run(&project, "read_file", json!({"path": name}));
+            assert!(read.content.contains(text), "{}", read.content);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_cant_follow_a_link_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let (folder, outside) = (Folder::new("links"), Folder::new("links-outside"));
+        folder.write(".git/config", "");
+        folder.write("src/a.rs", "");
+        symlink(&outside.0, folder.0.join("docs")).unwrap();
+        symlink("missing", folder.0.join("nowhere")).unwrap();
+        symlink(".git", folder.0.join("data")).unwrap();
+        symlink("src", folder.0.join("code")).unwrap();
+        let project = project(&folder);
+        for path in [
+            "docs/x.desktop",
+            "docs/a/b.txt",
+            "nowhere",
+            "nowhere/x",
+            "data/x",
+        ] {
+            let input = json!({"path": path, "content": "x"});
+            let refused = run(&project, "propose_new_file", input);
+            assert!(refused.is_error, "{path} was allowed");
+        }
+        let input = json!({"path": "code/new/b.rs", "content": "x"});
+        assert!(!run(&project, "propose_new_file", input).is_error);
     }
 
     #[test]

@@ -1463,7 +1463,12 @@ impl App {
             None if state.parsed.is_some() => return,
             None => {
                 state.parsed = Some((u64::MAX, 0, 0));
-                std::fs::read_to_string(&preview.source).unwrap_or_default()
+                match std::fs::read_to_string(&preview.source) {
+                    Ok(text) => text,
+                    // Deleted, or being written: what it said stays.
+                    Err(_) if !state.blocks.is_empty() => return,
+                    Err(_) => String::new(),
+                }
             }
         };
         state.blocks = markdown::parse(&text);

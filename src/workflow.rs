@@ -1281,17 +1281,9 @@ pub fn hunk_unified_diff(path: &Path, hunk: &DiffHunk) -> String {
     patch
 }
 
-/// Stages the `index`th changed block of `path`, as the unstaged diff view
-/// shows them. `before` and `after` are that block's lines on screen: a file
-/// that changed since is refused. Git's own hunk is applied, so line endings
-/// stay as they are.
-pub fn stage_block(
-    root: &Path,
-    path: &Path,
-    index: usize,
-    before: &[&str],
-    after: &[&str],
-) -> Result<(), String> {
+/// What `git diff` says is unstaged in `path`: the patch's header, and its
+/// hunks without lines around them.
+fn unstaged_hunks(root: &Path, path: &Path) -> Result<(String, Vec<String>), String> {
     let output = git_command(
         root,
         &[
@@ -1324,22 +1316,85 @@ pub fn stage_block(
             header.push_str(line);
         }
     }
-    let side = |hunk: &str, sign: char| -> Vec<String> {
-        hunk.lines()
-            .filter_map(|line| line.strip_prefix(sign).map(str::to_owned))
-            .collect()
+    Ok((header, hunks))
+}
+
+/// One of several hunks, to be applied without the others. `git diff` counts
+/// its new lines as if those above it were applied as well, and that is where
+/// `git apply` starts to look when a hunk has no lines around it: the change
+/// could land lines away, without an error.
+fn alone(hunk: &str) -> Option<String> {
+    let (ranges, rest) = hunk.strip_prefix("@@ -")?.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let count = |range: &str| match range.split_once(',') {
+        Some((_, count)) => count.parse::<usize>().ok(),
+        None => Some(1),
     };
+    let start: usize = old.split(',').next()?.parse().ok()?;
+    let (removed, added) = (count(old)?, count(new)?);
+    // Without lines on one side, Git names the line before them there.
+    let start = match (removed, added) {
+        (0, _) => start + 1,
+        (_, 0) => start.saturating_sub(1),
+        _ => start,
+    };
+    Some(format!("@@ -{old} +{start},{added} @@{rest}"))
+}
+
+/// The lines a hunk takes away (`-`) or adds (`+`).
+fn hunk_side(hunk: &str, sign: char) -> Vec<String> {
+    hunk.lines()
+        .filter_map(|line| line.strip_prefix(sign).map(str::to_owned))
+        .collect()
+}
+
+/// Stages the `index`th changed block of `path`, as the unstaged diff view
+/// shows them. `before` and `after` are that block's lines on screen: a file
+/// that changed since is refused. Git's own hunk is applied, so line endings
+/// stay as they are.
+pub fn stage_block(
+    root: &Path,
+    path: &Path,
+    index: usize,
+    before: &[&str],
+    after: &[&str],
+) -> Result<(), String> {
+    let (header, hunks) = unstaged_hunks(root, path)?;
     let hunk = hunks
         .get(index)
-        .filter(|hunk| side(hunk, '-') == before && side(hunk, '+') == after)
+        .filter(|hunk| hunk_side(hunk, '-') == before && hunk_side(hunk, '+') == after)
         .ok_or("The file changed since this diff. Open it again.")?;
+    let hunk = alone(hunk).ok_or("Git's answer couldn't be read")?;
     git_apply_patch(root, &format!("{header}{hunk}"), true)
 }
 
-/// Stages an individual diff hunk into Git's index using a synthesized unified diff.
+/// Stages one hunk of the saved file `relative_path`. Git's own hunk is
+/// applied, so line endings stay as they are and the lines are the index's.
 pub fn stage_hunk(root: &Path, relative_path: &Path, hunk: &DiffHunk) -> Result<(), String> {
-    let patch = hunk_unified_diff(relative_path, hunk);
-    git_apply_patch(root, &patch, true)
+    let (header, hunks) = unstaged_hunks(root, relative_path)?;
+    // Where the hunk is in the file as it is now, as Git counts.
+    let start = hunk.buffer_start + usize::from(hunk.buffer_len > 0);
+    let starts_there = |text: &str| {
+        text.split('+')
+            .nth(1)
+            .and_then(|new| new.split([',', ' ']).next())
+            .and_then(|line| line.parse().ok())
+            == Some(start)
+    };
+    let same = hunks.iter().find(|text| {
+        starts_there(text)
+            && hunk_side(text, '-') == hunk.head_lines
+            && hunk_side(text, '+') == hunk.buffer_lines
+    });
+    let Some(text) = same.and_then(|text| alone(text)) else {
+        return Err(if hunks.is_empty() {
+            "There is nothing unstaged in this file.".into()
+        } else {
+            // Part of it is staged, say.
+            "Git sees this change differently. Stage it from Source Control.".into()
+        });
+    };
+    git_apply_patch(root, &format!("{header}{text}"), true)
 }
 
 /// Unstages an individual diff hunk from Git's index by reverse-applying its unified diff.
@@ -2722,6 +2777,87 @@ mod tests {
         assert!(stage_block(&root, path, 1, &["old"], &["three"]).is_err());
         stage_block(&root, path, 1, &["3"], &["three"]).unwrap();
         assert_eq!(git(&["show", ":a.txt"]), "1\n2\nthree\n");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stages_the_hunk_at_the_caret_with_its_line_endings() {
+        let root = temp_dir("stage-hunk");
+        let git = |args: &[&str]| git_output(&root, args).unwrap();
+        git(&["init", "--quiet"]);
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@example.com"]);
+        fs::create_dir(root.join("src")).unwrap();
+        let path = Path::new("src/a.txt");
+        fs::write(root.join(path), "1\r\n2\r\n3\r\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "x"]);
+        fs::write(root.join(path), "one\r\n2\r\nnew\r\n3\r\n").unwrap();
+        let lines = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect();
+        // A line added after the second, as the editor counts: from 0.
+        let mut hunk = DiffHunk {
+            buffer_start: 2,
+            buffer_len: 1,
+            head_start: 2,
+            head_len: 0,
+            head_lines: Vec::new(),
+            buffer_lines: lines(&["new"]),
+        };
+        stage_hunk(&root, path, &hunk).unwrap();
+        assert_eq!(git(&["show", ":src/a.txt"]), "1\r\n2\r\nnew\r\n3\r\n");
+        hunk = DiffHunk {
+            buffer_start: 0,
+            buffer_len: 1,
+            head_start: 0,
+            head_len: 1,
+            head_lines: lines(&["1"]),
+            buffer_lines: lines(&["one"]),
+        };
+        stage_hunk(&root, path, &hunk).unwrap();
+        assert_eq!(git(&["show", ":src/a.txt"]), "one\r\n2\r\nnew\r\n3\r\n");
+        // Nothing is left to stage.
+        assert!(stage_hunk(&root, path, &hunk).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_hunk_is_staged_where_it_belongs_whatever_is_above() {
+        let root = temp_dir("stage-shifted");
+        let git = |args: &[&str]| git_output(&root, args).unwrap();
+        git(&["init", "--quiet"]);
+        git(&["config", "core.autocrlf", "false"]);
+        git(&["config", "user.name", "t"]);
+        git(&["config", "user.email", "t@example.com"]);
+        let path = Path::new("a.txt");
+        // Lines that are all alike, so nothing but the number says which.
+        let before: Vec<String> = ["first", "second"]
+            .into_iter()
+            .map(String::from)
+            .chain((0..20).map(|n| if n % 2 == 0 { "{" } else { "}" }.into()))
+            .collect();
+        let text = |lines: &[String]| lines.join("\n") + "\n";
+        let changes: [(usize, usize, &[&str]); 3] =
+            [(10, 0, &["new"]), (9, 1, &["changed"]), (9, 1, &[])];
+        for (at, removed, added) in changes {
+            // The one that changes is told apart, so Git sees one change there.
+            let mut before = before.clone();
+            before[9] = "ninth".into();
+            fs::write(root.join(path), text(&before)).unwrap();
+            git(&["add", "a.txt"]);
+            let mut wanted = before.clone();
+            wanted.splice(at..at + removed, added.iter().map(|line| line.to_string()));
+            for above in [&["a", "b", "c"][..], &[]] {
+                fs::write(root.join(path), text(&before)).unwrap();
+                git(&["add", "a.txt"]);
+                let mut now = wanted.clone();
+                now.splice(0..1, above.iter().map(|line| line.to_string()));
+                fs::write(root.join(path), text(&now)).unwrap();
+                let taken: Vec<&str> = before[at..at + removed].iter().map(|l| &**l).collect();
+                stage_block(&root, path, 1, &taken, added).unwrap();
+                assert_eq!(git(&["show", ":a.txt"]), text(&wanted), "{at} {above:?}");
+            }
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

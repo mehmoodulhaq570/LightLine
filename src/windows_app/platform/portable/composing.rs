@@ -10,6 +10,11 @@ use lightline::geometry::Rect;
 pub(super) struct Composing {
     /// Where it is in the window.
     pub(super) rect: Rect,
+    /// The caret it was placed at, and what it shows, to place it again when
+    /// a paint moves the caret.
+    pub(super) at: Rect,
+    pub(super) text: String,
+    pub(super) cursor: Option<usize>,
     pixels: Surface,
 }
 
@@ -80,6 +85,9 @@ impl Composing {
                 right: left + width,
                 bottom: top + height,
             },
+            at,
+            text: text.to_owned(),
+            cursor,
             pixels,
         })
     }
