@@ -989,3 +989,20 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - v0.18.0 released (run 49578367600): Latest, 7 assets, Scoop manifest `cc063ad`, x64 setup install test 20/20.
 - winget: manifests from `make_manifests.py 0.18.0`, `winget validate` ok, hashes match, real `winget install --manifest` + `winget uninstall` ok (LocalManifestFiles enabled by the maintainer). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0` (made through the API, no clone), PR microsoft/winget-pkgs#507383.
 - RSCode benchmark (2026-12-15, `%LOCALAPPDATA%\Temp\llbench\bench.py`, VS Code 1.150.0 checkout, median of 5): LightLine 0.17.0 vs RSCode 1.150.0.1: window 0.05 vs 0.39 s; ready 0.30 vs 3.95 s; peak private 99 vs 491 MiB; idle 0.10 vs 0.78 % of a core.
+
+## Linux/macOS port (2026-12-27 to 2026-12-28, PRs #224–#278)
+
+The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run through all steps. Numbers for every PR are in `docs/port/PROGRESS.md`.
+
+- Before it: #222 (AltGr typing, bracket matching, order of a language server's edits, auto-import, rows drawn once), #223 (Wine docs).
+- Step 0: #224 plan, #225 the screenshot check (39 views since #264), #227 the experiments in `tools/`.
+- Step 1: `Canvas` in front of GDI (#228, #230–#238). #229 fixed a line left behind by wheel scrolling, which the new check had found.
+- Step 2: input, `Win`, timers and `Waker` (#239–#245); dialogs that answer later, `App::ask` (#248–#254); window services and file dialogs (#255–#260); the library's Linux and macOS backends (#261).
+- Step 3: LightLine's own `Rect` and `Point` (#263), all Win32 into `platform/windows` (#269, #268), events and the start without window messages (#270), the window on Linux and macOS with tiny-skia, cosmic-text and winit (#271).
+- Step 4: the terminal (#272); finding, running, debugging and downloading tools (#273). What LightLine starts ends with it through `src/jobs/watch.sh`.
+- Step 5: input methods and pasted pictures (#275); Linux packages (in #277).
+- Step 6: macOS (#277): Command, Control and Option, the native menu bar, `.dmg` packages, signing written and off. `softbuffer` cost 4.7 ms per frame there; frames are IOSurfaces now (a key: 6.1 to 2.1 ms).
+- Step 7: docs and handover (#278).
+- Found on the way, for Windows too: AI files lost their capitals and the debugpy Install link never showed (#274); the install hint gave TypeScript 7, which has no `tsserver` (#276); a crash during "Recover unsaved work" lost what it offered (#271).
+- Independent reviews of the window, tools and macOS code found what CI couldn't: lost work when the desktop goes, programs run from a relative PATH entry, `ARGV0` from the AppImage breaking rustup under zsh.
+- #247 (the maintainer's): double-click selects the word, the Markdown preview follows outside edits. Brought up to date with the port.
