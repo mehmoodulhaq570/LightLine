@@ -4,6 +4,11 @@ use super::sys::*;
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 
+/// Only Linux has AppImages.
+pub(in crate::windows_app) fn appimage() -> Option<&'static std::path::Path> {
+    None
+}
+
 /// Windows' "Show animations in Windows" (Accessibility > Visual effects).
 pub(in crate::windows_app) fn system_animations() -> bool {
     let mut on: i32 = 1;

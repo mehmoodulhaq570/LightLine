@@ -1,0 +1,103 @@
+name: Linux and macOS packages
+
+# Builds and tries LightLine's packages for Linux and macOS. build.yml calls it
+# for a branch, release.yml for a release: what is tried is what is released.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "The release's version; empty for a build to try, which then calls itself a development build"
+        type: string
+        default: ""
+      test:
+        description: "Also run the tests first"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # A .tar.gz and an AppImage. Built on the oldest Ubuntu here, because a
+  # program runs only where glibc is at least as new as where it was built.
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin as rust.yml and release.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+
+      - name: Install what packing and trying it need
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y desktop-file-utils imagemagick xvfb xdotool fonts-dejavu-core libxkbcommon-x11-0
+
+      - name: Test
+        if: inputs.test
+        run: cargo test --locked --lib --bin lightline
+      # LIGHTLINE_VERSION is set only for a release: even an empty one would
+      # make the program take itself for one.
+      - name: Build
+        run: |
+          if [ -n "$VERSION" ]; then export LIGHTLINE_VERSION="$VERSION"; fi
+          cargo build --release --locked
+      - name: Pack
+        run: python3 -I installer/linux/package.py target/release/lightline packages
+      - name: Start both on a virtual screen
+        run: python3 -I installer/linux/try_packages.py packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lightline-linux-x64
+          path: packages
+          if-no-files-found: error
+          retention-days: 7
+
+  # A .dmg for each kind of Mac. Both on one runner: Rosetta runs the Intel one.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      VERSION: ${{ inputs.version }}
+      # The oldest macOS it runs on, for the C code too (installer/macos/Info.plist).
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same pin as rust.yml and release.yml.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable as of 2026-10-01
+        with:
+          toolchain: 1.98.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Test
+        if: inputs.test
+        run: cargo test --locked --lib --bin lightline
+      # As for Linux: no version, no LIGHTLINE_VERSION.
+      - name: Build
+        run: |
+          if [ -n "$VERSION" ]; then export LIGHTLINE_VERSION="$VERSION"; fi
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Pack
+        run: |
+          python3 -I installer/macos/package.py target/aarch64-apple-darwin/release/lightline arm64 packages
+          python3 -I installer/macos/package.py target/x86_64-apple-darwin/release/lightline x64 packages
+      - name: Start them
+        run: |
+          python3 -I installer/macos/try_package.py packages/lightline-macos-arm64.dmg
+          python3 -I installer/macos/try_package.py packages/lightline-macos-x64.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lightline-macos
+          path: packages
+          if-no-files-found: error
+          retention-days: 7

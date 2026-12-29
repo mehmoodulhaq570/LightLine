@@ -4,7 +4,7 @@
 
 # LightLine
 
-**A fast, lightweight code editor for Windows, written in Rust.**
+**A fast, lightweight code editor for Windows, written in Rust. Linux and macOS in preview.**
 
 [![Rust](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml/badge.svg)](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml)
 [![Release](https://img.shields.io/github/v/release/mehmoodulhaq570/LightLine?color=blue)](https://github.com/mehmoodulhaq570/LightLine/releases/latest)
@@ -43,7 +43,7 @@ LightLine is a code editor that feels like VS Code but starts fast and stays lig
 
 ## Get started
 
-LightLine needs Windows 10 or 11. Get it from the [latest release](https://github.com/mehmoodulhaq570/LightLine/releases/latest) in one of these ways:
+On Windows 10 or 11, get it from the [latest release](https://github.com/mehmoodulhaq570/LightLine/releases/latest) in one of these ways:
 
 - **Installer**: download **`lightline-setup.exe`** and run it. It installs LightLine for your account (no admin rights), adds it to the Start menu and Settings → Apps, and can add **Open with LightLine** to Explorer's right-click menu and `lightline` to your PATH. ([More](docs/USER_GUIDE.md#installing-and-uninstalling))
 - **Portable**: download **`lightline.exe`** and double-click it. There's nothing to install; keep it in any folder or on a USB stick.
@@ -59,7 +59,12 @@ scoop install lightline
 
 Update with `scoop update lightline`. Scoop adds LightLine to the Start menu and lets you run `lightline` from any terminal.
 
-**On Linux and macOS**, native versions exist as a preview: you can build them or try test packages, but they aren't part of a release yet. ([More](docs/LINUX_MACOS.md))
+**On Linux and macOS**, LightLine runs natively as a preview, from v0.23.0 on ([all releases](https://github.com/mehmoodulhaq570/LightLine/releases), pre-releases too):
+
+- **Linux** (x64): **`lightline-linux-x64.AppImage`** is one file; make it executable and start it. `lightline-linux-x64.tar.gz` has the program with a menu entry.
+- **macOS** 11 or later: **`lightline-macos-arm64.dmg`** for Apple Silicon, **`lightline-macos-x64.dmg`** for Intel. The app isn't signed by Apple yet, so the first start needs **System Settings → Privacy & Security → Open Anyway**.
+
+[LightLine on Linux and macOS](docs/LINUX_MACOS.md) has the shortcuts, the differences and the known gaps.
 
 LightLine isn't code-signed yet, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**. To check your download is genuine first, compare it with the release's `SHA256SUMS.txt` ([how to](docs/USER_GUIDE.md#verifying-a-download)).
 
@@ -102,7 +107,7 @@ The panel uses LightLine's own controls, theme and fonts, with keyboard navigati
 ## Documentation
 
 - [User Guide](docs/USER_GUIDE.md): shortcuts, settings, language setup, AI Assistant, extensions
-- [Linux and macOS](docs/LINUX_MACOS.md): the preview, how to get it and what is different
+- [Linux and macOS](docs/LINUX_MACOS.md): how to get the preview and what is different
 - [Changelog](CHANGELOG.md): what's new in each release
 - [Contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Architecture](ARCHITECTURE.md): how LightLine is built

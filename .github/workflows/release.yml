@@ -276,9 +276,19 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Publishes once both architectures have built and passed their tests.
+  # Linux and macOS: an AppImage, a .tar.gz and two .dmg files, built, tested
+  # and started there. The .dmg files are unsigned until the maintainer sets up
+  # signing (build.yml, macos-signed).
+  packages:
+    needs: release-request
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ needs.release-request.outputs.version }}
+      test: true
+
+  # Publishes once every system has built and passed its tests.
   publish:
-    needs: [release-request, build]
+    needs: [release-request, build, packages]
     runs-on: ubuntu-latest
     steps:
       # For the Scoop manifest update at the end.
@@ -293,6 +303,37 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
+
+      - name: Download the Linux packages
+        uses: actions/download-artifact@v8
+        with:
+          name: lightline-linux-x64
+          path: dist
+
+      - name: Download the macOS packages
+        uses: actions/download-artifact@v8
+        with:
+          name: lightline-macos
+          path: dist
+
+      # The names are part of what users see: the README, Check for Updates,
+      # Scoop and winget all use them.
+      - name: Check that every file is there
+        working-directory: dist
+        env:
+          VERSION: ${{ needs.release-request.outputs.version }}
+        run: |
+          expected="lightline-arm64.exe
+          lightline-linux-x64.AppImage
+          lightline-linux-x64.tar.gz
+          lightline-macos-arm64.dmg
+          lightline-macos-x64.dmg
+          lightline-setup-arm64.exe
+          lightline-setup.exe
+          lightline-v$VERSION-windows-arm64.zip
+          lightline-v$VERSION-windows-x86_64.zip
+          lightline.exe"
+          diff <(echo "$expected" | LC_ALL=C sort) <(ls | LC_ALL=C sort)
 
       - name: Write checksums
         working-directory: dist

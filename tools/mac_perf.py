@@ -2,7 +2,7 @@
 """Measures LightLine on macOS: start, typing, the wheel, idle and memory, as
 linux_perf.py does on Linux.
 
-    CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true RUSTFLAGS="--cfg port_ui" \\
+    CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true \\
         cargo build --release --locked
     python3 -I tools/mac_perf.py target/release/lightline
 

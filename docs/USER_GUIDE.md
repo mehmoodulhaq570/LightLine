@@ -549,7 +549,8 @@ If a newer version is out, the message says how to update the copy you have:
 
 - installed with the installer: download the new `lightline-setup.exe` and run it. It updates in place and keeps your settings;
 - the portable exe: download the new `lightline.exe` and replace the old one (the message shows where it is);
-- installed with Scoop: run `scoop update lightline`.
+- installed with Scoop: run `scoop update lightline`;
+- on Linux and macOS: it names the file to download (the AppImage, the `.tar.gz` or the `.dmg`) and what to do with it.
 
 **Open Release Page** opens the release's page, with its downloads and what's new. LightLine doesn't download or replace anything itself.
 
@@ -567,7 +568,7 @@ LightLine isn't code-signed yet, so the first time you run it, Windows SmartScre
 
 ## Running on Linux with Wine
 
-There is a [native preview for Linux](LINUX_MACOS.md), which does everything the Windows version does. The Windows `lightline.exe` also runs under [Wine](https://www.winehq.org). This isn't officially supported. It was tried with LightLine v0.22.0 and Wine 9.0 on Ubuntu 24.04.
+LightLine has a [native version for Linux](LINUX_MACOS.md), in preview, and that is the one to use. The Windows `lightline.exe` also runs under [Wine](https://www.winehq.org). This isn't officially supported. It was tried with LightLine v0.22.0 and Wine 9.0 on Ubuntu 24.04.
 
 To try it on Ubuntu or Debian:
 

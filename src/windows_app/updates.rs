@@ -185,14 +185,7 @@ impl App {
                 ),
                 &[DOWNLOAD_AND_INSTALL, OPEN_PAGE_ALT, LATER],
             ),
-            InstallKind::Portable => (
-                format!(
-                    "Download {} from the release page and replace this copy:\n{}",
-                    exe_name(),
-                    exe.display()
-                ),
-                &[OPEN_PAGE, LATER],
-            ),
+            InstallKind::Portable => (by_hand(&exe), &[OPEN_PAGE, LATER]),
             InstallKind::Scoop => (
                 "Scoop manages this copy. To update it, run:\n\nscoop update lightline".to_string(),
                 &[WHATS_NEW, OK],
@@ -231,10 +224,42 @@ fn setup_name() -> &'static str {
     }
 }
 
-fn exe_name() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
+/// How to update a copy that nothing else manages, with the name of the file
+/// to download: the ones `release.yml` puts into a release.
+fn by_hand(exe: &std::path::Path) -> String {
+    let arm = cfg!(target_arch = "aarch64");
+    if cfg!(target_os = "macos") {
+        let name = if arm {
+            "lightline-macos-arm64.dmg"
+        } else {
+            "lightline-macos-x64.dmg"
+        };
+        return format!(
+            "Download {name} from the release page and open it. Then quit LightLine and \
+             drag the new one to Applications, replacing the old one."
+        );
+    }
+    if let Some(image) = appimage() {
+        return format!(
+            "Download lightline-linux-x64.AppImage from the release page, make it executable \
+             and replace this copy:\n{}",
+            image.display()
+        );
+    }
+    if cfg!(target_os = "linux") {
+        return format!(
+            "Download lightline-linux-x64.tar.gz from the release page and replace this copy \
+             with the lightline in it:\n{}",
+            exe.display()
+        );
+    }
+    let name = if arm {
         "lightline-arm64.exe"
     } else {
         "lightline.exe"
-    }
+    };
+    format!(
+        "Download {name} from the release page and replace this copy:\n{}",
+        exe.display()
+    )
 }

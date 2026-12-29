@@ -4,7 +4,7 @@ The Linux and macOS versions are built and checked by CI ([PROGRESS.md](PROGRESS
 
 ## Try it by hand
 
-CI types, clicks and looks at pictures on virtual screens. It can't judge the look, and it has no real desktop, keyboard or graphics card. Get the packages from the **Build exe** workflow ([how](../LINUX_MACOS.md#test-packages)).
+CI types, clicks and looks at pictures on virtual screens. It can't judge the look, and it has no real desktop, keyboard or graphics card. Get the packages from the pre-release, or for a branch from the **Build exe** workflow (its run's **Artifacts**, kept for seven days).
 
 ### Windows
 
@@ -50,16 +50,14 @@ On GNOME (Wayland) and one of KDE, or a desktop with X11:
 
 ## To release them
 
-Nothing here was done, on purpose:
+Done for v0.23.0: a plain build works on Linux and macOS, `release.yml` builds, tests, starts and attaches the four packages (through `packages.yml`), Check for Updates names the right file, and the README and changelog say so.
 
-1. `release.yml`: build and attach the four packages. The jobs `linux`, `macos` and `macos-signed` of `build.yml` have the steps.
-2. Remove `--cfg port_ui`, so that a plain build works on Linux and macOS (`src/main.rs`, `Cargo.toml` and the workflows).
-3. Check for Updates looks only for the Windows files (`src/updates.rs`).
-4. README, and the entry for `CHANGELOG.md`:
+Left:
 
-   > - **LightLine for Linux and macOS.** Native versions with the same editor, terminal, language servers, Git, Run and Debug. Linux: an AppImage or a `.tar.gz` for x64. macOS 11 and later: a `.dmg` for Apple Silicon or Intel. See [LightLine on Linux and macOS](docs/LINUX_MACOS.md) for shortcuts and known gaps.
-
-5. Issue #35 (macOS) can then be answered and closed.
+1. The hand tests above, with the packages of the pre-release `v0.23.0-rc.1`.
+2. The full release: rename its changelog section to `v0.23.0`, set the version, and run the Release workflow.
+3. Then the answer on issue #35 (macOS), and closing it.
+4. Once macOS signing is set up: let `release.yml` take the files of `macos-signed` instead of the unsigned ones.
 
 ## Worth doing next
 

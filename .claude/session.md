@@ -4,7 +4,7 @@ Updated 2026-12-29 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Now (start here)
 
-**The Linux/macOS port is finished and merged (#224–#278, 2026-12-28).** LightLine runs natively on Windows, Linux and macOS from one codebase. Nothing is released; Linux and macOS are a preview behind `--cfg port_ui`.
+**The Linux/macOS port is finished and merged (#224–#278, 2026-12-28).** LightLine runs natively on Windows, Linux and macOS from one codebase. Nothing is released; Linux and macOS are a preview.
 
 Read these instead of old notes:
 - `docs/port/HANDOVER.md`: what is left for the maintainer (hand tests per system, Apple signing, how to release) and what is worth doing next.
@@ -42,7 +42,7 @@ Read these instead of old notes:
 
 **Local checks:** the Bash hook blocks any command whose text has a cargo build, test or clippy command in it, even inside a heredoc: write such files with Write or Edit. Clippy and the tests run only in CI. Give each worktree its own `CARGO_TARGET_DIR`.
 - Windows: `CARGO_INCREMENTAL=0 cargo check --locked --target x86_64-pc-windows-gnu --all-targets` (needs `gcc-mingw-w64-x86-64` and the rustup target).
-- Linux: the same without `--target`, with `RUSTFLAGS="--cfg port_ui"`.
+- Linux: the same without `--target`.
 - macOS: `--target aarch64-apple-darwin`, with a stand-in C compiler on PATH that only makes empty objects.
 - `cargo fmt --check`.
 

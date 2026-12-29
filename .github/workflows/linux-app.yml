@@ -1,8 +1,7 @@
 name: Linux and macOS app
 
 # LightLine itself on a virtual Linux screen (docs/port/STEP3.md, 3.3) and on
-# macOS (docs/port/STEP6.md). The app isn't released for either yet;
-# `--cfg port_ui` builds it.
+# macOS (docs/port/STEP6.md).
 on:
   pull_request:
     branches: [main]
@@ -20,8 +19,6 @@ jobs:
   linux-app:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      RUSTFLAGS: --cfg port_ui
     steps:
       - uses: actions/checkout@v7
 
@@ -60,8 +57,6 @@ jobs:
   macos-app:
     runs-on: macos-latest
     timeout-minutes: 30
-    env:
-      RUSTFLAGS: --cfg port_ui
     steps:
       - uses: actions/checkout@v7
 
@@ -96,8 +91,6 @@ jobs:
   linux-speed:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      RUSTFLAGS: --cfg port_ui
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
