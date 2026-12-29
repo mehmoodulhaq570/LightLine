@@ -225,3 +225,30 @@ fn display_name(path: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_is_counted_in_the_singular() {
+        assert_eq!(count(0, "file"), "0 files");
+        assert_eq!(count(1, "file"), "1 file");
+        assert_eq!(count(2, "file"), "2 files");
+        assert_eq!(count(31, "place"), "31 places");
+    }
+
+    #[test]
+    fn a_file_is_shown_by_its_name_alone() {
+        assert_eq!(display_name(Path::new("main.rs")), "main.rs");
+        let nested: PathBuf = ["project", "src", "main.rs"].iter().collect();
+        assert_eq!(display_name(&nested), "main.rs");
+    }
+
+    #[test]
+    fn a_path_without_a_file_name_is_shown_whole() {
+        assert_eq!(display_name(Path::new("..")), "..");
+        assert_eq!(display_name(Path::new("/")), "/");
+        assert_eq!(display_name(Path::new("")), "");
+    }
+}
