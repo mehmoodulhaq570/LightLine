@@ -990,6 +990,33 @@ Plan agreed with the maintainer: A3 model menu layout, A4 chat search field (bot
 - winget: manifests from `make_manifests.py 0.18.0`, `winget validate` ok, hashes match, real `winget install --manifest` + `winget uninstall` ok (LocalManifestFiles enabled by the maintainer). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0` (made through the API, no clone), PR microsoft/winget-pkgs#507383.
 - RSCode benchmark (2026-12-15, `%LOCALAPPDATA%\Temp\llbench\bench.py`, VS Code 1.150.0 checkout, median of 5): LightLine 0.17.0 vs RSCode 1.150.0.1: window 0.05 vs 0.39 s; ready 0.30 vs 3.95 s; peak private 99 vs 491 MiB; idle 0.10 vs 0.78 % of a core.
 
+## Done 2026-12-16
+
+- Merged as #184: right-click a problem in Problems → Explain / Fix with AI ("Fix with Claude Code" asks Claude Code to edit the file; busy Claude Code queues it; the problem under the cursor wins over a worse one on the line); 24x16 picture thumbnails on chips (decoded once on a worker, cached per path, max 64); saved chats copy pictures into `chats\<ws>\<id>\` and reload the newest 8. Live-checked in a hidden window with real Claude Code (Haiku). Design: `design/claude-code-six-design.html`.
+- Dropped after review with the maintainer: thinking-token progress, CLAUDE.md tag, Continue in terminal. Idle stop, usage line and resume were already built (v0.15.0–v0.17.0).
+
+- Private vulnerability reporting on; `SECURITY.md` + README Security section (PR #183, closes #172).
+- Real Claude Code check on the published v0.18.0 exe (Haiku, throwaway repo): Search/Edit/Run step lines with results, edit card with diff, Run output, refused step in red with reason, folded summary "Looked at 2 places · 1 change", "7 steps · 1 min 48 s". All 14 child processes died with LightLine. Note: `claude` loads the maintainer's global CLAUDE.md and hooks, so answers mention "edit gate" facts and offer commits; not a LightLine issue.
+- v0.18.0-rc.1 release body rewritten with Highlights first, no @mentions.
+- Deleted `%LOCALAPPDATA%\Temp\llbench` (644 MB; the PATH backup in it matched the current PATH except a Warp folder that no longer exists).
+
+## Done 2026-12-17
+
+- Merged #186 (2026-12-18): extension `outline.scm` fills Ctrl+P `@` without a language server; `indents.scm` decides Enter's indent.
+- PR #189 `feat/injections` (2026-12-18, pushed): extension `injections.scm` colors embedded code (`src/syntax/injections.rs`): one tree per embedded language over its parts (included ranges, file coordinates, so the host's InputEdit applies); parts kept and moved with edits, re-found only on changed rows (a whole-file query cost 27-50 ms/key); a language untouched by an edit isn't reparsed; parts that came/went parse that language afresh. Release measure, 3,000 lines with 300 parts: 1.4 ms/key with or without. Host spans carved out inside parts (overlapping spans draw text twice). Tests: unit (Rust host, raw strings as JSON, random edits = fresh parse) and `tests/injections_live.rs` (real HTML ext, `<script>` as JS); screenshot hidden (`injcheck\make.py`). Not done: Markdown fences in the editor (own code, not tree-sitter; separate step).
+- PR #188 `feat/keybinding-chords` (2026-12-18, pushed): two-step shortcuts (`"ctrl+k ctrl+s"`): lib `parse_keys`/`keys_label`, `Binding::then`; Keymap keys are `(Chord, Option<Chord>)` plus `starts`; `App::pending_chord` waits, status bar says so (kept past 5 s), `chord_ate_char` + `ANY_CHAR` stop the keys typing; click/focus loss cancel; a one-step key that starts a chord is skipped. Live-checked hidden (`chordcheck\make.py`). Mockup: `design/chords-injections-a11y-design.html` (also injections and UIA). Next: injections.scm, then a UIA plan.
+- Merged #187 (2026-12-18, squash `d671eb4`, branch deleted): `keybindings.json` (lib `keybindings.rs` parser; `windows_app/keybindings.rs` Keymap, checked at the top of `key()` after the full-window cards; bound Alt chords beat menu Alt+letters in window.rs). Command id 80 = Open Keyboard Shortcuts (JSON). Live-checked hidden: remap, key off, Alt+G, menu shows F6, skipped entry named at startup. 2026-12-18: Command Palette rows show the user's key (`Keymap::palette_keys`; keeps non-chord keys like Go to Line's `:`), screenshot-checked hidden (`kbcheck\make_kb.py` builds a driver from `live.py`). Not done: two-step chords. Flaky under load: `ai::tests::a_server_that_goes_quiet_can_still_be_stopped` (500 ms cancel can beat the first piece), Prettier/debugpy live-ish tests.
+
+## Done 2026-12-19
+
+- `feat/uia-step0` (committed, not pushed): AccessKit (`accesskit` 0.25, `accesskit_windows` 0.35) in `windows_app/accessibility.rs`. Adapter starts only if SPI_GETSCREENREADER is on (launch or WM_SETTINGCHANGE) or on a UIA client's first WM_GETOBJECT (that one gets DefWindowProc, start is posted as WM_APP+13). Tree = one Window node with no label, so UIA names it from the title bar. Checked hidden with .NET UIAutomationClient (`uiacheck\check.py`): first ask Win32, second ask AccessKit, name "README.md — LightLine IDE"; threads 6 without a client, 13 after. Next: plan step 1 (editor text + caret as a UIA text pattern), needs go-ahead.
+
+## Done 2026-12-24
+
+- v0.20.0 vs v0.19.0 speed check (table in CHANGELOG v0.20.0). Script: `tools/perf_check.py`; now a release step in CLAUDE.md.
+- Idle wakeups are 0/s in both (2026-12-25). The old 5-10/s was Windows' UAC Input Indicator thread on the hidden desktop; the script now skips it.
+- Markdown code-block typing: #207's coloring costs ~0.7 M cycles (~0.2 ms)/key in a 6 KB block (A/B on v0.20.0, 2026-12-25). Accepted, not fixed.
+
 ## Linux/macOS port (2026-12-27 to 2026-12-28, PRs #224–#278)
 
 The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run through all steps. Numbers for every PR are in `docs/port/PROGRESS.md`.
@@ -1007,9 +1034,11 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 - Independent reviews of the window, tools and macOS code found what CI couldn't: lost work when the desktop goes, programs run from a relative PATH entry, `ARGV0` from the AppImage breaking rustup under zsh.
 - #247 (the maintainer's): double-click selects the word, the Markdown preview follows outside edits. Brought up to date with the port.
 
-## Before v0.23.0 (2026-12-29, PRs #280–#286)
+## v0.23.0-rc.1 (2026-12-29, PRs #280–#288)
 
 - Merged the open updates (#280, #281, #283), resvg 0.51 with its new font API (#285, replacing #282), and #284 from outside.
 - #286, two commits. Linux and macOS in releases: `packages.yml` for both `build.yml` and `release.yml`, no `--cfg port_ui`, Check for Updates names each system's file. And about 30 fixes from four reviews of the whole editor, reviewed twice themselves.
 - Worth remembering: `git diff` counts a hunk's new lines as if those above were applied, and `git apply --unidiff-zero` starts looking there. One hunk staged alone went to the wrong line in 17 of 30 cases, without an error (`workflow.rs`, `alone`).
 - Speed against v0.22.0: run 52596971657, no slowdown. The exe is about 2% bigger, from resvg's new filter library.
+- The first run of the Release workflow stopped before publishing: `packages.yml` had no `rustfmt`, which a test needs. #288 fixes it and gives `build.yml` a `test` input, to try the packages as a release makes them.
+- Published 2026-12-29 21:13 UTC from `ea21b54` (run 52609988838): ten files, all hashes right, the version in the programs right, both ZIPs have the released exe. Scoop, winget and "Latest" stayed on v0.22.0.
