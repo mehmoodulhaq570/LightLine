@@ -8,7 +8,7 @@
 
 [![Rust](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml/badge.svg)](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml)
 [![Release](https://img.shields.io/github/v/release/mehmoodulhaq570/LightLine?color=blue)](https://github.com/mehmoodulhaq570/LightLine/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6?logo=windows&logoColor=white)](#get-started)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Linux%20%7C%20macOS-0078D6)](#get-started)
 [![Language](https://img.shields.io/badge/language-Rust-DEA584?logo=rust&logoColor=white)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -20,22 +20,22 @@
 
 ---
 
-LightLine is a code editor that feels like VS Code but starts fast and stays light. It's a single portable `.exe`, with an optional installer: no Electron, no admin rights. It draws its own window straight through Windows, so it uses little memory and keeps typing and scrolling smooth: in our tests it starts in about a tenth of a second, a keystroke reaches the screen in about 3 ms, and LightLine idling in the background runs no timers and does no work of its own: it wakes only when Windows or another program asks it something. New features are measured so they don't slow it down: v0.12.0 is as fast as v0.11.0 ([numbers](CHANGELOG.md#v0120---2026-11-16)).
+LightLine is a code editor that feels like VS Code but starts fast and stays light. On Windows it's a single portable `.exe`, with an optional installer: no Electron, no admin rights. Linux and macOS have native versions of the same editor, in preview. LightLine draws its own window instead of running in a browser engine, so it uses little memory and keeps typing and scrolling smooth. In our tests on Windows it starts in about a tenth of a second and a keystroke reaches the screen in about 3 ms. Idling in the background it runs no timers and does no work of its own: it wakes only when the system or another program asks it something. New features are measured so they don't slow it down: v0.23.0 is as fast as v0.22.0 ([numbers](CHANGELOG.md#v0230---2026-12-30)).
 
 ## Features
 
 - **Menu bar**: File, Edit, Selection, View, Go, Run, Terminal and Help menus in the title bar, as in VS Code, with each item's shortcut beside it. `Alt` and a letter opens a menu from the keyboard; in a narrow window they fold into one button.
 - **Custom shortcuts**: `keybindings.json` binds keys (including two-step ones like `Ctrl+K Ctrl+S`) to any command or menu item, or turns a key off; saving it applies it at once.
 - **Compact, sharp interface**: VS Code's proportions, icons drawn sharp at any display scale, and panels that ease open (switch it off in Settings, or with Windows' Show animations). Smooth scrolling if you want it.
-- **Smart editing**: syntax colors, colored bracket pairs, highlighted TODOs, code folding, an optional minimap, find and replace in a file or across the project (with regular expressions, match case and whole word), go to line, multiple cursors, word wrap or horizontal scrolling for long lines, a split editor, tabs you can drag into order, and your project's `.editorconfig`.
+- **Smart editing**: syntax colors, colored bracket pairs, highlighted TODOs, code folding, an optional minimap, find and replace in a file or across the project (with regular expressions, match case and whole word), go to line, multiple cursors, column selection, color swatches beside color codes, word wrap or horizontal scrolling for long lines, a split editor, tabs you can drag into order, and your project's `.editorconfig`.
 - **Unsaved-work recovery**: periodic local checkpoints for modified files and untitled text, with a Restore/Discard choice after restarting. If LightLine ever crashes, it saves your unsaved work first.
 - **Local History**: every save keeps a copy of the file, so you can compare an earlier version with the file now and restore it, even if you never committed it. Cursor movement and deletion preserve combined characters and joined emoji.
 - **Stays in step with your files**: files changed by another program reload by themselves; if you have unsaved edits, saving asks whether to keep your version or reload. Auto save, after a pause or when you switch away, is one setting away.
-- **Language support**: errors as you type, written after their line and listed in a Problems panel, completions with fill-in arguments, parameter hints, inline type hints, highlighted uses of the name at the caret, go to definition and to symbols in the file or the whole project, rename across files, quick fixes, organize imports, and hover docs for Rust, Python, C/C++, JavaScript/TypeScript and Go, through their language servers.
+- **Language support**: errors as you type, written after their line and listed in a Problems panel, completions with fill-in arguments that also add the import they need, parameter hints, inline type hints, highlighted uses of the name at the caret, go to definition and to symbols in the file or the whole project, call hierarchy, rename across files, formatting (on save if you like), quick fixes, organize imports, and hover docs for Rust, Python, C/C++, JavaScript/TypeScript and Go, through their language servers.
 - **Run and debug**: run Python, C/C++, JavaScript, TypeScript, Go or Rust with one key or the **Run** link beside `main`, run a single test from the **Run test** link beside it, and debug Rust and Python with breakpoints, stepping, variables and a Debug Console to evaluate expressions. The Run and Debug panel keeps the controls in one bar, shows variables in the editor's colours, and opens a call-stack frame or a breakpoint's line with a click; the status bar turns amber while you debug.
 - **Saved Run configurations**: choose an entry file or command, arguments, environment variables and working directory in a panel that follows LightLine's theme. Each workspace remembers its configurations and selected default.
-- **Git built in**: see changed lines in the margin and who last changed the current line, then stage, commit, push, pull and review diffs without leaving the editor. Source Control lists each file by name with a one-letter status, offers whatever comes next in one button (**Commit**, **Push 2 commits**, **Pull 3 commits**), shows recent history one line per commit, and keeps up when you push or pull in the terminal. Merge conflicts get **Accept Current / Incoming / Both** links on each conflict.
-- **Terminal**: PowerShell, Command Prompt, Git Bash or WSL, as in VS Code: one Terminal tab with a list of your shells at its side, a profile menu, and a maximize button. oh-my-posh and Starship prompts draw properly, with their arrows and, from a Nerd Font, their icons.
+- **Git built in**: see changed lines in the margin and who last changed the current line, then stage a file or a single changed block, commit, push, pull, stash and review diffs without leaving the editor. Source Control lists each file by name with a one-letter status, offers whatever comes next in one button (**Commit**, **Push 2 commits**, **Pull 3 commits**), shows recent history one line per commit, and keeps up when you push or pull in the terminal. Merge conflicts get **Accept Current / Incoming / Both** links on each conflict.
+- **Terminal**: PowerShell, Command Prompt, Git Bash or WSL on Windows, and your own shell (bash, zsh, fish) on Linux and macOS, as in VS Code: one Terminal tab with a list of your shells at its side, a profile menu, and a maximize button. oh-my-posh and Starship prompts draw properly, with their arrows and, from a Nerd Font, their icons.
 - **Markdown preview**: see your README rendered beside the file as you type. In the editor, fenced code (` ```rust `, ` ```python `...) is colored as its language.
 - **AI Assistant (optional)**: ask about your code using a model on your own PC through [Ollama](https://ollama.com), bring your own API key for Claude, OpenAI, OpenRouter, Groq or another OpenAI-compatible service, or use Claude Code installed on your PC with your Claude sign-in. **AI: Choose Provider** sets it up in one card: pick the service, paste the key, and it checks the connection and lists the models. Under the question box, **+** attaches files, problems or your uncommitted changes, a chip sets whether the model may read the project, `/` lists commands and the microphone starts voice typing. Type `@` to attach project files to a question, or let the model search and read the open folder (it asks first and lists every step) and propose changes you review in the diff view and apply, unsaved, with one Ctrl+Z to undo. Off until you turn it on.
 - **Extensions, themes and icons**: see installed and recommended extensions together, filter to themes, snippets, languages or checkers, search LightLine's own list of tested extensions and the whole Zed registry, install, update or uninstall in one click, and see the formatter, file icon theme and color theme in use. Color themes can be changed from there, including LightLine's own **Daylight** (light) and **Contrast** (high contrast) themes. Language extensions add more languages, built with the C compiler on your PC: their colors (including code inside other code, such as JavaScript in an HTML `<script>`), comments (`Ctrl+/`), brackets and indentation, a place in the language picker, and their language server: from your PATH, or for TOML, Lua, XML, Zig, LaTeX, HTML, Dockerfile, PHP, SCSS, Svelte and Prisma, downloaded at a tested version when you agree. Snippet packs (python-snippets, react-snippets, LightLine's own C and C++ snippets and about 50 more) add their snippets to `Ctrl+Space`, and spell checkers such as typos, codebook and harper check your files beside the language server when their command is on your PATH.
@@ -59,18 +59,20 @@ scoop install lightline
 
 Update with `scoop update lightline`. Scoop adds LightLine to the Start menu and lets you run `lightline` from any terminal.
 
-**On Linux and macOS**, LightLine runs natively as a preview, from v0.23.0 on ([all releases](https://github.com/mehmoodulhaq570/LightLine/releases), pre-releases too):
+LightLine isn't code-signed yet, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**.
+
+**On Linux and macOS**, LightLine runs natively as a preview. The [latest release](https://github.com/mehmoodulhaq570/LightLine/releases/latest) has these files:
 
 - **Linux** (x64): **`lightline-linux-x64.AppImage`** is one file; make it executable and start it. `lightline-linux-x64.tar.gz` has the program with a menu entry.
 - **macOS** 11 or later: **`lightline-macos-arm64.dmg`** for Apple Silicon, **`lightline-macos-x64.dmg`** for Intel. The app isn't signed by Apple yet, so the first start needs **System Settings → Privacy & Security → Open Anyway**.
 
 [LightLine on Linux and macOS](docs/LINUX_MACOS.md) has the shortcuts, the differences and the known gaps.
 
-LightLine isn't code-signed yet, so Windows may show **"Windows protected your PC"** the first time. Click **More info**, then **Run anyway**. To check your download is genuine first, compare it with the release's `SHA256SUMS.txt` ([how to](docs/USER_GUIDE.md#verifying-a-download)).
+**On every system**, compare your download with the release's `SHA256SUMS.txt` before you first start it, to check that it's genuine (how to: [Windows](docs/USER_GUIDE.md#verifying-a-download), [Linux and macOS](docs/LINUX_MACOS.md#getting-it)). **Help → Check for Updates** tells you when there's a newer version; a copy installed with the Windows installer can download and install it from there.
 
-**Build it yourself** (needs [Rust](https://rustup.rs)):
+**Build it yourself** with [Rust](https://rustup.rs) and a C compiler (the Visual Studio C++ Build Tools on Windows, `gcc` or `clang` on Linux, the Xcode command line tools on macOS):
 
-```powershell
+```bash
 git clone https://github.com/mehmoodulhaq570/LightLine.git
 cd LightLine
 cargo run --release
@@ -92,6 +94,8 @@ cargo run --release
 | `Ctrl+B` | Show or hide the side panel |
 | `Ctrl+,` | Settings |
 
+On macOS, press `⌘` instead of `Ctrl`, with [a few exceptions](docs/LINUX_MACOS.md#shortcuts-on-macos) such as the terminal (``⌃` ``).
+
 See the **[User Guide](docs/USER_GUIDE.md)** for every shortcut and setting, and how to set up Rust, Python, debugging, formatting and the AI Assistant.
 
 ## Run your code
@@ -107,7 +111,7 @@ The panel uses LightLine's own controls, theme and fonts, with keyboard navigati
 ## Documentation
 
 - [User Guide](docs/USER_GUIDE.md): shortcuts, settings, language setup, AI Assistant, extensions
-- [Linux and macOS](docs/LINUX_MACOS.md): how to get the preview and what is different
+- [Linux and macOS](docs/LINUX_MACOS.md): how to get it and what is different
 - [Changelog](CHANGELOG.md): what's new in each release
 - [Contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Architecture](ARCHITECTURE.md): how LightLine is built
@@ -123,9 +127,9 @@ LightLine collects no usage data and sends nothing on its own. It uses the netwo
 - open a Python file without Pyright installed, when it asks before downloading Pyright;
 - open a file a spell checker extension checks without its program installed, when it asks before downloading that program from its official GitHub release;
 - choose **Help → Check for Updates**, which asks GitHub for the latest release's version (LightLine never checks on its own; for an installed copy it can then download the new setup, checked against the release's hashes, when you click **Download and Install**);
-- use the AI Assistant. With Ollama (the default) everything stays on your PC. If you choose a cloud service such as OpenAI in **AI: Choose Provider**, your questions, the code you include and the files the model reads are sent to that service, and the panel names it before you ask; the model reads the project only after you allow it, and each file it reads is listed. Your API key is kept in Windows Credential Manager, never in LightLine's files, and is sent only to that service. With **Claude Code**, LightLine runs your installed `claude` program, which works in the open folder and sends what it reads to Anthropic with your own Claude account; LightLine itself sends nothing.
+- use the AI Assistant. With Ollama (the default) everything stays on your PC. If you choose a cloud service such as OpenAI in **AI: Choose Provider**, your questions, the code you include and the files the model reads are sent to that service, and the panel names it before you ask; the model reads the project only after you allow it, and each file it reads is listed. Your API key is kept in Windows Credential Manager (on Linux in your desktop's keyring, on macOS in the Keychain), never in LightLine's files, and is sent only to that service. With **Claude Code**, LightLine runs your installed `claude` program, which works in the open folder and sends what it reads to Anthropic with your own Claude account; LightLine itself sends nothing.
 
-LightLine stores preferences, caches, the AI Assistant's earlier chats (the last 50 per folder, unless **Keep earlier chats** is off) and, if it ever crashes, a `crash.log` in `%APPDATA%\LightLine`; these stay on your PC. It edits the files you open, and saves Run configurations in the workspace's `.lightline/run.json`. Standalone Rust runs and configured C/C++ runs create executables in a `lightline-run` folder in your temp directory; runtimes, compilers and project commands may create their own files or use the network. **Python: Install debugpy** also installs into your Python. To remove LightLine, delete `lightline.exe` (or, if you used the installer, uninstall it in **Settings → Apps**) and, if you like, `%APPDATA%\LightLine`.
+LightLine stores preferences, caches, the AI Assistant's earlier chats (the last 50 per folder, unless **Keep earlier chats** is off) and, if it ever crashes, a `crash.log` in `%APPDATA%\LightLine` (`~/.config/lightline` on Linux, `~/Library/Application Support/LightLine` on macOS); these stay on your PC. It edits the files you open, and saves Run configurations in the workspace's `.lightline/run.json`. Standalone Rust runs and configured C/C++ runs create executables in a `lightline-run` folder in your temp directory; runtimes, compilers and project commands may create their own files or use the network. **Python: Install debugpy** also installs into your Python. To remove LightLine, delete the program (or, if you used the Windows installer, uninstall it in **Settings → Apps**) and, if you like, that folder.
 
 ## Security
 
