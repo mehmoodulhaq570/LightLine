@@ -32,14 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Performance
 
-Compared with v0.22.0 on one GitHub Windows runner, release builds taking turns (speed check run 52596971657). Nothing got slower beyond the spread between runs; typing in Markdown costs a little less.
+Compared with v0.22.0 on one GitHub Windows runner, release builds taking turns (speed check run 52790302243). Nothing got slower beyond the spread between runs; typing in Markdown costs a little less.
 
-| Median (min–max) | v0.22.0 | v0.23.0-rc.1 |
+| Median (min–max) | v0.22.0 | v0.23.0 |
 | --- | --- | --- |
-| Startup, Rust file (20 launches) | 25.4 ms (25.0–28.2) | 25.4 ms (24.9–27.6) |
-| Startup, Markdown file (20 launches) | 24.1 ms (23.8–25.7) | 24.2 ms (23.8–26.4) |
-| Typing in Rust, CPU cycles per key (5 runs) | 4.5 M (4.4–5.1) | 4.4 M (4.4–4.5) |
-| Typing in a Markdown code block, cycles per key (5 runs) | 2.4 M (2.4–2.5) | 2.2 M (2.2–2.2) |
+| Startup, Rust file (20 launches) | 32.4 ms (31.7–35.8) | 33.0 ms (31.3–42.0) |
+| Startup, Markdown file (20 launches) | 30.7 ms (30.2–32.9) | 30.9 ms (29.6–33.1) |
+| Typing in Rust, CPU cycles per key (5 runs) | 4.7 M (4.6–5.0) | 4.8 M (4.7–5.2) |
+| Typing in a Markdown code block, cycles per key (5 runs) | 3.0 M (2.9–3.0) | 2.8 M (2.5–2.8) |
 | Idle wakeups per second (5 runs, Rust / Markdown) | 0 / 0 | 0 / 0 |
 
 #### Fixed
