@@ -4,19 +4,15 @@ Updated 2026-12-30 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Now (start here)
 
-**[v0.23.0-rc.1](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0-rc.1) is published (2026-12-29), the first with Linux and macOS.** The maintainer chose to stop there: they try it on real computers, and the full release waits for their "go". No pull request is open, and `main` (`ea21b54`) is green on all systems.
+**[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget didn't run (`WINGET_ENABLED` is off).
 
 **Waiting for the maintainer:**
-- The hand tests: 23 items in `docs/port/HANDOVER.md`, Windows first. No result has been reported yet.
-- What CI can't try: AltGr keyboards, Chinese, Japanese or Korean typing, and saving an AI key on Linux (keyring) and macOS (Keychain), which never worked before #286.
-- Deleting the old `claude/port-*` and `claude/fix-*` branches on GitHub (26 are left; HANDOVER.md says which); the proxy refuses it to Claude (HTTP 403).
+- The hand tests that need a person: all of Windows (6) and macOS (8), and on Linux the look on a real GNOME or KDE, snapping and input methods. `docs/port/HANDOVER.md` has the ticks. A problem on Windows matters most: Scoop and Check for Updates offer v0.23.0 to everyone.
+- What CI can't try: AltGr keyboards, and saving an AI key in the macOS Keychain. On Linux CI now does it with a real GNOME keyring (`portable.yml`).
+- `Esc` in `vim` on Windows: older versions of Windows 10 may not pass on that a program fills the screen; `Shift+Esc` is documented for them. Not tried.
+- Deleting the old `claude/port-*` and `claude/fix-*` branches on GitHub (HANDOVER.md says which); the proxy refuses it to Claude (HTTP 403).
 
-If they report a problem: fix it with a changelog bullet under `[Unreleased]`, and ask whether they want an `rc.2` before the full release.
-
-**When they say go for v0.23.0:**
-1. In `CHANGELOG.md` rename the section `v0.23.0-rc.1` to `v0.23.0` with the new date, drop its "Pre-release, to try..." line, and add what changed since. Set the version in `Cargo.toml` and run `cargo check`.
-2. Merge, run the Release workflow, check the ten files and `SHA256SUMS.txt`. Its Mac job may be cancelled in the queue: re-run the failed jobs until it gets a Mac. Nothing is published before all systems pass.
-3. Post the answer on issue #35 and close it. The maintainer approved this text on 2026-12-29, for after a full release with macOS: "LightLine now has a native macOS version, in v0.23.0: a .dmg for Apple Silicon and one for Intel, macOS 11 or later. It is a preview and not signed by Apple yet, so the first start needs System Settings, Privacy & Security, Open Anyway. If something doesn't work, please open a new issue. Warm regards"
+If a problem is reported: fix it with a changelog bullet under `[Unreleased]`, and ask whether they want a v0.23.1.
 
 Read these instead of old notes:
 - `docs/port/HANDOVER.md`: hand tests per system, Apple signing, what is worth doing next.
