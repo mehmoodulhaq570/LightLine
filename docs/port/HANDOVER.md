@@ -21,14 +21,14 @@ The port moved every Windows call behind one layer. Screenshots, tests and the s
 
 On GNOME (Wayland) and one of KDE, or a desktop with X11:
 
-- [ ] The AppImage starts with a double click, and the `.tar.gz` shows up in the applications menu with its icon
+- [ ] The AppImage starts with a double click, and the `.tar.gz` shows up in the applications menu with its icon (by script: both start, and the menu entry is valid)
 - [ ] Text looks right beside other programs, at the desktop's own scale
-- [ ] Moving, resizing at the edges, maximizing, snapping to a side
-- [ ] Open, Save As and Open Folder open in front of LightLine
+- [ ] Moving, resizing at the edges, maximizing, snapping to a side (by script on X11: all but snapping)
+- [x] Open, Save As and Open Folder open in front of LightLine (by script, GTK dialogs on X11)
 - [ ] Copy and paste to and from a browser, and a screenshot into the AI Assistant
 - [ ] A Chinese, Japanese or Korean input method: the text shows at the caret, and its list opens beside it
 - [ ] Started from the applications menu: a language server and Run find tools that only your shell knows (`nvm`, `pyenv`, `~/.cargo/bin`)
-- [ ] The terminal with your own shell and prompt; `vim` or `htop` in it
+- [ ] The terminal with your own shell and prompt; `vim` or `htop` in it (by script: bash and `vim`)
 - [ ] Debug a Rust and a Python program
 
 ### macOS
@@ -54,10 +54,10 @@ Done for v0.23.0: a plain build works on Linux and macOS, `release.yml` builds, 
 
 Left:
 
-1. The hand tests above, with the packages of the pre-release `v0.23.0-rc.1`.
-2. The full release: rename its changelog section to `v0.23.0`, set the version, and run the Release workflow.
-3. Then the answer on issue #35 (macOS), and closing it.
-4. Once macOS signing is set up: let `release.yml` take the files of `macos-signed` instead of the unsigned ones.
+v0.23.0 was released on 2026-12-30, and issue #35 is closed.
+
+1. The hand tests above that have no tick, with v0.23.0.
+2. Once macOS signing is set up: let `release.yml` take the files of `macos-signed` instead of the unsigned ones.
 
 ## Worth doing next
 

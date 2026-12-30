@@ -1042,3 +1042,12 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 - Speed against v0.22.0: run 52596971657, no slowdown. The exe is about 2% bigger, from resvg's new filter library.
 - The first run of the Release workflow stopped before publishing: `packages.yml` had no `rustfmt`, which a test needs. #288 fixes it and gives `build.yml` a `test` input, to try the packages as a release makes them.
 - Published 2026-12-29 21:13 UTC from `ea21b54` (run 52609988838): ten files, all hashes right, the version in the programs right, both ZIPs have the released exe. Scoop, winget and "Latest" stayed on v0.22.0.
+
+## v0.23.0 (2026-12-30, PRs #290 and #291)
+
+- #290: `zbus` 6.10.0 for RUSTSEC-2026-0740 (Linux only).
+- Most Linux hand tests by script, with the packages of rc.1, on Xvfb with openbox and on sway: packages, window, file dialogs, clipboard, tools from `.bashrc`, `vim`. Found: `Esc` hid the terminal while `vim` ran. #291 gives `Esc` to a program on the alternate screen, and `linux_check.py` checks it.
+- When driving it with xdotool: leave time between press and release, or a double click on the title is lost in the window manager's move. Take `TERM` out of the environment to look like a start from the desktop. The portal's Open and Save dialogs have no title.
+- The `pixels` check always fails for a change of version: the Welcome page shows it (3 views, 156 pixels). Nothing else may differ.
+- Speed against v0.22.0: run 52790302243, no slowdown.
+- Published 17:38 UTC from `4ece4fd` (run 52800559967): ten files, all hashes right, the version in the programs right, both ZIPs have the released exe, Scoop on 0.23.0. The macOS images differ by about 1 MB between builds from padding alone.
