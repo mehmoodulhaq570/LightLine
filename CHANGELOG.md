@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Fixed
+
+- **Security update on Linux.** The library LightLine uses to reach the desktop's keyring (zbus) is updated for RUSTSEC-2026-0740: another program could cut LightLine off from the keyring, or make it use a lot of memory. Windows and macOS don't use it.
+
 ## [v0.23.0-rc.1] - 2026-12-29
 
 ### Highlights
