@@ -9,12 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-#### Fixed
-
-- **Esc in vim.** `Esc` in the terminal goes to a program that fills the screen, such as `vim`, `less` or `htop`. It used to hide the terminal, so `vim` couldn't leave insert mode and the next keys went into the open file. At a prompt it still hides the terminal; `` Ctrl+` `` always does. Where Windows doesn't tell LightLine that a program fills the screen (older versions of Windows 10), press `Shift+Esc`.
-- **Security update on Linux.** The library LightLine uses to reach the desktop's keyring (zbus) is updated for RUSTSEC-2026-0740: another program could cut LightLine off from the keyring, or make it use a lot of memory. Windows and macOS don't use it.
-
-## [v0.23.0-rc.1] - 2026-12-29
+## [v0.23.0] - 2026-12-30
 
 ### Highlights
 
@@ -22,8 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Auto-import:** choosing a completion adds the import it needs.
 - **Safer everyday edits:** Enter in a question answers with the button you moved to, one staged change goes to its own line, and two crashes are fixed.
 - **AltGr typing** works on German, French, Polish, Spanish and other keyboards.
-
-Pre-release, to try the Linux and macOS versions on real computers before v0.23.0. Scoop and Check for Updates stay on v0.22.0.
 
 #### Added
 
@@ -51,6 +44,8 @@ Compared with v0.22.0 on one GitHub Windows runner, release builds taking turns 
 
 #### Fixed
 
+- **Esc in vim.** `Esc` in the terminal goes to a program that fills the screen, such as `vim`, `less` or `htop`. It used to hide the terminal, so `vim` couldn't leave insert mode and the next keys went into the open file. At a prompt it still hides the terminal; `` Ctrl+` `` always does. Where Windows doesn't tell LightLine that a program fills the screen (older versions of Windows 10), press `Shift+Esc`.
+- **Security update on Linux.** The library LightLine uses to reach the desktop's keyring (zbus) is updated for RUSTSEC-2026-0740: another program could cut LightLine off from the keyring, or make it use a lot of memory. Windows and macOS don't use it.
 - **Enter in a question is for the button you moved to.** In LightLine's own questions, Tab or an arrow key moved the ring to another button, but Enter still chose the first one: moving to **Cancel** in "Delete this file?" and pressing Enter deleted it.
 - **Two crashes in the editor.** One came when completions arrived after you had clicked into the other half of a split editor, the other when you typed with several carets in a file that had become shorter on disk. A completion list also closes now when you click elsewhere or switch tabs; before, choosing from it could change the wrong place.
 - **Harper, Codebook, Taplo and Gleam follow your edits.** These language servers want the whole text at every change and got only the changed part, so their problems vanished or were in the wrong place, and formatting could bring back old text.
