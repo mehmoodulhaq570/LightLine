@@ -375,6 +375,13 @@ impl App {
         }
     }
 
+    /// Whether a program that fills the screen (vim, less, htop) runs in the
+    /// area shown.
+    pub(super) fn full_screen_program(&self) -> bool {
+        self.active_snapshot()
+            .is_some_and(|shown| shown.alternate_screen && !shown.status.is_final())
+    }
+
     // Add a new shell session using the default profile, reveal the panel on it,
     // and take keyboard focus with the block cursor shown immediately.
     pub(super) fn new_terminal(&mut self, hwnd: Win, no_profile: bool) {

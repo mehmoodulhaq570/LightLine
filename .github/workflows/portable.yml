@@ -77,7 +77,7 @@ jobs:
       - name: Install the tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gdb clangd clang-format
+          sudo apt-get install -y gdb clangd clang-format gnome-keyring dbus
           npm install -g tsx@4.23.16 typescript@6.0.3 typescript-language-server@6.1.0 pyright@1.1.414
           go install golang.org/x/tools/gopls@v0.25.0
           go env GOPATH | sed 's|$|/bin|' >> "$GITHUB_PATH"
@@ -98,6 +98,13 @@ jobs:
         run: cargo test --locked --lib debugpy_session -- --nocapture
         env:
           LIGHTLINE_TEST_PYTHON: ${{ runner.temp }}/python/bin/python
+      # A real one, unlocked as signing in does. Where AI keys go on Linux.
+      - name: Keep a secret in GNOME's keyring
+        if: ${{ !cancelled() }}
+        run: >
+          dbus-run-session -- bash -ec '
+          printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null;
+          cargo test --locked --lib a_secret_is_written -- --ignored --nocapture'
       - name: Pinned downloads are the ones GitHub shows
         if: ${{ !cancelled() }}
         run: python3 -I tools/check_pins.py
