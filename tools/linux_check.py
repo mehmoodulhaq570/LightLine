@@ -466,6 +466,20 @@ def check(run):
     except OSError:
         answer = None
     expect("the terminal runs what is typed", "42 xterm-256color", answer)
+
+    # Escape is for a program that fills the screen, as vim does.
+    proof = os.path.join(run.root, "escaped")
+    run.type("printf '\\033[?1049h'; read -rsn1 -t 9 k; printf '\\033[?1049l'; printf %%d \"'$k\" > '%s'" % proof)
+    run.keys("Return")
+    time.sleep(1)
+    run.keys("Escape")
+    time.sleep(1)
+    try:
+        with open(proof) as f:
+            answer = f.read()
+    except OSError:
+        answer = None
+    expect("a full-screen program gets Escape", "27", answer)
     run.keys("ctrl+grave")
 
     # A dialog, and no lost work.

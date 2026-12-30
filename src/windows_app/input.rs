@@ -186,7 +186,8 @@ impl App {
                 return true;
             }
             // Escape hides the panel; the shell keeps running until it is closed.
-            if key == VK_ESCAPE as u32 && !ctrl && !shift {
+            // A program that fills the screen (vim, less) gets it instead.
+            if key == VK_ESCAPE as u32 && !ctrl && !shift && !self.full_screen_program() {
                 self.hide_terminal(hwnd);
                 return true;
             }
