@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
-- **Esc in vim.** `Esc` in the terminal goes to a program that fills the screen, such as `vim`, `less` or `htop`. It used to hide the terminal, so `vim` couldn't leave insert mode and the next keys went into the open file. At a prompt it still hides the terminal; `` Ctrl+` `` always does.
+- **Esc in vim.** `Esc` in the terminal goes to a program that fills the screen, such as `vim`, `less` or `htop`. It used to hide the terminal, so `vim` couldn't leave insert mode and the next keys went into the open file. At a prompt it still hides the terminal; `` Ctrl+` `` always does. Where Windows doesn't tell LightLine that a program fills the screen (older versions of Windows 10), press `Shift+Esc`.
 - **Security update on Linux.** The library LightLine uses to reach the desktop's keyring (zbus) is updated for RUSTSEC-2026-0740: another program could cut LightLine off from the keyring, or make it use a lot of memory. Windows and macOS don't use it.
 
 ## [v0.23.0-rc.1] - 2026-12-29
