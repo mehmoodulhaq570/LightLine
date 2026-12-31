@@ -6,6 +6,8 @@
 
 **A fast, lightweight code editor for Windows, written in Rust. Linux and macOS in preview.**
 
+[Website](https://mehmoodulhaq570.github.io/LightLine/)
+
 [![Rust](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml/badge.svg)](https://github.com/mehmoodulhaq570/LightLine/actions/workflows/rust.yml)
 [![Release](https://img.shields.io/github/v/release/mehmoodulhaq570/LightLine?color=blue)](https://github.com/mehmoodulhaq570/LightLine/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Linux%20%7C%20macOS-0078D6)](#get-started)

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+#### Added
+
+- **A website.** [mehmoodulhaq570.github.io/LightLine](https://mehmoodulhaq570.github.io/LightLine/) shows what LightLine does and has the downloads for Windows, Linux and macOS.
+
 ## [v0.23.0] - 2026-12-30
 
 ### Highlights
