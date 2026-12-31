@@ -1,12 +1,12 @@
 # LightLine session notes
 
-Updated 2026-12-30 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2026-12-31 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
 
 ## Now (start here)
 
 **[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget didn't run (`WINGET_ENABLED` is off).
 
-**Website:** `site/` is published to GitHub Pages by `.github/workflows/pages.yml` when it changes on `main`. Its download links use `releases/latest/download/`, so renaming a release asset means changing `site/index.html` too.
+**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases".
 
 **Waiting for the maintainer:**
 - The hand tests that need a person: all of Windows (6) and macOS (8), and on Linux the look on a real GNOME or KDE, snapping and input methods. `docs/port/HANDOVER.md` has the ticks. A problem on Windows matters most: Scoop and Check for Updates offer v0.23.0 to everyone.

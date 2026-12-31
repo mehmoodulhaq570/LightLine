@@ -1051,3 +1051,9 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 - The `pixels` check always fails for a change of version: the Welcome page shows it (3 views, 156 pixels). Nothing else may differ.
 - Speed against v0.22.0: run 52790302243, no slowdown.
 - Published 17:38 UTC from `4ece4fd` (run 52800559967): ten files, all hashes right, the version in the programs right, both ZIPs have the released exe, Scoop on 0.23.0. The macOS images differ by about 1 MB between builds from padding alone.
+
+## Website (2026-12-31, PR #294)
+
+- One page of plain HTML and CSS in `site/`, not `docs/`, so internal notes stay off the website. Published by `pages.yml`; first run 52990969010.
+- Its pictures are the `source-control` and `markdown-preview` views from the `screenshots` artifact of `screenshot-check.yml` (v0.23.0), saved as lossless WebP. Take new ones the same way; the artifact is kept 14 days.
+- Checked: Chrome at 1280 and 360 px, every link to GitHub and Scoop, and the live page with its images. Not clicked: the **Close and reopen** button.
