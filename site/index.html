@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LightLine: a fast, lightweight code editor</title>
+<meta name="description" content="A native code editor written in Rust. It starts in about a tenth of a second. For Windows, with Linux and macOS in preview.">
+<meta name="theme-color" content="#2512a6">
+<link rel="canonical" href="https://mehmoodulhaq570.github.io/LightLine/">
+<link rel="icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LightLine">
+<meta property="og:description" content="A fast, lightweight code editor written in Rust.">
+<meta property="og:url" content="https://mehmoodulhaq570.github.io/LightLine/">
+<meta property="og:image" content="https://mehmoodulhaq570.github.io/LightLine/icon.png">
+<style>
+:root { --indigo: #2512a6; --ink: #150b52; --soft: #51497f; --line: #d8d4f0; --cyan: #5fe0ff; --window: #050d1c; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); background: #fff; font: 1.0625rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+a { color: #3a1fd1; text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid #3a1fd1; outline-offset: 3px; border-radius: 4px; }
+.wrap { width: min(1000px, 100% - 2.5rem); margin-inline: auto; }
+h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; line-height: 1.1; text-wrap: balance; margin: 0; }
+h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); letter-spacing: -.02em; }
+h3 { font-size: 1.15rem; line-height: 1.3; }
+p { margin: .6rem 0 0; max-width: 65ch; }
+code { font-family: "Cascadia Code", Consolas, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
+
+.top { background: var(--indigo); color: #fff; padding-bottom: 17rem; }
+.top a { color: #fff; }
+.top :focus-visible { outline-color: var(--cyan); }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.6rem; padding-block: 1.1rem; }
+nav .name { display: flex; align-items: center; gap: .6rem; margin-right: auto; font-weight: 650; font-size: 1.15rem; }
+nav a { text-decoration: none; padding-block: .3rem; }
+nav a:hover { text-decoration: underline; }
+h1 { font-size: clamp(2.5rem, 7.6vw, 4.9rem); font-weight: 700; letter-spacing: -.04em; line-height: 1; max-width: 13ch; margin-top: clamp(2rem, 6vw, 4.5rem); }
+.lead { font-size: 1.25rem; line-height: 1.5; max-width: 50ch; margin-top: 1.4rem; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 1.9rem; }
+.top .button { background: #fff; color: var(--indigo); font-weight: 650; text-decoration: none; padding: .8rem 1.4rem; border-radius: 8px; }
+.top .button:hover { background: var(--cyan); }
+
+.shot { margin: -14rem auto 0; }
+.frame { background: #d8d4f0; border-radius: 10px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 24px 60px -18px #150b5299; }
+.shot img.closed { visibility: hidden; }
+figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-top: 1rem; color: var(--soft); }
+button { font: inherit; font-weight: 600; color: var(--ink); background: #fff; border: 1.5px solid var(--ink); border-radius: 8px; padding: .5rem 1rem; cursor: pointer; }
+button:hover { background: var(--ink); color: #fff; }
+
+section { margin-top: clamp(4rem, 9vw, 6.5rem); }
+table { width: 100%; border-collapse: collapse; margin-top: 1.6rem; }
+th, td { text-align: left; vertical-align: top; padding: .85rem 1.2rem .85rem 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+tr > :last-child { padding-right: 0; }
+.speed td { font-weight: 650; white-space: nowrap; text-align: right; }
+.files th { font-weight: 650; width: 34%; }
+.files td a { display: inline-block; margin-right: 1.4rem; }
+.note { color: var(--soft); }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 2rem 3.5rem; margin-top: 2rem; }
+.features p { margin-top: .3rem; }
+.markdown { display: grid; grid-template-columns: 2fr 3fr; gap: 2.5rem; align-items: center; }
+.markdown img { display: block; width: 100%; height: auto; border-radius: 8px; }
+pre { background: var(--window); color: #dfe8ff; padding: 1rem 1.2rem; border-radius: 8px; overflow-x: auto; margin: 1rem 0 0; }
+pre code { overflow-wrap: normal; }
+footer { margin-top: 6rem; background: var(--ink); color: #d9d5f5; padding-block: 2rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 1.6rem; }
+footer span { margin-right: auto; }
+footer a { color: #fff; }
+footer :focus-visible { outline-color: var(--cyan); }
+@media (max-width: 700px) {
+  .top { padding-bottom: 9rem; }
+  .shot { margin-top: -7rem; }
+  .markdown { grid-template-columns: 1fr; }
+  .files tr, .files th, .files td { display: block; width: auto; }
+  .files th { border: 0; padding-bottom: 0; }
+  .files td { padding-top: .2rem; }
+  .files td a { padding-block: .3rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <nav aria-label="Main">
+      <span class="name"><img src="icon.png" alt="" width="36" height="36">LightLine</span>
+      <a href="#download">Download</a>
+      <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/USER_GUIDE.md">User Guide</a>
+      <a href="https://github.com/mehmoodulhaq570/LightLine">GitHub</a>
+    </nav>
+    <h1>The code editor that’s already open</h1>
+    <p class="lead">LightLine starts in about a tenth of a second and stays light while you work. It’s written in Rust and draws its own window, with no browser engine inside.</p>
+    <div class="get">
+      <a class="button" href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-setup.exe">Download for Windows</a>
+      <a href="#download">Linux, macOS and other files</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <figure class="shot">
+    <div class="frame"><img id="editor" src="editor.webp" width="1000" height="700" alt="LightLine with a Rust file open and the Source Control panel showing staged files, changes and recent commits"></div>
+    <figcaption><button type="button" id="replay" hidden>Close and reopen</button><span>LightLine 0.23 on Windows<span id="hint" hidden>. The button reopens the picture after 0.1 seconds, about as long as the editor takes to start.</span></span></figcaption>
+  </figure>
+
+  <section aria-labelledby="speed">
+    <h2 id="speed">Speed comes before features</h2>
+    <p>Every release is measured against the one before it, and the <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/CHANGELOG.md">changelog</a> has the numbers. These are from our own tests on Windows.</p>
+    <table class="speed">
+      <tr><th scope="row">From launch to a window you can use</th><td>about 100 ms</td></tr>
+      <tr><th scope="row">From a key press to the letter on screen</th><td>about 3 ms</td></tr>
+      <tr><th scope="row">Timers running while it’s idle in the background</th><td>none</td></tr>
+    </table>
+  </section>
+
+  <section aria-labelledby="features">
+    <h2 id="features">What you can do in it</h2>
+    <div class="features">
+      <div><h3>Write code with help</h3><p>Completions, errors as you type, go to definition, rename and formatting for Rust, Python, C/C++, JavaScript, TypeScript and Go, through their language servers.</p></div>
+      <div><h3>Run and debug</h3><p>Run a file or a single test from a link beside it. Debug Rust and Python with breakpoints, stepping and variables.</p></div>
+      <div><h3>Use Git without leaving</h3><p>Stage a file or one changed block, commit, push, pull and stash. Merge conflicts get Accept links in the code.</p></div>
+      <div><h3>Work in the terminal</h3><p>PowerShell, Command Prompt, Git Bash or WSL on Windows, and your own shell on Linux and macOS.</p></div>
+      <div><h3>Add languages and themes</h3><p>Install color themes, icon themes, snippets and more languages from the Zed registry.</p></div>
+      <div><h3>Get unsaved work back</h3><p>LightLine keeps recovery copies of unsaved text, and a local history of every save that you can compare and restore.</p></div>
+      <div><h3>Ask an AI model, if you want one</h3><p>Use a model on your own PC through Ollama, your own API key, or Claude Code. It’s off until you turn it on.</p></div>
+      <div><h3>Keep your code private</h3><p>LightLine collects no usage data. It uses the network only for things you ask for, and the <a href="https://github.com/mehmoodulhaq570/LightLine#privacy">README lists them all</a>.</p></div>
+    </div>
+  </section>
+
+  <section class="markdown" aria-labelledby="markdown">
+    <div><h2 id="markdown">Markdown, shown as you type</h2><p>See the finished page beside the file, with its pictures, tables, task lists and colored code.</p></div>
+    <img src="markdown.webp" width="1000" height="700" loading="lazy" alt="LightLine’s Markdown preview with pictures, a table, a quote and a task list">
+  </section>
+
+  <section aria-labelledby="download">
+    <h2 id="download">Download LightLine</h2>
+    <p>Free and open source under the MIT license. These links always get the <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest">latest release</a>.</p>
+    <table class="files">
+      <tr><th scope="row">Windows 10 and 11</th><td><a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-setup.exe">Installer</a> <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline.exe">Portable .exe</a></td></tr>
+      <tr><th scope="row">Windows on ARM</th><td><a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-setup-arm64.exe">ARM installer</a> <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-arm64.exe">ARM portable .exe</a></td></tr>
+      <tr><th scope="row">Linux x64 (preview)</th><td><a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-linux-x64.AppImage">AppImage</a> <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-linux-x64.tar.gz">.tar.gz</a></td></tr>
+      <tr><th scope="row">macOS 11 or later (preview)</th><td><a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-macos-arm64.dmg">Apple Silicon</a> <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-macos-x64.dmg">Intel</a></td></tr>
+    </table>
+    <p>Or install it on Windows with <a href="https://scoop.sh">Scoop</a>:</p>
+    <pre tabindex="0"><code>scoop bucket add lightline https://github.com/mehmoodulhaq570/LightLine
+scoop install lightline</code></pre>
+
+    <h3 style="margin-top:2.2rem">The first start</h3>
+    <p>LightLine isn’t code-signed yet, so your system may warn you. First check your download against <a href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> (<a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/USER_GUIDE.md#verifying-a-download">how to on Windows</a>, <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/LINUX_MACOS.md#getting-it">on Linux and macOS</a>). Then:</p>
+    <ul>
+      <li><strong>Windows:</strong> click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+      <li><strong>macOS:</strong> open <strong>System Settings → Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</li>
+      <li><strong>Linux:</strong> make the AppImage executable with <code>chmod +x</code>, then start it.</li>
+    </ul>
+    <p class="note">The Linux and macOS versions are new. <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/LINUX_MACOS.md">See what is different and what is missing</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>LightLine, MIT license</span>
+    <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/mehmoodulhaq570/LightLine/issues">Report a problem</a>
+    <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/CONTRIBUTING.md">Contribute</a>
+  </div>
+</footer>
+<script>
+const editor = document.getElementById('editor'), replay = document.getElementById('replay');
+replay.hidden = document.getElementById('hint').hidden = false;
+replay.onclick = () => {
+  editor.classList.add('closed');
+  setTimeout(() => editor.classList.remove('closed'), 100);
+};
+</script>
+</body>
+</html>
