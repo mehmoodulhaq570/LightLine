@@ -42,8 +42,8 @@ jobs:
           if (-not (& $listed)) { throw 'not listed in installed apps' }
 
           choco uninstall lightline -y
-          # Inno Setup's uninstaller finishes from a copy of itself.
-          for ($i = 0; $i -lt 30 -and ((Test-Path $exe) -or (& $listed)); $i++) { Start-Sleep 1 }
+          # Inno Setup's uninstaller finishes from a copy of itself, PATH last.
+          for ($i = 0; $i -lt 30 -and ((Test-Path $exe) -or (& $listed) -or (& $path)); $i++) { Start-Sleep 1 }
           if (Test-Path $exe) { throw "still there: $exe" }
           if (& $listed) { throw 'still listed in installed apps' }
           if (& $path) { throw 'still on PATH' }
