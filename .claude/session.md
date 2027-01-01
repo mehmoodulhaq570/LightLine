@@ -62,6 +62,7 @@ Read these instead of old notes:
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 merged 2027-01-01** (`LightLine.LightLine` 0.18.0). 0.23.0 is sent as #524332 (2027-01-01). `WINGET_TOKEN` (expires 2027-12-31) and `WINGET_ENABLED=true` are set.
+- **Chocolatey: `lightline` 0.23.0 uploaded for review 2027-01-02** (package in `installer/chocolatey`, tried by `chocolatey.yml`, #300). Answers come by email. Once it is approved, add `choco install lightline` to the README and website. Later versions are sent by hand: `make_package.py X.Y.Z`, `choco pack`, `choco push --source https://push.chocolatey.org/`. The key is in `%USERPROFILE%\.lightline-secrets`, not in the repo.
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
 ## Next, from before the port (not checked since 2026-12-16)
