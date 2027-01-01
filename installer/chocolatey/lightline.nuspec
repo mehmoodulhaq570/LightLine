@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>lightline</id>
+    <version>__VERSION__</version>
+    <title>LightLine</title>
+    <authors>Mehmood-Ul-Haq</authors>
+    <owners>mehmoodulhaq570</owners>
+    <projectUrl>https://mehmoodulhaq570.github.io/LightLine/</projectUrl>
+    <iconUrl>https://mehmoodulhaq570.github.io/LightLine/icon.png</iconUrl>
+    <copyright>Copyright (c) 2026 Mehmood-Ul-Haq</copyright>
+    <licenseUrl>https://github.com/mehmoodulhaq570/LightLine/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/mehmoodulhaq570/LightLine</projectSourceUrl>
+    <packageSourceUrl>https://github.com/mehmoodulhaq570/LightLine/tree/main/installer/chocolatey</packageSourceUrl>
+    <docsUrl>https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/USER_GUIDE.md</docsUrl>
+    <bugTrackerUrl>https://github.com/mehmoodulhaq570/LightLine/issues</bugTrackerUrl>
+    <tags>lightline code-editor editor text-editor rust foss</tags>
+    <summary>A fast, light code editor for Windows, written in Rust.</summary>
+    <description><![CDATA[LightLine is a code editor that feels like VS Code but starts fast and stays light. It draws its own window, with no Electron and no UI toolkit, and does no work of its own while idle.
+
+- Language servers, run and debug, a terminal and Git
+- Extensions and themes from the Zed registry
+- An optional AI Assistant, off until you turn it on
+- No usage data is collected
+
+The package installs LightLine for all users, in Program Files. If you already installed it with the setup wizard for your account only, uninstall that copy first, or you will have both. Your settings are kept.]]></description>
+    <releaseNotes>https://github.com/mehmoodulhaq570/LightLine/releases/tag/v__VERSION__</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
