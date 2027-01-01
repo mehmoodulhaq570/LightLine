@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A website.** [mehmoodulhaq570.github.io/LightLine](https://mehmoodulhaq570.github.io/LightLine/) shows what LightLine does and has the downloads for Windows, Linux and macOS.
 
+#### Fixed
+
+- **Linux: a security notice in the library that talks to the keyring.** LightLine uses it to save AI keys. It is now a version without the reported deadlock (`zbus` 6.12.0, RUSTSEC-2026-0752).
+
 ## [v0.23.0] - 2026-12-30
 
 ### Highlights
