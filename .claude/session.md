@@ -1,12 +1,22 @@
 # LightLine session notes
 
-Updated 2026-12-31 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2027-01-02 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
 
 ## Now (start here)
 
+**Next: the comparison chart with other editors.** Nothing is built or measured yet.
+- Editors (the maintainer agreed): LightLine, VS Code, Zed, Sublime Text, Notepad++ and [RSCode](https://github.com/rokartur/rscode) (VS Code rebuilt in Rust; v1.151.0.6 has a Windows x64 zip). No record of an earlier RSCode test was found: measure it again. Left out: Cursor and other VS Code-based editors, Visual Studio, JetBrains, Vim.
+- Measure: start time (10 starts each), memory with the same project open and idle CPU (5 runs each), download size. Typing speed is left out. Show versions and the date.
+- Plan: a script and a dispatched workflow on one GitHub Windows machine, starting from `tools/perf_check.py` and `perf.yml`. First 2-3 short trial runs, then the real one (about 35 min; 1 to 1.5 hours in all, an estimate).
+- Risk: GitHub's machines have no real graphics card. Zed draws with one and RSCode may too, so they could look slow or not start. If so, ask to measure on the maintainer's PC (about 35 min untouched, missing editors installed).
+- Then a feature table too: language servers, debugging, Git, terminal, extensions, AI, systems, price, open source. Show where others win.
+- Show the maintainer the numbers before anything goes on the website or README. Suggested: chart on the website, small table in the README (not confirmed).
+
+**Done 2027-01-02:** `zbus` updated for RUSTSEC-2026-0752 (#298, merged); `rustsec` is green on `main`. Open: Dependabot #296 is not reviewed.
+
 **[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget is sent separately (below).
 
-**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned on branch `site/redesign` (2027-01-01) in the style of ytdn.netlify.app, which the maintainer asked for: cream or dark theme, serif second line in headings, tabbed downloads. Not pushed: waits for the maintainer's look and merge. Next idea: a real recording in place of the top picture.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
+**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". Redesigned in the style of ytdn.netlify.app and merged (2027-01-01, #297). Next idea: a real recording in place of the top picture. Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
 
 **Waiting for the maintainer:**
 - The hand tests that need a person: all of Windows (6) and macOS (8), and on Linux the look on a real GNOME or KDE, snapping and input methods. `docs/port/HANDOVER.md` has the ticks. A problem on Windows matters most: Scoop and Check for Updates offer v0.23.0 to everyone.
