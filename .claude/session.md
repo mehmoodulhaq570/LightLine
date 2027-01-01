@@ -4,9 +4,9 @@ Updated 2026-12-31 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Now (start here)
 
-**[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget didn't run (`WINGET_ENABLED` is off).
+**[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget is sent separately (below).
 
-**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned on branch `site/redesign` (2026-12-31), not pushed: waits for the maintainer's look and merge.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
+**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned on branch `site/redesign` (2027-01-01) in the style of ytdn.netlify.app, which the maintainer asked for: cream or dark theme, serif second line in headings, tabbed downloads. Not pushed: waits for the maintainer's look and merge. Next idea: a real recording in place of the top picture.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
 
 **Waiting for the maintainer:**
 - The hand tests that need a person: all of Windows (6) and macOS (8), and on Linux the look on a real GNOME or KDE, snapping and input methods. `docs/port/HANDOVER.md` has the ticks. A problem on Windows matters most: Scoop and Check for Updates offer v0.23.0 to everyone.
@@ -61,15 +61,15 @@ Read these instead of old notes:
 - **v0.22.0 released 2026-12-27** (Latest); v0.23.0-rc.1 is a pre-release.
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
-- **winget: PR microsoft/winget-pkgs#507383 open**. CLA signed 2026-12-15 (`license/cla` SUCCESS); now Microsoft's validation pipeline and a moderator review (days). Fork `mehmoodulhaq570/winget-pkgs`, branch `LightLine.LightLine-0.18.0`. If a check fails, fix the files on that branch through the contents API (no clone: the repo is huge, D: is tight).
+- **winget: PR microsoft/winget-pkgs#507383 merged 2027-01-01** (`LightLine.LightLine` 0.18.0). 0.23.0 is sent as #524332 (2027-01-01). `WINGET_TOKEN` (expires 2027-12-31) and `WINGET_ENABLED=true` are set.
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
 ## Next, from before the port (not checked since 2026-12-16)
 
 Work on v0.23.0 comes first.
 
-1. #507383 passed validation (`Azure-Pipeline-Passed`, `Validation-Completed`, 2026-12-16); waiting for a moderator. Reply to moderator questions (show the maintainer any comment first).
-2. After it merges: maintainer creates a `public_repo` token as secret `WINGET_TOKEN` and sets variable `WINGET_ENABLED=true`; from then release.yml's winget job (komac) sends each release.
+1. winget: wait for #524332 (validation, then a moderator). Once `winget install LightLine.LightLine` works, add it to the README and website.
+2. winget: on the next release, check that the winget job in release.yml (komac) really opens its PR; it has never run. Renew `WINGET_TOKEN` before 2027-12-31.
 3. Loose ends from v0.15.0: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code.
 4. Not tested: the ARM64 setup (no ARM PC). Unchecked: Claude Code's dollar cost with a real API key.
 
