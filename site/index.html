@@ -373,8 +373,12 @@ footer a { color: var(--muted); }
           <a class="file" href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-setup-arm64.exe"><svg class="logo" aria-hidden="true"><use href="#i-windows"/></svg><span><b>ARM installer</b> <span>For Windows on ARM</span></span><svg aria-hidden="true"><use href="#i-down"/></svg></a>
           <a class="file" href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-arm64.exe"><svg class="logo" aria-hidden="true"><use href="#i-windows"/></svg><span><b>ARM portable .exe</b> <span>For Windows on ARM</span></span><svg aria-hidden="true"><use href="#i-down"/></svg></a>
           <div class="term">
-            <div><span>Or install and update it with <a href="https://scoop.sh">Scoop</a></span><button class="copy" type="button" id="copy" aria-live="polite" hidden>Copy commands</button></div>
-            <pre tabindex="0"><code id="scoop">scoop bucket add lightline https://github.com/mehmoodulhaq570/LightLine
+            <div><span>Or with winget, which has version 0.18.0 for now</span><button class="copy" type="button" aria-live="polite" hidden>Copy command</button></div>
+            <pre tabindex="0"><code>winget install LightLine.LightLine</code></pre>
+          </div>
+          <div class="term">
+            <div><span>Or install and update it with <a href="https://scoop.sh">Scoop</a></span><button class="copy" type="button" aria-live="polite" hidden>Copy commands</button></div>
+            <pre tabindex="0"><code>scoop bucket add lightline https://github.com/mehmoodulhaq570/LightLine
 scoop install lightline</code></pre>
           </div>
         </div>
@@ -474,13 +478,13 @@ new IntersectionObserver((seen, watch) => {
   if (seen[0].isIntersecting) { $('speed').classList.add('play'); watch.disconnect(); }
 }, { threshold: .4 }).observe($('speed'));
 
-if (navigator.clipboard) {
-  const copy = $('copy');
+if (navigator.clipboard) for (const copy of document.querySelectorAll('.copy')) {
+  const label = copy.textContent;
   copy.hidden = false;
   copy.onclick = async () => {
-    try { await navigator.clipboard.writeText($('scoop').textContent); copy.textContent = 'Copied'; }
+    try { await navigator.clipboard.writeText(copy.closest('.term').querySelector('code').textContent); copy.textContent = 'Copied'; }
     catch { copy.textContent = 'Couldn’t copy, select the text'; }
-    setTimeout(() => copy.textContent = 'Copy commands', 2000);
+    setTimeout(() => copy.textContent = label, 2000);
   };
 }
 </script>

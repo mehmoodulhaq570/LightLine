@@ -68,7 +68,7 @@ Read these instead of old notes:
 
 Work on v0.23.0 comes first.
 
-1. winget: wait for #524332 (validation, then a moderator). Once `winget install LightLine.LightLine` works, add it to the README and website.
+1. winget: `winget install LightLine.LightLine` works (0.18.0, 2027-01-01) and is in the README and on the website. Once #524332 (0.23.0) is published, remove the "0.18.0 for now" notes from `README.md`, `site/index.html` and `CHANGELOG.md`.
 2. winget: on the next release, check that the winget job in release.yml (komac) really opens its PR; it has never run. Renew `WINGET_TOKEN` before 2027-12-31.
 3. Loose ends from v0.15.0: a real Ctrl+V of a screenshot in the question box; pictures against the real Anthropic API and Claude Code.
 4. Not tested: the ARM64 setup (no ARM PC). Unchecked: Claude Code's dollar cost with a real API key.

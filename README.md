@@ -52,6 +52,14 @@ On Windows 10 or 11, get it from the [latest release](https://github.com/mehmood
 
 On a Windows on ARM PC, such as a Snapdragon laptop, use **`lightline-setup-arm64.exe`** or **`lightline-arm64.exe`** instead. Both ways share the same settings.
 
+**Or install it with winget**, which comes with Windows 10 and 11:
+
+```powershell
+winget install LightLine.LightLine
+```
+
+winget has version 0.18.0 for now; 0.23.0 is waiting for Microsoft's review. For the newest version, use the downloads above or Scoop.
+
 **Or install it with [Scoop](https://scoop.sh)**, which also keeps it up to date:
 
 ```powershell
