@@ -22,6 +22,8 @@ cargo test --bin lightline merge_conflict  # tests inside src/windows_app (the b
 cargo test --test lsp_live -- --ignored    # live tests: need real tools (rust-analyzer, pyright, clangd, Go...)
 ```
 
+To compare LightLine's latest release with VS Code, Sublime Text and Notepad++ on GitHub: `gh workflow run compare-editors.yml` (`tools/compare_editors.py`; the table is in the run summary).
+
 The tests in `tests/*_live.rs` are mostly `#[ignore]` because they start real language servers and toolchains.
 
 Disk space on the dev machine is tight. Prefer `CARGO_INCREMENTAL=0` for long sessions; `cargo clean --profile dev` is the safe way to reclaim space.
