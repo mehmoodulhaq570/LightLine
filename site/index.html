@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LightLine: a fast, lightweight code editor</title>
-<meta name="description" content="A native code editor written in Rust. It starts in about a tenth of a second. For Windows, with Linux and macOS in preview.">
+<title>LightLine: a fast, lightweight code editor written in Rust</title>
+<meta name="description" content="Open source code editor for Windows, with Linux and macOS in preview. Native Rust, no Electron. Starts in about 0.1 s. Git, terminal and debugging built in.">
 <meta name="theme-color" content="#f4ede1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14110d" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://mehmoodulhaq570.github.io/LightLine/">
@@ -12,12 +12,28 @@
 <link rel="preload" href="fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/fraunces-italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
-<meta property="og:title" content="LightLine">
-<meta property="og:description" content="A fast, lightweight code editor written in Rust.">
+<meta property="og:title" content="LightLine: a fast, lightweight code editor written in Rust">
+<meta property="og:description" content="Open source, native and no Electron. Starts in about 0.1 s, with Git, a terminal and debugging built in.">
 <meta property="og:url" content="https://mehmoodulhaq570.github.io/LightLine/">
 <meta property="og:image" content="https://mehmoodulhaq570.github.io/LightLine/og.png">
 <meta property="og:image:alt" content="LightLine, the code editor that’s already open">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "LightLine",
+  "description": "A fast, lightweight, native code editor written in Rust.",
+  "url": "https://mehmoodulhaq570.github.io/LightLine/",
+  "image": "https://mehmoodulhaq570.github.io/LightLine/og.png",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows 10, Windows 11, Linux, macOS 11 or later",
+  "downloadUrl": "https://github.com/mehmoodulhaq570/LightLine/releases/latest",
+  "license": "https://github.com/mehmoodulhaq570/LightLine/blob/main/LICENSE",
+  "sameAs": "https://github.com/mehmoodulhaq570/LightLine",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
 <script>
 // Before the first paint, so a chosen theme doesn't flash. No choice means the system's.
 try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
@@ -264,7 +280,7 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <div>
         <h1>The code editor <em>that’s already open.</em></h1>
-        <p class="lead">LightLine starts in about a tenth of a second and stays light while you work. It’s written in Rust and draws its own window, with no browser engine inside.</p>
+        <p class="lead">LightLine is a lightweight, native code editor written in Rust. It starts in about a tenth of a second and draws its own window, with no browser engine inside.</p>
         <div class="get">
           <a class="badge" id="get" href="https://github.com/mehmoodulhaq570/LightLine/releases/latest/download/lightline-setup.exe"><svg class="logo" aria-hidden="true"><use href="#i-windows"/></svg><span><small>Download for</small> <span>Windows</span></span></a>
           <a class="badge light" href="https://github.com/mehmoodulhaq570/LightLine"><svg class="logo" aria-hidden="true"><use href="#i-github"/></svg><span><small>View on</small> GitHub</span></a>
