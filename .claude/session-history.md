@@ -1057,3 +1057,16 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 - One page of plain HTML and CSS in `site/`, not `docs/`, so internal notes stay off the website. Published by `pages.yml`; first run 52990969010.
 - Its pictures are the `source-control` and `markdown-preview` views from the `screenshots` artifact of `screenshot-check.yml` (v0.23.0), saved as lossless WebP. Take new ones the same way; the artifact is kept 14 days.
 - Checked: Chrome at 1280 and 360 px, every link to GitHub and Scoop, and the live page with its images. Not clicked: the **Close and reopen** button.
+
+## Website film and editor comparison (2027-01-01 to 2027-01-02, PRs #301-#308)
+
+- #301: a 6-second film in the hero, made in Blender (`bpy` 5.3.1 in Python 3.13, Cycles on the CPU): a line of light draws the editor, the code and the bolt. Before it there was a WebGL version, which never went live. The film plays once in view; its last frame is there without motion, script or video. AV1 and H.264 in 1080p and 720p, 0.4 to 1.3 MB.
+- The scene is in `design/film/`, with every command in its README. The editor in it is v0.23.0 on Linux at double size, captured on Xvfb with `WINIT_X11_SCALE_FACTOR=2`.
+- #303: the name in the film without glow or reflection. Only the area around it was rendered again (border render, 5 s a frame instead of 35) and put into the old frames. Also `site/og.png` (share picture) and the README's picture; #304 took the floor's reflection out of the latter.
+- `og.png` in 256 colors looked bad (bands on the bolt). Without film grain it is 531 KB in full color.
+- #302 (website SEO) and #296 (upload-artifact 7) merged. #305: changes to texts, pictures and the website skip the builds and tests.
+- #307: `tools/compare_editors.py` and `compare-editors.yml`, LightLine beside Notepad++, Sublime Text and VS Code on GitHub's Windows. Editors and hashes come from Scoop's list. Each runs in a job object, so memory and processor time count all its processes; the times come from the screen's pixels. A run takes about 25 min.
+- Two runs of 10 starts: LightLine 0.16 s and 8 MB both times. Sublime Text and Notepad++ changed places, so the website uses both runs together. All numbers, the Linux try with Zed and RSCode, and the RSCode test of 2026-12-15: `docs/EDITOR_COMPARISON.md`.
+- Private bytes and the private working set both leave out the program's own code. Don't say that one of them counts it.
+- #308: three graphs in the Speed section, a short table in the README. Checked at 16 widths from 320 to 1920 px. At 320 px the page is 17 px too wide because of the header's Download button, which was so before.
+- To look at the live site from the cloud, `mehmoodulhaq570.github.io` must be an allowed host; it was added to the maintainer's Default environment.

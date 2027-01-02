@@ -1,12 +1,25 @@
 # LightLine session notes
 
-Updated 2026-12-31 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
+Updated 2027-01-02 (Asia/Karachi). Keep this file short. Finished work goes in `.claude/session-history.md` (date order, newest last); look there for how something was built, measured or tested.
 
 ## Now (start here)
 
+**The website's film, the comparison with other editors and the README's pictures are done and live (2027-01-02, #301-#308).** How each was made: `session-history.md`, "Website film and editor comparison". The cloud session that made them is deleted (the maintainer said so beforehand); everything needed to go on is in the repo: `design/film/`, `tools/compare_editors.py`, `tools/compare_editors_linux.py`, `docs/EDITOR_COMPARISON.md`.
+
+**Next, in this order (nothing here is started):**
+1. **Sharing LightLine.** The maintainer posts it; Claude never does. The drafts are in `posts.md` in their `lightline-film-source.zip`.
+2. **Look at the live page on a real phone, in Safari and in Firefox.** Only Chromium was tried.
+3. **Zed and RSCode, fairly:** they draw with a graphics card, so they need a Windows PC that has one. Add them to `tools/compare_editors.py` and run it on the maintainer's PC (about 40 min; it takes over the screen). Ask first. The Linux numbers in `docs/EDITOR_COMPARISON.md` aren't fair to them and stay off the website.
+4. **A feature table beside other editors**, if the maintainer still wants it: language servers, debugging, Git, terminal, extensions, AI, systems, price, open source. Show where others win.
+5. **The next release.** `[Unreleased]` has the Linux security fix (`zbus`, #298).
+
+**Website SEO (2027-01-02):** #302 is live: title, description, intro and JSON-LD. Next, the maintainer adds the site to Google Search Console (HTML tag method) and the tag goes into `site/index.html`.
+
+**How the maintainer likes to work on this:** simple words, a mockup before anything visual is built, and nothing live before they say so. They said no to taking the floor's reflection out of the film.
+
 **[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget is sent separately (below).
 
-**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned (2027-01-01, #297, live) in the style of ytdn.netlify.app, which the maintainer asked for: cream or dark theme, serif second line in headings, tabbed downloads. Next idea: a real recording in place of the top picture.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
+**The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned (2027-01-01, #297, live) in the style of ytdn.netlify.app, which the maintainer asked for: cream or dark theme, serif second line in headings, tabbed downloads.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
 
 **Waiting for the maintainer:**
 - The hand tests that need a person: all of Windows (6) and macOS (8), and on Linux the look on a real GNOME or KDE, snapping and input methods. `docs/port/HANDOVER.md` has the ticks. A problem on Windows matters most: Scoop and Check for Updates offer v0.23.0 to everyone.
@@ -39,8 +52,11 @@ Read these instead of old notes:
 **What a PR needs before Claude merges it** (PLAN §1b): CI green, 39 identical views with no more stale pixels than the base, no slowdown in `perf.yml`, the exe's size within ±1%, and a clean review (perf-guard too, for painting or input).
 
 **CI:**
+- Since #305, a change to only root `.md` files, `docs/`, `design/` or `site/` runs just `rustsec` and GitGuardian. `.claude/` isn't on that list, so these notes still start every check; none of them is required for merging.
+- No check is required on `main`: GitHub lets a PR be merged while they run.
 - A PR that conflicts with `main` starts no checks: only GitGuardian shows up.
 - macOS runners are scarce. A job that waits about 15 minutes is cancelled ("completed cancelled", no steps). Queue few at a time and re-run them until they get a Mac. Good enough when the same library code passed on a Mac elsewhere; a failed job never is.
+- Only a workflow on `main` can be dispatched, but one with a `push` trigger for your branch runs from there: that is how `compare-editors.yml` was tried.
 - Artifacts can't be downloaded here. The app checks print their pictures into the log as `PNG <name> <base64>` lines.
 - `perf.yml` runs five rounds, so single runs differ by up to 10%. Compare the rounds in pairs, or the two builds in turn on one runner.
 - Try a change to `packages.yml` as a release runs it: `build.yml` with `test=true`. Without it the tests are left out.
@@ -62,6 +78,7 @@ Read these instead of old notes:
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 merged 2027-01-01** (`LightLine.LightLine` 0.18.0). 0.23.0 is sent as #524332 (2027-01-01). `WINGET_TOKEN` (expires 2027-12-31) and `WINGET_ENABLED=true` are set.
+- **Chocolatey: `lightline` 0.23.0 uploaded for review 2027-01-02** (package in `installer/chocolatey`, tried by `chocolatey.yml`, #300). Answers come by email. Once it is approved, add `choco install lightline` to the README and website. Later versions are sent by hand: `make_package.py X.Y.Z`, `choco pack`, `choco push --source https://push.chocolatey.org/`. The key is in `%USERPROFILE%\.lightline-secrets`, not in the repo. VirusTotal: 4 of 70 engines flag `lightline-setup.exe` (Skyhigh, DeepInstinct, Arctic Wolf, SecureAge), probably false positives; Chocolatey treats it as a note. Reports are drafted for the maintainer to send.
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
 ## Next, from before the port (not checked since 2026-12-16)
