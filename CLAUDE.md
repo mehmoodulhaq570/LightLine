@@ -8,7 +8,7 @@ LightLine is a native code editor in Rust (no Electron, no GUI toolkit) for Wind
 
 **Build on GitHub, not on the dev PC** (it is short on RAM and disk). Locally run only `cargo fmt --check`; push a branch and open a PR so CI builds, tests and runs Clippy. For an `.exe` to try, run `gh workflow run build.yml --ref <branch>`. Merging and releasing still wait for the maintainer. The commands below are for CI and for when a local build is asked for.
 
-On Windows: the Rust toolchain and the Visual Studio C++ Build Tools. On Linux a C compiler, on macOS the Xcode command line tools. CI pins Rust 1.98.0 and runs on Windows x64 and ARM64 (`rust.yml`), Linux and macOS (`portable.yml`, `linux-app.yml`).
+On Windows: the Rust toolchain and the Visual Studio C++ Build Tools. On Linux a C compiler, on macOS the Xcode command line tools. CI pins Rust 1.98.0 and runs on Windows x64 and ARM64 (`rust.yml`), Linux and macOS (`portable.yml`, `linux-app.yml`). A change to only the root `.md` files, `docs/`, `design/` or `site/` skips those builds and tests (`paths-ignore`), so don't wait for them. A test that starts to read one of these files must take it off that list.
 
 ```powershell
 cargo run                                  # debug build; debug-only test hooks are compiled in
