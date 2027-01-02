@@ -24,6 +24,16 @@
 
 LightLine is a code editor that feels like VS Code but starts fast and stays light. On Windows it's a single portable `.exe`, with an optional installer: no Electron, no admin rights. Linux and macOS have native versions of the same editor, in preview. LightLine draws its own window instead of running in a browser engine, so it uses little memory and keeps typing and scrolling smooth. In our tests on Windows it starts in about a tenth of a second and a keystroke reaches the screen in about 3 ms. Idling in the background it runs no timers and does no work of its own: it wakes only when the system or another program asks it something. New features are measured so they don't slow it down: v0.23.0 is as fast as v0.22.0 ([numbers](CHANGELOG.md#v0230---2026-12-30)).
 
+Opening the same Rust file on GitHub's Windows machines (medians of 20 starts):
+
+| | LightLine | Notepad++ | Sublime Text | VS Code |
+| --- | --- | --- | --- | --- |
+| File on screen | **0.16 s** | 0.41 s | 0.46 s | 2.56 s |
+| Memory | **8 MB** | 16 MB | 38 MB | 897 MB |
+| Download (zip) | 8 MB | 8 MB | 27 MB | 348 MB |
+
+Those machines have no graphics card, which VS Code normally uses, and VS Code does more than the others. [All the results, and how we measured](docs/EDITOR_COMPARISON.md).
+
 ## Features
 
 - **Menu bar**: File, Edit, Selection, View, Go, Run, Terminal and Help menus in the title bar, as in VS Code, with each item's shortcut beside it. `Alt` and a letter opens a menu from the keyboard; in a narrow window they fold into one button.
@@ -122,6 +132,7 @@ The panel uses LightLine's own controls, theme and fonts, with keyboard navigati
 
 - [User Guide](docs/USER_GUIDE.md): shortcuts, settings, language setup, AI Assistant, extensions
 - [Linux and macOS](docs/LINUX_MACOS.md): how to get it and what is different
+- [Beside other editors](docs/EDITOR_COMPARISON.md): every speed and memory test against other editors
 - [Changelog](CHANGELOG.md): what's new in each release
 - [Contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Architecture](ARCHITECTURE.md): how LightLine is built

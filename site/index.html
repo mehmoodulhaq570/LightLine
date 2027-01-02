@@ -171,6 +171,27 @@ section { padding-block: clamp(4.5rem, 9vw, 7rem); }
 .track { clear: both; height: 30px; margin: .6rem 0 0; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(90deg, #f4ede14d 0 1px, transparent 1px 16.667%), #3a3128; }
 .track i { display: block; height: 100%; width: var(--ms); background: #ab9bff; transform-origin: left; }
 /* 20 times slower than real: 100 ms takes 2 s. */
+/* Beside other editors: tools/compare_editors.py. Every scale starts at zero. */
+.beside { margin-top: 5rem; }
+.beside h3 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 800; letter-spacing: -.03em; }
+.beside h3 + p { margin-top: .6rem; max-width: none; }
+.charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; margin-block: 2.4rem 1.6rem; }
+.charts figure { margin: 0; padding: 1.5rem 1.4rem 1.2rem; background: #ffffff08; border: 1px solid #ffffff1a; border-radius: 16px; }
+.charts figcaption { font-size: 1.1rem; font-weight: 650; line-height: 1.3; }
+.charts figcaption span { display: block; color: #c9c0b2; font-size: .92rem; font-weight: 400; margin-top: .15rem; }
+.plot { position: relative; height: 250px; margin: 2.4rem 0 2.9rem 2.5rem; }
+.plot .line { position: absolute; inset: auto 0 var(--at); height: 1px; background: #ffffff1f; }
+.plot .line:first-child { background: #7a7063; }
+.plot .line b { position: absolute; right: 100%; margin-right: .6rem; transform: translateY(-50%); color: #a89e90; font-size: .8rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+.plot ul { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); }
+.plot li { position: relative; }
+.plot i { position: absolute; bottom: 0; left: 50%; width: min(44px, 62%); height: max(3px, var(--size)); transform: translateX(-50%); background: #85796a; border-radius: 4px 4px 0 0; }
+.plot .amount { position: absolute; bottom: calc(max(3px, var(--size)) + .35rem); inset-inline: -.5rem; text-align: center; font-size: .95rem; font-weight: 600; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plot .name { position: absolute; top: calc(100% + .6rem); inset-inline: -.1rem; text-align: center; color: #c9c0b2; font-size: .85rem; line-height: 1.2; }
+.plot .ours i { background: #ab9bff; }
+.plot .ours .amount { color: #c9bfff; font-weight: 800; font-size: 1.05rem; }
+.plot .ours .name { color: #f4ede1; font-weight: 700; }
+.beside .method { font-size: .95rem; max-width: 78ch; }
 .speed.play .track i { animation: grow calc(var(--slow) * 1s) linear both; }
 @keyframes grow { from { transform: scaleX(0); } }
 
@@ -212,6 +233,7 @@ footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1
 footer span { margin-right: auto; display: inline-flex; align-items: center; gap: .6rem; }
 footer a { color: var(--muted); }
 
+@media (max-width: 1180px) { .charts { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1020px) {
   .bar nav > .far { display: none; }
   .hero { min-height: 0; }
@@ -225,6 +247,11 @@ footer a { color: var(--muted); }
   .bar nav { gap: .9rem; }
   .bar nav > .pill { padding-inline: .9rem; }
   .hero { padding-block: 110px 60px; }
+  .charts figure { padding-inline: 1rem .8rem; }
+  .plot { margin-left: 2.1rem; }
+  .plot .line b { margin-right: .4rem; font-size: .75rem; }
+  .plot .name { font-size: .78rem; }
+  .plot .amount, .plot .ours .amount { font-size: .88rem; }
   #replay { margin-left: 0; }
   .langs .wrap { justify-content: flex-start; }
   .langs p { width: 100%; }
@@ -237,6 +264,7 @@ footer a { color: var(--muted); }
   .scale .value { float: none; display: block; }
   .files { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 359px) { .plot .name { font-size: .68rem; } .plot .amount, .plot .ours .amount { font-size: .75rem; } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   * { animation: none !important; transition: none !important; }
@@ -395,6 +423,49 @@ footer a { color: var(--muted); }
         <div><dt>Timers running while it’s idle in the background</dt><dd class="value">none</dd><dd class="track" aria-hidden="true"></dd></div>
       </dl>
       <p>Each row is 100 ms wide, and its lines mark the frames of a 60 Hz screen. <span class="slowed">The bars fill 20 times slower than real time, so you can see them.</span></p>
+      <div class="beside">
+        <h3>Beside the editors you know</h3>
+        <p>We opened the same Rust file in each of them, twenty times, on Windows. Shorter bars are better.</p>
+        <div class="charts">
+          <figure>
+            <figcaption>Opening a file<span>Seconds from launch to the file on screen</span></figcaption>
+            <div class="plot">
+              <span class="line" aria-hidden="true" style="--at: 0%"><b>0</b></span><span class="line" aria-hidden="true" style="--at: 33.3333%"><b>1</b></span><span class="line" aria-hidden="true" style="--at: 66.6667%"><b>2</b></span><span class="line" aria-hidden="true" style="--at: 100%"><b>3</b></span>
+              <ul>
+                <li class="ours" style="--size: 5.27%"><i></i><span class="name">LightLine</span><span class="amount">0.16 s</span></li>
+                <li style="--size: 13.63%"><i></i><span class="name">Notepad++</span><span class="amount">0.41 s</span></li>
+                <li style="--size: 15.23%"><i></i><span class="name">Sublime Text</span><span class="amount">0.46 s</span></li>
+                <li style="--size: 85.40%"><i></i><span class="name">VS Code</span><span class="amount">2.56 s</span></li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Memory<span>MB in use with that file open</span></figcaption>
+            <div class="plot">
+              <span class="line" aria-hidden="true" style="--at: 0%"><b>0</b></span><span class="line" aria-hidden="true" style="--at: 25%"><b>250</b></span><span class="line" aria-hidden="true" style="--at: 50%"><b>500</b></span><span class="line" aria-hidden="true" style="--at: 75%"><b>750</b></span><span class="line" aria-hidden="true" style="--at: 100%"><b>1,000</b></span>
+              <ul>
+                <li class="ours" style="--size: 0.79%"><i></i><span class="name">LightLine</span><span class="amount">8 MB</span></li>
+                <li style="--size: 1.58%"><i></i><span class="name">Notepad++</span><span class="amount">16 MB</span></li>
+                <li style="--size: 3.79%"><i></i><span class="name">Sublime Text</span><span class="amount">38 MB</span></li>
+                <li style="--size: 89.74%"><i></i><span class="name">VS Code</span><span class="amount">897 MB</span></li>
+              </ul>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>Download<span>MB, for the zip version</span></figcaption>
+            <div class="plot">
+              <span class="line" aria-hidden="true" style="--at: 0%"><b>0</b></span><span class="line" aria-hidden="true" style="--at: 25%"><b>100</b></span><span class="line" aria-hidden="true" style="--at: 50%"><b>200</b></span><span class="line" aria-hidden="true" style="--at: 75%"><b>300</b></span><span class="line" aria-hidden="true" style="--at: 100%"><b>400</b></span>
+              <ul>
+                <li class="ours" style="--size: 2.00%"><i></i><span class="name">LightLine</span><span class="amount">8 MB</span></li>
+                <li style="--size: 2.00%"><i></i><span class="name">Notepad++</span><span class="amount">8 MB</span></li>
+                <li style="--size: 6.75%"><i></i><span class="name">Sublime Text</span><span class="amount">27 MB</span></li>
+                <li style="--size: 87.00%"><i></i><span class="name">VS Code</span><span class="amount">348 MB</span></li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+        <p class="method">The middle of twenty starts, on 2 January 2027: LightLine 0.23.0, Notepad++ 8.9.9.1, Sublime Text 4215 and VS Code 1.151.1, with updates, telemetry and VS Code’s AI turned off. They ran on GitHub’s shared machines without a graphics card, which VS Code normally uses, so your PC’s times will differ. VS Code also does more than the others. Memory is what Task Manager counts. <a href="https://github.com/mehmoodulhaq570/LightLine/blob/main/docs/EDITOR_COMPARISON.md">All results, and how we measured</a></p>
+      </div>
     </div>
   </section>
 
