@@ -16,7 +16,7 @@
 
 <br>
 
-<img src="design/screens/welcome.png" alt="LightLine's Welcome page: Start and Recent folders on the left, Get started and Learn on the right" width="820">
+<a href="https://mehmoodulhaq570.github.io/LightLine/"><img src="site/film/end.webp" alt="The LightLine window with a Rust file open, framed by a line of light, beside the LightLine bolt and name" width="820"></a>
 
 </div>
 
