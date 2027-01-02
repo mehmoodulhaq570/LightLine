@@ -1,0 +1,73 @@
+name: Compare editors
+
+# LightLine's latest release beside other editors on one Windows runner
+# (tools/compare_editors.py): gh workflow run compare-editors.yml
+# The table is in the run summary, a picture of every start in the artifact.
+# The runner has no graphics card, so Zed and others that need one aren't here,
+# and VS Code draws with the processor. Shared runners are also slower than most
+# PCs: compare the columns, don't quote the seconds as a PC's.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/compare_editors.py
+      - .github/workflows/compare-editors.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      # The newest versions and their SHA-256, as Scoop lists them.
+      - name: Download the editors
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          New-Item -ItemType Directory C:\editors | Out-Null
+          $versions = @("| Editor | Version | Download |", "| --- | --- | --- |")
+          gh release download -R $env:GITHUB_REPOSITORY -p lightline.exe -p lightline-setup.exe -p SHA256SUMS.txt -D C:\editors
+          $tag = gh release view -R $env:GITHUB_REPOSITORY --json tagName -q .tagName
+          foreach ($name in "lightline.exe", "lightline-setup.exe") {
+            $want = (Select-String -Path C:\editors\SHA256SUMS.txt -Pattern "[ *]$([regex]::Escape($name))$").Line.Split(" ")[0]
+            if ((Get-FileHash "C:\editors\$name").Hash -ne $want) { throw "$name isn't the published one" }
+          }
+          $versions += "| LightLine | $tag | {0:N0} MB installer |" -f ((Get-Item C:\editors\lightline-setup.exe).Length / 1MB)
+          foreach ($one in @("Notepad++", "notepadplusplus", "notepad++"), @("Sublime Text", "sublime-text", "sublime"), @("VS Code", "vscode", "vscode")) {
+            $title, $manifest, $folder = $one
+            $list = Invoke-RestMethod "https://raw.githubusercontent.com/ScoopInstaller/Extras/master/bucket/$manifest.json"
+            $file = $list.architecture."64bit"
+            $zip = "$env:RUNNER_TEMP\$manifest.zip"
+            Invoke-WebRequest ($file.url -split "#")[0] -OutFile $zip
+            if ((Get-FileHash $zip).Hash -ne $file.hash) { throw "$title isn't the listed one" }
+            Expand-Archive $zip "C:\editors\$folder"
+            $versions += "| $title | $($list.version) | {0:N0} MB zip |" -f ((Get-Item $zip).Length / 1MB)
+          }
+          # No updates or telemetry in the middle of a measurement.
+          Get-ChildItem C:\editors -Recurse -Filter *.exe | ForEach-Object {
+            New-NetFirewallRule -DisplayName "no network: $($_.Name)" -Direction Outbound -Program $_.FullName -Action Block | Out-Null
+          }
+          $versions | Out-File -Encoding utf8 C:\editors\versions.md
+          Get-Content C:\editors\versions.md
+
+      - name: Measure
+        shell: pwsh
+        run: |
+          python -m pip install --quiet numpy pillow
+          python -I -X utf8 tools/compare_editors.py 10 C:/editors
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content -Encoding utf8 C:\editors\pictures\table.md, C:\editors\versions.md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: editors
+          path: C:\editors\pictures
