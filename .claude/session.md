@@ -14,6 +14,8 @@ Updated 2027-01-02 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 **Done 2027-01-02:** `zbus` updated for RUSTSEC-2026-0752 (#298, merged); `rustsec` is green on `main`. Open: Dependabot #296 is not reviewed.
 
+**Website SEO (2027-01-02):** #302 has the title, description, intro and JSON-LD. Then the maintainer adds the site to Google Search Console (HTML tag method) and the tag goes into `site/index.html`.
+
 **[v0.23.0](https://github.com/mehmoodulhaq570/LightLine/releases/tag/v0.23.0) is published (2026-12-30), the first full release with Linux and macOS.** The maintainer chose to release without the remaining hand tests. Issue #35 is answered and closed. winget is sent separately (below).
 
 **The [website](https://mehmoodulhaq570.github.io/LightLine/) is live (2026-12-31, #294).** How it is published: `CLAUDE.md`, "Docs, changelog and releases". **Redesigned (2027-01-01, #297, live) in the style of ytdn.netlify.app, which the maintainer asked for: cream or dark theme, serif second line in headings, tabbed downloads. Next idea: a real recording in place of the top picture.** Its pictures in `site/shots/` are cropped from the `screenshots` artifact of `screenshot-check.yml` (status bar cut off).
@@ -72,7 +74,7 @@ Read these instead of old notes:
 - Release notes format (#181, merged 2026-12-15): CHANGELOG sections open with `### Highlights` (3–4 bullets) and end with a `**Downloads:**` line; release.yml no longer uses `--generate-notes` (its @mentions put the maintainer in Contributors), it appends only the Full Changelog link. The live v0.18.0 release body was rewritten the same way. 2026-12-16: outside contributors get a `**Thanks** to @login …` line before Downloads (v0.18.0 now thanks @Adam-dods, #169).
 - CI now has a `rustsec` job (`security-audit.yml`, cargo-audit 0.23.0) on every push and PR. A new RustSec advisory turns it red: `cargo update -p <crate>` and re-check.
 - **winget: PR microsoft/winget-pkgs#507383 merged 2027-01-01** (`LightLine.LightLine` 0.18.0). 0.23.0 is sent as #524332 (2027-01-01). `WINGET_TOKEN` (expires 2027-12-31) and `WINGET_ENABLED=true` are set.
-- **Chocolatey: `lightline` 0.23.0 uploaded for review 2027-01-02** (package in `installer/chocolatey`, tried by `chocolatey.yml`, #300). Answers come by email. Once it is approved, add `choco install lightline` to the README and website. Later versions are sent by hand: `make_package.py X.Y.Z`, `choco pack`, `choco push --source https://push.chocolatey.org/`. The key is in `%USERPROFILE%\.lightline-secrets`, not in the repo.
+- **Chocolatey: `lightline` 0.23.0 uploaded for review 2027-01-02** (package in `installer/chocolatey`, tried by `chocolatey.yml`, #300). Answers come by email. Once it is approved, add `choco install lightline` to the README and website. Later versions are sent by hand: `make_package.py X.Y.Z`, `choco pack`, `choco push --source https://push.chocolatey.org/`. The key is in `%USERPROFILE%\.lightline-secrets`, not in the repo. VirusTotal: 4 of 70 engines flag `lightline-setup.exe` (Skyhigh, DeepInstinct, Arctic Wolf, SecureAge), probably false positives; Chocolatey treats it as a note. Reports are drafted for the maintainer to send.
 - LocalManifestFiles is enabled in winget on this PC (maintainer did it); turning it off needs an admin terminal: `winget settings --disable LocalManifestFiles`.
 
 ## Next, from before the port (not checked since 2026-12-16)
