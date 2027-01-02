@@ -11,8 +11,9 @@ Times are from starting the program until the screen shows it:
   window  the first time anything of the editor is there
   ready   the last big change of the picture: the file is there and settled
 Memory is the private working set of all the editor's processes, as in Task
-Manager. It leaves out what could be shared, such as the program's own code, so
-"reserved" (private bytes) is beside it. Idle is the processor time of all the
+Manager. "Reserved" beside it (private bytes) also counts what Windows has moved
+out of memory. Both leave out the code of the program and of the system, for
+every editor alike. Idle is the processor time of all the
 processes over 10 s, in % of one core. Both are taken 20 s after the start, when
 the first background work is done. LightLine and the others open the folder and
 the file; Notepad++ only the file.
