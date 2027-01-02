@@ -84,7 +84,7 @@ section { padding-block: clamp(4.5rem, 9vw, 7rem); }
 .bar nav > .pill { background: var(--ink); color: var(--bg); border-radius: 99px; padding: .5rem 1.1rem; font-weight: 600; }
 .bar nav > .pill:hover { background: var(--accent); color: var(--bg); }
 
-/* Hero. The glows are plain gradients, and the 3D window (hero3d.js) stops once it has settled: nothing keeps moving. */
+/* Hero. The glows are plain gradients, and the film plays once and stays on its last picture: nothing keeps moving. */
 .hero { position: relative; overflow-x: clip; margin-top: -67px; padding-block: 130px 80px; min-height: min(100vh, 900px); display: grid; align-items: center;
   background: radial-gradient(circle 430px at 6% 4%, var(--glow-1), transparent), radial-gradient(circle 460px at 100% 42%, var(--glow-2), transparent), radial-gradient(circle 420px at 48% 104%, var(--glow-3), transparent); }
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 3.5rem; align-items: center; }
@@ -98,16 +98,15 @@ section { padding-block: clamp(4.5rem, 9vw, 7rem); }
 .badge.light:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .runs { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 1.6rem 0 0; padding: 0; list-style: none; color: var(--muted); font-size: .95rem; }
 .runs li { display: inline-flex; align-items: center; gap: .45rem; }
-.stage { position: relative; }
-.stage canvas { position: absolute; max-width: none; pointer-events: none; opacity: 0; }
-.stage.live canvas { opacity: 1; }
-.stage.live img { opacity: 0; }
-.stage img { width: 100%; border-radius: 12px; border: 1px solid #1b3052; box-shadow: 0 34px 80px -24px var(--shadow), 0 10px 28px -12px var(--shadow); transform: perspective(1300px) rotateY(-5deg) rotateX(2deg); }
-.chip { position: absolute; display: inline-flex; align-items: center; gap: .5rem; padding: .6rem .9rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 12px 28px -12px var(--shadow); font-size: .9rem; font-weight: 550; }
-.chip svg { color: var(--accent); }
-.chip.a { left: -1.4rem; bottom: 12%; }
-.chip.b { right: -1rem; bottom: -1.1rem; }
-#replay { position: absolute; left: 0; bottom: -3.2rem; display: inline-flex; align-items: center; gap: .5rem; padding: .4rem 0; border: 0; background: none; color: var(--muted); font-size: .95rem; }
+/* On a wide screen the film reaches past the column, towards the edge. */
+.stage { margin-right: calc(-1 * clamp(0px, (100vw - 1280px) / 2, 220px)); }
+.film { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: #05030f; box-shadow: 0 34px 80px -24px var(--shadow), 0 10px 28px -12px var(--shadow); }
+.film img, .film video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.film.on img { opacity: 0; }
+.under { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; margin-top: 1.1rem; color: var(--muted); font-size: .95rem; }
+.under > * { display: inline-flex; align-items: center; gap: .5rem; }
+.under span svg { color: var(--accent); }
+#replay { margin-left: auto; padding: 0; border: 0; background: none; }
 #replay:hover { color: var(--ink); }
 
 /* Languages */
@@ -201,8 +200,6 @@ footer a { color: var(--muted); }
   .bar nav > .far { display: none; }
   .hero { min-height: 0; }
   .hero .wrap, .speed .intro, .first .wrap { grid-template-columns: minmax(0, 1fr); }
-  .stage img { transform: none; }
-  .chip.a { left: -.6rem; } .chip.b { right: -.6rem; }
   .card, .card.markdown { grid-column: span 3; }
   .card.rest { grid-template-columns: 1fr 1fr; }
   .tour .view { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -212,7 +209,7 @@ footer a { color: var(--muted); }
   .bar nav { gap: .9rem; }
   .bar nav > .pill { padding-inline: .9rem; }
   .hero { padding-block: 110px 60px; }
-  .chip { font-size: .8rem; padding: .45rem .7rem; }
+  #replay { margin-left: 0; }
   .langs .wrap { justify-content: flex-start; }
   .langs p { width: 100%; }
   .card, .card.markdown { grid-column: 1 / -1; padding: 1.4rem; }
@@ -279,11 +276,36 @@ footer a { color: var(--muted); }
         </ul>
       </div>
       <div class="stage">
-        <img src="shots/code.webp" width="1000" height="678" fetchpriority="high" alt="LightLine with a Rust file open beside the Source Control panel, which lists staged files, changes, a stash and recent commits">
-        <span class="chip a"><svg aria-hidden="true"><use href="#i-bolt"/></svg>Opens in about 0.1 s</span>
-        <span class="chip b"><svg aria-hidden="true"><use href="#i-shield"/></svg>No usage data collected</span>
-        <button type="button" id="replay" hidden><svg aria-hidden="true"><use href="#i-again"/></svg>Play again</button>
+        <div class="film" id="film"><img src="film/end.webp" width="1920" height="1080" fetchpriority="high" alt="The LightLine window with a Rust file open, framed by a line of light, beside the LightLine bolt and name"></div>
+        <div class="under">
+          <span><svg aria-hidden="true"><use href="#i-bolt"/></svg>Opens in about 0.1 s</span>
+          <span><svg aria-hidden="true"><use href="#i-shield"/></svg>No usage data collected</span>
+          <button type="button" id="replay" hidden><svg aria-hidden="true"><use href="#i-again"/></svg><span>Play again</span></button>
+        </div>
       </div>
+      <script>
+      // The film plays once, when it's in view. The still picture, its last frame, is there without it: when motion
+      // or data is to be saved, when the browser won't play it, or when it takes too long to come.
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
+        const film = document.getElementById('film'), button = document.getElementById('replay'), video = document.createElement('video');
+        const size = film.clientWidth * devicePixelRatio > 1300 ? 1080 : 720;
+        video.innerHTML = `<source src="film/${size}.webm" type='video/webm; codecs="av01.0.08M.10"'><source src="film/${size}.mp4" type="video/mp4">`;
+        video.muted = video.playsInline = true;
+        video.preload = 'none';
+        video.ariaHidden = 'true';
+        film.prepend(video);
+        film.classList.add('on');
+        let late;
+        const say = text => { button.hidden = false; button.lastChild.textContent = text; };
+        const still = () => { clearTimeout(late); video.pause(); film.classList.remove('on'); say('Play the film'); };
+        const play = () => { late = setTimeout(still, 5000); video.play().catch(still); };
+        video.onplaying = () => { clearTimeout(late); film.classList.add('on'); say('Skip the film'); };
+        video.onended = () => say('Play again');
+        video.lastChild.onerror = still;
+        button.onclick = () => { if (video.paused || video.ended) play(); else video.currentTime = video.duration; };
+        new IntersectionObserver((seen, watch) => { if (seen.at(-1).isIntersecting) { watch.disconnect(); play(); } }, { threshold: .5 }).observe(film);
+      }
+      </script>
     </div>
   </div>
 
@@ -493,6 +515,5 @@ if (navigator.clipboard) for (const copy of document.querySelectorAll('.copy')) 
   };
 }
 </script>
-<script type="module" src="hero3d.js"></script>
 </body>
 </html>
