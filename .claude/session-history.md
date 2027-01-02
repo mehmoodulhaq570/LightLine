@@ -1061,7 +1061,7 @@ The maintainer said "go" to `docs/port/PLAN.md` and approved an overnight run th
 ## Website film and editor comparison (2027-01-01 to 2027-01-02, PRs #301-#308)
 
 - #301: a 6-second film in the hero, made in Blender (`bpy` 5.3.1 in Python 3.13, Cycles on the CPU): a line of light draws the editor, the code and the bolt. Before it there was a WebGL version, which never went live. The film plays once in view; its last frame is there without motion, script or video. AV1 and H.264 in 1080p and 720p, 0.4 to 1.3 MB.
-- The scene isn't in the repo. The maintainer has it as `lightline-film-source.zip` (`film.py`, `finish.py`, the font, the editor picture, the share picture's layout and a README with every command). The editor in it is v0.23.0 on Linux at double size, captured on Xvfb with `WINIT_X11_SCALE_FACTOR=2`.
+- The scene is in `design/film/`, with every command in its README. The editor in it is v0.23.0 on Linux at double size, captured on Xvfb with `WINIT_X11_SCALE_FACTOR=2`.
 - #303: the name in the film without glow or reflection. Only the area around it was rendered again (border render, 5 s a frame instead of 35) and put into the old frames. Also `site/og.png` (share picture) and the README's picture; #304 took the floor's reflection out of the latter.
 - `og.png` in 256 colors looked bad (bands on the bolt). Without film grain it is 531 KB in full color.
 - #302 (website SEO) and #296 (upload-artifact 7) merged. #305: changes to texts, pictures and the website skip the builds and tests.

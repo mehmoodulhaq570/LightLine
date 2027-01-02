@@ -91,7 +91,7 @@ A first try on 2 January 2027, 5 starts each: LightLine 0.23.0, Zed 1.33.0, RSCo
 | --- | --- | --- | --- | --- |
 | Linux, x64 | 11 | 99 | 166 | 263 |
 
-- A virtual machine with 4 cores (Intel Xeon, 2.1 GHz), 15 GB of memory and Ubuntu 24.04, on a virtual screen (Xvfb, 1280 × 800), without a network. The same file, and the same meaning of "window" and "ready" as on Windows. The script isn't in the repository.
+- [`tools/compare_editors_linux.py`](../tools/compare_editors_linux.py) on a virtual machine with 4 cores (Intel Xeon, 2.1 GHz), 15 GB of memory and Ubuntu 24.04, on a virtual screen (Xvfb, 1280 × 800), without a network. The same file, and the same meaning of "window" and "ready" as on Windows.
 - Memory is counted in another way than on Windows (PSS: shared memory is divided between the programs that use it, and the program's own code counts), so don't compare the two tables.
 - The windows had each editor's own size. LightLine's was smaller than Zed's and VS Code's.
 

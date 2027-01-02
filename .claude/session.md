@@ -4,7 +4,7 @@ Updated 2027-01-02 (Asia/Karachi). Keep this file short. Finished work goes in `
 
 ## Now (start here)
 
-**The website's film, the comparison with other editors and the README's pictures are done and live (2027-01-02, #301-#308).** How each was made: `session-history.md`, "Website film and editor comparison".
+**The website's film, the comparison with other editors and the README's pictures are done and live (2027-01-02, #301-#308).** How each was made: `session-history.md`, "Website film and editor comparison". The cloud session that made them is deleted (the maintainer said so beforehand); everything needed to go on is in the repo: `design/film/`, `tools/compare_editors.py`, `tools/compare_editors_linux.py`, `docs/EDITOR_COMPARISON.md`.
 
 **Next, in this order (nothing here is started):**
 1. **Sharing LightLine.** The maintainer posts it; Claude never does. The drafts are in `posts.md` in their `lightline-film-source.zip`.
