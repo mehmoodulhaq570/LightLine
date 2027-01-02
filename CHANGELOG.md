@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 
 - **Install with winget:** `winget install LightLine.LightLine`. It has version 0.18.0 for now; newer versions follow once Microsoft has reviewed them.
-- **A website.** [mehmoodulhaq570.github.io/LightLine](https://mehmoodulhaq570.github.io/LightLine/) shows what LightLine does and has the downloads for Windows, Linux and macOS.
+- **A website.** [mehmoodulhaq570.github.io/LightLine](https://mehmoodulhaq570.github.io/LightLine/) shows what LightLine does and has the downloads for Windows, Linux and macOS. It opens with a short 3D film: a line of light draws the editor, the code and the LightLine bolt.
 
 #### Fixed
 
