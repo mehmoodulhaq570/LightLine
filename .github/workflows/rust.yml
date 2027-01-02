@@ -3,8 +3,11 @@ name: Rust
 on:
   push:
     branches: [main]
+    # Texts, pictures and the website: no test uses them.
+    paths-ignore: ["*.md", "docs/**", "design/**", "site/**"]
   pull_request:
     branches: [main]
+    paths-ignore: ["*.md", "docs/**", "design/**", "site/**"]
 
 jobs:
   build-and-test:
